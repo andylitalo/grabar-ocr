@@ -465,6 +465,44 @@ noise box per page. It becomes the right lever only if the fill's kraken/Surya i
 dropped, e.g. to make the tool Paddle-only for other books. In that case use 0.4 plus a
 minimum line height (≈ 0.5× the page's median).
 
+### 5.7 Is Surya's vote needed? Yes. Agree threshold 0.3 vs 0.4 (2026-10-02)
+
+**Without Surya (`--agree 0`).** Every kraken line that Paddle doesn't cover becomes a
+fill, and only the non-text filter (§5.5) screens them. On the reviewed sample: still 15/15
+missed lines recovered, but false adds 0 → 9 (8 on the illustration page p.530, plus the
+drop-cap sliver on p.557). The filter dropped another 59. Across the 121 pages that had
+Paddle geometry then, agree=0 kept 186 more fills than agree ≥ 0.4. Checked by eye, 3 were
+real lines:
+
+| where | extra fills | real |
+|---|--:|--:|
+| blank pages (`data/pages/blank/`): speckle, show-through | 127 | 0 |
+| woodcut-frame pages (456, 482, 496, 502, 514, 522, 530) | 42 | 0 |
+| text pages: large-capital slivers, ornaments, title-letter pieces | 14 | 0 |
+| text pages: real missed lines (p.462, page numbers on pp.472, 477) | 3 | 3 |
+
+That is about 1.5 false adds per page. The filter misses these because they are small
+specks and narrow slivers, not textured bands. **Decision: keep Surya.** Revisit only if
+licensing requires dropping it. Then the replacements would be: Paddle's own figure/image
+layout regions (`run_hyocr.py` discards them now, so the layout step needs a re-run),
+skipping blank pages, and a minimum line size for capital slivers.
+
+**agree ≥ 0.3 vs 0.4** (`compare_agree.py`, all 190 pages, p.641 excluded, rule-aware filter of §5.5):
+179 vs 172 kept fills. 0.3 keeps every 0.4 fill plus 7 more, Surya IoU 0.32–0.39:
+
+| page | fill | verdict |
+|---|---|---|
+| 462 | first body line after a large capital Ա | real |
+| 472 | running-header page number "468" | real |
+| 477 | running-header page number "473" | real |
+| 618 | running-header page number "614" | real |
+| 624 | first line of the right column | real |
+| 553 | rule ornament under the title | non-text |
+| 554 | three letters of the display title (Paddle missed the line) | fragment |
+
+On the sample, 0.3 still gives 15/15 recovered and 0 false adds. So 0.3 trades 2 extra
+deletes for 5 recovered lines over the book.
+
 ## 6. Decision log
 
 - **2026-09-30:** Cut Phase 8 down from the full citable-corpus plan to clean-up plus a
@@ -499,3 +537,6 @@ minimum line height (≈ 0.5× the page's median).
   pages, 172 filled lines, 15 non-text fills dropped) in the common `segmentation.json`
   format. The filter now ignores horizontal rules, so page numbers set between dashes
   aren't dropped (§5.5). Next: Phase 9.
+- **2026-10-02: Surya's vote stays** (§5.7). With agree=0 the fill kept 183 false lines
+  and only 3 real ones over 121 pages. agree ≥ 0.3 vs 0.4 measured on all pages:
+  +5 real lines, +2 false adds.
