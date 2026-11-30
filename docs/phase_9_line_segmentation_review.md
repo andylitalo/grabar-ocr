@@ -1,6 +1,6 @@
 # Phase 9 — human review of line segmentation
 
-**Status:** review done, gate passed 2026-11-23; "After the gate" step 3 done 2026-11-23 (#30); step 4 open, and it commits the report step 2 left uncommitted · **Created:** 2026-09-30 · **Owner:** —
+**Status:** review done, gate passed 2026-11-23; "After the gate" done: step 3 2026-11-23 (#30), step 4 (strata recomputed, report committed) 2026-11-30 · **Created:** 2026-09-30 · **Owner:** —
 **Depends on:** `docs/phase_8_line_segmentation_survey.md`, which supplies the chosen
 baseline segmenter's output for pp.453–643 in the common `segmentation.json` format.
 **Baseline (chosen 2026-09-30):** `paddle-filled`: hyocr-paddle lines plus the kraken lines
@@ -265,6 +265,14 @@ After the whole review, move the rest before any new OCR:
    so every rate moves. Re-score, record in the Phase 11 doc how the numbers moved,
    and commit the report: it is the reference for the region conversion
    (`docs/backlog/region_keyed_data.md`, "Migration", step 1).
+
+   **Done 2026-11-30.** `uv run python -m dev.ocr_eval.ceiling restrata` re-sorts the
+   drawn picks by the engines' current output, with the comparison `ceiling sample` uses
+   (a second run prints `unchanged`). It moved exactly the 40 picks above (11 typed), and
+   the population went from 9,124 agree / 5,264 disagree (14,388 lines) to 9,048 / 5,079
+   (14,127 lines). v4 + `՚ի` rule stays at 96.3% on 163 lines; the engines rise 0.7–1.8
+   points. `reports/phase11_ceiling.md` is committed as the reference; the numbers are in
+   Phase 11, "Where this stands".
 
 Code and the data it writes go in separate PRs when the data is large (AGENTS.md, "Data
 storage").

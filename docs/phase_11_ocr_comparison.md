@@ -1058,7 +1058,38 @@ How the capital's readings and status are recorded is decided in the next sectio
 #### Where this stands (pick-up note, 2026-11-13)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
-  `՚ի` rule. 95.0% error-free on the ceiling sample (160 lines). `correct.py --prompt v4`.
+  `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
+  2026-11-30; 95.0% on 160 before the layout review). `correct.py --prompt v4`.
+- **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
+  `population` and each pick's `stratum` came from the engines' output when it was drawn
+  (2026-10-09, mostly baseline lines). `uv run python -m dev.ocr_eval.ceiling restrata`
+  recomputes both from the current `tess-calfa-n` and `paddle-calfa-tiny` predictions,
+  with `ceiling sample`'s own comparison; picks keep their ids. Book: 14,388 lines (36.6%
+  disagree) → 14,127 lines, every verified line but the Paschal table (5,079 disagree, 36.0%). 40 of 492 picks changed
+  stratum (29 disagree → agree, 11 agree → disagree); of the 163 typed and predicted,
+  4 went to agree and 7 to disagree (typed: 60 disagree + 103 agree → 63 + 100). Error-free
+  lines, weighted to the book (`reports/phase11_ceiling.md`, now the reference for the
+  region conversion):
+
+  | engine | 2026-11-13 report (160 lines) | after step 3, old strata (163) | **recomputed strata (163)** |
+  |---|--:|--:|--:|
+  | `tess-calfa-n` | 57.5% | 57.2% | **58.8%** (52.8–64.6) |
+  | `tess-calfa-n+rules` | 66.2% | 67.0% | **68.8%** (63.9–73.5) |
+  | `paddle-calfa-tiny` | 70.3% | 71.2% | **71.9%** (65.6–78.2) |
+  | `paddle-calfa-tiny+rules` | 79.0% | 79.8% | **80.7%** (75.7–86.0) |
+  | `corr-gemini-3.1-pro-v4` | 85.7% | 87.7% | **87.5%** (81.9–92.4) |
+  | `corr-gemini-3.1-pro-v4+rules` | 95.0% | 96.3% | **96.3%** (93.1–98.8), 0 broken |
+
+  The middle column is step 3's re-run (retyped lines, new engine and v4 readings) scored
+  on the old strata; only the last column's change is the strata's. The engines gain
+  because typed lines they misread now disagree (e.g. `p467.061`, `p520.016`): their
+  errors move out of the agree stratum, which weighs 64% of the book, into the disagree
+  one (`tess-calfa-n` wrong on agree: 22/103 → 18/100). "Agreed but wrong" goes from 22
+  lines to 18: 5 of the 7 typed agree → disagree picks left it, and `p563.008` joined
+  (both engines drop `՚ի`, which the rule restores). v4 + rule is unchanged: its 6 errors
+  split 2 + 4 both before and after. The v2/v3/v5 and Gemini 4 rows now cover only 41
+  lines: those correctors weren't re-run after the review moved their readings to
+  `stale`.
 - **Ceiling sample** (2026-11-17, pp.453–516 verified): 57 disagreements + 103 agreements
   typed (plus 1 bad crop and 1 illegible), 335 of 497 picks still keyed to the baseline
   (`p<N>~line_…`). Three page-number lines with picks (p490, p500, p511; disagreements,
@@ -1095,9 +1126,7 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
-- **Open:** ceiling lines on pages re-verified with changed shapes need retyping (the stale
-  text can prefill them); their stratum (agree/disagree) should be recomputed after the
-  OCR re-run. Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
+- **Open:** Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
   test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
   broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
   staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
