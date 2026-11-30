@@ -565,7 +565,7 @@ Any of these sends a line to the first pass **even when the three agree**:
   forms more often than their right words do? Two forms of the rule, fixed before the
   check: (a) a form seen once; (b) a form seen once that is one edit from a form seen five
   or more times. Grabar is heavily inflected, so many correct forms appear only once, and
-  (b) is likely the sharper one. A form the models misread the same way throughout the
+  (b) is the expected rule (maintainer, 2026-11-30); (a) is kept in the check as the comparison. A form the models misread the same way throughout the
   book becomes common and hides itself, so this catches scattered misreadings, not
   systematic ones.
   - **Replaces an out-of-vocabulary rule** that would have used a Grabar word list built
