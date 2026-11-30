@@ -68,6 +68,11 @@ blind pass covers what is still short of the target.
   certainty score and group are added per line ("What is public, and what we trust").
 - Draft text per line: `resolved` → `verified` → `single` → the corrector reading
   (`consensus`, or for `flagged` the majority reading, else 3.1 Pro's).
+- **A drop-cap line's capital has a status of its own**, apart from the line's: its
+  letter is read and checked apart from the rest of the line (`docs/phase_11_ocr_comparison.md`,
+  "Drop-cap lines", decided 2026-11-26). A capital the readers disagree on is a one-key task of its
+  own, not part of correcting the line (see "The labeling screen"). How its status is
+  recorded (`typed`, `agreed`, `flagged`) is decided there.
 - **Published estimate** (each release): a point estimate of wrong lines and a 95% upper
   bound, one term per group, each from a random audit of that group's current text
   (Phase 11, "Published estimate", which also gives the α split and the planned looks).
@@ -325,6 +330,12 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   warning that the audit is off. Optional later: once a trusted labeler's reports are
   almost always confirmed (say 19 of their last 20), accept theirs directly.
 - Desktop only.
+- **Flagged capitals** (decided 2026-11-26): a drop-cap capital the readers disagree on
+  (status `flagged`, `docs/phase_11_ocr_comparison.md`, "Drop-cap capitals") is a task of
+  its own, apart from correcting lines. The screen shows the capital's crop and its line,
+  and one key types the letter; Enter submits and advances to the next flagged capital.
+  The answer is saved as the line's `initial` (status `typed`). It doesn't hold up the
+  line's own review. **To do before the app is deployed** (order of work, step 5).
 
 ### Text rules
 
@@ -749,7 +760,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
    (`book_structure.md`), which the page search uses.
 3. The moves: `dev/line_review` → `layout_app/`; `labeling_ui/` retired.
 4. The book-wide OCR run (Phase 11).
-5. Build `labeler_app/`, then the seed, with the layout frozen.
+5. Build `labeler_app/`, then the seed, with the layout frozen. The build includes the
+   flagged-capital task ("The labeling screen"), which must be in before R0.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

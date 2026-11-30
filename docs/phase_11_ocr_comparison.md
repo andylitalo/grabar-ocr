@@ -912,6 +912,149 @@ Rules that keep it honest:
   release bar passed. Before the flagged audit's first round, only the consensus group's
   bound is certified, and no bar is passed.
 
+#### Fallback lines: a re-ask, and no decision step (2026-11-25)
+
+A line **falls back** when v4's answer can't be trusted for it: the answer misses the line,
+echoes both readings, or holds text too far from both OCR readings (the drift check, meant
+for a skipped row that shifts every later line onto the wrong number). It then keeps
+Paddle's reading. In the re-run of 2026-11-23, 5 lines fell back on 103 pages, and a retry
+on p508 dropped a row and shifted 54 lines (fixed: the better attempt is kept). Three
+options were weighed (maintainer, 2026-11-24):
+
+1. **JSON answers under a response schema (v4-json):** tried, not adopted. It scored no
+   better than v4. The numbers, the reasons and how to reproduce them are in
+   `experiments/v4_json/README.md`.
+2. **Re-ask:** a line still misaligned after the page's retry is asked again on its own,
+   with 3 lines either side for context; only its own answer is taken, under the same
+   checks (`reask`, on by default; `--no-reask`). Built, together with telling the two
+   kinds of fallback apart (below). Which lines fell back, and why, is now logged in
+   `reports/phase11_correction_usage.json` (git-ignored: local only).
+3. **A decision step** (a cheap model picks A, B or neither; Gemini corrects only
+   "neither"): **not built.**
+   - **Minimal benefit; it targets the wrong problem.** On the 163 typed lines, v4 picks
+     between A and B correctly on 48 of 49 lines where one of them is right. Of v4's 6
+     errors, 4 are lines where both engines agree on the same wrong reading, which a step
+     that only sees disagreements can never reach (v4 fixes 2 of those 6 today, from the
+     page around them).
+   - **Scale:** about 5,000 separate requests over the book, one per disagreement, instead
+     of ~190 page requests.
+   - **Risk:** "neither" is 21% of disagreements (13 of 62), and v4 gets 12 of those 13
+     right using the whole page's text; corrected line by line, they lose that context. It
+     would also be a new pipeline, reopening the v4 decision.
+
+**What the fallbacks really were.** v4 fell back on 4 lines that could be identified,
+`p483.003`, `p508.011`, `p510.054` and `p520.023` (it kept Paddle's reading on each; its
+fifth, on p550, wasn't recorded). They aren't misaligned answers: each is a heading that
+opens with a drop capital, both engines read it as nonsense (Paddle: `աթ, տն էսրոյն րիդորիԼու`), and
+Gemini's answer is a plausible reconstruction (`Շաբաթ, տօն է սրբոյն Գրիգորի Լու-`), too
+far from both readings for the drift check to accept. So the check is doing its job,
+refusing a rewrite nothing can verify, and these lines need a person, not another request.
+None is a typed line. In the v4-json run a re-ask of every fallback line was tried on
+exactly these 4 lines and fixed none, and in v4's run the page retry fixed none either (on
+p508 it made things worse). Asking again only helps a misaligned answer, and no first
+answer in either run was misaligned; the one shift seen, p508's retry, was triggered by
+that line. **Why the engines misread them** (found 2026-11-26,
+`experiments/drop_caps/README.md`): the crop holds the whole capital, so the engines,
+which scale a crop to a fixed height, read the text shrunk (the capital's shape doesn't
+matter: whitened in place it costs nearly as much). With the crop cut to the body text,
+both engines read 3 of the 4 alike, and the fourth differs by one letter-numeral.
+
+**So the two kinds of fallback are now told apart** (`parse_reasons`). A line is
+*misaligned* when the answer misses it, echoes both readings, or holds the text of a line
+within 3 rows (a row dropped or repeated, the rest renumbered); only then is the page asked
+again, and still-misaligned lines re-asked. A line whose answer is too far from its own
+readings and its neighbours' is *too far*: it keeps the OCR, isn't asked again, and is
+logged under `needs_review`. For the book-wide run, those lines go to the human review.
+Checked three ways, 2026-11-25:
+
+- **Unit tests** for each reason, and that a too-far line alone isn't asked again while a
+  shifted answer is.
+- **Offline, on real pages (no API calls):** v4's stored answers for the 103 pages, broken
+  at 5 places a page by dropping a row (as on p508) or repeating one: every line after the
+  break came out `shifted` (21,341 each way; the dropped case also leaves the last line
+  `missing`), none `too_far`, none wrongly accepted, and every broken page was asked again.
+  Gemini's 4 drop-cap answers came out `too_far`, their pages not asked again. A shift of
+  more than 3 rows would be called too far; none has been seen.
+- **Live, on the 5 pages that had fallbacks** (about $0.40): 1 request a page, the 4
+  drop-cap lines flagged, p550 without a fallback this time. The old logic made 9-10 page
+  requests plus 4 re-asks for the same pages.
+
+#### Drop-cap lines: the capital is shrunk to the text's size, and checked apart (decided 2026-11-26)
+
+On a line that opens with a drop capital, the crop holds the whole capital, so the
+engines read the text at a fraction of its size. With the capital taken out of the crop,
+their disagreement on these lines falls from 13.9% of characters to 2.9% (other lines:
+2.0%); the measurements are in `experiments/drop_caps/README.md`. Decided (maintainer):
+
+- **The line is read from the `scaled` crop**: the capital shrunk to the body's capital
+  height and set in front of the body. Both engines and the corrector read the whole line,
+  capital included. For the body text, `scaled` and `body` are about equal once both are
+  scored like for like, with the capital left out of every reading (that experiment's
+  tables):
+
+  | measure (372 lines; 233 against v4) | `body` | `scaled`, like for like |
+  |---|--:|--:|
+  | engines disagree, characters | 2.9% | 3.1% |
+  | against v4, Tesseract / Paddle | 3.9% / 2.5% | 3.8% / 2.4% |
+
+  So the line keeps its capital, and the corrector doesn't have to guess one the reading
+  lacks (it could write `Շաբաթ` from `աբաթ` alone). `scaled` reads all 4 lines v4 fell back
+  on whole, capital included (`Շաբաթ. տօն է սրբոյն Գրիգորի Լու-`), and on the Vol II day
+  headings it fixes the words after the capital (p599.028: `Եննդետն` → `Ծննդեան`). The cost
+  is a stray letter now and then: a decorated capital's leftover piece (`Ենրկրորդ`), or a
+  capital read as two characters (Paddle reads p490.077's Չ as `2 `). The Tesseract
+  reading of `scaled` is 2 or more characters longer than of `body` on 39 of the 372 lines.
+  The capital's own check below catches these. Both crops share one more risk: where the
+  capital touches the next letter, the cut can take that letter with it (`p458.063`,
+  `րրորդ` for `րկրորդ`), which the corrector has to restore.
+- **The capital is also read on its own.** Tesseract reads it first, from the line's crop
+  as it is today: it got 103 of the 113 typed capitals that way, against 80 from `scaled`
+  (Paddle: 68 and 86). Then Gemini and/or other models confirm it. Paddle's capital in its
+  `scaled` reading comes for free. With Tesseract's, it agrees on 83 of the 113, and every
+  real drop cap among those 83 is right (the 2 wrong are Vol II day headings,
+  `6. ՀԻՆԳՇԱԲԱԹ`, whose capital isn't the line's first character); 30 go to a person.
+  Paddle is right on 6 of Tesseract's 10 misses, including four Ս/Մ swaps. Gemini's
+  accuracy on capitals hasn't been measured yet: score it on the 113 typed capitals before
+  relying on it. The capital gets its own status, apart from the line's: confirmed, or
+  flagged for a person.
+- **Which lines have a drop cap** is found from the ink, not only from review ops: 166 of
+  the 372 found have no `initial` op, because the box-growing rule of 2026-11-17 took
+  their capital into the line. A person's `initial` op, and the letter typed with it,
+  always wins.
+- **Before the book-wide run:** check that every drop cap is found. The detector misses
+  most Հ capitals (their slanting stroke is short) and takes in 3 headings. Հ is the second
+  most common typed capital (29 of the 113), so the 166 found without an op are likely an
+  undercount. Look for misses among lines with Հ capitals under 3 bands and among lines
+  whose crop is unusually tall for their text. A drop cap that's missed is read as today,
+  from the whole crop: worse, but not lost.
+
+How the capital's readings and status are recorded is decided in the next section.
+
+#### Drop-cap capitals: readings and status (decided 2026-11-26)
+
+- **The capital is its own field on the line**: its letter, and its position in the line's
+  text (0 for a drop cap; after `6. ` in a Vol II day heading). The line's text comes from
+  the `scaled` crop with its capital in place. Where the capital's resolved letter differs
+  from the letter at that position, it replaces it. A wrong capital is then a one-letter
+  fix. The line's checks (engine agreement, the drift check) count the capital like any
+  other letter, since both readings and the corrector's answer contain it.
+- **Each reader's capitals in their own predictions file**, keyed by line id like the line
+  predictions: `{line id: letter}` per reader (Tesseract, Paddle, Gemini, …). The value is
+  `null` where a reader can't tell, and also where its reading has something other than an
+  Armenian capital at the capital's position (Tesseract reads p490.077's Չ as `(`).
+- **A status per capital**, resolved from those files:
+  - `typed`: a person typed it (the `initial` letter in `data/verified_lines/`). It wins
+    over every reader. A typed capital that every reader contradicts is listed for a quick
+    look, as a check for typos.
+  - `agreed`: the readers agree.
+  - `flagged`: they differ, or one can't tell. The capital goes to a person.
+- **A flagged capital is its own task for a person:** its crop and the line, one key for
+  the letter. It doesn't hold up the line's review, and a typed answer goes in as the line's
+  `initial`, where the layout review already puts typed capitals.
+- **The capital's box** comes from the detector, or from the `initial` op where there is
+  one, and is recorded with the run's outputs, not in `data/verified_lines/` (which holds
+  what review checked).
+
 #### Where this stands (pick-up note, 2026-11-13)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
@@ -926,12 +1069,32 @@ Rules that keep it honest:
   Phase 9 "After the gate"; since 2026-11-13 verify no longer moves them). Lines whose
   shape changed are set aside under `stale/` and come back untyped, to retype.
 - **Next (maintainer's order):** finish the layout review for the whole book → `migrate
-  repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → OCR (both
-  engines, `--set` for the verified lines) + v4 + rule over the book (~$20 Gemini), logging
-  the bucket signals → human review of the output → v6 vs v4. The steps up to the
-  book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata);
+  repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → the
+  drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
+  from the `scaled` crop) + v4 + rule over the book (~$20 Gemini), logging the bucket
+  signals, and the capital check → human review of the output → v6 vs v4. The steps up
+  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata);
   `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
+- **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
+  above), on the final line boxes, so after the migration:
+  1. **Find the missed drop caps.** Re-run the detector on the whole book and look for the
+     ones it misses (Հ under 3 bands; lines whose crop is unusually tall for their text),
+     tuning it until a pass turns up no new ones. A drop cap still missed is read from the
+     whole crop, as today.
+  2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
+     (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
+     outputs.
+  3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
+     113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
+     Little cost, one small image per capital. Also score it as a confirmer: on the
+     capitals Tesseract and Paddle agree on (83, all real drop caps right) and on the 30
+     they don't. This decides whether Gemini confirms every capital, only flagged ones,
+     or none. Record the result here before the run.
+  4. **Build the capital check**: the per-reader predictions files, the statuses
+     (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
+     position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
+     a step of Phase 12's order of work, before the app is deployed.
 - **Open:** ceiling lines on pages re-verified with changed shapes need retyping (the stale
   text can prefill them); their stratum (agree/disagree) should be recomputed after the
   OCR re-run. Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
