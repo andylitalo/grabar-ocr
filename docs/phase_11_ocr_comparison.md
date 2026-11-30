@@ -1170,9 +1170,10 @@ every other candidate by a wide margin. The ceiling experiment (both Calfa engin
 all 14,388 lines, a stratified 160-line typed sample) then measured what matters for
 correcting rather than typing: error-free lines. LLM correction, out of scope in the
 plan, became the deciding step. The chosen pipeline (hye-calfa-n + Paddle → Gemini 3.1 Pro
-prompt v4 → `՚ի` rule, 95.0% error-free) and its reasons are in "Decision" above. The 300-line
-test set is deferred until the layout review is done; it then checks the choice on the
-display and drop-cap strata, which the ceiling sample under-covers.
+prompt v4 → `՚ի` rule, 95.0% error-free when chosen; 96.3% on 163 lines after the layout
+review, on the recomputed strata) and its reasons are in "Decision" above. The 300-line
+test set isn't scheduled; the layout review it waited for is done. It would check the
+choice on the display and drop-cap strata, which the ceiling sample under-covers.
 
 ## Out of scope
 

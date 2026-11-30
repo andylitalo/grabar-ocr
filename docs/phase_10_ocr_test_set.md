@@ -1,6 +1,6 @@
 # Phase 10 — OCR test set from verified lines
 
-**Status:** built 2026-10-04; 12 lines typed; deferred until the layout review is done (Phase 11 chose its engine on the ceiling sample instead, see its Gate) · **Created:** 2026-10-04 · **Owner:** —
+**Status:** built 2026-10-04; 12 lines typed; not scheduled: Phase 11 chose its engine on the ceiling sample instead (see its Gate). The layout review it waited for is done (gate passed 2026-11-23) · **Created:** 2026-10-04 · **Owner:** —
 **Depends on:** Phase 9's verified lines (`data/verified_lines/`). It runs alongside the
 rest of Phase 9's verification and only ever samples from pages already verified.
 **Feeds:** the OCR engine comparison (`docs/backlog/README.md`: `hye-calfa-n`, `hye-grabar`,
