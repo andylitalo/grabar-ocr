@@ -18,6 +18,7 @@ a box that clips the text is marked Bad crop and left out.
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set ceiling
     PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set ceiling
     uv run python -m dev.ocr_eval.ceiling sample          # writes data/transcriptions/ceiling/sample.json
+    uv run python -m dev.ocr_eval.ceiling restrata        # re-sorts the same picks after a re-run
     uv run python -m dev.ocr_eval.ceiling score           # writes reports/phase11_ceiling.md
 """
 
@@ -71,13 +72,18 @@ def _predictions() -> dict[str, dict[str, str]]:
     return preds
 
 
-def sample() -> None:
-    preds = _predictions()
+def strata(preds: dict[str, dict[str, str]]) -> dict[str, str]:
+    """Each line both engines read -> "agree" or "disagree" (after the scorer's normalization)."""
     keys = sorted(set(preds[ENGINES[0]]) & set(preds[ENGINES[1]]))
-    agree, disagree = [], []
-    for k in keys:
-        a, b = (normalize(preds[e][k]) for e in ENGINES)
-        (agree if a == b else disagree).append(k)
+    return {k: "agree" if normalize(preds[ENGINES[0]][k]) == normalize(preds[ENGINES[1]][k])
+            else "disagree" for k in keys}
+
+
+def sample() -> None:
+    by_key = strata(_predictions())
+    keys = list(by_key)
+    agree = [k for k in keys if by_key[k] == "agree"]
+    disagree = [k for k in keys if by_key[k] == "disagree"]
     agree_pick = sorted(agree, key=lambda k: tr.rank(tr.SEED, k))[:AGREE_SAMPLE]
     disagree_pick = sorted(disagree, key=lambda k: tr.rank(tr.SEED, k))[:DISAGREE_SAMPLE]
     picks = [{"id": k, "stratum": "disagree", "page": lines.page_of(k)} for k in disagree_pick]
@@ -91,6 +97,35 @@ def sample() -> None:
     print(f"{len(keys)} lines: {len(agree)} agree, {len(disagree)} disagree "
           f"({100 * len(disagree) / len(keys):.1f}%). Sample: {len(picks)} lines "
           f"({len(disagree_pick)} disagreements + {len(agree_pick)} agreements) -> {path}")
+
+
+def restrata() -> None:
+    """Re-sort the drawn picks by the engines' current output, without drawing again.
+
+    The sample was drawn mostly on baseline lines; after the review the engines re-read
+    the lines whose shape changed, so some picks now fall in the other stratum, and the
+    population (each stratum's weight) moves. Picks keep their ids; only each pick's
+    ``stratum`` and the ``population`` change. Idempotent: a second run changes nothing.
+    """
+    by_key = strata(_predictions())
+    smp = tr.load_sample(SET)
+    unread = [p["id"] for p in smp["picks"] if p["id"] not in by_key]
+    if unread:
+        raise SystemExit(f"{len(unread)} picks have no reading from both engines "
+                         f"(run them first): {', '.join(unread[:10])}")
+    population = {s: sum(v == s for v in by_key.values()) for s in ("agree", "disagree")}
+    moved = [(p, by_key[p["id"]]) for p in smp["picks"] if p["stratum"] != by_key[p["id"]]]
+    if not moved and smp["population"] == population:
+        print(f"unchanged: {len(smp['picks'])} picks, population {population}")
+        return
+    print(f"population {smp['population']} -> {population}")
+    for p, now in moved:
+        typed = " (typed)" if reference(p["id"]) is not None else ""
+        print(f"  {p['id']}: {p['stratum']} -> {now}{typed}")
+        p["stratum"] = now
+    smp["population"] = population
+    tr.save_sample(smp, SET)
+    print(f"{len(moved)} of {len(smp['picks'])} picks changed stratum -> {tr.sample_path(SET)}")
 
 
 def reference(key: str) -> str | None:
@@ -108,6 +143,7 @@ def score() -> None:
     smp = tr.load_sample(SET)
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
+    picked = {s: sum(p["stratum"] == s for p in smp["picks"]) for s in ("disagree", "agree")}
     typed = {p["id"]: (p["stratum"], reference(p["id"])) for p in smp["picks"]}
     typed = {k: v for k, v in typed.items() if v[1] is not None}
     # A typed line whose OCR was dropped (its shape changed on verify) waits for a re-run
@@ -143,8 +179,8 @@ def score() -> None:
            "back to the whole book from the two strata.", "",
            f"Book: {total} lines; the OCR engines disagree on {pop['disagree']} "
            f"({100 * pop['disagree'] / total:.1f}%). Typed so far: {sum(v[0] == 'disagree' for v in typed.values())} "
-           f"of {smp['quotas']['disagree']} sampled disagreements, "
-           f"{sum(v[0] == 'agree' for v in typed.values())} of {smp['quotas']['agree']} agreements"
+           f"of {picked['disagree']} sampled disagreements, "
+           f"{sum(v[0] == 'agree' for v in typed.values())} of {picked['agree']} agreements"
            + (f"; {len(unpredicted)} more typed lines wait for the OCR engines to be re-run "
               f"(their shape changed on verify)" if unpredicted else "") + ".", "",
            "| engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
@@ -175,8 +211,9 @@ def score() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["export", "sample", "score"])
-    {"export": export, "sample": sample, "score": score}[ap.parse_args().step]()
+    steps = {"export": export, "sample": sample, "restrata": restrata, "score": score}
+    ap.add_argument("step", choices=list(steps))
+    steps[ap.parse_args().step]()
 
 
 if __name__ == "__main__":
