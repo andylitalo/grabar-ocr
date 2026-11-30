@@ -67,6 +67,15 @@ Once the text exists, the cycle number printed in each heading is a second check
 marked line that a later split or merge retires drops out of the list on re-verify; mark
 its successor.
 
+**Marked 2026-11-30 (maintainer):** 15 lines on pp.457, 483, 497, 503, 515, 523, 531,
+the ԿԱՆՈՆ line included. The print has two tiers of canon title. Only the display
+headings (all-caps ԿԱՆՈՆ on its own line, a large title under an ornament band) open a
+season. The smaller "Կանոն …" titles in body type (pp.462 Presentation, 471, 486
+Annunciation, 508, 520, 527, 550) open entries and aren't marked (maintainer,
+2026-11-30). The book puts Pentecost (p.497) before Ascension (p.503).
+`corpus/STRUCTURE.md` places them the other way round (p.498, pp.504–506) and has no row
+for the Resurrection canon on p.483.
+
 **A Vol I section is a season, opened by a display heading** (maintainer, 2026-11-23): the
 large centered title under an ornamental band, such as «ԿԱՆՈՆ / ՀԱՄԲԱՐՁՄԱՆՆ ՔՐԻՍՏՈՍԻ
 ԱՍՏՈՒԾՈՅ ՄԵՐՈՅ» ("Canon of the Ascension of Christ our God"). The feast or day lines inside
