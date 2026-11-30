@@ -5,29 +5,88 @@ A crop is already exactly one verified line, so no text detection runs (hye-open
 drop its drop cap). The model directory and name come from ``armenian_ocr`` itself.
 
     dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle
+
+``--confidence`` records each character's probability and runner-up instead
+(``confidence.py``), leaving the predictions file as it is; ``--sample`` limits it to the
+set's sample picks:
+
+    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle \\
+        --set ceiling --confidence --sample
 """
 
 from __future__ import annotations
 
+import argparse
+
+import numpy as np
+import paddlex
 from armenian_ocr import models
 from armenian_ocr.recognition.paddle import _rec_model_name_from_dir
 from paddleocr import TextRecognition
 
-from .common import args, run
+from . import confidence
+from .common import add_set_arg, run, use_set
+
+ENGINE = "paddle-calfa-tiny"
+
+
+class _KeepProbs:
+    """Wraps PaddleX's ``CTCLabelDecode``: keeps the softmaxed CTC output it is handed
+    (frames × classes per line) before it is decoded and averaged into ``rec_score``."""
+
+    def __init__(self, decode) -> None:
+        self.decode = decode
+        self.probs = None
+
+    def __call__(self, pred, **kwargs):
+        self.probs = np.array(pred[0])
+        return self.decode(pred, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self.decode, name)
 
 
 def main() -> None:
-    a = args(__doc__)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--redo", action="store_true", help="re-predict every line")
+    ap.add_argument("--confidence", action="store_true",
+                    help="write confidence/<engine>.jsonl, not the predictions file")
+    ap.add_argument("--sample", action="store_true",
+                    help="with --confidence: only the set's sample picks")
+    add_set_arg(ap)
+    a = ap.parse_args()
+    use_set(a.set)
+
     rec_dir = models.get_paddle_rec_dir()
     name = _rec_model_name_from_dir(str(rec_dir))
     model = TextRecognition(model_dir=str(rec_dir), model_name=name)
+    settings = {"model": name, "model_dir": rec_dir.name, "mode": "recognition-only"}
 
-    def recognize(png) -> str:
+    if not a.confidence:
+        def recognize(png) -> str:
+            (res,) = model.predict(str(png))
+            return res["rec_text"].strip()
+
+        run(ENGINE, settings, recognize, only_missing=not a.redo)
+        return
+
+    predictor = model.paddlex_predictor
+    keep = _KeepProbs(predictor.post_op)
+    predictor.post_op = keep
+    charset = list(keep.character)
+
+    def read(png) -> dict:
         (res,) = model.predict(str(png))
-        return res["rec_text"].strip()
+        (probs,) = keep.probs  # batch of one
+        rec = confidence.ctc_record(probs, charset)
+        if rec["text"] != res["rec_text"] or abs(rec["score"] - res["rec_score"]) > 1e-3:
+            raise ValueError(f"decode differs from PaddleX: {rec['text']!r} "
+                             f"{rec['score']} vs {res['rec_text']!r} {res['rec_score']:.4f}")
+        return rec
 
-    run("paddle-calfa-tiny", {"model": name, "model_dir": rec_dir.name, "mode": "recognition-only"},
-        recognize, only_missing=not a.redo)
+    confidence.run(ENGINE, {**settings, "paddlex": paddlex.__version__, "detail": "ctc-top2"},
+                   read, keys=confidence.sample_keys(a.set) if a.sample else None,
+                   redo=a.redo)
 
 
 if __name__ == "__main__":

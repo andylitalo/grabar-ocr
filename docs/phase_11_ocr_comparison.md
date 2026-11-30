@@ -573,7 +573,8 @@ Any of these sends a line to the first pass **even when the three agree**:
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
     `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
     only (arak29.org) and would need a crawl. Left out for now.
-- **Engine confidence** (not stored yet): the prediction files hold only text.
+- **Engine confidence** (recorded on the ceiling sample 2026-11-30; see below): the
+  prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
   `CTCLabelDecode`) computes a probability for each character and averages them into
   `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
@@ -582,6 +583,36 @@ Any of these sends a line to the first pass **even when the three agree**:
   word confidences (TSV output), and symbol ones through `ResultIterator`. Record all of
   them in the book-wide run (it runs once), and on the ceiling lines first. Measure every
   rule the same way as the trio: coverage and residual against the baseline.
+  - **Recorded (2026-11-30)** for the 492 ceiling-sample picks, both engines
+    (`run_paddle --confidence --sample`, `run_tesseract --model hye-calfa-n --confidence
+    --sample`; format in `dev/ocr_eval/confidence.py`). Each file goes in
+    `data/ocr_predictions/ceiling/confidence/<engine>.jsonl`, apart from the predictions
+    files, which aren't touched. Paddle: each character's probability (the value PaddleX
+    averages into `rec_score`), the runner-up class at that frame, and for each gap
+    between characters the strongest letter in its blank frames (one the engine nearly
+    read and dropped). Tesseract (hOCR with `hocr_char_boxes`, `lstm_choice_mode=2`; one
+    call gives the text and the confidences): word confidences, each character's `x_conf`,
+    and its best other LSTM choice. The choices use their own scale, so the chosen
+    character's choice confidence is kept beside the alternative's. Not the TSV or
+    `ResultIterator`: hOCR has both levels and the alternatives, through pytesseract,
+    with no new dependency.
+  - **Check:** both engines are deterministic. All 492 readings in each file match the
+    committed predictions (`common.reading`), and the Paddle decode reproduces PaddleX's
+    `rec_text` and `rec_score` on every line (the runner checks that on each one).
+  - **First look (exploratory, thresholds not fixed in advance, 6 errors; no decision).**
+    On the 163 typed lines: a line's lowest
+    Tesseract `x_conf` below 90 flags 24 lines, 23 of them wrong in Tesseract's own reading,
+    so it is a precise signal for the engine. It catches **none** of the 6 lines v4 + rule
+    still gets wrong, though: the corrector already fixes what Tesseract is unsure of.
+    Paddle's lowest character probability below 0.5 flags 14 lines (8.6%) and catches 2 of
+    the 6 (`p593.055`, and the tone error `p457.006`: both engines read `գկ`, Paddle gives
+    `գ` 0.42 with `դ` the runner-up at 0.16, and Tesseract's choices give `գ` 89.6 and
+    `դ` 81.5). Margins (`p` − `alt_p`) and gaps weren't
+    tried. Any rule built on these is fixed in advance and measured like the others,
+    once the book-wide run gives the consensus text.
+  - **Book-wide:** the same command without `--sample` covers every line of a set. Paddle
+    takes 0.02 s a line and Tesseract 0.09 s. At ~1 KB per line per engine, the whole book
+    is ~30 MB, so it goes to GCS with the other book-wide outputs, not to git.
 
 #### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
 
