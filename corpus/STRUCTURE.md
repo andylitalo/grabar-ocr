@@ -81,9 +81,9 @@ in body type, such as the Presentation's on p.462, open feasts inside a season.)
 | Holy Week (Great Mon–Fri) | 473–480 | |
 | Easter Vigil & Sunday (Zatik) | p.480 | |
 | **Canon of the Resurrection** — Easter Sunday night; rules for the Fifty Days | p.483 | |
-| Eastertide (the Fifty Days); four-Gospel continua; Annunciation; Low Sunday/Antasdan | 484–499 | [eastertide-gospels](../../armenian_lectionary/docs/sources/tonatsooyts-eastertide-gospels.md), [annunciation-canon](../../armenian_lectionary/docs/sources/tonatsooyts-annunciation-canon.md), [low-sunday-antasdan](../../armenian_lectionary/docs/sources/tonatsooyts-low-sunday-antasdan.md) |
+| Eastertide (the Fifty Days, ending at Pentecost); four-Gospel continua; Annunciation; Low Sunday/Antasdan; Ascension (p.503) | 484–503 | [eastertide-gospels](../../armenian_lectionary/docs/sources/tonatsooyts-eastertide-gospels.md), [annunciation-canon](../../armenian_lectionary/docs/sources/tonatsooyts-annunciation-canon.md), [low-sunday-antasdan](../../armenian_lectionary/docs/sources/tonatsooyts-low-sunday-antasdan.md) |
 | **Canon of the Coming of the Holy Spirit** (Pentecost) | p.497 | |
-| Fifth Sunday of Easter, "Second Palm Sunday" | p.498 | |
+| Seventh Sunday, "Second Palm Sunday" (between Ascension and Pentecost) and its week; the Saturday closes "the order of the dominical feasts of the Resurrection" | 498–500 | |
 | **Canon of the Ascension of Christ** — printed after Pentecost's canon, against calendar order | p.503 | |
 | Pentecost week (kneeling prayers; the feast days set by Nerses Shnorhali) | 504–506 | |
 | Post-Pentecost saints' cycle (Hripsime, Gregory the Illuminator, Etchmiadzin, Constantine/Helena…) | 506–548 | |
