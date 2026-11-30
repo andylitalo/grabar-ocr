@@ -467,8 +467,8 @@ monthly cap.
 1. ~~Re-run both Calfa engines and retype the set-aside ceiling lines.~~ Done 2026-11-23
    (Phase 9 "After the gate", step 3; merged as #30): 79 lines retyped, both engines read
    every verified line, 3.1 Pro v4 filled the 103 pages: 96.3% (93.3–98.8%) on 163 lines,
-   0 broken. Run the rest after Phase 9's step 4 (the strata: 40 of the 492 picks now
-   flip), so every row uses the same weights.
+   0 broken. Phase 9's step 4 recomputed the strata on 2026-11-30 (40 of the 492 picks
+   moved; v4 + rule still 96.3%, "Where this stands"), so the rest run on the same weights.
 2. The non-Gemini models first, as they are the most likely to make different errors:
    Opus 5.5 (`v4`, `v4-all`, `image-only`) and GPT 6.2 Sol (`v4`). Then argon's fill.
 3. The other Gemini 4 models (carbon, hydrogen, neon) only if a Gemini slot is still in
@@ -1090,22 +1090,17 @@ How the capital's readings and status are recorded is decided in the next sectio
   split 2 + 4 both before and after. The v2/v3/v5 and Gemini 4 rows now cover only 41
   lines: those correctors weren't re-run after the review moved their readings to
   `stale`.
-- **Ceiling sample** (2026-11-17, pp.453–516 verified): 57 disagreements + 103 agreements
-  typed (plus 1 bad crop and 1 illegible), 335 of 497 picks still keyed to the baseline
-  (`p<N>~line_…`). Three page-number lines with picks (p490, p500, p511; disagreements,
-  untyped) were deleted in review, and their picks dropped. p467.061, a bad crop before, was
-  retyped. p516.072 was retyped after its shape changed, but has no engine or v4 reading of
-  its new crop yet, so the score covers 159 lines until the after-gate re-run. They move to line ids with each review batch's
-  data PR, and once more after the review (`python -m dev.line_review.migrate repair`,
-  Phase 9 "After the gate"; since 2026-11-13 verify no longer moves them). Lines whose
-  shape changed are set aside under `stale/` and come back untyped, to retype.
+- **Ceiling sample** (2026-11-30): 492 picks, all keyed by line id after the review's
+  `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
+  page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
+  strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
 - **Next (maintainer's order):** finish the layout review for the whole book → `migrate
   repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → the
   drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
   from the `scaled` crop) + v4 + rule over the book (~$20 Gemini), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
-  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata);
-  `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
+  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
+  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:

@@ -481,3 +481,9 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
   recomputes them. That run's rewrite dropped 20 pre-review v4 readings (16 with the
   rule) from `stale`, because the new crop read the same text; `set_aside` now keeps
   readings of an older crop, and the 36 entries were restored from `main`.
+- **2026-11-30: "After the gate" step 4 done.** `ceiling restrata` re-sorted the 492
+  picks by the engines' current output: 40 changed stratum (29 disagree → agree, 11 agree
+  → disagree; 11 typed), and the population went from 9,124 / 5,264 to 9,048 / 5,079.
+  v4 + rule: **96.3% (93.1–98.8%) on 163 lines**, 0 broken; the engines rose 0.7–1.8
+  points. `reports/phase11_ceiling.md` is committed as the reference for the region
+  migration (Phase 11, "Where this stands").
