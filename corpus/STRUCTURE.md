@@ -59,7 +59,9 @@ day's feast identity → Vol I readings — mapping Julian→Gregorian throughou
 ---
 
 ## Volume I — section index
-*(anchors are `## page_NNNN` in `book.english.md`; boundaries are approximate to the page)*
+*(anchors are `## page_NNNN` in `book.english.md`; boundaries are approximate to the page. Rows starting **Canon of …** are
+the book's season headings: all-caps ԿԱՆՈՆ and a display title under an ornament band. Smaller "Կանոն …" titles
+in body type, such as the Presentation's on p.462, open feasts inside a season.)*
 
 | Section | Page(s) | Deeper canon |
 |---------|---------|--------------|
@@ -78,10 +80,16 @@ day's feast identity → Vol I readings — mapping Julian→Gregorian throughou
 | Palm Sunday (Tsaghkazard) | p.471 | |
 | Holy Week (Great Mon–Fri) | 473–480 | |
 | Easter Vigil & Sunday (Zatik) | p.480 | |
+| **Canon of the Resurrection** — Easter Sunday night; rules for the Fifty Days | p.483 | |
 | Eastertide (the Fifty Days); four-Gospel continua; Annunciation; Low Sunday/Antasdan | 484–499 | [eastertide-gospels](../../armenian_lectionary/docs/sources/tonatsooyts-eastertide-gospels.md), [annunciation-canon](../../armenian_lectionary/docs/sources/tonatsooyts-annunciation-canon.md), [low-sunday-antasdan](../../armenian_lectionary/docs/sources/tonatsooyts-low-sunday-antasdan.md) |
-| Ascension ("Second Palm Sunday") | p.498 | |
-| Pentecost | 504–506 | |
+| **Canon of the Coming of the Holy Spirit** (Pentecost) | p.497 | |
+| Fifth Sunday of Easter, "Second Palm Sunday" | p.498 | |
+| **Canon of the Ascension of Christ** — printed after Pentecost's canon, against calendar order | p.503 | |
+| Pentecost week (kneeling prayers; the feast days set by Nerses Shnorhali) | 504–506 | |
 | Post-Pentecost saints' cycle (Hripsime, Gregory the Illuminator, Etchmiadzin, Constantine/Helena…) | 506–548 | |
+| **Canon of the Transfiguration** (Vardavar, on Mount Tabor) | p.515 | |
+| **Canon of the Assumption of the Holy Mother of God** | p.523 | |
+| **Canon of the Exaltation of the Holy Cross** | p.531 | |
 | Fasts of Transfiguration / Assumption / Nativity — "no feasts are held" | 512, 519, 549 | [fast-suppression](../../armenian_lectionary/docs/sources/tonatsooyts-fast-suppression.md) |
 | Nativity (Advent) Fast | 549–551 | |
 
