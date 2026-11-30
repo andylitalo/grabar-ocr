@@ -60,6 +60,13 @@ Once the text exists, the cycle number printed in each heading is a second check
 
 ## Vol I sections: season headings, marked by hand
 
+**Built 2026-11-30** (branch `feat/vol1-season-heads`): `storage.set_section_heads`, `PUT
+/api/pages/{page}/section_heads`, the Shift-click in the Title tool, and
+`python -m dev.line_review.section_heads` for the check below. A verified file carries
+`section_heads` only while its page has marks, so unmarked files keep their bytes. A
+marked line that a later split or merge retires drops out of the list on re-verify; mark
+its successor.
+
 **A Vol I section is a season, opened by a display heading** (maintainer, 2026-11-23): the
 large centered title under an ornamental band, such as «ԿԱՆՈՆ / ՀԱՄԲԱՐՁՄԱՆՆ ՔՐԻՍՏՈՍԻ
 ԱՍՏՈՒԾՈՅ ՄԵՐՈՅ» ("Canon of the Ascension of Christ our God"). The feast or day lines inside

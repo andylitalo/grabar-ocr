@@ -6,7 +6,7 @@
 const COLORS = {  // must match the --paddle/--fill/--edited/--ghost/--clean vars in CSS
   paddle: "#3fb37f", fill: "#4c8bf5", edited: "#e05ac4", ghost: "#9aa0ac",
   clean: "#ff9f1c", select: "#ffffff", initial: "#a06cff", title: "#f0b429", split: "#ff5d5d",
-  pageno: "#2fbfbf", brk: "#ff5d5d", foreign: "#ff2d2d",
+  pageno: "#2fbfbf", brk: "#ff5d5d", foreign: "#ff2d2d", head: "#00e5ff",
 };
 // Another line's ink inside a box (overlap.py): painted over those pixels only, so the
 // rest of the letter, outside the box, stays black and shows whose letter it is.
@@ -328,6 +328,27 @@ function draw() {
     ctx.fillText(tag, tx, ty);
   }
 
+  // Vol I season headings (Title tool, Shift-click): a filled band, a thick outline and
+  // a "§" tag on the right, so they stand apart from every line colour.
+  const heads = state.data.section_heads || [];
+  for (const l of state.data.lines) {
+    const n = heads.indexOf(l.id);
+    if (!l.id || n < 0) continue;
+    tracePolygon(l.boundary);
+    ctx.fillStyle = COLORS.head + "40";
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = COLORS.head;
+    ctx.stroke();
+    ctx.font = "bold 13px sans-serif";
+    const tag = `§${n + 1}`;
+    const tx = toDisp(l.bbox[2]) + 4, ty = toDisp(l.bbox[1]) + toDisp(l.bbox[3] - l.bbox[1]) / 2 + 5;
+    ctx.fillStyle = "#000000aa";
+    ctx.fillRect(tx - 2, ty - 12, ctx.measureText(tag).width + 4, 15);
+    ctx.fillStyle = COLORS.head;
+    ctx.fillText(tag, tx, ty);
+  }
+
   // Each intruding piece of a letter is ringed (a 2 px tip is hard to see at page scale)
   // and its pixels painted.
   const px = Math.max(1, toDisp(1));
@@ -444,12 +465,19 @@ function renderPanel() {
     html += `<div class="op"><span>${escapeHtml(t.letter)}</span>` +
       `<button class="del" data-title="${i}" title="Remove">&times;</button></div>`;
   });
+  if (d.vol_one) {
+    const heads = d.section_heads || [];
+    html += `<h2>Season headings (${heads.length})</h2>`;
+    html += heads.length ? heads.map((id, i) => `<div class="op"><span>§${i + 1} ${escapeHtml(id)}</span></div>`).join("")
+      : "<p>None. Title tool (T), Shift-click a line to mark it.</p>";
+  }
   $("op-list").innerHTML = html;
 }
 
 function renderHeader() {
   const d = state.data;
   document.body.classList.toggle("clean", !editable());
+  document.body.classList.toggle("marking", d.status === "verified" && !!d.vol_one);
   const badge = $("status-badge");
   badge.textContent = d.status;
   badge.className = d.status;
@@ -681,7 +709,7 @@ function setTool(tool) {
   setHint({
     select: "", split: "Click a line to split.",
     break: "Click at the height where the gutter is interrupted.",
-    initial: "Drag a box around the drop-cap.", title: "Drag a box (or click a line) over the title letter.",
+    initial: "Drag a box around the drop-cap.", title: "Drag a box (or click a line) over the title letter. Shift-click a line: Vol I season heading on/off.",
   }[tool]);
   document.querySelectorAll(".tool").forEach((b) => b.classList.toggle("active", b.dataset.tool === tool));
   draw();
@@ -737,14 +765,40 @@ function confirmLetter() {
   pushOp({ op: "initial", box, line: target.key, letter });
 }
 
+// ---- Vol I season headings ----
+// Title tool + Shift-click toggles a line as a season heading. Not an op: it's saved on
+// its own endpoint, on verified pages, and leaves the page verified.
+function toggleHead(line) {
+  enqueue(async () => {
+    const d = state.data;
+    if (!d.vol_one) { setHint("Season headings are marked in Vol I only (pp.453-551)."); return; }
+    if (d.status !== "verified" || !line.id) {
+      setHint("Season headings are marked on verified pages: verify this page first."); return;
+    }
+    const heads = d.section_heads || [];
+    const on = !heads.includes(line.id);
+    try {
+      applyPayload(await api("PUT", `/api/pages/${state.page}/section_heads`, {
+        section_heads: on ? [...heads, line.id] : heads.filter((h) => h !== line.id),
+        revision: d.revision }));
+      flash(`${line.id}: season heading ${on ? "marked" : "unmarked"}`, "ok");
+    } catch (e) {
+      flash(e.message, "err");
+    }
+    render();
+  }, state.page);
+}
+
 // ---- canvas interaction ----
 function canvasPos(ev) {
   const r = canvas.getBoundingClientRect();
   return { x: ev.clientX - r.left, y: ev.clientY - r.top };
 }
 
+const marksHead = (ev) => state.tool === "title" && ev.shiftKey;
+
 canvas.addEventListener("mousedown", (ev) => {
-  if (!editable()) return;
+  if (!editable() && !marksHead(ev)) return;
   const { x, y } = canvasPos(ev);
   drag = { startX: x, startY: y, curX: x, curY: y, moved: false };
   const h = state.tool === "select" && !ev.shiftKey ? hitHandle(x, y) : null;
@@ -788,6 +842,12 @@ canvas.addEventListener("mouseup", (ev) => {
   const e = edit;
   drag = null;
   edit = null;
+  if (d && !d.moved && marksHead(ev)) {
+    const { x, y } = canvasPos(ev);
+    const line = hitLine(x, y);
+    if (line) toggleHead(line);
+    return;
+  }
   if (!editable() || !d) return;
   const { x, y } = canvasPos(ev);
   const line = hitLine(x, y);
@@ -890,6 +950,9 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "o" || ev.key === "O") { nextFlag(); return; }
   if (!editable()) {
     if (ev.key === "r" || ev.key === "R") resume();
+    // Title (T) works on a verified page for Shift-click season headings; V leaves it.
+    else if (ev.key === "t" || ev.key === "T") setTool("title");
+    else if (ev.key === "v" || ev.key === "V") setTool("select");
     return;
   }
   if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); deleteSelected(); return; }

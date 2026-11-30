@@ -7,6 +7,7 @@ review has its file, and a page sent back to fixing has its file marked ``resume
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,12 @@ VERIFIED = sorted(storage.VERIFIED_DIR.glob("page_*.json"))
 
 @pytest.mark.parametrize("path", VERIFIED, ids=[p.stem for p in VERIFIED])
 def test_verified_file_reproduces(path):
+    check_reproduces(path)
+
+
+def check_reproduces(path: Path) -> None:
+    """The gate check for one file (also run by tests on synthetic pages, e.g. with and
+    without the Vol I ``section_heads`` marks)."""
     record = json.loads(path.read_text())
     page = record["page"]
     review = storage.load_review(page)
