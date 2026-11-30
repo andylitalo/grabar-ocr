@@ -400,6 +400,373 @@ every predictions file in the set, so since the 2026-10-31 re-score they're also
 `reports/phase11_ceiling.md`. After their pages 463–492 were restored (2026-11-13, above)
 that row covers 157 lines (96.2%, 1 broken), against v4's 160.
 
+#### Planned: corrector comparison for a consensus first pass (maintainer, 2026-11-23)
+
+**Idea (maintainer):** run correctors with different error profiles, and have the first
+human pass look only at lines where three of them don't all agree. That gets a first
+draft out quickly; the other lines wait for the full review. It refines the "likely
+correct" bucket above: a line goes there only if all three correctors give the same reading.
+
+**Target (maintainer):** the lines the first pass skips (the three agree) should be
+**99.9% error-free**; the lines it reviews may be less accurate. Since 2026-11-26 this is
+the stopping point, not a requirement: the review aims as low as reviewers' time allows
+and stops at a 95% upper bound of ≤0.1% ("Planned: certainty score and the consensus
+audit").
+
+**Models and arms.** Every text model runs on prompt v4, unchanged (`correct.py --model
+<name> --prompt v4`). Opus 5.5 also runs two image arms (below).
+
+| name in `correct.py` | API id | price (in / out per MTok) | status |
+|---|---|--:|---|
+| `gemini-3.1-pro` | `gemini-3.1-pro-preview` | $2 / $12 | chosen corrector; filled 2026-11-23 (below) |
+| `gemini-4` | `gemini-4-argon` | listed $2–3.60 / $10–18 | scored 2026-10-14 ("Gemini 4 check"); fill its missing lines |
+| `gemini-4-carbon` | `gemini-4-carbon` | listed $1–2 / $5–20 | new |
+| `gemini-4-hydrogen` | `gemini-4-hydrogen` | listed $0.75–1.50 / $3.75–7.50 | new |
+| `gemini-4-neon` | `gemini-4-neon` | not listed | new |
+| `opus-5.5` | `claude-opus-5-5` | $4 / $20 | new (smoke test only, p.615) |
+| `gpt-6.2` | `gpt-6.2-sol` | $2 / $10 | new |
+
+These are all the Gemini 4 ids on the key as of 2026-11-23. Claude Fable 5.2 was left out
+for its price ($8 / $40). For OpenAI, `gpt-6.2-astra` costs $8 / $40, more than Opus 5.5,
+so the cheaper `gpt-6.2-sol` was chosen. Each new id answered a short call with the run's
+settings (2026-11-23). The Gemini 4 prices are ranges because Google's pricing pages gave
+conflicting figures on 2026-11-23 (some list promotional prices until 2026-11-30); check
+the key's billing page before a run. 3.1 Pro's price matches its 2026-11-23 run (3.88M in
+/ 0.23M out, about $10).
+
+**Opus image arms** (maintainer, 2026-11-23). On Gemini a line image costs a lot (v4 is
+~35k input tokens a page), which is why v4 sends images only for disagreements. On Opus a
+line image is ~75 tokens, so imaging every line (~75 a page) adds only ~3–4k tokens a page.
+Most remaining errors sit on lines where both engines agree, and no corrector sees an image
+of them, so these arms test whether images fix that:
+
+- **`v4-all`**: v4 with the image of **every** line, not only the disagreements. Same
+  rules and output format. Its question: does seeing agreed lines fix the shared
+  agreed-line errors (tone codes, case, punctuation) without breaking correct lines?
+- **`image-only`**: the line images and the page layout, **no engine readings**. Opus
+  transcribes from the images alone, so its errors don't come from the Calfa engines. Its
+  question: is it accurate enough to be a useful independent vote in the trio? The drift
+  guard still catches row shifts, but a drifted line is recorded as **no reading** rather
+  than falling back to the OCR, which would make the vote depend on the engines again.
+
+Both are new prompt versions in `correct.py` (code PR first). `v4-all` is not v6: v6
+images only the agreed lines matching the patterns fixed in advance, and is scored against
+v4 on the human corrections ("v6 risk patterns" above); these arms are scored on the
+ceiling lines only.
+
+**Cost estimate** (one run over the 103 pages with typed lines): Opus 5.5 about $10–15
+per arm (`v4`, `v4-all`, `image-only` are about the same: output dominates), GPT 6.2 Sol
+about $5–8. The Opus figure comes from the p.615 smoke test (~$0.08 per page under v2)
+plus v4's line images. Counted with Anthropic's token counter, a full v4 page is about
+8–9k input tokens (instructions ~1.75k; Armenian ~0.9 tokens/character; a line image ~75
+tokens). GPT is scaled from its price, with no logged run behind it. Each Gemini 4 run
+costs about $8–10 (argon used 3.7M input tokens on 102 pages), which may reach the key's
+monthly cap.
+
+**Order:**
+1. ~~Re-run both Calfa engines and retype the set-aside ceiling lines.~~ Done 2026-11-23
+   (Phase 9 "After the gate", step 3; merged as #30): 79 lines retyped, both engines read
+   every verified line, 3.1 Pro v4 filled the 103 pages: 96.3% (93.3–98.8%) on 163 lines,
+   0 broken. Run the rest after Phase 9's step 4 (the strata: 40 of the 492 picks now
+   flip), so every row uses the same weights.
+2. The non-Gemini models first, as they are the most likely to make different errors:
+   Opus 5.5 (`v4`, `v4-all`, `image-only`) and GPT 6.2 Sol (`v4`). Then argon's fill.
+3. The other Gemini 4 models (carbon, hydrogen, neon) only if a Gemini slot is still in
+   question: they're the most likely to share argon's errors.
+4. `ceiling score`, then the measurements below.
+
+Every model then reads the same engine output on the same lines. One difference stays:
+3.1 Pro's and argon's v4 files were built over several runs and only fill missing lines,
+while each new model corrects every page in one run.
+
+**Choosing the three, by a rule fixed now** (maintainer). Picking the best of 35 triples
+on ~160 lines would fit the noise (each triple misses 0–4 lines), the same risk that made
+the v6 patterns fixed in advance. So the trio is **the best model from each maker**:
+Gemini (3.1 Pro or a Gemini 4), Anthropic (Opus 5.5: `v4`, `v4-all` or `image-only`) and
+OpenAI (GPT 6.2 Sol). Within a maker, "best" = most error-free lines + `՚ի` rule; ties go to
+fewer broken lines, then to the cheaper run.
+
+**Measure** (on the typed ceiling lines, weighted back to the book by the strata):
+- **coverage**: the share of lines the first pass skips;
+- **residual**: wrong lines among the skipped ones, with an upper bound (below);
+- **against the baseline**, the existing "likely correct" bucket (engines agree and 3.1
+  Pro left the line unchanged), and against the best pair. The trio costs about three
+  times one corrector, so it has to skip more lines, or the same lines with fewer errors.
+- **compare strings exactly**: consensus means the same string after only the scorer's
+  normalization (NFC, look-alike punctuation, spaces). Folding anything more would hide
+  real disagreements, such as a comma against a period.
+
+**How far the ceiling lines can confirm 99.9%.** With *n* skipped typed lines and no
+errors among them, the 95% upper bound on their error rate is about 3/*n* (the "rule of
+three"). The ~100 typed agreed lines can show ≤3%. Showing ≤0.1% takes about **3,000**
+skipped lines with no error: far more than the ceiling sample. Today the two Gemini
+correctors both miss 3 of the 102 agreed lines (p457 `դկ.` read `գկ.`, p494 `բձ.` read
+`բկ.`, p543 a comma read as a period), about 3%, thirty times the target. So the ceiling
+run is a screen, not proof: a trio that still misses any of these lines can't meet the
+target, and one that misses none is only bounded at ~3%. Proof has to come from auditing
+the human review of the book-wide output ("Planned: certainty score and the consensus
+audit" below). Typing more ceiling lines narrows the bound slowly (300 more agreed lines
+→ ~0.75%).
+
+**Expected weak spot:** all text correctors read the same two engine outputs, so their
+errors overlap. Recounted on the 157 lines both cover (data as of 2026-11-13, `39762ef`):
+3.1 Pro has 8 wrong lines and argon 6. 5 of argon's 6 are also 3.1 Pro's; the sixth is
+the line it broke (p617). (The "Gemini 4 check" listed 6 shared errors; one was the p490
+page-number line, deleted in the layout review since.) Where both engines agree on a wrong
+reading and no corrector changes it, all three agree on the wrong line: 3.1 Pro misses 6
+such lines of the 102 agreed ones, argon 3, and the 3 above are missed by both. Only the
+overlap gets past a consensus, so a trio's misses are at most the fewest any member makes.
+The image arms are the ones most likely to break this overlap.
+
+#### Routing rules beyond consensus (planned, 2026-11-23)
+
+Any of these sends a line to the first pass **even when the three agree**:
+
+- **Risk patterns** (fixed in advance, "v6 risk patterns" above): a line whose agreed text
+  matches the tone-code or weekday-code regex. These are the look-alike letter-numerals
+  both engines misread the same way, so agreement there carries less evidence. They catch
+  3 of 3.1 Pro's 6 agreed-line errors (p494, p457, p638), but flag ~30% of agreed lines
+  (32 of 102), so measure their cost in coverage too.
+- **Out-of-vocabulary words**: a word not found in a Grabar word list built from text
+  **outside** this book (the Grabar 1895 and Nor Ejmiatsin Bibles). Not from this book's
+  own readings: a misreading all the models share would enter the list and hide itself.
+  Letter-numerals and codes are skipped. This catches non-word errors (`եդեալդ`), not
+  real-word ones (`զողի` for `զոգի` may be a real word), so it adds certainty in one
+  direction only: an unknown word is a reason to look, a known one is not proof.
+- **Engine confidence** (not stored yet): the prediction files hold only text. Paddle's
+  `TextRecognition.predict` returns a line `rec_score` next to `rec_text`; Tesseract can
+  give word and symbol confidences (`ResultIterator`, LSTM choices). Record them in the
+  book-wide run (it runs once), and on the ceiling lines first, to find a threshold
+  below which a line or character is routed to the first pass. Measure each rule the same
+  way as the trio: coverage and residual against the baseline.
+
+#### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
+
+The human side (page packages, audit lines, plants, pass B, the flagged audit) is in
+`docs/phase_12_hosted_labeler.md`, "Progressive review". This section is the statistics
+it relies on.
+
+**Goal (maintainer, 2026-11-26).** Get the book's share of wrong lines as low as the
+reviewers' time allows. The review stops when the book's **95% upper bound** is
+**≤0.1%** (about 14 of ~14,388 lines), or when contributors run out. Either way, the last
+published bound is a real 95% upper bound ("Looks and α" below). 0.1% may not be
+reached.
+
+**Groups.** A *group* is a set of lines handled by one rule, not a random draw. To start
+there are two: **`consensus`** (the three correctors give the same string and no routing
+rule fires) and **`flagged`** (everything else). Random sampling is only how a group is
+audited. Groups are fixed at the book-wide run (rule 2 below). If the trio comparison
+doesn't beat the baseline, the same design runs with the existing "likely correct"
+bucket as the consensus group.
+
+**Certainty score, per line.** One number, the estimated chance the line's text is right.
+It orders the work (which pages are claimed first, which lines go to pass B first) and is
+published per line. It is not a status: statuses stay few, and a cell per voting pattern
+("Opus and GPT agree, Gemini differs") would have too few lines to measure.
+
+- **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
+  whether the engines agree; risk-pattern hits; out-of-vocabulary words; engine confidence;
+  how far apart the readings are (edit distance).
+- **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
+  book by the strata) are answers from day one, so the score is fitted on them. For
+  the lines nobody has typed, a **one-coin** Dawid & Skene (1979) model is the prior. Each
+  voter (the three correctors and the two engines) has a single accuracy: the chance its
+  reading is the true one. The accuracies are estimated from the patterns of agreement over
+  the whole book. There is one coin per voter, not a confusion matrix, because a line's
+  readings are free strings, not a fixed set of classes. So a 2-of-3 line where the more
+  reliable pair agrees scores higher than one where the less reliable pair does. The true
+  text can be a reading no voter gave; how often that happens comes from the ceiling lines.
+- **Not for consensus lines.** Dawid–Skene picks the truth from among the readings. On a
+  consensus line every reading is the same, so it would score them all near 1, and a
+  consensus error is exactly the case where none of them is right. The voters aren't
+  independent either: the correctors read the engines' output. A consensus line's score is
+  the group's point estimate (1 − estimated wrong lines ÷ group size), from the ceiling
+  lines at first and from the audit later.
+- **Refit as people work:** every reviewed line is a labelled example. Refit on the ceiling
+  lines plus the human corrections after every few hundred lines, and check calibration
+  (lines scored 0.9 should be right about 90% of the time).
+- **Never used for the audit:** audit lines are drawn by a random number, not by the
+  score. Choosing them by the score would make the bound meaningless.
+
+**The model behind the bound.** Take a group of *N* lines, *D* of them wrong (*D* is
+unknown). At the book-wide run, before anyone reviews, every line gets a random number *u*
+between 0 and 1. A line is an **audit line** at share *f* when *u* < *f*, so each line is
+in the audit with probability *f*, on its own, whatever happens to the other lines
+(Poisson sampling). A change on an audit line counts as a **found error** only once a
+trusted labeler confirms it. A reviewer catches each wrong audit line with probability
+*c*. Then the number found, *K*, is Binomial(*D*, *f·c*). (Here *f* is the share after
+planted lines are taken out; see "Catch rate".)
+
+Two things follow from drawing each line on its own:
+
+- **Clustering doesn't matter.** It makes no difference how errors bunch by page or by
+  type, so the bound needs no design effect.
+- **The population is finite.** The bound is on *D*, this book's own count of wrong lines,
+  not on a rate in some infinite population.
+
+**The bound.** Given *k* found and a lower limit *c*<sub>L</sub> for *c*:
+
+- *D*<sub>U</sub> = the largest *D* with P(Binomial(*D*, *f·c*<sub>L</sub>) ≤ *k*) >
+  α<sub>D</sub>. For *k* = 0 this is ⌊ln α<sub>D</sub> / ln(1 − *f·c*<sub>L</sub>)⌋.
+- **Wrong lines left in the group** ≤ *D*<sub>U</sub> − (every confirmed error found in
+  the group, including those found outside the audit).
+
+Why it holds:
+
+- P(*K* ≤ *k*) falls as *D* grows, and also as *c* grows. So if the true *c* ≥
+  *c*<sub>L</sub>, rejecting every *D* > *D*<sub>U</sub> is wrong with probability at most
+  α<sub>D</sub>. This is the usual test inversion: Clopper & Pearson (1934) in the binomial
+  case.
+- Errors found outside the audit are real and fixed, so subtracting them is always safe.
+  Review outside the audit can only lower the bound by what it actually finds.
+- The bound counts wrong lines in the current text, so the audit lines' own misses
+  (wrong, but not caught) are inside it.
+
+**Catch rate *c*.**
+
+- **Plants** are drawn in proportion to the consensus error types. The mix comes from
+  Phase 12's types 1–2: the ceiling's agreed-but-wrong lines, which were typed blind, and
+  the engines' mined confusions. Neither was found by a reviewer, so the mix doesn't lean
+  toward the errors reviewers catch. Because plants follow the mix, the pooled catch rate
+  estimates *c* for that mix directly, with no weighting step. *c*<sub>L</sub> is the
+  one-sided Clopper–Pearson lower limit of caught ÷ placed, at level α<sub>c</sub>. Types
+  that reviewers find later (Phase 12's types 3–4) are added to the list of types but not
+  to the weights.
+- **Where plants go (maintainer, 2026-11-30):** on every line a reviewer is asked to
+  check (flagged lines, audit lines, flagged-audit lines), each one independently with
+  probability **1%**, about one plant per 100 lines. A page may have none or several, so a
+  reviewer who has found one has no reason to stop looking. Plants on audit lines see the
+  same reviewers and pages as the audit. A planted line counts toward *c*, not toward the
+  audit. A reviewer who finds the plant may stop looking for a real error
+  on that line ("satisfaction of search", Berbaum et al., in radiology). Real errors found
+  on planted lines are subtracted as fixes.
+- **The same *c* for flagged lines.** Plants on flagged lines follow the same mix. This
+  assumes flagged-line errors are no harder to catch than consensus-type ones, which
+  fooled every machine.
+- **Realism check, rule fixed now.** Gold lines with a wrong prefill are real errors with
+  known answers: the consensus gold, plus the disagreement gold (Phase 12, "Audit"). If
+  their catch rate is below the plants' *c*<sub>L</sub>, use the gold lines' own lower
+  limit as *c*<sub>L</sub>. With few gold lines this catches only gross unrealism, so plant
+  realism stays the main assumption.
+- **Plant count.** The plant count moves the bound more than anything else. At a true 90%
+  catch rate and the per-look α<sub>c</sub> below:
+
+  | plants over the book | 63 | 100 | 190 | 300 | 600 |
+  |---|--:|--:|--:|--:|--:|
+  | *c*<sub>L</sub> | 0.74 | 0.78 | 0.82 | 0.84 | 0.86 |
+
+  At 1% of checked lines, pass A and the hidden round-1 lines (~8,550 lines) give ~86
+  plants by the first consensus bound (*c*<sub>L</sub> ≈ 0.76). Every stage together
+  (~26,000 checked lines) gives ~260 (≈ 0.83), so the bound tightens as review goes on.
+  The rate may be changed later for reviewers' workload, never because of what the plants
+  showed: a change driven by catches would bias *c*.
+
+**Assumptions** (the bound is only as good as these):
+
+1. Audit lines come from *u*, drawn before review. They are never chosen by score, by page
+   priority or by a reviewer.
+2. Plants are caught as often as real errors on the same lines (checked by the gold lines).
+3. **Catches are independent, given the reviewer.** Reviewers with different catch rates
+   are fine. The found count is then a sum of binomials with different rates, and at the
+   small counts near the bound it is less likely to be small than a single binomial at the
+   average rate (Hoeffding 1956), so the bound stays conservative. What breaks it is
+   catches that move together, such as an inattentive page that misses several errors at
+   once. Watch the plants for misses that bunch by page.
+4. Only confirmed finds count. An unconfirmed change on an audit line counts as not found.
+
+**The flagged lines need their own audit.** Pass A reviews every flagged line, so its
+finds *F*<sub>A</sub> give a bound in the same way (*f* = 1). Its slack grows with
+*F*<sub>A</sub>, though:
+
+- With ~585 found and *c*<sub>L</sub> = 0.85, the bound on what's left is ~133 lines,
+  where the point estimate is ~65. That is almost 1% of the book, and pass B can lower it
+  only by the errors it actually finds.
+- Pass A's changes also aren't confirmed one by one, so lines it broke or fixed wrongly
+  aren't counted.
+
+So the flagged group gets the same audit as the consensus group. It runs on the flagged
+lines' current text after pass B: its own *u*, packages with the current text as the
+prefill, plants, and confirmed finds (Phase 12, stage 5). Until that audit's first
+round, the flagged lines carry only a point estimate, and the book has no 95% bound, only
+the consensus group's.
+
+**Looks and α, fixed now.** The bound is computed only at planned **looks**, the end of
+each audit round. A round raises *f* to a share fixed in advance and covers every page, in
+random page order:
+
+- **Consensus group:** *f* = 10% (pass A's hidden audit lines), 20%, 35%, 50%, 70%, 100%.
+  Six looks.
+- **Flagged group,** after pass B: *f* = 10%, 25%, 50%. Three looks.
+
+A round counts only once every page's lines for it are reviewed. Until then, mid-round
+finds are subtracted but don't enter the formula, because the pages done so far aren't a
+random sample.
+
+α = 0.05 in all, split as follows:
+
+| bound | α | spread over | α per look |
+|---|--:|---|--:|
+| consensus *D* | 0.025 | 6 looks | 0.0042 |
+| flagged *D* | 0.015 | 3 looks | 0.005 |
+| *c* | 0.01 | all 9 looks | 0.0011 |
+
+By the union bound, every published bound holds at the same time with probability at least
+95%. So stopping at any look, for any reason (the bound reached 0.1%, or the people ran
+out), leaves the last bound valid. Peeking between looks would break that, which is why
+there are no other looks. An always-valid confidence sequence (Waudby-Smith & Ramdas,
+*JRSS B* 86(1), 2024) would allow a look at any time, at a similar cost; with planned
+looks it isn't needed. The round shares can still change after the book-wide run fixes
+*N*, but not once review starts.
+
+**What the rounds buy** (consensus group). This is an illustration with *N* = 6,500
+(~45% of 14,388: the 63% of ceiling lines both engines agree on, less the ~30% the risk
+patterns flag) and *c*<sub>L</sub> = 0.82. Recompute it from the book-wide run. Each cell
+is the bound on wrong lines left in the group, and its share of *N*:
+
+| round (*f*) | audited lines | 0 found | 1 found | 3 found |
+|--:|--:|--:|--:|--:|
+| 10% | ~650 | 64 (0.98%) | 88 (1.35%) | 129 (1.98%) |
+| 20% | ~1,300 | 30 (0.46%) | 42 (0.65%) | 61 (0.94%) |
+| 35% | ~2,275 | 16 (0.25%) | 22 (0.34%) | 31 (0.48%) |
+| 50% | ~3,250 | 10 (0.15%) | 14 (0.22%) | 19 (0.29%) |
+| 70% | ~4,550 | 6 (0.09%) | 8 (0.12%) | 11 (0.17%) |
+| 100% | ~6,500 | 3 (0.05%) | 4 (0.06%) | 5 (0.08%) |
+
+The book's 0.1% is ~14 lines for both groups together. So the consensus group alone needs
+about half its lines audited or more, and the flagged audit has to come back nearly clean.
+The bound reaches 0.1% only if the true rate is well below it.
+
+**Milestones** are labels on the consensus group's bound at a look, not separate tests:
+**1** when it is ≤1% of the group, **2** at ≤0.5%. At *c*<sub>L</sub> ≈ 0.82, milestone 1
+needs about the 10% round with nothing found, and milestone 2 the 20% round.
+
+Rules that keep it honest:
+
+1. **No figures from pass A's interim audit.** Pages are claimed worst first, so the hidden
+   audit lines on the pages claimed so far aren't a random sample of the group until every
+   page has been claimed (the end of round 1). Before then, publish the point estimate
+   only.
+2. **The groups are fixed.** A new routing rule, a report, or a slow group can send
+   consensus lines for review, but they stay in the consensus group for the bound, and the
+   errors found on them are subtracted as fixes. The group is never re-scored without
+   them, so a rule found from the audit's own errors can't make the rest look better than
+   it is.
+3. **More review of consensus lines goes through audit rounds** (by *u*), not by
+   priority. That way each reviewed line tightens the bound, instead of only subtracting
+   what it finds.
+
+**Published estimate** (each release):
+
+- **Point estimate of wrong lines left:**
+  - consensus group: *k* / (*f·ĉ*) − every error found in it (not below 0);
+  - flagged group before its audit: Phase 12's errors found × (1 − *ĉ*)/*ĉ* + lines broken;
+  - flagged group after its audit: the same formula as the consensus group.
+- **95% upper bound:** the consensus bound plus the flagged bound, each with its α share
+  above. Lines broken by reviewers are inside both audits, as wrong lines in the current
+  text.
+- It is published as "about X% of lines wrong (95% upper bound Y%)". Before the flagged
+  audit's first round, only the consensus group's bound is certified.
+
 #### Fallback lines: a re-ask, and no decision step (2026-11-25)
 
 A line **falls back** when v4's answer can't be trusted for it: the answer misses the line,
@@ -588,7 +955,10 @@ How the capital's readings and status are recorded is decided in the next sectio
   OCR re-run. Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
   test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
   broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
-  staying with 3.1 Pro ("Gemini 4 check" above).
+  staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
+  (also with images of every line, and from images alone) and GPT 6.2 Sol are planned,
+  one model from each maker forming a consensus trio for the first pass ("Planned:
+  corrector comparison" above).
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 
@@ -639,6 +1009,7 @@ display and drop-cap strata, which the ceiling sample under-covers.
 
 Fine-tuning on the Տօնացոյց and the book-wide re-OCR itself (next, after the layout review).
 
-The later Gemini 4 models (argon, hydrogen) are out of scope for this PR only: it has
-just the one `gemini-4-argon` run on v4 from 2026-10-14 ("Gemini 4 check"). They're still
-to be tested, in a later PR.
+The other Gemini 4 models (carbon, hydrogen, neon), Opus 5.5 (including its `v4-all` and
+`image-only` arms) and GPT 6.2 Sol have no scored runs yet; only `gemini-4-argon` was run
+on v4 (2026-10-14, "Gemini 4 check"). Their runs are planned in "Planned: corrector
+comparison for a consensus first pass".
