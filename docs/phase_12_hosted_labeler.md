@@ -362,8 +362,8 @@ collapsed.
     both engines read wrong but a corrector fixed aren't consensus gold. Phase 11's
     counts suggest only about 0–3 such lines, so plants carry most of the measurement and
     consensus gold is a realism check, not a second *c*.
-- **Audit lines** ("Progressive review"): plants go on audit lines (each independently,
-  with a fixed probability), following the consensus error mix. A planted line counts
+- **Audit lines** ("Progressive review"): plants go on audit lines at the same rate as on
+  any checked line (below), following the consensus error mix. A planted line counts
   toward *c*, not toward the audit. *c* is the pooled catch rate on plants, and the bound
   uses its lower limit (Phase 11, "Catch rate"). A change on an audit line counts as a
   found error only once a trusted labeler confirms it.
@@ -371,9 +371,13 @@ collapsed.
   errors (a tone-code letter, a confusable letter pair, a dropped `՚`, a missing `։`).
   Applied on the server, so the browser sees just "prefill". Scored by whether that
   change was undone, so a plant needs no typed answer and can go on any line.
-  - About 1 per 3 real pages (never fewer than 1 per 5); about 3 per practice page. The
-    bound's catch-rate limit depends mostly on the plant count: ~63 over the book give
-    0.74, one a page gives 0.82 (Phase 11, "Catch rate"). Set the rate at seeding.
+  - **1% of checked lines** (maintainer, 2026-11-30): every line a reviewer is asked to
+    check (flagged, audit, flagged-audit) carries a plant independently with probability
+    1%, about one per 100 lines. A page may have none or several, so there is no count
+    per page to rely on. About 3 per practice page. That gives ~86 plants by the end of
+    pass A and ~260 over every stage; the bound's catch-rate limit rises from ~0.76 to
+    ~0.83 (Phase 11, "Catch rate"). The rate may change later for workload, never
+    because of what the plants showed.
   - Planted prefills are kept out of the engine's own error figures.
 - **Every miss** sends that page for an extra pass, even during pass A. So the draft
   has some `verified` pages.
@@ -401,8 +405,9 @@ collapsed.
   pages, then 50, then 100 (capped at 100) while every plant is caught; a miss resets the
   interval to 25.
 - **Alerts** (to the maintainer only; nothing happens automatically to the person):
-  - 2 or more misses in the person's last 20 plants. A person sees about 5 plants in pass
-    A (about 10 if pass B runs), so in practice this means 2 misses at all;
+  - 2 or more misses in the person's last 20 plants. With about a dozen contributors, a
+    person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
+    means 2 misses at all;
   - any gold-line disagreement;
   - a practice second fail;
   - a page released twice.
@@ -544,8 +549,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     2026-11-21, see the infrastructure smoke test below. The project, domain, sign-in
     settings and budgets are in place for the real build.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
-  (after pilot data); the plant rate (set at seeding; the audit round shares are fixed in
-  Phase 11).
+  (after pilot data). The plant rate (1% of checked lines) and the audit round shares
+  are fixed in Phase 11.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars, the budget split and what is
   public added 2026-11-26). Depends on Phase 11's trio and certainty score, still to be
