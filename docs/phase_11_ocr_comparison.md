@@ -409,9 +409,9 @@ correct" bucket above: a line goes there only if all three correctors give the s
 
 **Target (maintainer):** the lines the first pass skips (the three agree) should be
 **99.9% error-free**; the lines it reviews may be less accurate. Since 2026-11-26 this is
-the stopping point, not a requirement: the review aims as low as reviewers' time allows
-and stops at a 95% upper bound of ≤0.1% ("Planned: certainty score and the consensus
-audit").
+the top release bar, not a requirement: the review aims as low as reviewers' time allows,
+publishes at bars of 1%, 0.5% and 0.1% of the book's lines (95% upper bound), and stops at
+0.1% ("Planned: certainty score and the consensus audit").
 
 **Models and arms.** Every text model runs on prompt v4, unchanged (`correct.py --model
 <name> --prompt v4`). Opus 5.5 also runs two image arms (below).
@@ -527,18 +527,61 @@ Any of these sends a line to the first pass **even when the three agree**:
   both engines misread the same way, so agreement there carries less evidence. They catch
   3 of 3.1 Pro's 6 agreed-line errors (p494, p457, p638), but flag ~30% of agreed lines
   (32 of 102), so measure their cost in coverage too.
-- **Out-of-vocabulary words**: a word not found in a Grabar word list built from text
-  **outside** this book (the Grabar 1895 and Nor Ejmiatsin Bibles). Not from this book's
-  own readings: a misreading all the models share would enter the list and hide itself.
-  Letter-numerals and codes are skipped. This catches non-word errors (`եդեալդ`), not
-  real-word ones (`զողի` for `զոգի` may be a real word), so it adds certainty in one
-  direction only: an unknown word is a reason to look, a known one is not proof.
-- **Engine confidence** (not stored yet): the prediction files hold only text. Paddle's
-  `TextRecognition.predict` returns a line `rec_score` next to `rec_text`; Tesseract can
-  give word and symbol confidences (`ResultIterator`, LSTM choices). Record them in the
-  book-wide run (it runs once), and on the ceiling lines first, to find a threshold
-  below which a line or character is routed to the first pass. Measure each rule the same
-  way as the trio: coverage and residual against the baseline.
+- **Day rows that break the calendar cycle** (maintainer, 2026-11-30). The Second
+  Volume's day rows start with the day, the weekday and the day's tone: `29. Շբ. ԴԿ.
+  Յակոբայ…`. The tone is the day's mode, which advances one step a civil day through the
+  eight (`ԱՁ ԱԿ ԲՁ ԲԿ ԳՁ ԳԿ ԴՁ ԴԿ`), so between two rows *g* days apart (1 ≤ *g* ≤ 7,
+  day numbers rising) the weekday advances *g* mod 7 and the tone *g* mod 8. The cycle is
+  re-anchored at Great Barekendan, which is always `ԴԿ`: a pair across it isn't checked,
+  and the Barekendan row itself must read `ԴԿ`. No calendar or API is needed;
+  `armenian-lectionary`'s `calculate_liturgical_mode` can check absolute dates later if
+  needed. A row that breaks the cycle with both neighbours is routed; with one neighbour
+  only, both rows of the pair are. A line that starts like a day row (a day number, then
+  two short abbreviations) but whose weekday or tone doesn't parse is routed too.
+  - **Probe** (2026-11-30, Paddle's reading alone, before any corrector): ~1,645 lines
+    match the strict day-row pattern and ~1,900 the loose one. 1,208 rows have a row
+    1–7 days before them, and 58 of those pairs break the cycle. The breaks looked at were
+    `Գ`/`Դ` misreads (`5. Բշ. ԴԿ.` between `ԳՁ` and `ԴՁ`, which should be `ԳԿ`; `4. Դշ.`
+    after `3. Բշ.`).
+  - Only day rows can be checked this way. The lowercase tones after `Հարց`, `Համբ`,
+    `Շարական` or `ահ` are each hymn's own tone, not the day's (`28. Կիր. ԴՁ. … Հարց ակ.`),
+    and the ceiling's known tone errors (p457, p494) are of that kind. They stay with the
+    risk patterns above.
+  - It is a routing rule, not part of the audit: day rows aren't a random sample of the
+    book. Report what its breaks show (which letters, which pages) in case it points to
+    patterns.
+- **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
+  more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
+  and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
+  (1.3%), 76 of them where both engines agree. About half the ones looked at are real
+  errors (`խաղազութեան`, `Քարող` for `Քարոզ`, `Զոբեքշաբաթ`, `ՃԽէ`). The other half are real
+  variants (a capital `Եւ` at a line start, `Աւետարան` against `աւետարան`, punctuation, a
+  hyphenated fragment), so the rule only sends a line for review. It never changes the
+  text.
+- **Rare word forms** (maintainer, 2026-11-30; a check first, then maybe a rule). Count
+  every word form over the book's own consensus text. The idea is that a particular
+  misreading is rarer than the word it corrupts. Letter-numerals and codes are skipped.
+  First a quick check on the ceiling lines: do their wrong words fall among the rare
+  forms more often than their right words do? Two forms of the rule, fixed before the
+  check: (a) a form seen once; (b) a form seen once that is one edit from a form seen five
+  or more times. Grabar is heavily inflected, so many correct forms appear only once, and
+  (b) is the expected rule (maintainer, 2026-11-30); (a) stays in the check for comparison.
+  A form the models misread the same way throughout the book becomes common and hides
+  itself, so this catches scattered misreadings, not systematic ones.
+  - **Replaces an out-of-vocabulary rule** that would have used a Grabar word list built
+    from the Bibles. There is no Grabar Bible on disk. The Armenian Bible in `bahk`
+    (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
+    `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
+    only (arak29.org) and would need a crawl. Left out for now.
+- **Engine confidence** (not stored yet): the prediction files hold only text.
+  `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
+  `CTCLabelDecode`) computes a probability for each character and averages them into
+  `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
+  runner-up character at each position (e.g. how close `ձ` came to `կ`): a small patch,
+  worth a re-run of Paddle over the book. How to use them is still open. Tesseract gives
+  word confidences (TSV output), and symbol ones through `ResultIterator`. Record all of
+  them in the book-wide run (it runs once), and on the ceiling lines first. Measure every
+  rule the same way as the trio: coverage and residual against the baseline.
 
 #### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
 
@@ -547,10 +590,14 @@ The human side (page packages, audit lines, plants, pass B, the flagged audit) i
 it relies on.
 
 **Goal (maintainer, 2026-11-26).** Get the book's share of wrong lines as low as the
-reviewers' time allows. The review stops when the book's **95% upper bound** is
-**≤0.1%** (about 14 of ~14,388 lines), or when contributors run out. Either way, the last
-published bound is a real 95% upper bound ("Looks and α" below). 0.1% may not be
-reached.
+reviewers' time allows. The goal is a **count of wrong lines in this book**, not a rate in
+some larger population, and a release is published at each **release bar** the book's
+**95% upper bound** passes: **≤1%** (~143 of ~14,388 lines), **≤0.5%** (~71) and
+**≤0.1%** (~14). A bar is passed by the book's total bound ("Release bars" below). The
+review stops at 0.1% or when contributors run out. Either way, the last published bound
+is a real 95% upper bound ("Looks and α" below). **0.5% is the realistic top bar; 0.1%
+stays the goal as a stretch** (maintainer, 2026-11-30): it likely needs more review, audit
+rounds, labelers and hours than are available now ("Beyond the planned looks" below).
 
 **Groups.** A *group* is a set of lines handled by one rule, not a random draw. To start
 there are two: **`consensus`** (the three correctors give the same string and no routing
@@ -560,12 +607,15 @@ doesn't beat the baseline, the same design runs with the existing "likely correc
 bucket as the consensus group.
 
 **Certainty score, per line.** One number, the estimated chance the line's text is right.
-It orders the work (which pages are claimed first, which lines go to pass B first) and is
-published per line. It is not a status: statuses stay few, and a cell per voting pattern
+It orders the work (which pages are claimed first, which lines go to pass B first). It is
+published per line only with the final release: until then it would point contributors to
+the audit lines, like each line's group (Phase 12, "What is public, and what we trust").
+It is not a status: statuses stay few, and a cell per voting pattern
 ("Opus and GPT agree, Gemini differs") would have too few lines to measure.
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
-  whether the engines agree; risk-pattern hits; out-of-vocabulary words; engine confidence;
+  whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
+  near-duplicates, rare word forms); engine confidence;
   how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
@@ -648,18 +698,37 @@ Why it holds:
   their catch rate is below the plants' *c*<sub>L</sub>, use the gold lines' own lower
   limit as *c*<sub>L</sub>. With few gold lines this catches only gross unrealism, so plant
   realism stays the main assumption.
+- **Blank-typed audit lines** (maintainer, 2026-11-30; Phase 12, "Audit"). Some audit lines
+  are typed with no prefill. A wrong consensus line typed blank is caught unless the
+  typist makes the same mistake on their own, so its catch rate is almost surely higher
+  than a prefilled line's. Typing without a prefill may also make people more careful.
+  - **In the bound:** a blank line is credited with the same *c*<sub>L</sub> as a
+    prefilled one. The bound needs each audit line's catch rate to be at least
+    *c*<sub>L</sub>, so the higher rate on blank lines only makes the bound more
+    conservative. Nothing is estimated or corrected for it.
+  - **As a realism check:** blank mode is assigned by its own random number, so blank and
+    prefilled audit lines have the same error rate. Then (confirmed finds per prefilled
+    audit line) ÷ (confirmed finds per blank audit line) estimates the prefilled catch
+    rate on *real* consensus errors, against the plants' *c*. Under the 5% share
+    (a few hundred blank audit lines over the book) that is a handful of errors, so like the gold
+    lines it catches only gross unrealism.
 - **Plant count.** The plant count moves the bound more than anything else. At a true 90%
   catch rate and the per-look α<sub>c</sub> below:
 
   | plants over the book | 63 | 100 | 190 | 300 | 600 |
   |---|--:|--:|--:|--:|--:|
-  | *c*<sub>L</sub> | 0.74 | 0.78 | 0.82 | 0.84 | 0.86 |
+  | *c*<sub>L</sub> | 0.74 | 0.77 | 0.81 | 0.84 | 0.86 |
 
   At 1% of checked lines, pass A and the hidden round-1 lines (~8,550 lines) give ~86
   plants by the first consensus bound (*c*<sub>L</sub> ≈ 0.76). Every stage together
   (~26,000 checked lines) gives ~260 (≈ 0.83), so the bound tightens as review goes on.
   The rate may be changed later for reviewers' workload, never because of what the plants
   showed: a change driven by catches would bias *c*.
+- **Only the 1% draw counts toward *c*** (maintainer, 2026-11-30). Practice plants and
+  recalibration plants (Phase 12, "Contributors") are left out: recalibration pages come
+  sooner after a miss, so their plants fall on the people who miss more, and practice is
+  not real work. They still count for what relies on them: passing practice, the
+  recalibration schedule, a person's alerts, and the end-of-page reveal.
 
 **Assumptions** (the bound is only as good as these):
 
@@ -696,7 +765,10 @@ random page order:
 
 - **Consensus group:** *f* = 10% (pass A's hidden audit lines), 20%, 35%, 50%, 70%, 100%.
   Six looks.
-- **Flagged group,** after pass B: *f* = 10%, 25%, 50%. Three looks.
+- **Flagged group,** after pass B: *f* = 10%, 25%, 50%, then 70% and 100% as a stretch
+  for the 0.1% bar (maintainer, 2026-11-30). Five looks. The stretch looks are planned
+  now even if they never run: an unused look only leaves its α unspent, so the bounds stay
+  valid, slightly conservative.
 
 A round counts only once every page's lines for it are reviewed. Until then, mid-round
 finds are subtracted but don't enter the formula, because the pages done so far aren't a
@@ -707,16 +779,22 @@ random sample.
 | bound | α | spread over | α per look |
 |---|--:|---|--:|
 | consensus *D* | 0.025 | 6 looks | 0.0042 |
-| flagged *D* | 0.015 | 3 looks | 0.005 |
-| *c* | 0.01 | all 9 looks | 0.0011 |
+| flagged *D* | 0.015 | 5 looks | 0.003 |
+| *c* | 0.01 | all 11 looks | 0.0009 |
 
 By the union bound, every published bound holds at the same time with probability at least
 95%. So stopping at any look, for any reason (the bound reached 0.1%, or the people ran
 out), leaves the last bound valid. Peeking between looks would break that, which is why
 there are no other looks. An always-valid confidence sequence (Waudby-Smith & Ramdas,
 *JRSS B* 86(1), 2024) would allow a look at any time, at a similar cost; with planned
-looks it isn't needed. The round shares can still change after the book-wide run fixes
-*N*, but not once review starts.
+looks it isn't needed.
+
+**Fixed at the book-wide run** (maintainer, 2026-11-30). The numbers above are placeholders
+until the book-wide run gives each group's *N*. They are set then, from the real *N*, and
+recorded in this doc before the seed draws any *u*: the round shares of both groups, the
+α split and α per look, and the plant rate. From then on they don't change. The one
+exception is the plant rate, which may change for reviewers' workload (never because of
+what the plants showed; "Catch rate").
 
 **What the rounds buy** (consensus group). This is an illustration with *N* = 6,500
 (~45% of 14,388: the 63% of ceiling lines both engines agree on, less the ~30% the risk
@@ -732,13 +810,79 @@ is the bound on wrong lines left in the group, and its share of *N*:
 | 70% | ~4,550 | 6 (0.09%) | 8 (0.12%) | 11 (0.17%) |
 | 100% | ~6,500 | 3 (0.05%) | 4 (0.06%) | 5 (0.08%) |
 
-The book's 0.1% is ~14 lines for both groups together. So the consensus group alone needs
-about half its lines audited or more, and the flagged audit has to come back nearly clean.
-The bound reaches 0.1% only if the true rate is well below it.
+The book's 0.1% is ~14 lines for both groups together. The bound reaches 0.1% only if the
+true rate is well below it.
 
-**Milestones** are labels on the consensus group's bound at a look, not separate tests:
-**1** when it is ≤1% of the group, **2** at ≤0.5%. At *c*<sub>L</sub> ≈ 0.82, milestone 1
-needs about the 10% round with nothing found, and milestone 2 the 20% round.
+**Release bars, on the book's total** (maintainer, 2026-11-30). A bar is passed when the
+**book's bound**, the consensus bound plus the flagged bound, is within it. No share of a
+bar is set aside for either group. The α split above already makes the two bounds hold
+together, so their sum is a valid 95% bound on the book; a split of the bar would only
+add a second way to fall short. (It was tried and dropped: sized by group, it held back
+the 0.5% bar in scenario A below, from ~80% likely to ~32%.)
+
+- **Before the flagged audit's first round** (after pass B) the flagged lines have no
+  bound, so no bar can be passed. The release then publishes the point estimate for the
+  book and the consensus group's bound for that group only (maintainer, 2026-11-30:
+  accepted, rather than auditing the pass-A text).
+- **Which round next.** The error budget isn't split, but reviewers' time still has to be
+  divided between the groups. After pass B, the next round is the one expected to lower
+  the book's bound most per line checked, projected from the counts so far (the method of
+  the table below). The order can follow the data because the set of looks and the α of
+  each are fixed now: every look's bound holds whatever order the looks come in.
+
+**Projected bounds through the whole review** (2026-11-30). These are projections, not
+guarantees. They assume a true catch rate of 90%, the expected number found at each round,
+plants on 1% of checked lines, and one plausible order of rounds. The three scenarios are
+the wrong lines really left: **A** 65 consensus (1% of the group) and 30 flagged after pass
+B; **B** 20 and 10; **C** 8 and 4. Each cell is the consensus bound / flagged bound →
+book bound in lines (and %). Bold marks each bar as it is first passed, on the book's
+total. F4 and F5 are the stretch rounds.
+
+| after | plants | *c*<sub>L</sub> | A | B | C |
+|---|--:|--:|---|---|---|
+| pass A + round C1 | 86 | 0.76 | 199 / – | 119 / – | 96 / – |
+| C2 (20%) | 92 | 0.77 | 140 / – | 74 / – | 45 / – |
+| pass B | 171 | 0.81 | 140 / – | 74 / – | 45 / – |
+| F1 (10%) | 179 | 0.81 | 140 / 136 → 276 (1.92%) | 74 / 94 → 168 (1.17%) | 45 / 68 → 113 (0.79%), **≤1%** |
+| C3 (35%) | 189 | 0.81 | 95 / 136 → 231 (1.61%) | 44 / 94 → 138 (0.96%), **≤1%** | 32 / 68 → 100 (0.70%) |
+| F2 (25%) | 200 | 0.82 | 95 / 75 → 170 (1.18%) | 44 / 42 → 86 (0.60%) | 32 / 34 → 66 (0.46%), **≤0.5%** |
+| C4 (50%) | 210 | 0.82 | 74 / 75 → 149 (1.04%) | 34 / 42 → 76 (0.53%) | 22 / 34 → 56 (0.39%) |
+| F3 (50%) | 230 | 0.82 | 74 / 45 → 119 (0.83%), **≤1%** | 34 / 23 → 57 (0.40%), **≤0.5%** | 22 / 17 → 39 (0.27%) |
+| C5 (70%) | 243 | 0.83 | 52 / 45 → 97 (0.67%) | 24 / 23 → 47 (0.33%) | 14 / 17 → 31 (0.22%) |
+| C6 (100%) | 262 | 0.83 | 23 / 45 → 68 (0.47%), **≤0.5%** | 11 / 23 → 34 (0.24%) | 7 / 17 → 24 (0.17%) |
+| F4 (70%) | 278 | 0.83 | 23 / 31 → 54 (0.38%) | 11 / 16 → 27 (0.19%) | 7 / 12 → 19 (0.13%) |
+| F5 (100%) | 302 | 0.84 | 23 / 14 → 37 (0.26%) | 11 / 8 → 19 (0.13%) | 7 / 5 → 12 (0.08%), **≤0.1%** |
+
+What it shows:
+
+- **1% and 0.5% are very likely in all three scenarios.** A simulation with random finds
+  and plant catches (2,000 runs each) passed both bars every time by the last look.
+- **0.1% is reached in C** (99% of runs, at F5), **not in B** (1%), **nor in A**. It needs
+  about ≤8 consensus and ≤4 flagged wrong lines left after pass B.
+- **A bound can't fall far below the errors it finds.** In A, auditing every consensus
+  line still leaves 23, because *c*<sub>L</sub> and the α spread over the looks add slack
+  in proportion to the finds. So the final figure depends most on how few errors the trio
+  leaves in the consensus group, which is what the corrector comparison above measures.
+- **Total effort:** about 26,000 checked lines (1.8 times the book) through C6, and about
+  30,000 (2.1 times) with the stretch rounds.
+
+**Beyond the planned looks** (for 0.1% in B or A). Once every planned look has run, the
+remaining slack comes from the errors found, not from unaudited lines, so more of the
+same audit can't help. The way on is a **second audit cycle** over the corrected text:
+new random numbers *u*, its own looks and α, all fixed before it starts. It is a new 95%
+claim about the text at that point, and stands on its own; the first cycle's bounds stay
+as published. Because the first cycle fixed what it found, the second starts from very
+few errors: in B about 2 consensus and 1 flagged, where a full second audit would leave
+a bound of roughly 6–8 lines, under 0.1%. That is another ~14,000 checked lines.
+
+- **Its design is left for later** (maintainer, 2026-11-30): its groups, round shares,
+  looks, α split and plant rate.
+- **Latest point to fix it:** recorded in this doc **before its random numbers *u* are
+  drawn**. The draw comes before any of its lines is reviewed, so no design choice can
+  follow from which lines are in it or what they show. Deciding *whether* to run it may
+  follow the first cycle's bounds; how it runs may not follow anything from its own data.
+- **The text it describes is the text when its *u* is drawn.** Changes made after that,
+  outside the cycle, count only as confirmed fixes, as in the first cycle.
 
 Rules that keep it honest:
 
@@ -764,8 +908,9 @@ Rules that keep it honest:
 - **95% upper bound:** the consensus bound plus the flagged bound, each with its α share
   above. Lines broken by reviewers are inside both audits, as wrong lines in the current
   text.
-- It is published as "about X% of lines wrong (95% upper bound Y%)". Before the flagged
-  audit's first round, only the consensus group's bound is certified.
+- It is published as "about X% of lines wrong (95% upper bound Y%)", with the highest
+  release bar passed. Before the flagged audit's first round, only the consensus group's
+  bound is certified, and no bar is passed.
 
 #### Fallback lines: a re-ask, and no decision step (2026-11-25)
 
