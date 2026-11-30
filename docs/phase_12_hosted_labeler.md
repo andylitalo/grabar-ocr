@@ -18,9 +18,10 @@ first the lines the machines aren't sure of, then a growing random sample of the
 ("Progressive review"). The goal (maintainer, 2026-11-26) is as few wrong lines as the
 reviewers' time allows, counted as wrong lines in this book (~14,388 lines; ~410k
 characters, ~190 pages). A release is published at each **release bar** the book's 95%
-upper bound passes: **≤1%** (~143 lines), **≤0.5%** (~71) and **≤0.1%** (~14, the aim).
-The review stops at 0.1% or when contributors run out; 1% or 0.5% is an acceptable
-result. The v4 output is about 95% of lines
+upper bound passes: **≤1%** (~143 lines), **≤0.5%** (~71) and **≤0.1%** (~14). The
+review stops at 0.1% or when contributors run out. 0.5% is the realistic top bar; 0.1%
+stays the goal as a stretch, which likely needs more review and more contributors than
+are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
 (about 99.8% of characters) correct, so the work is finding the ~720 wrong lines without
 breaking the right ones.
 
@@ -128,7 +129,8 @@ Every line also has a **certainty score**, the estimated chance its text is righ
    A pass-A text that matches two of the three correctors is more certain than one no
    model gave, so the second kind comes first.
 5. **The flagged audit**, after pass B. The flagged lines get their own random number
-   *u* and rounds (10%, 25%, 50%). Audit lines go into packages with their current text as
+   *u* and rounds (10%, 25%, 50%, and 70% and 100% as a stretch for 0.1%). Audit lines go
+   into packages with their current text as
    the prefill, with plants, and their changes are confirmed. A flagged-audit line goes
    to someone other than that page's pass-A and pass-B reviewers, who would likely repeat
    their own misses (maintainer, 2026-11-30). This gives the flagged lines their 95%
@@ -142,22 +144,27 @@ instead of the prefill ("Audit", blank-typed lines). They are drawn from both au
 flagged lines, so an empty box doesn't mark an audit line, and they carry no plants.
 
 **Release bars** are labels on the book's 95% bound at the end of a round, not separate
-tests (Phase 11, "Release bars and the budget split"). Each bar's count of wrong lines is
-split between the groups in proportion to their size, fixed before review starts, and a
-bar is passed when both groups are within their shares. The rounds needed are an
-illustration (6,500 consensus lines, ~7,900 flagged, a catch-rate lower limit of 0.82,
-nothing found):
+tests. A bar is passed when the book's bound (the consensus bound plus the flagged bound)
+is within it; no share is set aside for either group (Phase 11, "Release bars, on the
+book's total"). Projected, with 6,500 consensus and ~7,900 flagged lines and a 90% catch
+rate (Phase 11, "Projected bounds"):
 
-| bar | book | consensus share, round | flagged share, round |
-|---|--:|---|---|
-| machine draft | point estimate only | at once | at once |
-| ≤1% | 143 | 64, round 1 (10%) | 79, round 1 (10%) |
-| ≤0.5% | 71 | 32, round 2 (20%) | 39, round 2 (25%) |
-| ≤0.1% | 14 | 6, round 5 (70%) | 8, past the planned 50% (~60%) |
+| bar | book | first passed, by scenario (wrong lines left: consensus / flagged after pass B) |
+|---|--:|---|
+| machine draft | point estimate only | at once |
+| ≤1% | 143 | F1 in C (8 / 4), C3 in B (20 / 10), F3 in A (65 / 30) |
+| ≤0.5% | 71 | F2 in C, F3 in B, C6 in A |
+| ≤0.1% | 14 | F5 (the stretch rounds) in C only; B and A need a second audit cycle |
 
-No bar can be passed before the flagged audit's first round, which follows pass B; until
-then the consensus group's bound is published for that group only. The 0.1% bar is reached
-only if the true rate is well below 0.1%. Short of it, the last bar passed stands.
+**Before pass B, no bar** (maintainer, 2026-11-30). The flagged lines get their bound only
+from the flagged audit, which follows pass B. Until then each release publishes the
+book's point estimate and the consensus group's bound for that group only. Short of a bar,
+the last bar passed stands.
+
+**Which round next.** The bars don't split the error budget, but reviewers' time is still
+divided between the groups: after pass B, the next round is the one projected to lower
+the book's bound most per line checked (Phase 11). The order can follow the data, since
+the looks and their α are fixed in advance.
 
 **If contributors run short,** each stage still leaves a true published figure (the
 estimate below). The order of the stages is chosen so that each hour of review removes
@@ -427,7 +434,8 @@ collapsed.
   maintainer's choice. The maintainer makes contributors trusted labelers.
 - **Recalibration:** a real page with ~3 extra plants (it counts as real work), after 25
   pages, then 50, then 100 (capped at 100) while every plant is caught; a miss resets the
-  interval to 25.
+  interval to 25. These extra plants, like practice plants, count for the person's alerts
+  and schedule but not toward the bound's *c* (Phase 11, "Catch rate").
 - **Alerts** (to the maintainer only; nothing happens automatically to the person):
   - 2 or more misses in the person's last 20 plants. With about a dozen contributors, a
     person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
@@ -576,8 +584,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   (after pilot data). The plant rate (1% of checked lines) and the audit round shares
   are fixed in Phase 11.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
-  hidden audit lines, pass B by certainty; release bars, the budget split and what is
-  public added 2026-11-26). Depends on Phase 11's trio and certainty score, still to be
+  hidden audit lines, pass B by certainty; release bars and what is public added
+  2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
+  decided 2026-11-30). Depends on Phase 11's trio and certainty score, still to be
   run.
 
 ## Infrastructure smoke test (2026-11-20 → 21, passed)
@@ -747,8 +756,10 @@ Both should have display lines and a drop cap, and no answers already in the pub
     F → the first consensus bound once every page has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.
 12. Further consensus audit rounds, until the 0.1% bar or contributors run out, with a
-    release at each bar passed (the order of 11 and 12 follows whichever group is furthest
-    from its share of the next bar).
+    release at each bar passed (after pass B, the next round is the one projected to lower
+    the book's bound most per line checked; the flagged stretch rounds come last).
+13. If 0.1% is still short after every planned look and contributors remain: a second
+    audit cycle over the corrected text (Phase 11, "Beyond the planned looks").
 
 ## Risks to test in R0
 
@@ -772,9 +783,9 @@ Both should have display lines and a drop cap, and no answers already in the pub
   page has been claimed, so the audit covers the book; E and F have run and their queue is
   empty; the published estimate is recorded here with the consensus group's 95% bound;
   the export is committed and `corpus/` is built from it.
-- **Final:** the 0.1% release bar is passed (each group's 95% bound within its share,
-  Phase 11), or contributors have run out and the last bar passed (1% or 0.5%) and bound
-  are recorded here. Each line's group and certainty score are published.
+- **Final:** the 0.1% release bar is passed (the book's 95% bound, consensus plus
+  flagged, Phase 11), or contributors have run out and the last bar passed (1% or 0.5%)
+  and bound are recorded here. Each line's group and certainty score are published.
 
 ## Out of scope
 

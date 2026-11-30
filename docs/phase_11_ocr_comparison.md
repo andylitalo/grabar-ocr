@@ -717,13 +717,18 @@ Why it holds:
 
   | plants over the book | 63 | 100 | 190 | 300 | 600 |
   |---|--:|--:|--:|--:|--:|
-  | *c*<sub>L</sub> | 0.74 | 0.78 | 0.82 | 0.84 | 0.86 |
+  | *c*<sub>L</sub> | 0.74 | 0.77 | 0.81 | 0.84 | 0.86 |
 
   At 1% of checked lines, pass A and the hidden round-1 lines (~8,550 lines) give ~86
   plants by the first consensus bound (*c*<sub>L</sub> ≈ 0.76). Every stage together
   (~26,000 checked lines) gives ~260 (≈ 0.83), so the bound tightens as review goes on.
   The rate may be changed later for reviewers' workload, never because of what the plants
   showed: a change driven by catches would bias *c*.
+- **Only the 1% draw counts toward *c*** (maintainer, 2026-11-30). Practice plants and
+  recalibration plants (Phase 12, "Contributors") are left out: recalibration pages come
+  sooner after a miss, so their plants fall on the people who miss more, and practice is
+  not real work. They still count for what relies on them: passing practice, the
+  recalibration schedule, a person's alerts, and the end-of-page reveal.
 
 **Assumptions** (the bound is only as good as these):
 
@@ -760,7 +765,10 @@ random page order:
 
 - **Consensus group:** *f* = 10% (pass A's hidden audit lines), 20%, 35%, 50%, 70%, 100%.
   Six looks.
-- **Flagged group,** after pass B: *f* = 10%, 25%, 50%. Three looks.
+- **Flagged group,** after pass B: *f* = 10%, 25%, 50%, then 70% and 100% as a stretch
+  for the 0.1% bar (maintainer, 2026-11-30). Five looks. The stretch looks are planned
+  now even if they never run: an unused look only leaves its α unspent, so the bounds stay
+  valid, slightly conservative.
 
 A round counts only once every page's lines for it are reviewed. Until then, mid-round
 finds are subtracted but don't enter the formula, because the pages done so far aren't a
@@ -771,8 +779,8 @@ random sample.
 | bound | α | spread over | α per look |
 |---|--:|---|--:|
 | consensus *D* | 0.025 | 6 looks | 0.0042 |
-| flagged *D* | 0.015 | 3 looks | 0.005 |
-| *c* | 0.01 | all 9 looks | 0.0011 |
+| flagged *D* | 0.015 | 5 looks | 0.003 |
+| *c* | 0.01 | all 11 looks | 0.0009 |
 
 By the union bound, every published bound holds at the same time with probability at least
 95%. So stopping at any look, for any reason (the bound reached 0.1%, or the people ran
@@ -796,59 +804,70 @@ is the bound on wrong lines left in the group, and its share of *N*:
 | 70% | ~4,550 | 6 (0.09%) | 8 (0.12%) | 11 (0.17%) |
 | 100% | ~6,500 | 3 (0.05%) | 4 (0.06%) | 5 (0.08%) |
 
-The book's 0.1% is ~14 lines for both groups together, so neither group can spend it
-alone. The bound reaches 0.1% only if the true rate is well below it.
+The book's 0.1% is ~14 lines for both groups together. The bound reaches 0.1% only if the
+true rate is well below it.
 
-**Release bars and the budget split, fixed now.** Each bar's count is split between the
-two groups in proportion to their size, and a bar is passed when each group's bound is
-within its share. The shares are computed once *N* is known from the book-wide run and
-frozen before review starts, like the round shares, so the split can't be chosen after
-seeing the bounds. Before the flagged audit's first round the flagged group has no bound,
-so no bar can be passed; the consensus group's own bound is published as a figure for that
-group only. An illustration, at the same *N* = 6,500 (45%) consensus and ~7,900 flagged
-lines, *c*<sub>L</sub> = 0.82 and nothing found:
+**Release bars, on the book's total** (maintainer, 2026-11-30). A bar is passed when the
+**book's bound**, the consensus bound plus the flagged bound, is within it. No share of a
+bar is set aside for either group. The α split above already makes the two bounds hold
+together, so their sum is a valid 95% bound on the book; a split of the bar would only
+add a second way to fall short. (It was tried and dropped: sized by group, it held back
+the 0.5% bar in scenario A below, from ~80% likely to ~32%.)
 
-| bar | book | consensus share | reached at | flagged share | reached at |
-|---|--:|--:|---|--:|---|
-| ≤1% | 143 | 64 | round 1 (10%): 64 | 79 | round 1 (10%): 61 |
-| ≤0.5% | 71 | 32 | round 2 (20%): 30 | 39 | round 2 (25%): 23 |
-| ≤0.1% | 14 | 6 | round 5 (70%): 6 | 8 | past 50% (~60%) |
-
-So the 0.1% bar needs a flagged round beyond the planned 50%. Revisit the flagged round
-shares (and the α per look) when *N* is fixed, before review starts. The flagged figures
-use α = 0.005 per look: *D*<sub>U</sub> = ⌊ln 0.005 / ln(1 − *f*·0.82)⌋.
+- **Before the flagged audit's first round** (after pass B) the flagged lines have no
+  bound, so no bar can be passed. The release then publishes the point estimate for the
+  book and the consensus group's bound for that group only (maintainer, 2026-11-30:
+  accepted, rather than auditing the pass-A text).
+- **Which round next.** The error budget isn't split, but reviewers' time still has to be
+  divided between the groups. After pass B, the next round is the one expected to lower
+  the book's bound most per line checked, projected from the counts so far (the method of
+  the table below). The order can follow the data because the set of looks and the α of
+  each are fixed now: every look's bound holds whatever order the looks come in.
 
 **Projected bounds through the whole review** (2026-11-30). These are projections, not
 guarantees. They assume a true catch rate of 90%, the expected number found at each round,
 plants on 1% of checked lines, and one plausible order of rounds. The three scenarios are
 the wrong lines really left: **A** 65 consensus (1% of the group) and 30 flagged after pass
 B; **B** 20 and 10; **C** 8 and 4. Each cell is the consensus bound / flagged bound →
-book bound in lines (and %). Bold marks the first bar passed under the split above.
+book bound in lines (and %). Bold marks each bar as it is first passed, on the book's
+total. F4 and F5 are the stretch rounds.
 
 | after | plants | *c*<sub>L</sub> | A | B | C |
 |---|--:|--:|---|---|---|
 | pass A + round C1 | 86 | 0.76 | 199 / – | 119 / – | 96 / – |
-| C2 (20%) | 92 | 0.77 | 139 / – | 74 / – | 44 / – |
-| pass B | 171 | 0.81 | 139 / – | 74 / – | 44 / – |
-| F1 (10%) | 179 | 0.81 | 139 / 127 → 266 (1.85%) | 74 / 87 → 161 (1.12%) | 44 / 62 → 106 (0.74%), **≤1%** |
-| C3 (35%) | 189 | 0.82 | 94 / 127 → 221 (1.54%) | 44 / 87 → 131 (0.91%) | 31 / 62 → 93 (0.65%) |
-| F2 (25%) | 200 | 0.82 | 94 / 71 → 165 (1.15%) | 44 / 39 → 83 (0.58%), **≤1%** | 31 / 31 → 62 (0.43%), **≤0.5%** |
-| C4 (50%) | 210 | 0.82 | 74 / 71 → 145 (1.01%) | 34 / 39 → 73 (0.51%) | 22 / 31 → 53 (0.37%) |
-| F3 (50%) | 230 | 0.83 | 74 / 43 → 117 (0.81%) | 34 / 21 → 55 (0.38%) | 22 / 16 → 38 (0.26%) |
-| C5 (70%) | 243 | 0.83 | 52 / 43 → 95 (0.66%), **≤1%** | 23 / 21 → 44 (0.31%), **≤0.5%** | 14 / 16 → 30 (0.21%) |
-| C6 (100%) | 262 | 0.83 | 23 / 43 → 66 (0.46%) | 11 / 21 → 32 (0.22%) | 7 / 16 → 23 (0.16%) |
+| C2 (20%) | 92 | 0.77 | 140 / – | 74 / – | 45 / – |
+| pass B | 171 | 0.81 | 140 / – | 74 / – | 45 / – |
+| F1 (10%) | 179 | 0.81 | 140 / 136 → 276 (1.92%) | 74 / 94 → 168 (1.17%) | 45 / 68 → 113 (0.79%), **≤1%** |
+| C3 (35%) | 189 | 0.81 | 95 / 136 → 231 (1.61%) | 44 / 94 → 138 (0.96%), **≤1%** | 32 / 68 → 100 (0.70%) |
+| F2 (25%) | 200 | 0.82 | 95 / 75 → 170 (1.18%) | 44 / 42 → 86 (0.60%) | 32 / 34 → 66 (0.46%), **≤0.5%** |
+| C4 (50%) | 210 | 0.82 | 74 / 75 → 149 (1.04%) | 34 / 42 → 76 (0.53%) | 22 / 34 → 56 (0.39%) |
+| F3 (50%) | 230 | 0.82 | 74 / 45 → 119 (0.83%), **≤1%** | 34 / 23 → 57 (0.40%), **≤0.5%** | 22 / 17 → 39 (0.27%) |
+| C5 (70%) | 243 | 0.83 | 52 / 45 → 97 (0.67%) | 24 / 23 → 47 (0.33%) | 14 / 17 → 31 (0.22%) |
+| C6 (100%) | 262 | 0.83 | 23 / 45 → 68 (0.47%), **≤0.5%** | 11 / 23 → 34 (0.24%) | 7 / 17 → 24 (0.17%) |
+| F4 (70%) | 278 | 0.83 | 23 / 31 → 54 (0.38%) | 11 / 16 → 27 (0.19%) | 7 / 12 → 19 (0.13%) |
+| F5 (100%) | 302 | 0.84 | 23 / 14 → 37 (0.26%) | 11 / 8 → 19 (0.13%) | 7 / 5 → 12 (0.08%), **≤0.1%** |
 
 What it shows:
 
-- **The 1% bar is very likely, and 0.5% likely**, unless the consensus group is near 1%
-  wrong (A).
-- **0.1% is not reached with flagged rounds stopping at 50%**, even in C: the flagged
-  bound stays at 16 against a share of 8.
+- **1% and 0.5% are very likely in all three scenarios.** A simulation with random finds
+  and plant catches (2,000 runs each) passed both bars every time by the last look.
+- **0.1% is reached in C** (99% of runs, at F5), **not in B** (1%), **nor in A**. It needs
+  about ≤8 consensus and ≤4 flagged wrong lines left after pass B.
 - **A bound can't fall far below the errors it finds.** In A, auditing every consensus
   line still leaves 23, because *c*<sub>L</sub> and the α spread over the looks add slack
   in proportion to the finds. So the final figure depends most on how few errors the trio
   leaves in the consensus group, which is what the corrector comparison above measures.
-- **Total effort:** about 26,000 checked lines, about 1.8 times the book.
+- **Total effort:** about 26,000 checked lines (1.8 times the book) through C6, and about
+  30,000 (2.1 times) with the stretch rounds.
+
+**Beyond the planned looks** (for 0.1% in B or A). Once every planned look has run, the
+remaining slack comes from the errors found, not from unaudited lines, so more of the
+same audit can't help. The way on is a **second audit cycle** over the corrected text:
+new random numbers *u*, its own looks and α, all fixed before it starts. It is a new 95%
+claim about the text at that point, and stands on its own; the first cycle's bounds stay
+as published. Because the first cycle fixed what it found, the second starts from very
+few errors: in B about 2 consensus and 1 flagged, where a full second audit would leave
+a bound of roughly 6–8 lines, under 0.1%. That is another ~14,000 checked lines.
 
 Rules that keep it honest:
 
