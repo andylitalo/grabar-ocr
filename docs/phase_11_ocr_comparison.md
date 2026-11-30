@@ -565,9 +565,9 @@ Any of these sends a line to the first pass **even when the three agree**:
   forms more often than their right words do? Two forms of the rule, fixed before the
   check: (a) a form seen once; (b) a form seen once that is one edit from a form seen five
   or more times. Grabar is heavily inflected, so many correct forms appear only once, and
-  (b) is the expected rule (maintainer, 2026-11-30); (a) is kept in the check as the comparison. A form the models misread the same way throughout the
-  book becomes common and hides itself, so this catches scattered misreadings, not
-  systematic ones.
+  (b) is the expected rule (maintainer, 2026-11-30); (a) stays in the check for comparison.
+  A form the models misread the same way throughout the book becomes common and hides
+  itself, so this catches scattered misreadings, not systematic ones.
   - **Replaces an out-of-vocabulary rule** that would have used a Grabar word list built
     from the Bibles. There is no Grabar Bible on disk. The Armenian Bible in `bahk`
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
@@ -593,9 +593,11 @@ it relies on.
 reviewers' time allows. The goal is a **count of wrong lines in this book**, not a rate in
 some larger population, and a release is published at each **release bar** the book's
 **95% upper bound** passes: **≤1%** (~143 of ~14,388 lines), **≤0.5%** (~71) and
-**≤0.1%** (~14, the aim). The review stops at 0.1% or when contributors run out. Either
-way, the last published bound is a real 95% upper bound ("Looks and α" below). 0.1% may
-not be reached; 1% or 0.5% is an acceptable result.
+**≤0.1%** (~14). A bar is passed by the book's total bound ("Release bars" below). The
+review stops at 0.1% or when contributors run out. Either way, the last published bound
+is a real 95% upper bound ("Looks and α" below). **0.5% is the realistic top bar; 0.1%
+stays the goal as a stretch** (maintainer, 2026-11-30): it likely needs more review, audit
+rounds, labelers and hours than are available now ("Beyond the planned looks" below).
 
 **Groups.** A *group* is a set of lines handled by one rule, not a random draw. To start
 there are two: **`consensus`** (the three correctors give the same string and no routing
