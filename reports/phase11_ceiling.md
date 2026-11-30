@@ -1,24 +1,26 @@
 # Phase 11: ceiling of the Calfa engines, and LLM correction (provisional)
 
-Generated 2026-11-30T22:51:32+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored). Rates are weighted back to the whole book from the two strata.
+Generated 2026-11-30T23:02:58+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored). Rates are weighted back to the whole book from the two strata.
 
 Book: 14127 lines; the OCR engines disagree on 5079 (36.0%). Typed so far: 63 of 274 sampled disagreements, 100 of 218 agreements.
 
 | engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |
 |---|--:|--:|--:|--:|--:|--:|--:|
 | `corr-gemini-3.1-pro-v4+rules` | 163 | 2/63 | 4/100 | **96.3%** | 93.1%–98.8% | 27 | 0 |
+| `corr-gemini-3.1-pro-v4-json+rules` | 163 | 3/63 | 4/100 | **95.7%** | 92.5%–98.7% | 23 | 1 |
 | `corr-gemini-3.1-pro-v3+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
 | `corr-gemini-3.1-pro-v5+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
 | `corr-gemini-4-v4+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
 | `corr-gemini-3.1-pro+rules` | 41 | 2/13 | 1/28 | **92.2%** | 82.6%–100.0% | 13 | 1 |
-| `corr-gemini-3.1-pro-v4` | 163 | 4/63 | 16/100 | **87.5%** | 81.9%–92.4% | 8 | 0 |
+| `corr-gemini-3.1-pro-v4-json` | 163 | 4/63 | 16/100 | **87.5%** | 82.2%–92.4% | 8 | 1 |
+| `corr-gemini-3.1-pro-v4` | 163 | 4/63 | 16/100 | **87.5%** | 82.3%–92.4% | 8 | 0 |
 | `corr-gemini-3.1-pro-v3` | 41 | 1/13 | 5/28 | **85.8%** | 74.4%–95.4% | 7 | 1 |
-| `corr-gemini-3.1-pro-v5` | 41 | 1/13 | 5/28 | **85.8%** | 74.8%–95.4% | 7 | 1 |
+| `corr-gemini-3.1-pro-v5` | 41 | 1/13 | 5/28 | **85.8%** | 74.4%–95.4% | 7 | 1 |
 | `corr-gemini-4-v4` | 41 | 1/13 | 5/28 | **85.8%** | 73.9%–95.4% | 7 | 1 |
-| `corr-gemini-3.1-pro` | 41 | 2/13 | 5/28 | **83.0%** | 71.1%–93.1% | 6 | 1 |
-| `paddle-calfa-tiny+rules` | 163 | 27/63 | 6/100 | **80.7%** | 75.7%–86.0% | 5 | 0 |
+| `corr-gemini-3.1-pro` | 41 | 2/13 | 5/28 | **83.0%** | 70.6%–94.9% | 6 | 1 |
+| `paddle-calfa-tiny+rules` | 163 | 27/63 | 6/100 | **80.7%** | 75.5%–86.0% | 5 | 0 |
 | `paddle-calfa-tiny` | 163 | 29/63 | 18/100 | **71.9%** | 65.6%–78.2% | 4 | – |
-| `tess-calfa-n+rules` | 163 | 48/63 | 6/100 | **68.8%** | 63.9%–73.5% | 3 | 0 |
+| `tess-calfa-n+rules` | 163 | 48/63 | 6/100 | **68.8%** | 64.0%–73.5% | 3 | 0 |
 | `tess-calfa-n` | 163 | 52/63 | 18/100 | **58.8%** | 52.8%–64.6% | 2 | – |
 
 ## Agreed but wrong (both OCR engines made the same mistake)
