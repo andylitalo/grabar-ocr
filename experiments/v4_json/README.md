@@ -29,7 +29,8 @@ typed lines, 2026-11-25:
 ## Results
 
 On the 163 typed ceiling lines, both with the `՚ի` rule (`ceiling score`, on the sample
-strata as currently drawn; Phase 9 step 4 recomputes them). *Broke* counts lines both
+strata as drawn then; Phase 9 step 4 recomputed them on 2026-11-30, after this record, so
+these rates use the old weights). *Broke* counts lines both
 engines agreed on and got right that the corrector made wrong.
 
 | | lines | wrong on disagree | wrong on agree | error-free | 95% interval | broke |
