@@ -518,7 +518,7 @@ such lines of the 102 agreed ones, argon 3, and the 3 above are missed by both. 
 overlap gets past a consensus, so a trio's misses are at most the fewest any member makes.
 The image arms are the ones most likely to break this overlap.
 
-#### Routing rules beyond consensus (planned, 2026-11-23)
+#### Routing rules beyond consensus (planned, 2026-11-23; three built and measured 2026-11-30)
 
 Any of these sends a line to the first pass **even when the three agree**:
 
@@ -550,6 +550,32 @@ Any of these sends a line to the first pass **even when the three agree**:
   - It is a routing rule, not part of the audit: day rows aren't a random sample of the
     book. Report what its breaks show (which letters, which pages) in case it points to
     patterns.
+  - **Built** (2026-11-30, `route_day_rows`), on pp.557–641. The probe's patterns weren't
+    kept, so the counts differ a little. On Paddle's reading: 1,679 strict day rows, 1,945
+    loose, 1,233 pairs 1–7 days apart, 55 breaking (probe: ~1,645, ~1,900, 1,208, 58).
+    **Breaks are mostly `Գ`/`Դ`, or jumps between tables.**
+    - **13 rows are off alone**: they break with both neighbours, and the neighbours fit one
+      cycle across them. 12 of the 13 are `Գ`↔`Դ`: tone `ԳԿ`→`ԴԿ` ×5, `ԴՁ`→`ԳՁ` ×2,
+      `ԴԿ`→`ԳԿ` ×1, weekday `Գշ`→`Դշ` ×4. The 13th is `ԱԿ` for `ԳԿ` (p589). They're on
+      pp.557, 565 (2), 570, 589, 591, 611, 612, 614, 622, 624, 632 and 639. In 10 of the 13,
+      Tesseract reads the same letter as Paddle, so agreement can't catch them. Where
+      Tesseract had the expected `Գ` (p622, p624), 3.1 Pro v4 kept Paddle's `Դ`.
+    - **26 pairs break in the weekday.** 24 of them are jumps to another month or table
+      that day numbers 1–7 apart can't tell from the next row: `Բուն բարեկենդան` → the
+      next month ×4; `Խաչվերաց` → `Տասներորդ` (Sunday to Sunday, 2 days apart) ×7, or →
+      `Պահք Յիսնակաց` ×2; `Առաջին։ Սկիզբն` → `Վեցերորդ` ×4; `Աւետեաց` → `Համբարձումն` or
+      `Գալուստ` ×4; and three more. The other 2 are `Գշ`→`Դշ` (p560, p624). The 3 tone-only
+      breaks with one neighbour are `ԳԿ`→`ԴԿ` (p589, `Վերափոխումն`), `ԲԿ`→`ԱԿ` (p590) and
+      `ԱՁ`→`ԴՁ` (p635). In all, the breaks point to 18 likely misreads (13 rows off alone,
+      2 weekdays, 3 tones), and **15 of the 18 are `Գ`↔`Դ`**. None has been checked
+      against the page image yet.
+    - **Routed:** 337 lines on Paddle (2.4%): 266 day-row starts that don't parse (weekdays
+      read with `չ` for `շ`, e.g. `Դչ`, `Բչ`, `Գչ`; `Բկ` for `ԲԿ`), and 71 from breaks. On
+      the stand-in text (below): 219 lines, of which 138 don't parse. 17 rows are off alone,
+      11 of them on pages 3.1 Pro corrected, so its output keeps these misreads.
+    - **Proposed refinement (not adopted):** don't check a pair that breaks in *both*
+      weekday and tone. That removes 23 pairs on Paddle, all of them jumps, and no row that
+      is off alone. A one-letter misread breaks one of the two. Maintainer's call.
 - **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
   more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
   and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
@@ -558,6 +584,10 @@ Any of these sends a line to the first pass **even when the three agree**:
   variants (a capital `Եւ` at a line start, `Աւետարան` against `աւետարան`, punctuation, a
   hyphenated fragment), so the rule only sends a line for review. It never changes the
   text.
+  - **Built** (2026-11-30, `route_near_duplicates`), compared after the scorer's
+    normalization. It reproduces the probe exactly (181 lines, 76 agreed) once a line that
+    is itself printed three or more times is left alone. That stops two recurring variants
+    of a line from routing each other. On the stand-in text: 144 lines.
 - **Rare word forms** (maintainer, 2026-11-30; a check first, then maybe a rule). Count
   every word form over the book's own consensus text. The idea is that a particular
   misreading is rarer than the word it corrupts. Letter-numerals and codes are skipped.
@@ -573,6 +603,77 @@ Any of these sends a line to the first pass **even when the three agree**:
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
     `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
     only (arak29.org) and would need a crawl. Left out for now.
+  - **The check (2026-11-30): yes, on engine text; it can't be answered on corrected text
+    yet.** There is no consensus text, so forms were counted over each stand-in's own
+    text, book-wide. A word of a typed line is wrong when it falls outside the blocks that
+    match the typed line. Codes, letter-numerals, anything with a digit, and the two halves
+    of a hyphenated line break are skipped.
+
+    | text | rule | wrong words that are rare | right words that are rare | ratio |
+    |---|---|--:|--:|--:|
+    | Paddle | (a) | 11/24 = 45.8% | 27/557 = 4.8% | 9.5× |
+    | Paddle | (b) | 6/24 = 25.0% | 10/557 = 1.8% | 13.9× |
+    | Tesseract | (a) | 10/34 = 29.4% | 26/546 = 4.8% | 6.2× |
+    | Tesseract | (b) | 6/34 = 17.6% | 9/546 = 1.6% | 10.7× |
+    | 3.1 Pro v4+rules | (a), (b) | 0/1 | 27/580, 10/580 | – |
+
+    (b) separates wrong words from right ones better than (a), and it routes about a
+    quarter as many lines (3.8% of the baseline's skipped lines, against 14.4%), as
+    expected. On 3.1 Pro's text the check has nothing to measure: its errors left on the
+    typed lines are codes and punctuation, and only one wrong word remains. So the rule is
+    for scattered word misreadings that a corrector lets through, and the ceiling lines
+    hold almost none.
+
+**Measured on the ceiling lines (2026-11-30).** Code: `dev/ocr_eval/routing.py`, run with
+`uv run python -m dev.ocr_eval.routing`. Report: `reports/phase11_routing.md`, which also
+lists every breaking day-row pair. No consensus-trio text exists yet, so the rules read a
+**stand-in**: 3.1 Pro v4 + the `՚ի` rule on the 103 pages it corrected (8,556 lines), and
+Paddle + the rule elsewhere (14,127 lines in all). The risk patterns read Paddle's text,
+as fixed in advance.
+
+The baseline is the "likely correct" bucket: the engines agree, and 3.1 Pro v4 left the
+line unchanged. A rule takes the lines it routes out of what the baseline skips. The 163
+typed lines are weighted back to the book by the sample's strata, which haven't been
+recounted yet (Phase 9 step 4).
+
+- **coverage**: the book's share of lines still skipped;
+- **residual**: the book's share of lines that are skipped *and* wrong;
+- **upper**: the one-sided 95% Clopper–Pearson bound on the error rate among the skipped
+  typed lines;
+- **routes**: the share of the 5,353 lines the baseline skips on those 103 pages that the
+  rule routes.
+
+| rule | coverage | wrong / skipped typed | residual | upper | routes | baseline misses caught |
+|---|--:|--:|--:|--:|--:|---|
+| baseline | 60.3% | 4 / 98 | 2.46% | 9.1% | – | – |
+| risk patterns (tone + weekday) | 50.5% | 2 / 82 | 1.23% | 7.5% | 16.2% | p638, p457 |
+| day rows | 60.3% | 4 / 98 | 2.46% | 9.1% | 0.4% | – |
+| near-duplicates | 59.7% | 3 / 97 | 1.85% | 7.8% | 0.7% | p632 |
+| rare forms (a) | 49.8% | 3 / 81 | 1.85% | 9.3% | 14.4% | p543 (by chance) |
+| rare forms (b) | 54.8% | 3 / 89 | 1.85% | 8.5% | 3.8% | p543 (by chance) |
+| day rows + near-dups + rare (b) | 54.2% | 2 / 88 | 1.23% | 7.0% | 4.9% | p632, p543 |
+| … + risk patterns | 44.3% | 0 / 72 | 0.00% | 4.1% | 20.4% | all four |
+
+The baseline lets through four wrong typed lines: p632.057, p543.047, p638.027 and p457.006.
+
+- **p632.057** (`ճըդ-` for `ճըգ-`): the near-duplicate rule catches it, because the right
+  line is printed four times.
+- **p543.047** (a comma read as a period): the rare-form rules route it only by chance.
+  Its rare form `միջոցդ` is correct.
+- **p638.027 and p457.006** (tone codes): the risk patterns catch both.
+
+No typed line the baseline skips falls in a broken day-row pair, so the day-row rule
+changes nothing on the ceiling lines. Its evidence is the breaks above.
+
+With four misses, the table shows what each rule costs more than what it catches:
+
+- **Near-duplicates** are almost free (0.7%) and made the one real catch among the new
+  rules.
+- **Rare forms (b)** cost 3.8%.
+- **Day rows** cost 0.4% here, and 2.4% of the book on raw Paddle (the starts that don't
+  parse).
+- **Risk patterns** remain the expensive rule, at 16.2%.
+
 - **Engine confidence** (not stored yet): the prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
   `CTCLabelDecode`) computes a probability for each character and averages them into
