@@ -632,9 +632,12 @@ Why it holds:
   one-sided Clopper–Pearson lower limit of caught ÷ placed, at level α<sub>c</sub>. Types
   that reviewers find later (Phase 12's types 3–4) are added to the list of types but not
   to the weights.
-- **Where plants go:** on audit lines, each one independently with probability *q*, so
-  plants see the same reviewers and pages as the audit. A planted line counts toward *c*,
-  not toward the audit. A reviewer who finds the plant may stop looking for a real error
+- **Where plants go (maintainer, 2026-11-30):** on every line a reviewer is asked to
+  check (flagged lines, audit lines, flagged-audit lines), each one independently with
+  probability **1%**, about one plant per 100 lines. A page may have none or several, so a
+  reviewer who has found one has no reason to stop looking. Plants on audit lines see the
+  same reviewers and pages as the audit. A planted line counts toward *c*, not toward the
+  audit. A reviewer who finds the plant may stop looking for a real error
   on that line ("satisfaction of search", Berbaum et al., in radiology). Real errors found
   on planted lines are subtracted as fixes.
 - **The same *c* for flagged lines.** Plants on flagged lines follow the same mix. This
@@ -652,7 +655,11 @@ Why it holds:
   |---|--:|--:|--:|--:|--:|
   | *c*<sub>L</sub> | 0.74 | 0.78 | 0.82 | 0.84 | 0.86 |
 
-  Phase 12's ~63 plants (1 per 3 pages) give 0.74, and one a page gives 0.82.
+  At 1% of checked lines, pass A and the hidden round-1 lines (~8,550 lines) give ~86
+  plants by the first consensus bound (*c*<sub>L</sub> ≈ 0.76). Every stage together
+  (~26,000 checked lines) gives ~260 (≈ 0.83), so the bound tightens as review goes on.
+  The rate may be changed later for reviewers' workload, never because of what the plants
+  showed: a change driven by catches would bias *c*.
 
 **Assumptions** (the bound is only as good as these):
 
