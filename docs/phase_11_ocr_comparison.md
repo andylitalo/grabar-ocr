@@ -787,8 +787,14 @@ By the union bound, every published bound holds at the same time with probabilit
 out), leaves the last bound valid. Peeking between looks would break that, which is why
 there are no other looks. An always-valid confidence sequence (Waudby-Smith & Ramdas,
 *JRSS B* 86(1), 2024) would allow a look at any time, at a similar cost; with planned
-looks it isn't needed. The round shares can still change after the book-wide run fixes
-*N*, but not once review starts.
+looks it isn't needed.
+
+**Fixed at the book-wide run** (maintainer, 2026-11-30). The numbers above are placeholders
+until the book-wide run gives each group's *N*. They are set then, from the real *N*, and
+recorded in this doc before the seed draws any *u*: the round shares of both groups, the
+α split and α per look, and the plant rate. From then on they don't change. The one
+exception is the plant rate, which may change for reviewers' workload (never because of
+what the plants showed; "Catch rate").
 
 **What the rounds buy** (consensus group). This is an illustration with *N* = 6,500
 (~45% of 14,388: the 63% of ceiling lines both engines agree on, less the ~30% the risk
@@ -868,6 +874,15 @@ claim about the text at that point, and stands on its own; the first cycle's bou
 as published. Because the first cycle fixed what it found, the second starts from very
 few errors: in B about 2 consensus and 1 flagged, where a full second audit would leave
 a bound of roughly 6–8 lines, under 0.1%. That is another ~14,000 checked lines.
+
+- **Its design is left for later** (maintainer, 2026-11-30): its groups, round shares,
+  looks, α split and plant rate.
+- **Latest point to fix it:** recorded in this doc **before its random numbers *u* are
+  drawn**. The draw comes before any of its lines is reviewed, so no design choice can
+  follow from which lines are in it or what they show. Deciding *whether* to run it may
+  follow the first cycle's bounds; how it runs may not follow anything from its own data.
+- **The text it describes is the text when its *u* is drawn.** Changes made after that,
+  outside the cycle, count only as confirmed fixes, as in the first cycle.
 
 Rules that keep it honest:
 

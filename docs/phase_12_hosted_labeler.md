@@ -581,8 +581,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     2026-11-21, see the infrastructure smoke test below. The project, domain, sign-in
     settings and budgets are in place for the real build.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
-  (after pilot data). The plant rate (1% of checked lines) and the audit round shares
-  are fixed in Phase 11.
+  (after pilot data); the design of a second audit cycle, if one is needed (fixed in
+  Phase 11 before its random numbers are drawn). The plant rate, the audit round shares
+  and the α split are set at the book-wide run from the real group sizes, recorded in
+  Phase 11 before the seed draws any *u*, and fixed from then on.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
@@ -759,7 +761,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
     release at each bar passed (after pass B, the next round is the one projected to lower
     the book's bound most per line checked; the flagged stretch rounds come last).
 13. If 0.1% is still short after every planned look and contributors remain: a second
-    audit cycle over the corrected text (Phase 11, "Beyond the planned looks").
+    audit cycle over the corrected text (Phase 11, "Beyond the planned looks"). Its
+    design is recorded in Phase 11 before its random numbers are drawn.
 
 ## Risks to test in R0
 
