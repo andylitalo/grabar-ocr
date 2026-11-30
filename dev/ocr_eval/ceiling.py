@@ -185,9 +185,11 @@ def score() -> None:
               f"(their shape changed on verify)" if unpredicted else "") + ".", "",
            "| engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
            "|---|--:|--:|--:|--:|--:|--:|--:|"]
-    rng = random.Random(SEED)
     rows = []
     for e in preds:
+        # Each engine gets its own generator, so its interval doesn't move when another
+        # predictions file is added or removed.
+        rng = random.Random(f"{SEED}:{e}")
         keys = [k for k in typed if k in preds[e]]
         by = {s: [k for k in keys if typed[k][0] == s] for s in ("disagree", "agree")}
         r = rate(e, by)
