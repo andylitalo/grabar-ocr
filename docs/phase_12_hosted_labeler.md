@@ -79,9 +79,16 @@ blind pass covers what is still short of the target.
   - **Main risk: plant realism.** If plants are easier than real errors, *c* is too high.
     Check: the catch rate on gold lines whose prefill was really wrong is a second,
     honest *c*. A large gap between the two is a warning.
-- **After pass B:** capture–recapture. (Errors only A found × errors only B found) /
-  errors both found estimates the errors both missed. It undercounts when the passes
-  share misses; the plants check it. It is a point estimate; the bound comes from the
+- **After pass B:** capture–recapture, using Chapman's estimator (maintainer,
+  2026-11-30). With *n*<sub>A</sub> errors found by A, *n*<sub>B</sub> by B and *m* by
+  both, the total is (*n*<sub>A</sub>+1)(*n*<sub>B</sub>+1)/(*m*+1) − 1, so the errors
+  both missed are that minus (*n*<sub>A</sub> + *n*<sub>B</sub> − *m*). The older
+  Lincoln–Petersen form, (only A × only B) / both, is biased upward at small counts and
+  undefined when *m* = 0; Chapman's is nearly unbiased and stays finite. Neither handles
+  **heterogeneity**: errors that are hard to catch are missed by both passes, which
+  inflates *m*, so the estimate undercounts. Two passes alone can't measure that. So it is
+  computed per error type, and the plants give each type's catch rate in each pass, which
+  shows how far the types differ. Within a type, heterogeneity stays unmeasured. It is a point estimate; the bound comes from the
   flagged audit (stage 5).
 - Published as "about X% of lines wrong (95% upper bound Y%)".
 
@@ -130,7 +137,9 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 **Packages.** A claim is still one page. Its package is that page's flagged lines, its
 hidden audit lines and its plants, all looking alike: the same pill, the same prefill
 style, and no model readings shown. Audit lines come only from the same page: a line
-from another page would give itself away by the jump.
+from another page would give itself away by the jump. A few lines show an empty box
+instead of the prefill ("Audit", blank-typed lines). They are drawn from both audit and
+flagged lines, so an empty box doesn't mark an audit line, and they carry no plants.
 
 **Release bars** are labels on the book's 95% bound at the end of a round, not separate
 tests (Phase 11, "Release bars and the budget split"). Each bar's count of wrong lines is
@@ -370,6 +379,18 @@ collapsed.
   toward *c*, not toward the audit. *c* is the pooled catch rate on plants, and the bound
   uses its lower limit (Phase 11, "Catch rate"). A change on an audit line counts as a
   found error only once a trusted labeler confirms it.
+- **Blank-typed lines** (maintainer, 2026-11-30): a small share of package lines show an
+  empty box instead of the prefill, **under 5% of the lines any one reviewer gets**.
+  - Each line gets a blank-mode random number at the book-wide run, apart from its audit
+    *u*. Blank lines are mostly audit lines, plus some flagged lines, so that a blank line
+    doesn't give away an audit line. A flagged line typed blank is effectively a blind
+    second reading.
+  - The blank share is kept steady across packages, like the plant rate. If an empty box
+    makes people more careful on the whole page, every page is affected the same way.
+  - A typed line that differs from the consensus counts only once confirmed, like any
+    other find, so the typist's own slips don't count as errors in the book.
+  - In the bound, blank lines get the same catch rate as prefilled ones. Comparing their
+    find rates is a realism check on the plants (Phase 11, "Catch rate").
 - **Plants:** a realistic corruption of the prefill, drawn from the engines' actual
   errors (a tone-code letter, a confusable letter pair, a dropped `՚`, a missing `։`).
   Applied on the server, so the browser sees just "prefill". Scored by whether that
@@ -743,7 +764,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
   claiming the same page at once; optimistic submit while offline, then on
   reconnecting.
 - **Plant realism.** The catch rate on plants against the catch rate on real errors in
-  gold lines.
+  gold lines, and against the find rate on blank-typed audit lines.
 
 ## Gate
 

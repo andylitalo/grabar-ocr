@@ -527,18 +527,61 @@ Any of these sends a line to the first pass **even when the three agree**:
   both engines misread the same way, so agreement there carries less evidence. They catch
   3 of 3.1 Pro's 6 agreed-line errors (p494, p457, p638), but flag ~30% of agreed lines
   (32 of 102), so measure their cost in coverage too.
-- **Out-of-vocabulary words**: a word not found in a Grabar word list built from text
-  **outside** this book (the Grabar 1895 and Nor Ejmiatsin Bibles). Not from this book's
-  own readings: a misreading all the models share would enter the list and hide itself.
-  Letter-numerals and codes are skipped. This catches non-word errors (`եդեալդ`), not
-  real-word ones (`զողի` for `զոգի` may be a real word), so it adds certainty in one
-  direction only: an unknown word is a reason to look, a known one is not proof.
-- **Engine confidence** (not stored yet): the prediction files hold only text. Paddle's
-  `TextRecognition.predict` returns a line `rec_score` next to `rec_text`; Tesseract can
-  give word and symbol confidences (`ResultIterator`, LSTM choices). Record them in the
-  book-wide run (it runs once), and on the ceiling lines first, to find a threshold
-  below which a line or character is routed to the first pass. Measure each rule the same
-  way as the trio: coverage and residual against the baseline.
+- **Day rows that break the calendar cycle** (maintainer, 2026-11-30). The Second
+  Volume's day rows start with the day, the weekday and the day's tone: `29. Շբ. ԴԿ.
+  Յակոբայ…`. The tone is the day's mode, which advances one step a civil day through the
+  eight (`ԱՁ ԱԿ ԲՁ ԲԿ ԳՁ ԳԿ ԴՁ ԴԿ`), so between two rows *g* days apart (1 ≤ *g* ≤ 7,
+  day numbers rising) the weekday advances *g* mod 7 and the tone *g* mod 8. The cycle is
+  re-anchored at Great Barekendan, which is always `ԴԿ`: a pair across it isn't checked,
+  and the Barekendan row itself must read `ԴԿ`. No calendar or API is needed;
+  `armenian-lectionary`'s `calculate_liturgical_mode` can check absolute dates later if
+  needed. A row that breaks the cycle with both neighbours is routed; with one neighbour
+  only, both rows of the pair are. A line that starts like a day row (a day number, then
+  two short abbreviations) but whose weekday or tone doesn't parse is routed too.
+  - **Probe** (2026-11-30, Paddle's reading alone, before any corrector): ~1,645 lines
+    match the strict day-row pattern and ~1,900 the loose one. 1,208 rows have a row
+    1–7 days before them, and 58 of those pairs break the cycle. The breaks looked at were
+    `Գ`/`Դ` misreads (`5. Բշ. ԴԿ.` between `ԳՁ` and `ԴՁ`, which should be `ԳԿ`; `4. Դշ.`
+    after `3. Բշ.`).
+  - Only day rows can be checked this way. The lowercase tones after `Հարց`, `Համբ`,
+    `Շարական` or `ահ` are each hymn's own tone, not the day's (`28. Կիր. ԴՁ. … Հարց ակ.`),
+    and the ceiling's known tone errors (p457, p494) are of that kind. They stay with the
+    risk patterns above.
+  - It is a routing rule, not part of the audit: day rows aren't a random sample of the
+    book. Report what its breaks show (which letters, which pages) in case it points to
+    patterns.
+- **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
+  more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
+  and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
+  (1.3%), 76 of them where both engines agree. About half the ones looked at are real
+  errors (`խաղազութեան`, `Քարող` for `Քարոզ`, `Զոբեքշաբաթ`, `ՃԽէ`). The other half are real
+  variants (a capital `Եւ` at a line start, `Աւետարան` against `աւետարան`, punctuation, a
+  hyphenated fragment), so the rule only sends a line for review. It never changes the
+  text.
+- **Rare word forms** (maintainer, 2026-11-30; a check first, then maybe a rule). Count
+  every word form over the book's own consensus text. The idea is that a particular
+  misreading is rarer than the word it corrupts. Letter-numerals and codes are skipped.
+  First a quick check on the ceiling lines: do their wrong words fall among the rare
+  forms more often than their right words do? Two forms of the rule, fixed before the
+  check: (a) a form seen once; (b) a form seen once that is one edit from a form seen five
+  or more times. Grabar is heavily inflected, so many correct forms appear only once, and
+  (b) is likely the sharper one. A form the models misread the same way throughout the
+  book becomes common and hides itself, so this catches scattered misreadings, not
+  systematic ones.
+  - **Replaces an out-of-vocabulary rule** that would have used a Grabar word list built
+    from the Bibles. There is no Grabar Bible on disk. The Armenian Bible in `bahk`
+    (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
+    `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
+    only (arak29.org) and would need a crawl. Left out for now.
+- **Engine confidence** (not stored yet): the prediction files hold only text.
+  `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
+  `CTCLabelDecode`) computes a probability for each character and averages them into
+  `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
+  runner-up character at each position (e.g. how close `ձ` came to `կ`): a small patch,
+  worth a re-run of Paddle over the book. How to use them is still open. Tesseract gives
+  word confidences (TSV output), and symbol ones through `ResultIterator`. Record all of
+  them in the book-wide run (it runs once), and on the ceiling lines first. Measure every
+  rule the same way as the trio: coverage and residual against the baseline.
 
 #### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
 
@@ -569,7 +612,8 @@ It is not a status: statuses stay few, and a cell per voting pattern
 ("Opus and GPT agree, Gemini differs") would have too few lines to measure.
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
-  whether the engines agree; risk-pattern hits; out-of-vocabulary words; engine confidence;
+  whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
+  near-duplicates, rare word forms); engine confidence;
   how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
@@ -652,6 +696,20 @@ Why it holds:
   their catch rate is below the plants' *c*<sub>L</sub>, use the gold lines' own lower
   limit as *c*<sub>L</sub>. With few gold lines this catches only gross unrealism, so plant
   realism stays the main assumption.
+- **Blank-typed audit lines** (maintainer, 2026-11-30; Phase 12, "Audit"). Some audit lines
+  are typed with no prefill. A wrong consensus line typed blank is caught unless the
+  typist makes the same mistake on their own, so its catch rate is almost surely higher
+  than a prefilled line's. Typing without a prefill may also make people more careful.
+  - **In the bound:** a blank line is credited with the same *c*<sub>L</sub> as a
+    prefilled one. The bound needs each audit line's catch rate to be at least
+    *c*<sub>L</sub>, so the higher rate on blank lines only makes the bound more
+    conservative. Nothing is estimated or corrected for it.
+  - **As a realism check:** blank mode is assigned by its own random number, so blank and
+    prefilled audit lines have the same error rate. Then (confirmed finds per prefilled
+    audit line) ÷ (confirmed finds per blank audit line) estimates the prefilled catch
+    rate on *real* consensus errors, against the plants' *c*. Under the 5% share
+    (a few hundred blank audit lines over the book) that is a handful of errors, so like the gold
+    lines it catches only gross unrealism.
 - **Plant count.** The plant count moves the bound more than anything else. At a true 90%
   catch rate and the per-look α<sub>c</sub> below:
 
