@@ -1055,7 +1055,7 @@ How the capital's readings and status are recorded is decided in the next sectio
   one, and is recorded with the run's outputs, not in `data/verified_lines/` (which holds
   what review checked).
 
-#### Where this stands (pick-up note, 2026-11-13)
+#### Where this stands (pick-up note, 2026-11-30)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
   `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
