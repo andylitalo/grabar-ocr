@@ -1073,11 +1073,11 @@ How the capital's readings and status are recorded is decided in the next sectio
 
   | engine | 2026-11-13 report (160 lines) | after step 3, old strata (163) | **recomputed strata (163)** |
   |---|--:|--:|--:|
-  | `tess-calfa-n` | 57.5% | 57.2% | **58.8%** (52.8–64.6) |
-  | `tess-calfa-n+rules` | 66.2% | 67.0% | **68.8%** (64.0–73.5) |
-  | `paddle-calfa-tiny` | 70.3% | 71.2% | **71.9%** (65.6–78.2) |
-  | `paddle-calfa-tiny+rules` | 79.0% | 79.8% | **80.7%** (75.5–86.0) |
-  | `corr-gemini-3.1-pro-v4` | 85.7% | 87.7% | **87.5%** (82.3–92.4) |
+  | `tess-calfa-n` | 57.5% | 57.2% | **58.8%** (52.6–64.6) |
+  | `tess-calfa-n+rules` | 66.2% | 67.0% | **68.8%** (63.9–73.5) |
+  | `paddle-calfa-tiny` | 70.3% | 71.2% | **71.9%** (65.2–78.5) |
+  | `paddle-calfa-tiny+rules` | 79.0% | 79.8% | **80.7%** (75.4–86.0) |
+  | `corr-gemini-3.1-pro-v4` | 85.7% | 87.7% | **87.5%** (81.8–92.5) |
   | `corr-gemini-3.1-pro-v4+rules` | 95.0% | 96.3% | **96.3%** (93.1–98.8), 0 broken |
 
   The middle column is step 3's re-run (retyped lines, new engine and v4 readings) scored
@@ -1090,9 +1090,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   split 2 + 4 both before and after. The v2/v3/v5 and Gemini 4 rows now cover only 41
   lines: those correctors weren't re-run after the review moved their readings to
   `stale`. The report also has the v4-json rows (#35, merged after the re-run): on the
-  recomputed strata, v4-json + rule is 95.7% (92.5–98.7%) on 163 lines with 1 broken,
-  so v4 stays. The intervals are a bootstrap, so they shift by a few tenths when rows
-  are added; the point estimates don't.
+  recomputed strata, v4-json + rule is 95.7% (92.5–98.3%) on 163 lines with 1 broken,
+  so v4 stays. Each row's bootstrap interval has its own seed (since 2026-11-30), so
+  adding a predictions file no longer moves the other rows' intervals.
 - **Ceiling sample** (2026-11-30): 492 picks, all keyed by line id after the review's
   `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
   page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),

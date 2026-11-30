@@ -306,3 +306,39 @@ def test_restrata_refuses_a_pick_the_engines_have_not_read(tmp_path, monkeypatch
     with pytest.raises(SystemExit, match="p520.002"):
         ceiling.restrata()
     assert tr.sample_path("ceiling").read_bytes() == before
+
+
+def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, monkeypatch):
+    """The bootstrap used to share one generator across rows, so adding a corrector's
+    predictions shifted every later row's 95% interval."""
+    monkeypatch.setattr(ceiling, "BOOTSTRAP", 400)
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    (tmp_path / "reports").mkdir()
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    ids = [f"p520.{i:03d}" for i in range(1, 61)]  # enough lines for the intervals to differ
+    ref = {k: "ԱԲԳԴԵԶԷԸԹԺԻԼ"[i % 12] for i, k in enumerate(ids)}
+    tess = {k: ("Ս" if i % 3 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    paddle = {k: ("Ս" if i % 4 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    for engine, lines_ in zip(ceiling.ENGINES, (tess, paddle)):
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": lines_}))
+    picks = [{"id": k, "stratum": "agree" if tess[k] == paddle[k] else "disagree", "page": 520}
+             for k in ids]
+    tr.save_sample({"seed": "s", "population": {"agree": 60, "disagree": 40},
+                    "quotas": {"agree": 30, "disagree": 30}, "picks": picks}, "ceiling")
+    for k, text in ref.items():
+        tr.save_line(k, text=text, status="done", task="ceiling")
+
+    def rows() -> dict[str, str]:
+        ceiling.score()
+        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+        return {line.split("`")[1]: line for line in report.splitlines() if line.startswith("| `")}
+
+    (pred_dir / "corr-b.json").write_text(json.dumps({"lines": tess}))
+    before = rows()
+    for name in ("corr-a1", "corr-a2", "corr-a3"):  # read before corr-b
+        (pred_dir / f"{name}.json").write_text(json.dumps({"lines": paddle}))
+    after = rows()
+    assert "corr-a1" in after and before["corr-b"].split("|")[6].strip() != "–"
+    assert {e: after[e] for e in before} == before  # corr-b is read after corr-a
