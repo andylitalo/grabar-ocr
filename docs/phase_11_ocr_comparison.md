@@ -758,6 +758,38 @@ So the 0.1% bar needs a flagged round beyond the planned 50%. Revisit the flagge
 shares (and the α per look) when *N* is fixed, before review starts. The flagged figures
 use α = 0.005 per look: *D*<sub>U</sub> = ⌊ln 0.005 / ln(1 − *f*·0.82)⌋.
 
+**Projected bounds through the whole review** (2026-11-30). These are projections, not
+guarantees. They assume a true catch rate of 90%, the expected number found at each round,
+plants on 1% of checked lines, and one plausible order of rounds. The three scenarios are
+the wrong lines really left: **A** 65 consensus (1% of the group) and 30 flagged after pass
+B; **B** 20 and 10; **C** 8 and 4. Each cell is the consensus bound / flagged bound →
+book bound in lines (and %). Bold marks the first bar passed under the split above.
+
+| after | plants | *c*<sub>L</sub> | A | B | C |
+|---|--:|--:|---|---|---|
+| pass A + round C1 | 86 | 0.76 | 199 / – | 119 / – | 96 / – |
+| C2 (20%) | 92 | 0.77 | 139 / – | 74 / – | 44 / – |
+| pass B | 171 | 0.81 | 139 / – | 74 / – | 44 / – |
+| F1 (10%) | 179 | 0.81 | 139 / 127 → 266 (1.85%) | 74 / 87 → 161 (1.12%) | 44 / 62 → 106 (0.74%), **≤1%** |
+| C3 (35%) | 189 | 0.82 | 94 / 127 → 221 (1.54%) | 44 / 87 → 131 (0.91%) | 31 / 62 → 93 (0.65%) |
+| F2 (25%) | 200 | 0.82 | 94 / 71 → 165 (1.15%) | 44 / 39 → 83 (0.58%), **≤1%** | 31 / 31 → 62 (0.43%), **≤0.5%** |
+| C4 (50%) | 210 | 0.82 | 74 / 71 → 145 (1.01%) | 34 / 39 → 73 (0.51%) | 22 / 31 → 53 (0.37%) |
+| F3 (50%) | 230 | 0.83 | 74 / 43 → 117 (0.81%) | 34 / 21 → 55 (0.38%) | 22 / 16 → 38 (0.26%) |
+| C5 (70%) | 243 | 0.83 | 52 / 43 → 95 (0.66%), **≤1%** | 23 / 21 → 44 (0.31%), **≤0.5%** | 14 / 16 → 30 (0.21%) |
+| C6 (100%) | 262 | 0.83 | 23 / 43 → 66 (0.46%) | 11 / 21 → 32 (0.22%) | 7 / 16 → 23 (0.16%) |
+
+What it shows:
+
+- **The 1% bar is very likely, and 0.5% likely**, unless the consensus group is near 1%
+  wrong (A).
+- **0.1% is not reached with flagged rounds stopping at 50%**, even in C: the flagged
+  bound stays at 16 against a share of 8.
+- **A bound can't fall far below the errors it finds.** In A, auditing every consensus
+  line still leaves 23, because *c*<sub>L</sub> and the α spread over the looks add slack
+  in proportion to the finds. So the final figure depends most on how few errors the trio
+  leaves in the consensus group, which is what the corrector comparison above measures.
+- **Total effort:** about 26,000 checked lines, about 1.8 times the book.
+
 Rules that keep it honest:
 
 1. **No figures from pass A's interim audit.** Pages are claimed worst first, so the hidden

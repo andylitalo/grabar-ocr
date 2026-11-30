@@ -122,8 +122,10 @@ Every line also has a **certainty score**, the estimated chance its text is righ
    model gave, so the second kind comes first.
 5. **The flagged audit**, after pass B. The flagged lines get their own random number
    *u* and rounds (10%, 25%, 50%). Audit lines go into packages with their current text as
-   the prefill, with plants, and their changes are confirmed. This gives the flagged lines
-   their 95% bound; before it, they carry only a point estimate.
+   the prefill, with plants, and their changes are confirmed. A flagged-audit line goes
+   to someone other than that page's pass-A and pass-B reviewers, who would likely repeat
+   their own misses (maintainer, 2026-11-30). This gives the flagged lines their 95%
+   bound; before it, they carry only a point estimate.
 
 **Packages.** A claim is still one page. Its package is that page's flagged lines, its
 hidden audit lines and its plants, all looking alike: the same pill, the same prefill
@@ -275,6 +277,7 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   claimed it, they see a warning that the page was released and is being labeled.
 - **Pass B** can't be claimed by the person who did pass A on that page, never sees pass
   A's text, and has its own plants.
+- **A flagged-audit package** can't be claimed by the page's pass-A or pass-B reviewer.
 - A page is served only once its gold lines are typed.
 
 ### The labeling screen
