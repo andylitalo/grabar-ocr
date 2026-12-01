@@ -169,7 +169,8 @@ def convert_sample(smp: dict, regions: dict[str, str], where: str) -> dict:
 def convert_confidence(rows: list[dict], lines: dict[str, str], regions: dict[str, str],
                        where: str) -> tuple[list[dict], int]:
     """(header + converted records, number dropped). ``lines``: the predictions file's
-    ``lines`` before conversion (keyed by line id)."""
+    ``lines`` after conversion (keyed by region), so a record is matched the same way
+    whether or not its predictions file was converted first."""
     if not rows:
         return rows, 0
     out, dropped = [rows[0]], 0
@@ -177,11 +178,11 @@ def convert_confidence(rows: list[dict], lines: dict[str, str], regions: dict[st
         if "region" in r:
             out.append(r)
             continue
-        k = r["key"]
-        if k not in lines or common.reading(lines[k]) != common.reading(r["text"]):
+        region = regions.get(r["key"])  # None: no line of the layout, an old crop's
+        if region not in lines or common.reading(lines[region]) != common.reading(r["text"]):
             dropped += 1
             continue
-        out.append({("region" if f == "key" else f): (_region_of(k, regions, where) if f == "key" else v)
+        out.append({("region" if f == "key" else f): (region if f == "key" else v)
                     for f, v in r.items()})
     return out, dropped
 
@@ -202,14 +203,15 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
              "picks": 0, "confidence kept": 0, "confidence dropped": 0}
     for path in prediction_files(pred_root):  # no runner may write one while it is renamed
         common.hold(path)
-    originals = {p: _read(p) for p in prediction_files(pred_root)}
-    for path, rec in originals.items():
-        new = convert_predictions(rec, regions, str(path.relative_to(pred_root)))
+    converted: dict[Path, dict] = {}
+    for path in prediction_files(pred_root):
+        new = convert_predictions(_read(path), regions, str(path.relative_to(pred_root)))
+        converted[path] = new
         writes[path] = dumps(new, expand=jsonfmt.PREDICTIONS)
         stats["predictions files"] += 1
     for path in confidence_files(pred_root):
         rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
-        preds = originals.get(path.parent.parent / f"{path.stem}.json", {})
+        preds = converted.get(path.parent.parent / f"{path.stem}.json", {})
         out, dropped = convert_confidence(rows, preds.get("lines", {}), regions,
                                           str(path.relative_to(pred_root)))
         writes[path] = jsonfmt.jsonl(out)

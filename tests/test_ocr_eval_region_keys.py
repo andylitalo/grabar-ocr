@@ -199,3 +199,16 @@ def test_refuses_a_layout_with_two_lines_on_one_region(tree):
     _dump(path, rec)
     with pytest.raises(rk.Refused, match="two lines with one region"):
         rk.convert(**tree)
+
+
+def test_confidence_matches_by_region_whichever_file_was_converted_first(tree):
+    """A predictions file converted before its confidence file (the mixed state) keeps the
+    matching records instead of dropping them all."""
+    conf = tree["pred_root"] / "ceiling" / "confidence" / "tess-calfa-n.jsonl"
+    before = conf.read_text()
+    rk.convert(**tree)
+    conf.write_text(before)  # the confidence file is id-keyed again; its predictions aren't
+    stats = rk.convert(**tree)
+    assert stats["confidence kept"] == 1 and stats["confidence dropped"] == 1
+    rows = [json.loads(s) for s in conf.read_text().splitlines()]
+    assert rows[1:] == [{"region": R1, "text": "Ա", "chars": [["Ա", 99.0]]}]
