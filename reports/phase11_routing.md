@@ -1,8 +1,8 @@
 # Phase 11: routing rules beyond consensus
 
-Generated 2026-11-30T22:59:35+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
+Generated 2026-12-01T17:13:44+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
 
-**Text the rules read.** There is no consensus-trio text yet. The stand-in is 3.1 Pro v4 + the `՚ի` rule (`corr-gemini-3.1-pro-v4+rules`) on the 103 pages it corrected (8,556 lines) and Paddle + the rule elsewhere (14,127 lines in all). Book counts (lines printed 3+ times, word-form counts) are taken over it. The risk patterns read Paddle's text, as fixed in advance.
+**Text the rules read.** There is no consensus-trio text yet. The stand-in is 3.1 Pro v4 + the `՚ի` rule (`corr-gemini-3.1-pro-v4+rules`) on the 103 pages it corrected (8,556 lines) and Paddle + the rule elsewhere (14,127 lines in all). The count of lines printed 3+ times is taken over it. The tone and weekday codes read Paddle's text, as the v6 patterns do.
 
 ## Day rows
 
@@ -99,18 +99,6 @@ Unparseable day-row starts on Paddle (weekday + tone token, top 15): `Կիր Բ�
 
 Paddle alone: **181 lines** (1.3%), 76 where both engines agree. Stand-in: 144.
 
-## Rare word forms: the check fixed in advance
-
-Words of the typed lines' text, aligned to the typed reference; a word is wrong when it falls outside the matching blocks. Counted per word, unweighted.
-
-| text of the typed lines | counts over | rule | wrong words rare | right words rare | ratio |
-|---|---|---|--:|--:|--:|
-| v4+rules (stand-in) | the same text, book-wide | (a) | 0/1 = 0.0% | 27/580 = 4.7% | 0.0× |
-| v4+rules (stand-in) | the same text, book-wide | (b) | 0/1 = 0.0% | 10/580 = 1.7% | 0.0× |
-| Paddle | the same text, book-wide | (a) | 11/24 = 45.8% | 27/557 = 4.8% | 9.5× |
-| Paddle | the same text, book-wide | (b) | 6/24 = 25.0% | 10/557 = 1.8% | 13.9× |
-| Tesseract | the same text, book-wide | (a) | 10/34 = 29.4% | 26/546 = 4.8% | 6.2× |
-| Tesseract | the same text, book-wide | (b) | 6/34 = 17.6% | 9/546 = 1.6% | 10.7× |
 
 ## Coverage and residual against the baseline
 
@@ -119,17 +107,15 @@ Typed ceiling lines: 163 (103 agree, 60 disagree stratum), weighted back to the 
 | rule | coverage | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | routes | baseline misses caught |
 |---|--:|--:|--:|--:|--:|--:|---|
 | baseline | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.0% | – |
-| risk patterns (tone + weekday) | 50.5% | 82 | 2 | 1.23% | 7.5% | 16.2% | `p638.027`, `p457.006` |
+| hymn tone codes | 54.8% | 89 | 2 | 1.23% | 6.9% | 9.4% | `p638.027`, `p457.006` |
 | day rows | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.4% | – |
 | near-duplicates | 59.7% | 97 | 3 | 1.85% | 7.8% | 0.7% | `p632.057` |
-| rare forms (a) once | 49.8% | 81 | 3 | 1.85% | 9.3% | 14.4% | `p543.047` |
-| rare forms (b) once, 1 edit from 5+ | 54.8% | 89 | 3 | 1.85% | 8.5% | 3.8% | `p543.047` |
-| day rows + near-dups + rare (b) | 54.2% | 88 | 2 | 1.23% | 7.0% | 4.9% | `p632.057`, `p543.047` |
-| … + risk patterns | 44.3% | 72 | 0 | 0.00% | 4.1% | 20.4% | `p632.057`, `p543.047`, `p638.027`, `p457.006` |
+| **adopted: all three** | 54.2% | 88 | 1 | 0.62% | 5.3% | 10.3% | `p632.057`, `p638.027`, `p457.006` |
+| for comparison: full v6 risk patterns | 50.5% | 82 | 2 | 1.23% | 7.5% | 16.2% | `p638.027`, `p457.006` |
 
 Baseline misses (skipped and wrong) and what each rule says about them:
 
 - `p632.057`: typed `Պարսամայ, եւ Ոնոփրիոսի ճըգ-`, v4+rules `Պարսամայ, եւ Ոնոփրիոսի ճըդ-` — near-duplicates: one edit from «Պարսամայ, եւ Ոնոփրիոսի ճըգ-» (×4)
-- `p543.047`: typed `և միջոցդ իբրու անշարժք, սակայն ոմանք տօնք շար-`, v4+rules `և միջոցդ իբրու անշարժք. սակայն ոմանք տօնք շար-` — rare forms (a) once: rare: միջոցդ; rare forms (b) once, 1 edit from 5+: rare: միջոցդ
-- `p638.027`: typed `աձ. Ըզքեզ արդար եւ ուղիղ դա-`, v4+rules `այ. Ըզքեզ արդար եւ ուղիղ դա-` — risk patterns (tone + weekday): tone code
-- `p457.006`: typed `Եւ առաւօտու օրհնութիւն. դկ. Խոր-`, v4+rules `Եւ առաւօտու օրհնութիւն. գկ. Խոր-` — risk patterns (tone + weekday): tone code
+- `p543.047`: typed `և միջոցդ իբրու անշարժք, սակայն ոմանք տօնք շար-`, v4+rules `և միջոցդ իբրու անշարժք. սակայն ոմանք տօնք շար-` — no rule fires
+- `p638.027`: typed `աձ. Ըզքեզ արդար եւ ուղիղ դա-`, v4+rules `այ. Ըզքեզ արդար եւ ուղիղ դա-` — hymn tone codes: hymn tone code; for comparison: full v6 risk patterns: tone code
+- `p457.006`: typed `Եւ առաւօտու օրհնութիւն. դկ. Խոր-`, v4+rules `Եւ առաւօտու օրհնութիւն. գկ. Խոր-` — hymn tone codes: hymn tone code; for comparison: full v6 risk patterns: tone code

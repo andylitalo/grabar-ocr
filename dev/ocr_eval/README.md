@@ -45,8 +45,9 @@ same way.
 
 ## Routing rules (`routing.py`)
 
-The routing rules beyond consensus (Phase 11 doc, "Routing rules beyond consensus"): risk
-patterns, day rows that break the calendar cycle, near-duplicate lines and rare word forms.
+The routing rules beyond consensus (Phase 11 doc, "Routing rules beyond consensus"),
+as decided 2026-12-01: hymn tone codes, day rows that break the calendar cycle, and
+near-duplicate lines.
 They are pure functions over `{line key: text}` and reading order, and only route lines.
 `uv run python -m dev.ocr_eval.routing` measures them on the typed ceiling lines and writes
 `reports/phase11_routing.md`.

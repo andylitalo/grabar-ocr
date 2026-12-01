@@ -5,21 +5,24 @@ functions over ``{line key: text}`` plus the book's reading order (a list of key
 by page, from ``dev/line_review``), and return ``{line key: reason}`` for the lines they
 route. They only route: none of them changes any text.
 
-- **risk patterns** (fixed in advance 2026-10-11, "v6 risk patterns"): the tone-code and
-  weekday-code regexes, on the agreed text.
+Adopted (maintainer, 2026-12-01):
+
+- **hymn tone codes**: the lowercase half of the "v6 risk patterns" tone-code regex
+  (``դկ.``, after Հարց/Համբ/Շարական/ահ). Each is its hymn's own tone, which the calendar
+  can't predict. The uppercase day tones and the weekday codes are left to the day rows.
 - **day rows** that break the calendar cycle (Second Volume, ``29. Շբ. ԴԿ. …``).
 - **near-duplicate lines**: one edit away from a line (12+ characters) printed 3+ times.
-- **rare word forms**: (a) a form seen once; (b) a form seen once that is one edit from a
-  form seen 5+ times. (b) is the expected rule.
 
-``uv run python -m dev.ocr_eval.routing`` measures them on the typed ceiling lines
+Rare word forms were checked and left out (Phase 11 doc; the check's code is in commit
+14b2e00). The full v6 risk patterns stay here for comparison.
+
+``uv run python -m dev.ocr_eval.routing`` measures the rules on the typed ceiling lines
 (coverage and residual against the v4+rules baseline) and writes
 ``reports/phase11_routing.md``. No engine or API calls.
 """
 
 from __future__ import annotations
 
-import difflib
 import json
 import math
 import re
@@ -34,10 +37,17 @@ from .score import normalize
 
 TONE_CODE = re.compile(r"(^|[\s.,։])[ԱԲԳԴաբգդ][ՁԿՉԶձկչզյ3)]\.(?=\s|$)")
 WEEKDAY_CODE = re.compile(r"(^|[\s.,։])[ԲԳԴԵբգդե][շչ]\.(?=\s|$)")
+# The routed part: TONE_CODE with a lowercase first letter only (a hymn's tone).
+HYMN_TONE_CODE = re.compile(r"(^|[\s.,։])[աբգդ][ՁԿՉԶձկչզյ3)]\.(?=\s|$)")
+
+
+def route_hymn_tones(texts: Mapping[str, str]) -> dict[str, str]:
+    """Lines with a lowercase tone code: a hymn's own tone, which no calendar predicts."""
+    return {k: "hymn tone code" for k, t in texts.items() if HYMN_TONE_CODE.search(t)}
 
 
 def route_risk_patterns(texts: Mapping[str, str]) -> dict[str, str]:
-    """Lines whose text matches the tone-code or weekday-code pattern (the primary arm)."""
+    """The full v6 primary arm (tone code or weekday code), for comparison only."""
     out = {}
     for key, text in texts.items():
         hits = [name for name, pat in (("tone code", TONE_CODE), ("weekday code", WEEKDAY_CODE))
@@ -256,82 +266,6 @@ def route_near_duplicates(texts: Mapping[str, str], min_len: int = 12,
     return out
 
 
-# --- rare word forms -------------------------------------------------------------------------
-
-_EDGE = ".,:;՝՛՜՞«»()[]{}*'՚\"!?·/<>|"
-_HYPHENS = "-֊"
-
-
-def _is_fragment_end(token: str) -> bool:
-    return token.endswith(tuple(_HYPHENS))
-
-
-def word_forms(text: str, continued: bool = False) -> list[str]:
-    """The line's word forms: lowercased, edge punctuation stripped. Skipped: letter-
-    numerals and codes (a token of 1-3 letters closed by a period, an all-capital token of
-    up to 4 letters, anything with a digit), and line-break fragments (a last token ending
-    in a hyphen; the first token when ``continued``, i.e. the line before ended in one)."""
-    tokens = normalize(text).split()
-    out = []
-    for i, tok in enumerate(tokens):
-        if (i == 0 and continued) or _is_fragment_end(tok) or any(c.isdigit() for c in tok):
-            continue
-        core = tok.strip(_EDGE + _HYPHENS)
-        if not core:
-            continue
-        if len(core) <= 3 and tok.rstrip(_EDGE.replace(".", "")).endswith("."):
-            continue
-        if len(core) <= 4 and core.isupper():
-            continue
-        out.append(core.lower())
-    return out
-
-
-def line_forms(texts: Mapping[str, str], order: Sequence[str]) -> dict[str, list[str]]:
-    """Word forms per line, with fragments skipped by reading order."""
-    out = {}
-    prev = ""
-    for key in order:
-        if key not in texts:
-            prev = ""
-            continue
-        toks = normalize(texts[key]).split()
-        out[key] = word_forms(texts[key], continued=bool(prev) and _is_fragment_end(prev))
-        prev = toks[-1] if toks else ""
-    return out
-
-
-def rare_forms(counts: Mapping[str, int], rule: str, common_min: int = 5) -> set[str]:
-    """(a): forms seen once. (b): forms seen once and one edit from a form seen
-    ``common_min``+ times."""
-    once = {f for f, c in counts.items() if c == 1}
-    if rule == "a":
-        return once
-    if rule != "b":
-        raise ValueError(rule)
-    idx = _one_edit_index(f for f, c in counts.items() if c >= common_min)
-    return {f for f in once if _one_edit_neighbours(f, idx)}
-
-
-def route_rare_forms(texts: Mapping[str, str], order: Sequence[str],
-                     rule: str = "b") -> dict[str, str]:
-    """Lines with a rare form, counted over ``texts`` itself."""
-    forms = line_forms(texts, order)
-    rare = rare_forms(Counter(f for fs in forms.values() for f in fs), rule)
-    return {k: "rare: " + ", ".join(f for f in fs if f in rare)
-            for k, fs in forms.items() if any(f in rare for f in fs)}
-
-
-def word_errors(reference: str, hypothesis: str) -> list[tuple[str, bool]]:
-    """(form, wrong?) for each form of ``hypothesis``, aligned to the reference's forms:
-    a form is right when it falls in a matching block."""
-    ref, hyp = word_forms(reference), word_forms(hypothesis)
-    right = set()
-    for blk in difflib.SequenceMatcher(a=ref, b=hyp, autojunk=False).get_matching_blocks():
-        right.update(range(blk.b, blk.b + blk.size))
-    return [(f, i not in right) for i, f in enumerate(hyp)]
-
-
 # --- statistics ------------------------------------------------------------------------------
 
 def clopper_pearson_upper(k: int, n: int, alpha: float = 0.05) -> float:
@@ -414,16 +348,12 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     base_book = [k for k in v4 if skipped_by_baseline(k)]
 
     rules = {
-        "risk patterns (tone + weekday)": route_risk_patterns(paddle),
+        "hymn tone codes": route_hymn_tones(paddle),
         "day rows": route_day_rows(standin, order),
         "near-duplicates": route_near_duplicates(standin),
-        "rare forms (a) once": route_rare_forms(standin, order, "a"),
-        "rare forms (b) once, 1 edit from 5+": route_rare_forms(standin, order, "b"),
     }
-    new3 = ("day rows", "near-duplicates", "rare forms (b) once, 1 edit from 5+")
-    rules["day rows + near-dups + rare (b)"] = {k: "" for r in new3 for k in rules[r]}
-    rules["… + risk patterns"] = {**rules["day rows + near-dups + rare (b)"],
-                                  **rules["risk patterns (tone + weekday)"]}
+    rules["**adopted: all three**"] = {k: v for r in list(rules.values()) for k, v in r.items()}
+    rules["for comparison: full v6 risk patterns"] = route_risk_patterns(paddle)
 
     out = ["# Phase 11: routing rules beyond consensus", "",
            f"Generated {datetime.now(timezone.utc).isoformat(timespec='seconds')} by "
@@ -432,8 +362,8 @@ def main() -> None:  # pragma: no cover - a report over the committed data
            "**Text the rules read.** There is no consensus-trio text yet. The stand-in is "
            f"3.1 Pro v4 + the `՚ի` rule (`{SCORED}`) on the 103 pages it corrected "
            f"({len(v4r):,} lines) and Paddle + the rule elsewhere ({len(standin):,} lines in "
-           "all). Book counts (lines printed 3+ times, word-form counts) are taken over it. "
-           "The risk patterns read Paddle's text, as fixed in advance.", ""]
+           "all). The count of lines printed 3+ times is taken over it. "
+           "The tone and weekday codes read Paddle's text, as the v6 patterns do.", ""]
 
     # 1. Day rows, reproducing the probe on Paddle alone, then on the stand-in.
     out += ["## Day rows", ""]
@@ -495,31 +425,6 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             f"{len(agree_nd)} where both engines agree. Stand-in: "
             f"{len(rules['near-duplicates'])}.", ""]
 
-    # 3. Rare forms: the pre-registered check on the ceiling lines.
-    out += ["## Rare word forms: the check fixed in advance", "",
-            "Words of the typed lines' text, aligned to the typed reference; a word is wrong "
-            "when it falls outside the matching blocks. Counted per word, unweighted.", "",
-            "| text of the typed lines | counts over | rule | wrong words rare | right words rare | ratio |",
-            "|---|---|---|--:|--:|--:|"]
-    for label, texts in (("v4+rules (stand-in)", standin), ("Paddle", paddle),
-                         ("Tesseract", tess)):
-        forms = line_forms(texts, order)
-        counts = Counter(f for fs in forms.values() for f in fs)
-        for rule in ("a", "b"):
-            rare = rare_forms(counts, rule)
-            wr = rr = nw = nr = 0
-            for k, (_, ref) in typed.items():
-                for f, bad_word in word_errors(ref, texts[k]):
-                    if bad_word:
-                        nw += 1
-                        wr += f in rare
-                    else:
-                        nr += 1
-                        rr += f in rare
-            a, b = wr / nw if nw else float("nan"), rr / nr if nr else float("nan")
-            out.append(f"| {label} | the same text, book-wide | ({rule}) | {wr}/{nw} = "
-                       f"{100 * a:.1f}% | {rr}/{nr} = {100 * b:.1f}% | {a / b if b else float('inf'):.1f}× |")
-
     # 4. Coverage and residual against the baseline, on the typed ceiling lines.
     def measure(routed: Mapping[str, str]) -> tuple[str, ...]:
         skip = [k for k in typed if skipped_by_baseline(k) and k not in routed]
@@ -552,7 +457,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     misses = [k for k in typed if skipped_by_baseline(k) and wrong(k)]
     out += ["", "Baseline misses (skipped and wrong) and what each rule says about them:", ""]
     for k in misses:
-        hits = [f"{n}: {r[k]}" for n, r in rules.items() if k in r and r[k] and "+" not in n[:3]]
+        hits = [f"{n}: {r[k]}" for n, r in rules.items() if k in r and not n.startswith("**")]
         out.append(f"- `{k}`: typed `{typed[k][1]}`, v4+rules `{v4r[k]}`"
                    + (f" — {'; '.join(hits)}" if hits else " — no rule fires"))
 

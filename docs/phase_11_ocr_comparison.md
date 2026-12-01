@@ -518,7 +518,19 @@ such lines of the 102 agreed ones, argon 3, and the 3 above are missed by both. 
 overlap gets past a consensus, so a trio's misses are at most the fewest any member makes.
 The image arms are the ones most likely to break this overlap.
 
-#### Routing rules beyond consensus (planned, 2026-11-23; three built and measured 2026-11-30)
+#### Routing rules beyond consensus (planned 2026-11-23; measured 2026-11-30; decided 2026-12-01)
+
+**Decided (maintainer, 2026-12-01).** Three rules route lines, starting conservatively:
+
+- **hymn tone codes**: the lowercase half of the risk patterns' tone-code regex;
+- **day rows** that break the calendar cycle;
+- **near-duplicate lines**.
+
+The weekday codes and the uppercase day tones are left to the day-row check, which
+verifies them against the cycle. Rare word forms are left out. On the ceiling lines the
+three rules route 10.3% of the lines the baseline skips (the full v6 patterns alone
+route 16.2%). They catch 3 of the baseline's 4 misses ("Measured" below). If a better way
+to check hymn tones turns up, it can cut that share later. Details by rule follow.
 
 Any of these sends a line to the first pass **even when the three agree**:
 
@@ -527,6 +539,14 @@ Any of these sends a line to the first pass **even when the three agree**:
   both engines misread the same way, so agreement there carries less evidence. They catch
   3 of 3.1 Pro's 6 agreed-line errors (p494, p457, p638), but flag ~30% of agreed lines
   (32 of 102), so measure their cost in coverage too.
+  - **Decided (2026-12-01): only the lowercase tone codes route**, `[աբգդ]` in place of
+    `[ԱԲԳԴաբգդ]` in the tone-code regex (`route_hymn_tones`). These are hymn tones (`դկ.`
+    after `Հարց`, `Համբ`, `Շարական`, `ահ`): each hymn's own tone, which the calendar can't
+    predict. Both risk-pattern catches on the ceiling lines are of this kind (p457 `գկ.`
+    for `դկ.`, p638 `այ.` for `աձ.`). The uppercase day tones and the weekday codes are
+    checked by the day rows instead. This cuts the rule's share of baseline-skipped lines
+    from 16.2% to 9.4%. The v6 patterns themselves are unchanged: v6 still sends agreed
+    lines that match them for an image re-read.
 - **Day rows that break the calendar cycle** (maintainer, 2026-11-30). The Second
   Volume's day rows start with the day, the weekday and the day's tone: `29. Շբ. ԴԿ.
   Յակոբայ…`. The tone is the day's mode, which advances one step a civil day through the
@@ -622,14 +642,18 @@ Any of these sends a line to the first pass **even when the three agree**:
     expected. On 3.1 Pro's text the check has nothing to measure: its errors left on the
     typed lines are codes and punctuation, and only one wrong word remains. So the rule is
     for scattered word misreadings that a corrector lets through, and the ceiling lines
-    hold almost none.
+    hold almost none. On the ceiling lines (b) caught no real error. It routed p543.047
+    only by chance: the rare form `միջոցդ` is correct, and the error is a comma.
+  - **Decided (2026-12-01): left out.** It costs 3.8% of the baseline's skipped lines (and
+    (a) 14.4%) with no catch to show for it. The check's code is in commit `14b2e00` of PR
+    #43. It can be re-run on the trio's text if word errors are found to survive it.
 
-**Measured on the ceiling lines (2026-11-30).** Code: `dev/ocr_eval/routing.py`, run with
-`uv run python -m dev.ocr_eval.routing`. Report: `reports/phase11_routing.md`, which also
-lists every breaking day-row pair. No consensus-trio text exists yet, so the rules read a
-**stand-in**: 3.1 Pro v4 + the `՚ի` rule on the 103 pages it corrected (8,556 lines), and
-Paddle + the rule elsewhere (14,127 lines in all). The risk patterns read Paddle's text,
-as fixed in advance.
+**Measured on the ceiling lines (2026-11-30; re-run for the decided rules 2026-12-01).**
+Code: `dev/ocr_eval/routing.py`, run with `uv run python -m dev.ocr_eval.routing`. Report:
+`reports/phase11_routing.md`, which also lists every breaking day-row pair. No
+consensus-trio text exists yet, so the rules read a **stand-in**: 3.1 Pro v4 + the `՚ի`
+rule on the 103 pages it corrected (8,556 lines), and Paddle + the rule elsewhere (14,127
+lines in all). The tone and weekday codes read Paddle's text, as the v6 patterns do.
 
 The baseline is the "likely correct" bucket: the engines agree, and 3.1 Pro v4 left the
 line unchanged. A rule takes the lines it routes out of what the baseline skips. The 163
@@ -646,33 +670,27 @@ recounted yet (Phase 9 step 4).
 | rule | coverage | wrong / skipped typed | residual | upper | routes | baseline misses caught |
 |---|--:|--:|--:|--:|--:|---|
 | baseline | 60.3% | 4 / 98 | 2.46% | 9.1% | – | – |
-| risk patterns (tone + weekday) | 50.5% | 2 / 82 | 1.23% | 7.5% | 16.2% | p638, p457 |
+| hymn tone codes | 54.8% | 2 / 89 | 1.23% | 6.9% | 9.4% | p638, p457 |
 | day rows | 60.3% | 4 / 98 | 2.46% | 9.1% | 0.4% | – |
 | near-duplicates | 59.7% | 3 / 97 | 1.85% | 7.8% | 0.7% | p632 |
-| rare forms (a) | 49.8% | 3 / 81 | 1.85% | 9.3% | 14.4% | p543 (by chance) |
-| rare forms (b) | 54.8% | 3 / 89 | 1.85% | 8.5% | 3.8% | p543 (by chance) |
-| day rows + near-dups + rare (b) | 54.2% | 2 / 88 | 1.23% | 7.0% | 4.9% | p632, p543 |
-| … + risk patterns | 44.3% | 0 / 72 | 0.00% | 4.1% | 20.4% | all four |
+| **adopted: all three** | **54.2%** | **1 / 88** | **0.62%** | **5.3%** | **10.3%** | p632, p638, p457 |
+| for comparison: full v6 risk patterns | 50.5% | 2 / 82 | 1.23% | 7.5% | 16.2% | p638, p457 |
 
-The baseline lets through four wrong typed lines: p632.057, p543.047, p638.027 and p457.006.
+The baseline lets through four wrong typed lines:
 
 - **p632.057** (`ճըդ-` for `ճըգ-`): the near-duplicate rule catches it, because the right
   line is printed four times.
-- **p543.047** (a comma read as a period): the rare-form rules route it only by chance.
-  Its rare form `միջոցդ` is correct.
-- **p638.027 and p457.006** (tone codes): the risk patterns catch both.
+- **p638.027 and p457.006** (hymn tones): the hymn-tone rule catches both.
+- **p543.047** (a comma read as a period): no rule catches it.
 
 No typed line the baseline skips falls in a broken day-row pair, so the day-row rule
-changes nothing on the ceiling lines. Its evidence is the breaks above.
+changes nothing on the ceiling lines. Its evidence is the breaks above. With four misses,
+the table is better evidence of what each rule costs than of what it catches:
 
-With four misses, the table shows what each rule costs more than what it catches:
-
-- **Near-duplicates** are almost free (0.7%) and made the one real catch among the new
-  rules.
-- **Rare forms (b)** cost 3.8%.
-- **Day rows** cost 0.4% here, and 2.4% of the book on raw Paddle (the starts that don't
-  parse).
-- **Risk patterns** remain the expensive rule, at 16.2%.
+- **Hymn tone codes** cost 9.4%, the most of the three.
+- **Near-duplicates** cost 0.7%.
+- **Day rows** cost 0.4% here. On raw Paddle they route 2.4% of the book, mostly day-row
+  starts that don't parse.
 
 - **Engine confidence** (not stored yet): the prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX

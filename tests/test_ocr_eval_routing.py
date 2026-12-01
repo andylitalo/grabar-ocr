@@ -116,6 +116,17 @@ def test_risk_patterns_match_tone_and_weekday_codes():
     assert routed == {"a": "tone code", "b": "tone code + weekday code"}
 
 
+@pytest.mark.parametrize("text,routed", [
+    ("Եւ առաւօտու օրհնութիւն. դկ. Խոր-", True),
+    ("այ. Ըզքեզ արդար եւ ուղիղ դա-", True),  # a misread աձ. still matches
+    ("28. Կիր. ԴՁ. Կիրակէ։ Հարց ակ.", True),  # the hymn's tone, not the day's
+    ("29. Շբ. ԴԿ. Յակոբայ", False),  # day tone and weekday: left to the day rows
+    ("Աւետարան ըստ Մատթէոսի", False),
+])
+def test_only_hymn_tone_codes_are_routed(text, routed):
+    assert (r.route_hymn_tones({"k": text}) == {"k": "hymn tone code"}) is routed
+
+
 # --- near-duplicates -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("a,b,expected", [
@@ -150,39 +161,6 @@ def test_a_variant_printed_three_times_itself_is_not_routed():
 def test_near_duplicates_compare_after_the_scorers_normalization():
     texts = {k: "Աւետարան ըստ Մատթէոսի։" for k in "abc"} | {"d": "Աւետարան  ըստ Մատթէոսի:"}
     assert r.route_near_duplicates(texts) == {}
-
-
-# --- rare word forms -------------------------------------------------------------------------
-
-def test_word_forms_skip_codes_numerals_and_fragments():
-    assert r.word_forms("29. Շբ. ԴԿ. Յակոբայ, եւ Հարց ակ. Խոր-") == ["յակոբայ", "եւ", "հարց"]
-    assert r.word_forms("հրդեան եւ ՃԽԷ. Սաղմոս") == ["հրդեան", "եւ", "սաղմոս"]
-    assert r.word_forms("հրդեան եւ", continued=True) == ["եւ"]
-
-
-def test_line_forms_skip_the_continuation_of_a_hyphenated_word():
-    texts, order = book("Եւ առաւօտու Խոր-", "հրդեան եւ", "Սաղմոս")
-    assert r.line_forms(texts, order) == {"p600.001": ["եւ", "առաւօտու"],
-                                          "p600.002": ["եւ"], "p600.003": ["սաղմոս"]}
-
-
-def test_rare_forms_a_and_b():
-    counts = {"քարոզ": 5, "քարող": 1, "միջոցդ": 1, "եւ": 9, "քարոզք": 2}
-    assert r.rare_forms(counts, "a") == {"քարող", "միջոցդ"}
-    assert r.rare_forms(counts, "b") == {"քարող"}
-    with pytest.raises(ValueError):
-        r.rare_forms(counts, "c")
-
-
-def test_route_rare_forms_counts_over_the_texts_themselves():
-    texts, order = book(*(["Քարոզ Սաղմոս"] * 5), "Քարող Սաղմոս")
-    assert r.route_rare_forms(texts, order, "b") == {"p600.006": "rare: քարող"}
-    assert r.route_rare_forms(texts, order, "a") == {"p600.006": "rare: քարող"}
-
-
-def test_word_errors_align_hypothesis_words_to_the_reference():
-    assert r.word_errors("Քարոզ ի Սաղմոս", "Քարող ի Սաղմոս") == [
-        ("քարող", True), ("ի", False), ("սաղմոս", False)]
 
 
 # --- statistics ------------------------------------------------------------------------------
