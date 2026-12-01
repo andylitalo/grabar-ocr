@@ -1,8 +1,8 @@
 # Region-keyed data: plan for the book-wide OCR run
 
-**Status:** planned, not built (maintainer, 2026-11-13) · **Blocked by:** the Phase 9 layout
-review and the one-time `migrate repair` after it · **Do before:** the book-wide OCR run
-(`docs/phase_11_ocr_comparison.md`, "Where this stands")
+**Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
+(code PR CODE_PR, data PR DATA_PR; "Where the migration stands" below); steps 4b, 5 and 6 to do
+· **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
 
@@ -139,6 +139,54 @@ line id.
    manifest", below).
 6. **Retire the renaming in `migrate.py`.** Keep only the pick follow-up from step 3's
    design and the stale prefill below.
+
+### Where the migration stands (pick-up note, 2026-12-01)
+
+Steps 1–4 are built and pass; 4b, 5 and 6 are next. The commands, from the repo root:
+
+```
+uv run python -m dev.line_review.rewrite_verified   # step 2 (format-only: adds region)
+uv run python -m dev.ocr_eval.region_keys inventory # step 1: runs/region_keys/inventory.jsonl
+uv run python -m dev.ocr_eval.region_keys convert   # step 3 (idempotent)
+uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if both checks pass
+```
+
+- **Step 1.** `ceiling score` reproduced `reports/phase11_ceiling.md` exactly (only the
+  `Generated` line differs). The inventory holds 212,038 readings (`lines` and `stale`)
+  from 24 predictions files; it is scratch (`runs/`, ignored), remade before each
+  conversion.
+- **Step 2.** `materialize.verified_record` writes each line's `region` and the page's
+  `render` size (`{"width", "height"}` from the baseline: the pixels regions are hashed
+  in). `rewrite_verified` rewrote all 191 pages, format only (ids, order and geometry
+  unchanged), and `test_verified_lines_reproduce` passes. The rewrite ships with the code
+  PR, since the reproduce test needs the two together. `dev/line_review/layout.py` holds
+  the region id, `layout.lines(page) -> [(id, region)]` and the `review-2026` layout.
+- **File format (maintainer, 2026-12-01).** JSON, one record per line, the same as
+  `data/verified_lines/`: every file stays one JSON document, so readers keep `json.loads`
+  and values and nesting are unchanged (not JSONL; the GCS outputs needn't match).
+  Transcription records drop `geometry`, which the region key holds after the slash.
+- **Step 3.** `region_keys convert` works over every predictions file it finds, so new
+  `corr-*` files convert the same way. Converted: 24 predictions files, 165
+  transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
+  confidence records (none dropped: all match their predictions file). No key lacked a
+  region and no two keys shared one: `migrate repair` had already set aside every reading
+  and transcription of a reshaped line, so each live transcription's `geometry` was its
+  line's current shape. Some stale transcriptions are on baseline keys
+  (`p467~line_061`); their `geometry` is in the same render pixels, so their regions are
+  real ones. Stale predictions keep their old keys, as planned.
+- **Step 4.** `region_keys check` scores the converted ceiling data through the layout
+  with today's scorer (`ceiling.report`, split out of `ceiling.score`): every line of the
+  reference report matches (v4 + `՚ի` rule 96.3% on 163). Every reading of the inventory
+  is present, live or in `stale`, with the same text, every stale entry with all its
+  fields, and no reading was added. An independent comparison with the id-keyed files
+  found the transcriptions, stale transcriptions and sample picks equal apart from the
+  renaming.
+- **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
+  (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
+  `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
+  Once the data PR is merged, none of them runs on `main` until step 5 switches them.
+- **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
+  fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 

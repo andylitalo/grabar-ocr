@@ -1371,7 +1371,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   from the `scaled` crop) + v4 + rule over the book (~$20 Gemini), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
   to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
-  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
+  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes;
+  steps 1–4 built and checked 2026-12-01, the score through the layout matching
+  `reports/phase11_ceiling.md` exactly: "Where the migration stands"); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
