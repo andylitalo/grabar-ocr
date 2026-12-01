@@ -1,0 +1,163 @@
+"""The one-time move from line ids to regions (dev/ocr_eval/region_keys.py), on tmp dirs."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from dev.line_review import layout
+from dev.line_review import transcribe as tr
+from dev.ocr_eval import ceiling
+from dev.ocr_eval import region_keys as rk
+
+B1 = [[10.0, 10.0], [200.0, 10.0], [200.0, 40.4], [10.0, 40.0]]
+B2 = [[10.0, 50.0], [200.0, 50.0], [200.0, 80.0], [10.0, 80.0]]
+B_OLD = [[10.0, 50.0], [190.0, 50.0], [190.0, 80.0], [10.0, 80.0]]  # p520.002 before an edit
+R1, R2, R_OLD = (layout.region_id(520, b) for b in (B1, B2, B_OLD))
+STALE = {"p520~line_002": [{"text": "Բ", "reason": "shape changed", "replaced_by": "p520.002",
+                            "at": "t", "predicted_before": "t0", "settings": "abc"}]}
+
+
+def _dump(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+@pytest.fixture
+def tree(tmp_path):
+    lay, pred, trs = tmp_path / "verified_lines", tmp_path / "ocr_predictions", tmp_path / "transcriptions"
+    _dump(lay / "page_520.json", {"page": 520, "lines": [
+        {"id": "p520.001", "order": 1, "boundary": B1}, {"id": "p520.002", "order": 2, "boundary": B2}]})
+    for e in ceiling.ENGINES:
+        _dump(pred / "ceiling" / f"{e}.json",
+              {"engine": e, "settings": {}, "lines": {"p520.001": "Ա", "p520.002": "Բ"}})
+    _dump(pred / "ceiling" / "corr-x.json", {"engine": "corr-x", "settings": {"p": 1},
+                                             "lines": {"p520.001": "Ա", "p520.002": "Գ"},
+                                             "stale": STALE, "stale_settings": {"abc": {"p": 0}}})
+    _dump(pred / "testset-engine.json", {"engine": "e", "lines": {"p520.001": "Ա"}})
+    conf = pred / "ceiling" / "confidence" / "tess-calfa-n.jsonl"
+    conf.parent.mkdir()
+    conf.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [
+        {"engine": "tess-calfa-n", "format": 1},
+        {"key": "p520.001", "text": "Ա", "chars": [["Ա", 99.0]]},
+        {"key": "p520.002", "text": "Ք", "chars": []}]), encoding="utf-8")  # read another crop
+    _dump(trs / "ceiling" / "page_520.json", {
+        "p520.001": {"text": "Ա", "status": "done", "at": "t", "by": "m", "prefill": None,
+                     "geometry": layout.geometry(B1)},
+        "p520.002": {"text": "Բ", "status": "done", "at": "t", "by": "m", "prefill": None,
+                     "geometry": layout.geometry(B2)}})
+    _dump(trs / "ceiling" / "stale" / "page_520.json", [
+        {"id": "p520.002", "reason": "shape changed", "replaced_by": "p520.002", "at": "t",
+         "record": {"text": "Բ", "status": "done", "at": "t0", "by": "m", "prefill": None,
+                    "geometry": layout.geometry(B_OLD)}},
+        {"id": "p520~line_002", "reason": "replaced on verify", "replaced_by": "p520.002", "at": "t",
+         "record": {"text": "Բ", "status": "done", "at": "t0", "by": "m", "prefill": None,
+                    "geometry": layout.geometry(B_OLD)}}])
+    _dump(trs / "ceiling" / "sample.json", {"seed": "s", "population": {"agree": 6, "disagree": 4},
+                                            "picks": [{"id": "p520.001", "stratum": "agree", "page": 520},
+                                                      {"id": "p520.002", "stratum": "disagree", "page": 520}]})
+    return {"pred_root": pred, "tr_root": trs, "layout_dir": lay}
+
+
+def test_region_id_is_the_transcriptions_geometry():
+    assert layout.region_id(520, B1) == f"p520/{tr.geometry({'boundary': B1})}"
+    assert layout.page_of(R1) == 520
+
+
+def test_layout_lines_in_reading_order(tree):
+    assert layout.lines(520, tree["layout_dir"]) == [("p520.001", R1), ("p520.002", R2)]
+    assert layout.lines(999, tree["layout_dir"]) == []
+
+
+def test_convert_renames_only(tree):
+    rk.convert(**tree)
+    pred, trs = tree["pred_root"], tree["tr_root"]
+    corr = json.loads((pred / "ceiling" / "corr-x.json").read_text())
+    assert corr["lines"] == {R1: "Ա", R2: "Գ"}
+    assert corr["stale"] == STALE and corr["stale_settings"] == {"abc": {"p": 0}}
+    assert corr["settings"] == {"p": 1} and list(corr) == ["engine", "settings", "lines", "stale", "stale_settings"]
+    assert json.loads((pred / "testset-engine.json").read_text())["lines"] == {R1: "Ա"}
+    page = json.loads((trs / "ceiling" / "page_520.json").read_text())
+    assert page[R2] == {"text": "Բ", "status": "done", "at": "t", "by": "m", "prefill": None,
+                        "typed_as": "p520.002"}
+    stale = json.loads((trs / "ceiling" / "stale" / "page_520.json").read_text())
+    assert stale[0]["region"] == R_OLD and stale[0]["typed_as"] == "p520.002"
+    assert "geometry" not in stale[0]["record"] and stale[0]["record"]["text"] == "Բ"
+    assert stale[1]["region"] == R_OLD and stale[1]["typed_as"] == "p520~line_002"  # a baseline key
+    picks = json.loads((trs / "ceiling" / "sample.json").read_text())["picks"]
+    assert picks[1] == {"region": R2, "id": "p520.002", "stratum": "disagree", "page": 520}
+    conf = [json.loads(s) for s in (pred / "ceiling" / "confidence" / "tess-calfa-n.jsonl").read_text().splitlines()]
+    assert conf[1:] == [{"region": R1, "text": "Ա", "chars": [["Ա", 99.0]]}]  # the mismatch is dropped
+
+
+def test_converted_files_have_one_record_per_line(tree):
+    rk.convert(**tree)
+    text = (tree["pred_root"] / "ceiling" / "corr-x.json").read_text()
+    assert f'  "{R1}": "Ա",' in text.splitlines()
+    assert any(line.startswith('  "p520~line_002": [{"text": "Բ"') for line in text.splitlines())
+    assert len((tree["tr_root"] / "ceiling" / "page_520.json").read_text().splitlines()) == 4
+
+
+def test_a_second_convert_changes_nothing(tree):
+    rk.convert(**tree)
+    before = {p: p.read_bytes() for p in tree["pred_root"].parent.rglob("*") if p.is_file()}
+    rk.convert(**tree)
+    assert before == {p: p.read_bytes() for p in tree["pred_root"].parent.rglob("*") if p.is_file()}
+
+
+def test_refuses_a_key_with_no_region_and_writes_nothing(tree):
+    path = tree["pred_root"] / "ceiling" / "corr-x.json"
+    rec = json.loads(path.read_text())
+    rec["lines"]["p520.009"] = "Դ"
+    _dump(path, rec)
+    before = path.read_text()
+    with pytest.raises(rk.Refused, match="p520.009"):
+        rk.convert(**tree)
+    assert path.read_text() == before
+    assert "p520.001" in (tree["tr_root"] / "ceiling" / "page_520.json").read_text()
+
+
+def test_refuses_two_keys_on_one_region_with_different_values(tree):
+    path = tree["tr_root"] / "ceiling" / "page_520.json"
+    page = json.loads(path.read_text())
+    page["p520.003"] = {**page["p520.001"], "text": "Ե"}  # typed on p520.001's exact shape
+    _dump(path, page)
+    with pytest.raises(rk.Refused, match="both map to"):
+        rk.convert(**tree)
+
+
+def test_check_readings(tree, tmp_path):
+    inv = tmp_path / "inventory.jsonl"
+    assert rk.inventory(tree["pred_root"], inv) == 2 * 2 + 2 + 1 + 1  # engines, corr lines + stale, testset
+    rk.convert(**tree)
+    assert rk.check_readings(tree["pred_root"], inv, tree["layout_dir"]) == []
+    path = tree["pred_root"] / "ceiling" / "corr-x.json"
+    rec = json.loads(path.read_text())
+    rec["lines"][R2] = "Ե"
+    rec["stale"]["p520~line_002"][0]["settings"] = "other"
+    _dump(path, rec)
+    problems = rk.check_readings(tree["pred_root"], inv, tree["layout_dir"])
+    assert len(problems) == 2 and "p520.002" in problems[0] and "stale" in problems[1]
+
+
+def test_inventory_refuses_converted_files(tree, tmp_path):
+    rk.convert(**tree)
+    with pytest.raises(rk.Refused, match="already region-keyed"):
+        rk.inventory(tree["pred_root"], tmp_path / "inv.jsonl")
+
+
+def test_check_score_matches_the_report_scored_by_id(tree, tmp_path):
+    preds = {p.stem: json.loads(p.read_text())["lines"]
+             for p in sorted((tree["pred_root"] / "ceiling").glob("*.json"))}
+    preds = {e: preds[e] for e in ceiling.ENGINES} | preds
+    typed = json.loads((tree["tr_root"] / "ceiling" / "page_520.json").read_text())
+    smp = json.loads((tree["tr_root"] / "ceiling" / "sample.json").read_text())
+    out, _ = ceiling.report(preds, smp, lambda k: typed[k]["text"])
+    ref = tmp_path / "ref.md"
+    ref.write_text("\n".join(out) + "\n")
+    rk.convert(**tree)
+    assert rk.check_score(**tree, reference=ref) == []
+    page = tree["tr_root"] / "ceiling" / "page_520.json"
+    page.write_text(page.read_text().replace('"Բ"', '"Ե"'))
+    assert rk.check_score(**tree, reference=ref)  # a changed reference text shows

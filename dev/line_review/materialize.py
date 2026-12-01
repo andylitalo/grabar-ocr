@@ -52,7 +52,7 @@ from shapely.ops import split as shapely_split, unary_union
 
 from dev.lineseg_survey.ensemble import insert_in_order
 
-from . import duplicates
+from . import duplicates, layout
 
 
 class OpError(ValueError):
@@ -596,12 +596,16 @@ def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
         "page": seg["page"],
         "baseline": {"tool": seg.get("tool", "paddle-filled"), "sha256": baseline_sha256},
         "verified_at": review.get("verified_at"),
+        # regions hash the boundary in these render pixels (dev/line_review/layout.py)
+        **({"render": {"width": seg["width"], "height": seg["height"]}}
+           if "width" in seg and "height" in seg else {}),
         "page_number": page["page_number"],
         "section_titles": [{"letter": t["letter"], "box": t["box"]}
                            for t in review.get("section_titles", [])],
         **({"section_heads": heads} if heads else {}),
         "lines": [
-            {"id": ids[l["key"]], "order": n, "key": l["key"], "boundary": l["boundary"],
+            {"id": ids[l["key"]], "order": n, "region": layout.region_id(seg["page"], l["boundary"]),
+             "key": l["key"], "boundary": l["boundary"],
              "baseline": l["baseline"], "baseline_source": l["baseline_source"],
              "bbox": l["bbox"], "source": l["source"], "derived_from": l["derived_from"],
              "initial": l.get("initial")}
