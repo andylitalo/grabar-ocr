@@ -10,8 +10,7 @@ dehyphenated entry text are not planned here yet.
 ## Where it fits
 
 1. Phase 9 "After the gate" (`docs/phase_9_line_segmentation_review.md`).
-2. **Mark the Vol I season headings** (below). Needs only the verified lines and a small
-   change to the layout tool, so it can start right after the gate.
+2. **Mark the Vol I season headings** (below). Done 2026-11-30 (#44).
 3. The region-keyed migration (`region_keyed_data.md`), including step 4b.
 4. **Assign every line its volume and section** (below), on the region-keyed records.
 5. The code moves, then the book-wide OCR run (Phase 11).

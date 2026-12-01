@@ -573,11 +573,14 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21)
+## Where this stands (pick-up note, 2026-11-21; order of work updated 2026-12-01)
 
 - **Planning is done; nothing is built.** Every decision is in this doc. Don't write
   `labeler_app/` code until the order of work below reaches step 5 and the maintainer says
   to start.
+- **Order of work, step 1 is done** (2026-11-30): Phase 9's gate and "After the gate"
+  steps (#30, #41), and the Vol I season headings (#44). Next is step 2, the region-keyed
+  migration.
 - **The box fix is in** (#21, with its data in #22, 2026-11-19). This doc was rebased
   onto it and p497 re-checked (see Practice pages).
 - **The fix reshapes line polygons,** so region ids, which hash the boundary polygon, will
@@ -754,7 +757,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
 ## Order of work
 
 1. Phase 9's gate, then its "After the gate" steps, and the Vol I season headings marked
-   (`docs/backlog/book_structure.md`).
+   (`docs/backlog/book_structure.md`). Done 2026-11-30.
 2. The region-keyed migration (`docs/backlog/region_keyed_data.md`), including step 4b:
    the answers move to `grabar-ocr-private`. Then every line gets its volume and section
    (`book_structure.md`), which the page search uses.
