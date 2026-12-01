@@ -61,7 +61,8 @@ day's feast identity → Vol I readings — mapping Julian→Gregorian throughou
 ## Volume I — section index
 *(anchors are `## page_NNNN` in `book.english.md`; boundaries are approximate to the page. Rows starting **Canon of …** are
 the book's season headings: all-caps ԿԱՆՈՆ and a display title under an ornament band. Each season runs from its
-heading to the next season's verse page. Rows marked ↳ are inside a season. They include the smaller "Կանոն …" titles
+heading to the next season's verse page. Rows marked ↳ are inside a season; how they nest (the print has lesser
+dividers, such as an ornament band on p.471 and a double rule on p.463) is decided later from the text. They include the smaller "Կանոն …" titles
 in body type, such as the Presentation's on p.462, which open feasts inside a season. Each heading is preceded by a
 page holding only a short **thematic verse** for the season.)*
 
