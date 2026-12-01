@@ -627,8 +627,8 @@ Any of these sends a line to the first pass **even when the three agree**:
     fixes those. At least one engine is wrong on 81 of the 163 lines, and v4 + rule fixes
     75 of them. The two rules together flag 30 lines. At least one engine is wrong on 29
     of them, and v4 + rule gets 29 right. Engine disagreement, already a routing signal,
-    covers 19 of the 30. That leaves 11 flagged lines where the engines agree, and only
-    one of them is still wrong after v4 (`p457.006`).
+    covers 21 of the 30. That leaves 9 flagged lines where the engines agree, and only
+    one of them is still wrong after v4 (`p457.006`). (Strata as recomputed 2026-11-30.)
 
     | line | engines | error after v4 + rule | flagged |
     |---|---|---|---|
@@ -643,10 +643,10 @@ Any of these sends a line to the first pass **even when the three agree**:
     errors both engines made **with confidence**: they read the same wrong letter, v4
     had no reason to doubt it, and except at `p457.006` no character in those lines is
     near either threshold. A confidence threshold can't see that kind of error, which is
-    what is left after v4. Among the lines where the engines agree, the rules flag 11 of
-    103 (10.7%) and catch 1 of the 4 errors there, against ~0.4 expected from reviewing a
-    random 10.7%. One error can't tell that apart from luck. (The sample is stratified:
-    disagreements are 60 of 163 here but ~37% of the book, so the flag rates above aren't
+    what is left after v4. Among the lines where the engines agree, the rules flag 9 of
+    100 (9.0%) and catch 1 of the 4 errors there, against ~0.4 expected from reviewing a
+    random 9%. One error can't tell that apart from luck. (The sample is stratified:
+    disagreements are 63 of 163 here but 36% of the book, so the flag rates above aren't
     the book's.)
   - **Decision (maintainer, 2026-12-01): no confidence rule in the production pipeline
     for now.** Nothing is routed or flagged on engine confidence. It stays a candidate
