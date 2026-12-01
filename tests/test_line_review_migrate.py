@@ -117,7 +117,7 @@ def test_no_reading_follows_its_line_and_is_dropped_when_the_line_changes(dirs):
     (pred_dir / "corr-x.json").write_text(json.dumps(
         {"lines": {"p463~line_001": "Ա"},
          "no_reading": {"p463~line_002": nr, "p463~line_003": {**nr, "text": "Գ"}}}))
-    before = {f"p463~{l['key']}": tr.geometry(l) for l in lines}
+    before = {f"p463~{line['key']}": tr.geometry(line) for line in lines}
     after = [lines[0], lines[1], mline("line_003", 310)]  # line_003 reshaped
     migrate.after_verify(463, after, {"line_001": "p463.001", "line_002": "p463.002",
                                       "line_003": "p463.003"}, before)
