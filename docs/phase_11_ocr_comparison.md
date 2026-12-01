@@ -1390,8 +1390,8 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
-- **Open:** Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
-  test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
+- **Open:** Opus 5.5 and GPT 6.2 Sol haven't been run as correctors (Opus 5.5 and GPT
+  6.1 only in the p615 smoke test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
   broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
   staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
   (also with images of every line, and from images alone) and GPT 6.2 Sol are planned,
