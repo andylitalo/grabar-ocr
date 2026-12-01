@@ -493,7 +493,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     out += ["", "## Coverage and residual against the baseline", "",
             f"Typed ceiling lines: {len(typed)} ({per_stratum['agree']} agree, "
             f"{per_stratum['disagree']} disagree stratum), weighted back to the book by the "
-            "sample's strata (the strata recount, Phase 9 step 4, is pending). The baseline "
+            "sample's strata (as recounted in Phase 9 step 4, 2026-11-30). The baseline "
             "skips a line when the engines agree and 3.1 Pro v4 left it unchanged; a rule "
             "takes the lines it routes out of the skipped set. **Coverage** = the book's share "
             "of lines skipped; **residual** = the book's share of lines skipped *and* wrong "

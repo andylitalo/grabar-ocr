@@ -467,8 +467,8 @@ monthly cap.
 1. ~~Re-run both Calfa engines and retype the set-aside ceiling lines.~~ Done 2026-11-23
    (Phase 9 "After the gate", step 3; merged as #30): 79 lines retyped, both engines read
    every verified line, 3.1 Pro v4 filled the 103 pages: 96.3% (93.3–98.8%) on 163 lines,
-   0 broken. Run the rest after Phase 9's step 4 (the strata: 40 of the 492 picks now
-   flip), so every row uses the same weights.
+   0 broken. Phase 9's step 4 recomputed the strata on 2026-11-30 (40 of the 492 picks
+   moved; v4 + rule still 96.3%, "Where this stands"), so the rest run on the same weights.
 2. The non-Gemini models first, as they are the most likely to make different errors:
    Opus 5.5 (`v4`, `v4-all`, `image-only`) and GPT 6.2 Sol (`v4`). Then argon's fill.
 3. The other Gemini 4 models (carbon, hydrogen, neon) only if a Gemini slot is still in
@@ -725,8 +725,9 @@ lines in all). The tone and weekday codes read Paddle's text, as the v6 patterns
 
 The baseline is the "likely correct" bucket: the engines agree, and 3.1 Pro v4 left the
 line unchanged. A rule takes the lines it routes out of what the baseline skips. The 163
-typed lines are weighted back to the book by the sample's strata, which haven't been
-recounted yet (Phase 9 step 4).
+typed lines are weighted back to the book by the sample's strata, as recounted in Phase 9
+step 4 (2026-11-30). The first measurement used the old strata. The recount moves the
+weighted coverage up by about 2.5 points, and leaves every count of lines unchanged.
 
 - **coverage**: the book's share of lines still skipped;
 - **residual**: the book's share of lines that are skipped *and* wrong;
@@ -737,12 +738,12 @@ recounted yet (Phase 9 step 4).
 
 | rule | coverage | wrong / skipped typed | residual | upper | routes | baseline misses caught |
 |---|--:|--:|--:|--:|--:|---|
-| baseline | 60.3% | 4 / 98 | 2.46% | 9.1% | – | – |
-| hymn tone codes | 54.8% | 2 / 89 | 1.23% | 6.9% | 9.4% | p638, p457 |
-| day rows | 60.3% | 4 / 98 | 2.46% | 9.1% | 0.2% | – |
-| near-duplicates | 59.7% | 3 / 97 | 1.85% | 7.8% | 0.7% | p632 |
-| **adopted: all three** | **54.2%** | **1 / 88** | **0.62%** | **5.3%** | **10.2%** | p632, p638, p457 |
-| for comparison: full v6 risk patterns | 50.5% | 2 / 82 | 1.23% | 7.5% | 16.2% | p638, p457 |
+| baseline | 62.8% | 4 / 98 | 2.56% | 9.1% | – | – |
+| hymn tone codes | 57.0% | 2 / 89 | 1.28% | 6.9% | 9.4% | p638, p457 |
+| day rows | 62.8% | 4 / 98 | 2.56% | 9.1% | 0.2% | – |
+| near-duplicates | 62.1% | 3 / 97 | 1.92% | 7.8% | 0.7% | p632 |
+| **adopted: all three** | **56.4%** | **1 / 88** | **0.64%** | **5.3%** | **10.2%** | p632, p638, p457 |
+| for comparison: full v6 risk patterns | 52.5% | 2 / 82 | 1.28% | 7.5% | 16.2% | p638, p457 |
 
 The baseline lets through four wrong typed lines:
 
@@ -760,7 +761,9 @@ the table is better evidence of what each rule costs than of what it catches:
 - **Day rows** cost 0.2% here. On raw Paddle they route 2.0% of the book (289 lines),
   almost all of them day-row starts that don't parse.
 
-- **Engine confidence** (not stored yet): the prediction files hold only text.
+- **Engine confidence: recorded, not a routing rule** (maintainer, 2026-12-01; recorded
+  on the ceiling sample 2026-11-30, see below). Unlike the others here, it sends no line
+  to the first pass. The prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
   `CTCLabelDecode`) computes a probability for each character and averages them into
   `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
@@ -769,6 +772,81 @@ the table is better evidence of what each rule costs than of what it catches:
   word confidences (TSV output), and symbol ones through `ResultIterator`. Record all of
   them in the book-wide run (it runs once), and on the ceiling lines first. Measure every
   rule the same way as the trio: coverage and residual against the baseline.
+  - **Recorded (2026-11-30)** for the 492 ceiling-sample picks, both engines
+    (`run_paddle --confidence --sample`, `run_tesseract --model hye-calfa-n --confidence
+    --sample`; format in `dev/ocr_eval/confidence.py`). Each file goes in
+    `data/ocr_predictions/ceiling/confidence/<engine>.jsonl`, apart from the predictions
+    files, which aren't touched. Paddle: each character's probability (the value PaddleX
+    averages into `rec_score`), the runner-up class at that frame, and for each gap
+    between characters the strongest letter in its blank frames other than the two
+    characters beside the gap. Those neighbours are left out because a blank frame next to
+    a character mostly carries that character's own run starting or fading: before they
+    were excluded, 95% of the recorded gaps (6,292 of 6,634) named a neighbour. With them
+    out, 719 of 14,918 gaps keep a letter (55 at 0.1 or more). That letter is a candidate
+    for one the engine nearly read and dropped, not a proven one: on `p593.055`, where
+    Paddle drops the `ք` of `եդեալքդ`, the gap there names `ո` (0.16), not `ք`. Tesseract (hOCR with `hocr_char_boxes`, `lstm_choice_mode=2`; one
+    call gives the text and the confidences): word confidences, each character's `x_conf`,
+    and its best other LSTM choice. The choices use their own scale, so the chosen
+    character's choice confidence is kept beside the alternative's. Not the TSV or
+    `ResultIterator`: hOCR has both levels and the alternatives, through pytesseract,
+    with no new dependency.
+  - **Check:** both engines are deterministic. All 492 readings in each file match the
+    committed predictions (`common.reading`), and the Paddle decode reproduces PaddleX's
+    `rec_text` and `rec_score` on every line (the runner checks that on each one).
+  - **First look (exploratory, thresholds not fixed in advance, 6 errors).**
+    On the 163 typed lines:
+
+    | rule (lowest in the line) | flags | wrong in the engine's own reading | own wrong lines caught | v4 + rule errors caught |
+    |---|--:|--:|--:|--:|
+    | Tesseract `x_conf` < 90 | 24 (14.7%) | 23 of 24 | 23 of 70 (33%) | 0 of 6 |
+    | Paddle `p` < 0.5, letters and punctuation (not spaces) | 13 (8.0%) | 12 of 13 | 12 of 47 (26%) | 1 of 6 |
+
+    Both are precise but miss most errors: about two-thirds of each engine's wrong lines
+    have no character under the threshold. Tesseract's catches none of the 6 lines v4 +
+    rule still gets wrong: the corrector already fixes what Tesseract is unsure of.
+    Paddle's catches one, the tone error `p457.006`: both engines read `գկ`, Paddle gives
+    `գ` 0.42 with `դ` the runner-up at 0.16, and Tesseract's choices give `գ` 89.6 and `դ`
+    81.5. Spaces are left out of Paddle's rule because Tesseract's `chars` has none, and
+    because an unsure space isn't the error: counted with spaces, the rule also flags
+    `p593.055`, but only for a space at 0.49 (blank 0.48) between `յայլ` and `տարիսն`,
+    while the error is the dropped `ք` later in the line. Margins (`p` − `alt_p`) and gaps
+    weren't tried.
+  - **Why so few catches:** the flags find the engines' *unsure* errors, and v4 already
+    fixes those. At least one engine is wrong on 81 of the 163 lines, and v4 + rule fixes
+    75 of them. The two rules together flag 30 lines. At least one engine is wrong on 29
+    of them, and v4 + rule gets 29 right. Engine disagreement, already a routing signal,
+    covers 21 of the 30. That leaves 9 flagged lines where the engines agree, and only
+    one of them is still wrong after v4 (`p457.006`). (Strata as recomputed 2026-11-30.)
+
+    | line | engines | error after v4 + rule | flagged |
+    |---|---|---|---|
+    | `p457.006` | agree, both wrong | `դկ` → `գկ` (a hymn tone) | Paddle |
+    | `p543.047` | agree, both wrong | `,` → `.` | no |
+    | `p632.057` | agree, both wrong | `ճըգ` → `ճըդ` | no |
+    | `p638.027` | agree, both wrong | `աձ` → `այ` | no |
+    | `p464.075` | disagree; Paddle right (`ՁԵ`) | v4 took Tesseract's `ԶԵ` | no |
+    | `p593.055` | disagree, both wrong | both dropped `ք` (`եդեալքդ`); v4 kept the drop | no |
+
+    The two disagreements are already routed by engine disagreement. The other four are
+    errors both engines made **with confidence**: they read the same wrong letter, v4
+    had no reason to doubt it, and except at `p457.006` no character in those lines is
+    near either threshold. A confidence threshold can't see that kind of error, which is
+    what is left after v4. Among the lines where the engines agree, the rules flag 9 of
+    100 (9.0%) and catch 1 of the 4 errors there, against ~0.4 expected from reviewing a
+    random 9%. One error can't tell that apart from luck. (The sample is stratified:
+    disagreements are 63 of 163 here but 36% of the book, so the flag rates above aren't
+    the book's.)
+  - **Decision (maintainer, 2026-12-01): no confidence rule in the production pipeline
+    for now.** Nothing is routed or flagged on engine confidence. It stays a candidate
+    input to the certainty score below, kept only if fitting shows it adds something. The flags add little beyond what v4 and engine
+    disagreement already cover. The confidences are still **recorded** (the ceiling sample
+    now, and the book-wide run, which runs once), so a better use can be tested later
+    without re-running the engines: margins or the runner-up at a given character (`գ`
+    against `դ`), or the gaps for dropped letters. Any such rule is fixed in advance and
+    measured like the others on the book-wide consensus text before it goes in.
+  - **Book-wide:** the same command without `--sample` covers every line of a set. Paddle
+    takes 0.02 s a line and Tesseract 0.09 s. At ~1 KB per line per engine, the whole book
+    (14,127 lines) is ~27 MB, so it goes to GCS with the other book-wide outputs, not to git.
 
 #### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
 
@@ -802,8 +880,9 @@ It is not a status: statuses stay few, and a cell per voting pattern
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
   whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
-  near-duplicates, rare word forms); engine confidence;
-  how far apart the readings are (edit distance).
+  near-duplicates, rare word forms); engine confidence (a candidate only: it goes in if
+  fitting on the typed lines shows it adds something, not as a routing rule; see "Engine
+  confidence" above); how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
   the lines nobody has typed, a **one-coin** Dawid & Skene (1979) model is the prior. Each
@@ -1242,26 +1321,55 @@ How the capital's readings and status are recorded is decided in the next sectio
   one, and is recorded with the run's outputs, not in `data/verified_lines/` (which holds
   what review checked).
 
-#### Where this stands (pick-up note, 2026-11-13)
+#### Where this stands (pick-up note, 2026-11-30)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
-  `՚ի` rule. 95.0% error-free on the ceiling sample (160 lines). `correct.py --prompt v4`.
-- **Ceiling sample** (2026-11-17, pp.453–516 verified): 57 disagreements + 103 agreements
-  typed (plus 1 bad crop and 1 illegible), 335 of 497 picks still keyed to the baseline
-  (`p<N>~line_…`). Three page-number lines with picks (p490, p500, p511; disagreements,
-  untyped) were deleted in review, and their picks dropped. p467.061, a bad crop before, was
-  retyped. p516.072 was retyped after its shape changed, but has no engine or v4 reading of
-  its new crop yet, so the score covers 159 lines until the after-gate re-run. They move to line ids with each review batch's
-  data PR, and once more after the review (`python -m dev.line_review.migrate repair`,
-  Phase 9 "After the gate"; since 2026-11-13 verify no longer moves them). Lines whose
-  shape changed are set aside under `stale/` and come back untyped, to retype.
+  `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
+  2026-11-30; 95.0% on 160 before the layout review). `correct.py --prompt v4`.
+- **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
+  `population` and each pick's `stratum` came from the engines' output when it was drawn
+  (2026-10-09, mostly baseline lines). `uv run python -m dev.ocr_eval.ceiling restrata`
+  recomputes both from the current `tess-calfa-n` and `paddle-calfa-tiny` predictions,
+  with `ceiling sample`'s own comparison; picks keep their ids. Book: 14,388 lines (36.6%
+  disagree) → 14,127 lines, every verified line but the Paschal table (5,079 disagree, 36.0%). 40 of 492 picks changed
+  stratum (29 disagree → agree, 11 agree → disagree); of the 163 typed and predicted,
+  4 went to agree and 7 to disagree (typed: 60 disagree + 103 agree → 63 + 100). Error-free
+  lines, weighted to the book (`reports/phase11_ceiling.md`, now the reference for the
+  region conversion):
+
+  | engine | 2026-11-13 report (160 lines) | after step 3, old strata (163) | **recomputed strata (163)** |
+  |---|--:|--:|--:|
+  | `tess-calfa-n` | 57.5% | 57.2% | **58.8%** (52.6–64.6) |
+  | `tess-calfa-n+rules` | 66.2% | 67.0% | **68.8%** (63.9–73.5) |
+  | `paddle-calfa-tiny` | 70.3% | 71.2% | **71.9%** (65.2–78.5) |
+  | `paddle-calfa-tiny+rules` | 79.0% | 79.8% | **80.7%** (75.4–86.0) |
+  | `corr-gemini-3.1-pro-v4` | 85.7% | 87.7% | **87.5%** (81.8–92.5) |
+  | `corr-gemini-3.1-pro-v4+rules` | 95.0% | 96.3% | **96.3%** (93.1–98.8), 0 broken |
+
+  The middle column is step 3's re-run (retyped lines, new engine and v4 readings) scored
+  on the old strata; only the last column's change is the strata's. The engines gain
+  because typed lines they misread now disagree (e.g. `p467.061`, `p520.016`): their
+  errors move out of the agree stratum, which weighs 64% of the book, into the disagree
+  one (`tess-calfa-n` wrong on agree: 22/103 → 18/100). "Agreed but wrong" goes from 22
+  lines to 18: 5 of the 7 typed agree → disagree picks left it, and `p563.008` joined
+  (both engines drop `՚ի`, which the rule restores). v4 + rule is unchanged: its 6 errors
+  split 2 + 4 both before and after. The v2/v3/v5 and Gemini 4 rows now cover only 41
+  lines: those correctors weren't re-run after the review moved their readings to
+  `stale`. The report also has the v4-json rows (#35, merged after the re-run): on the
+  recomputed strata, v4-json + rule is 95.7% (92.5–98.3%) on 163 lines with 1 broken,
+  so v4 stays. Each row's bootstrap interval has its own seed (since 2026-11-30), so
+  adding a predictions file no longer moves the other rows' intervals.
+- **Ceiling sample** (2026-11-30): 492 picks, all keyed by line id after the review's
+  `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
+  page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
+  strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
 - **Next (maintainer's order):** finish the layout review for the whole book → `migrate
   repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → the
   drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
   from the `scaled` crop) + v4 + rule over the book (~$20 Gemini), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
-  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata);
-  `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
+  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
+  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
@@ -1282,9 +1390,7 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
-- **Open:** ceiling lines on pages re-verified with changed shapes need retyping (the stale
-  text can prefill them); their stratum (agree/disagree) should be recomputed after the
-  OCR re-run. Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
+- **Open:** Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
   test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
   broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
   staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
@@ -1333,9 +1439,10 @@ every other candidate by a wide margin. The ceiling experiment (both Calfa engin
 all 14,388 lines, a stratified 160-line typed sample) then measured what matters for
 correcting rather than typing: error-free lines. LLM correction, out of scope in the
 plan, became the deciding step. The chosen pipeline (hye-calfa-n + Paddle → Gemini 3.1 Pro
-prompt v4 → `՚ի` rule, 95.0% error-free) and its reasons are in "Decision" above. The 300-line
-test set is deferred until the layout review is done; it then checks the choice on the
-display and drop-cap strata, which the ceiling sample under-covers.
+prompt v4 → `՚ի` rule, 95.0% error-free when chosen; 96.3% on 163 lines after the layout
+review, on the recomputed strata) and its reasons are in "Decision" above. The 300-line
+test set isn't scheduled; the layout review it waited for is done. It would check the
+choice on the display and drop-cap strata, which the ceiling sample under-covers.
 
 ## Out of scope
 

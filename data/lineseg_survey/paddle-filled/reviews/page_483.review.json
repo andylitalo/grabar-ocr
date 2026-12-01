@@ -126,8 +126,12 @@
  "retired_keys": {},
  "next_seq": 66,
  "verified_at": "2026-11-18T21:33:19+00:00",
- "updated_at": "2026-11-18T21:33:19+00:00",
- "revision": 4,
+ "updated_at": "2026-11-30T23:03:45+00:00",
+ "revision": 6,
  "add_keys": {},
- "id_cuts": {}
+ "id_cuts": {},
+ "section_heads": [
+  "p483.001",
+  "p483.002"
+ ]
 }

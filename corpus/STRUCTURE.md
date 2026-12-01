@@ -59,31 +59,42 @@ day's feast identity → Vol I readings — mapping Julian→Gregorian throughou
 ---
 
 ## Volume I — section index
-*(anchors are `## page_NNNN` in `book.english.md`; boundaries are approximate to the page)*
+*(anchors are `## page_NNNN` in `book.english.md`. Volume I's sections are its **seasons**. Each opens with a display
+heading: all-caps ԿԱՆՈՆ and a title under an ornament band, marked line by line in `data/verified_lines/`
+(`section_heads`). Each heading follows a page holding only a short **thematic verse** for the season. A season runs
+from its verse page to the page before the next one. The smaller "Կանոն …" titles in body type, such as the
+Presentation's on p.462, open feasts inside a season. The divisions inside a season will be added here once the
+corrected text shows them.)*
 
-| Section | Page(s) | Deeper canon |
-|---------|---------|--------------|
-| **Title page** — "Directory of Feasts [Tonatsuyts], First Volume" | p.453 | |
-| Dedication / colophon (under Catholicos George V) | p.454 | |
-| *(blank)* | p.455 | |
-| Opening Nativity hymn ("A new king was born in Bethlehem…") | p.456 | |
-| **Canon of the Theophany & Birth of Christ** (Jan 6 vigil begins); Blessing of Water | 457–458 | |
-| Theophany octave (Jan 6–13); Nativity/Circumcision (8th day) | 458–459 | [nativity-octave](../../armenian_lectionary/docs/sources/tonatsooyts-nativity-octave.md) |
-| Post-octave inserted saints (John Forerunner, Anthony, Theodosius…) | 460–462 | |
-| Presentation of the Lord / Tearnendaraj (Candlemas, Feb 14) + eve | p.462 | [presentation-theotokos](../../armenian_lectionary/docs/sources/tonatsooyts-presentation-theotokos.md) |
-| Fast of the Catechumens (Arachavor) & pre-Lent martyr cohort | pp.464–465 | [prelent-cohort](../../armenian_lectionary/docs/sources/tonatsooyts-prelent-cohort.md), [fast-of-catechumens](../../armenian_lectionary/docs/sources/tonatsooyts-fast-of-catechumens.md) |
-| Eve of Great Lent (Bun Barekendan); Great Lent begins | p.466 | |
-| Lenten Sundays & weekday ferias | 466–470 | |
-| Lazarus Saturday | p.470 | |
-| Palm Sunday (Tsaghkazard) | p.471 | |
-| Holy Week (Great Mon–Fri) | 473–480 | |
-| Easter Vigil & Sunday (Zatik) | p.480 | |
-| Eastertide (the Fifty Days); four-Gospel continua; Annunciation; Low Sunday/Antasdan | 484–499 | [eastertide-gospels](../../armenian_lectionary/docs/sources/tonatsooyts-eastertide-gospels.md), [annunciation-canon](../../armenian_lectionary/docs/sources/tonatsooyts-annunciation-canon.md), [low-sunday-antasdan](../../armenian_lectionary/docs/sources/tonatsooyts-low-sunday-antasdan.md) |
-| Ascension ("Second Palm Sunday") | p.498 | |
-| Pentecost | 504–506 | |
-| Post-Pentecost saints' cycle (Hripsime, Gregory the Illuminator, Etchmiadzin, Constantine/Helena…) | 506–548 | |
-| Fasts of Transfiguration / Assumption / Nativity — "no feasts are held" | 512, 519, 549 | [fast-suppression](../../armenian_lectionary/docs/sources/tonatsooyts-fast-suppression.md) |
-| Nativity (Advent) Fast | 549–551 | |
+| Section | Page(s) |
+|---------|---------|
+| **Title page** — "Directory of Feasts [Tonatsuyts], First Volume" | p.453 |
+| Dedication / colophon (under Catholicos George V) | p.454 |
+| *(blank)* | p.455 |
+| *Thematic verse:* «Ծնաւ նոր արքայ ի Բեթղեհէմ…» ("A new king was born in Bethlehem…") | p.456 |
+| **Canon of the Theophany & Birth of Christ** | 457–481 |
+| *Thematic verse:* «Յարեաւ Աստուած, եւ ցրուեցան ամենայն թշնամիք նորա» ("Let God arise, and let his enemies be scattered") | p.482 |
+| **Canon of the Resurrection** | 483–495 |
+| *Thematic verse:* «Այսօր ցնծան Առաքեալքն…» ("Today the Apostles rejoice, adorned with the grace of the Holy Spirit") | p.496 |
+| **Canon of the Coming of the Holy Spirit** (Pentecost) | 497–500 |
+| *(blank)* | p.501 |
+| *Thematic verse:* «Համբարձաւ Աստուած օրհնութեամբ…» ("God is gone up with a shout") | p.502 |
+| **Canon of the Ascension of Christ**, printed after Pentecost's canon, against calendar order | 503–513 |
+| *Thematic verse:* «Այսօր ցնծայ լեառն Թաբոր…» ("Today Mount Tabor rejoices, and Mount Hermon is glad") | p.514 |
+| **Canon of the Transfiguration** (on Mount Tabor) | 515–521 |
+| *Thematic verse:* «Այսօր տեսեալ զսուրբ Կոյսն…» ("Today, seeing the holy Virgin borne up…") | p.522 |
+| **Canon of the Assumption of the Holy Mother of God** | 523–529 |
+| *Thematic verse:* «Փայտ կենաց…» ("Tree of life, which instead of the deadly fruit bore Christ") | p.530 |
+| **Canon of the Exaltation of the Holy Cross** | 531–551 |
+
+**Lectionary source notes on Vol I.** Their page numbers come from the old OCR and haven't been checked against the
+new one.
+[nativity-octave](../../armenian_lectionary/docs/sources/tonatsooyts-nativity-octave.md) (Theophany octave, ~458–459) ·
+[presentation-theotokos](../../armenian_lectionary/docs/sources/tonatsooyts-presentation-theotokos.md) (~p.462) ·
+[prelent-cohort](../../armenian_lectionary/docs/sources/tonatsooyts-prelent-cohort.md), [fast-of-catechumens](../../armenian_lectionary/docs/sources/tonatsooyts-fast-of-catechumens.md) (~464–465) ·
+[eastertide-gospels](../../armenian_lectionary/docs/sources/tonatsooyts-eastertide-gospels.md), [annunciation-canon](../../armenian_lectionary/docs/sources/tonatsooyts-annunciation-canon.md),
+[low-sunday-antasdan](../../armenian_lectionary/docs/sources/tonatsooyts-low-sunday-antasdan.md) (Eastertide) ·
+[fast-suppression](../../armenian_lectionary/docs/sources/tonatsooyts-fast-suppression.md) (fasts, ~512, 519, 549)
 
 ---
 

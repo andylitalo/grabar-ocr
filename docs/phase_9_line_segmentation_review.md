@@ -1,6 +1,6 @@
 # Phase 9 — human review of line segmentation
 
-**Status:** review done, gate passed 2026-11-23; "After the gate" step 3 done 2026-11-23 (#30); step 4 open, and it commits the report step 2 left uncommitted · **Created:** 2026-09-30 · **Owner:** —
+**Status:** review done, gate passed 2026-11-23; "After the gate" done: step 3 2026-11-23 (#30), step 4 (strata recomputed, report committed) 2026-11-30 · **Created:** 2026-09-30 · **Owner:** —
 **Depends on:** `docs/phase_8_line_segmentation_survey.md`, which supplies the chosen
 baseline segmenter's output for pp.453–643 in the common `segmentation.json` format.
 **Baseline (chosen 2026-09-30):** `paddle-filled`: hyocr-paddle lines plus the kraken lines
@@ -266,6 +266,14 @@ After the whole review, move the rest before any new OCR:
    and commit the report: it is the reference for the region conversion
    (`docs/backlog/region_keyed_data.md`, "Migration", step 1).
 
+   **Done 2026-11-30.** `uv run python -m dev.ocr_eval.ceiling restrata` re-sorts the
+   drawn picks by the engines' current output, with the comparison `ceiling sample` uses
+   (a second run prints `unchanged`). It moved exactly the 40 picks above (11 typed), and
+   the population went from 9,124 agree / 5,264 disagree (14,388 lines) to 9,048 / 5,079
+   (14,127 lines). v4 + `՚ի` rule stays at 96.3% on 163 lines; the engines rise 0.7–1.8
+   points. `reports/phase11_ceiling.md` is committed as the reference; the numbers are in
+   Phase 11, "Where this stands".
+
 Code and the data it writes go in separate PRs when the data is large (AGENTS.md, "Data
 storage").
 
@@ -473,3 +481,18 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
   recomputes them. That run's rewrite dropped 20 pre-review v4 readings (16 with the
   rule) from `stale`, because the new crop read the same text; `set_aside` now keeps
   readings of an older crop, and the 36 entries were restored from `main`.
+- **2026-11-30: "After the gate" step 4 done.** `ceiling restrata` re-sorted the 492
+  picks by the engines' current output: 40 changed stratum (29 disagree → agree, 11 agree
+  → disagree; 11 typed), and the population went from 9,124 / 5,264 to 9,048 / 5,079.
+  v4 + rule: **96.3% (93.1–98.8%) on 163 lines**, 0 broken; the engines rose 0.7–1.8
+  points. `reports/phase11_ceiling.md` is committed as the reference for the region
+  migration (Phase 11, "Where this stands").
+- **2026-11-30: Vol I season headings.** Title tool, Shift-click a line on a verified Vol
+  I page (pp.453-551) to mark it as a season heading, again to unmark
+  (`docs/backlog/book_structure.md`, "Vol I sections"). Not an op: a page-level
+  `section_heads` list of line ids, saved by its own endpoint on verified pages, written
+  to the review and to `data/verified_lines/`. The page stays verified; ops, ids,
+  geometry, reading order, `verified_at` and the materialize and overlap cache keys don't
+  change. The field is in `rewrite_verified.PAGE_FIELDS` (a change to it is content), and
+  is written only when a page has marks, so the existing files reproduce unchanged.
+  Tests: `tests/test_line_review_section_heads.py`.

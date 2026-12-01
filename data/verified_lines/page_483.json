@@ -4,6 +4,7 @@
  "verified_at": "2026-11-18T21:33:19+00:00",
  "page_number": null,
  "section_titles": [],
+ "section_heads": ["p483.001", "p483.002"],
  "lines": [
   {"id": "p483.001", "order": 1, "key": "line_001", "boundary": [[826.0, 817.0], [1238.0, 820.0], [1237.0, 914.0], [825.0, 910.0]], "baseline": [[825.0, 889.75], [1238.0, 889.75]], "baseline_source": "synthetic", "bbox": [825.0, 817.0, 1238.0, 914.0], "source": "hyocr-paddle", "derived_from": ["line_001"], "initial": null},
   {"id": "p483.002", "order": 2, "key": "line_002", "boundary": [[280.0, 937.0], [1778.0, 941.0], [1778.0, 1008.0], [280.0, 1004.0]], "baseline": [[280.0, 990.25], [1778.0, 990.25]], "baseline_source": "synthetic", "bbox": [280.0, 937.0, 1778.0, 1008.0], "source": "hyocr-paddle", "derived_from": ["line_002"], "initial": null},

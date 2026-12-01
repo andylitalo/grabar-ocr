@@ -29,6 +29,11 @@ uv run python -m dev.ocr_eval.score                                 # writes the
 | `run_dots.py` | `dots-mocr` (MLX) | `dev/ocr_eval/.venv-mlx` (`uv venv -p 3.12` + `uv pip install mlx-vlm`) |
 | `score.py` | CER table, breakdowns, noise floor, worst lines | repo `.venv` |
 
+Engine confidence: `--confidence` on `run_paddle.py` and `run_tesseract.py` records each
+character's probability and runner-up in `data/ocr_predictions/<set>/confidence/<engine>.jsonl`,
+apart from the predictions file (format: `confidence.py`). `--sample` limits it to the set's
+sample picks (`--set ceiling --confidence --sample`).
+
 Predictions: `data/ocr_predictions/<engine>.json` (committed). Crops: `runs/ocr_eval/crops/`
 (scratch, regenerable).
 

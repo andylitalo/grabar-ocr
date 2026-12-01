@@ -73,8 +73,8 @@ has run: `migrate repair`, retyping, the re-run, and the strata. All data is key
 line id.
 
 1. **Score first.** `uv run python -m dev.ocr_eval.ceiling score`; keep
-   `reports/phase11_ceiling.md` as the reference (v4 + `՚ի` rule: 95.0% on 160 lines as of
-   2026-11-13; the after-gate re-score replaces that number). Also record every reading in
+   `reports/phase11_ceiling.md` as the reference (v4 + `՚ի` rule: 96.3% on 163 lines, the after-gate
+   re-score on the recomputed strata, committed 2026-11-30; the score here must match it). Also record every reading in
    every predictions file, from `lines` and `stale`, as the reading inventory for step 4.
 2. **Give every verified line its region.** A script adds `region` to each line of
    `data/verified_lines/page_*.json` (computed from the boundary; no review), and
@@ -93,6 +93,13 @@ line id.
      keeps its true region, so the current layout doesn't find it; it becomes a prefill
      candidate instead of a silent mismatch. Stale records (`stale/`) convert the same way.
    - **sample picks**: `{"region": …, "id": …}`.
+   - **confidence records** (`data/ocr_predictions/<set>/confidence/*.jsonl`, since
+     2026-11-30): id → region, like the predictions. They sit in a subfolder, so
+     `migrate repair` and the `*.json` readers don't see them. Each record carries the
+     `text` it was read as, so a record whose line changed shape is found by comparing it
+     with the predictions file (`confidence.mismatches`), not by its key. Convert only the
+     matching records and drop the rest; they can be re-read for free (deterministic,
+     local engines).
    - **crops**: not converted; re-export them under region names (they cost nothing).
    - Refuse to finish if any key maps to no region or two keys map to one region with
      different values.
