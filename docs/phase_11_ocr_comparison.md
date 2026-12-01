@@ -660,7 +660,10 @@ Any of these sends a line to the first pass **even when the three agree**:
       absolute check would pick the wrong row: compute each row's date, weekday and tone
       from its table's taregir and month, through `armenian-lectionary`'s
       `calculate_liturgical_mode`. That needs each table's taregir (the region keys)
-      and care with Julian taregirs against the Gregorian engine. Not built.
+      and care with Julian taregirs against the Gregorian engine. **Decided (maintainer,
+      2026-12-01): build it as a follow-up** once entries carry `(taregir, month, day)`.
+      The plan is in `docs/backlog/book_structure.md`, "Follow-up: the day's tone,
+      checked absolutely".
 - **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
   more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
   and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
