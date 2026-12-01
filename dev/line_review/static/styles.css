@@ -85,6 +85,11 @@ aside .help { color: var(--ink); line-height: 1.4; }
 
 /* clean view (fixed / verified): read-only */
 body.clean #toolbar { opacity: 0.35; pointer-events: none; }
+/* a verified Vol I page: only Select and Title (Shift-click season headings) stay live */
+body.clean.marking #toolbar { opacity: 1; pointer-events: auto; }
+body.clean.marking #toolbar button:not([data-tool="select"]):not([data-tool="title"]) {
+  opacity: 0.35; pointer-events: none;
+}
 body.clean #op-list button.del { display: none; }
 body.clean #canvas { cursor: default; }
 

@@ -57,6 +57,11 @@ class StatusRequest(BaseModel):
     revision: int | None = None
 
 
+class SectionHeadsRequest(BaseModel):
+    section_heads: list[str]  # line ids
+    revision: int | None = None
+
+
 class TranscriptionRequest(BaseModel):
     text: str
     status: str = "done"
@@ -110,6 +115,8 @@ def _payload(page: int, review: dict) -> dict:
         "revision": review.get("revision", 0),
         "ops": review["ops"],
         "section_titles": review.get("section_titles", []),
+        "section_heads": review.get("section_heads", []),
+        "vol_one": page in storage.VOL_I_PAGES,
         "page_number": page_number,
         "expected_page_number": storage.expected_page_number(page),
         "lines": [
@@ -180,6 +187,19 @@ def post_status(page: int, req: StatusRequest) -> dict:
     try:
         review = storage.set_status(page, req.status, req.revision)
     except (storage.StateError, mz.OpError) as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return _payload(page, review)
+
+
+@app.put("/api/pages/{page}/section_heads")
+def put_section_heads(page: int, req: SectionHeadsRequest) -> dict:
+    """Vol I season headings: a page annotation, saved on verified pages (not an op)."""
+    _page_or_404(page)
+    try:
+        review = storage.set_section_heads(page, req.section_heads, req.revision)
+    except mz.OpError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except storage.StateError as e:
         raise HTTPException(status_code=409, detail=str(e))
     return _payload(page, review)
 

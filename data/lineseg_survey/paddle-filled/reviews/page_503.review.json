@@ -133,7 +133,11 @@
  "next_seq": 65,
  "id_cuts": {},
  "verified_at": "2026-11-18T21:42:27+00:00",
- "updated_at": "2026-11-18T21:42:27+00:00",
+ "updated_at": "2026-11-30T23:04:02+00:00",
  "add_keys": {},
- "revision": 8
+ "revision": 10,
+ "section_heads": [
+  "p503.001",
+  "p503.002"
+ ]
 }

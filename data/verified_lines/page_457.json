@@ -4,6 +4,7 @@
  "verified_at": "2026-11-18T21:25:07+00:00",
  "page_number": null,
  "section_titles": [],
+ "section_heads": ["p457.001", "p457.002"],
  "lines": [
   {"id": "p457.001", "order": 1, "key": "line_001", "boundary": [[207.0, 862.0], [1778.0, 864.0], [1778.0, 963.0], [207.0, 961.0]], "baseline": [[207.0, 937.75], [1778.0, 937.75]], "baseline_source": "synthetic", "bbox": [207.0, 862.0, 1778.0, 963.0], "source": "hyocr-paddle", "derived_from": ["line_001"], "initial": null},
   {"id": "p457.002", "order": 2, "key": "line_002", "boundary": [[318.0, 978.0], [1671.0, 978.0], [1671.0, 1048.0], [318.0, 1048.0]], "baseline": [[318.0, 1030.5], [1671.0, 1030.5]], "baseline_source": "synthetic", "bbox": [318.0, 978.0, 1671.0, 1048.0], "source": "hyocr-paddle", "derived_from": ["line_002"], "initial": null},

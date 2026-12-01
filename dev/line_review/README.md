@@ -43,6 +43,13 @@ Editing (fixing only):
   it's kept on the line (`initial`) in the verified output.
 - **Title (T):** box or click a section-title letter and type it. A title box sitting on the column gutter
   (a taregir letter) also interrupts the reading order there.
+- **Vol I season headings (T, Shift-click):** on a verified Vol I page (pp.453-551), with
+  the Title tool, Shift-click a line to mark it as a season heading (the large centred
+  title under an ornament, e.g. «ԿԱՆՈՆ / ՀԱՄԲԱՐՁՄԱՆՆ…»); Shift-click again to unmark. A
+  heading over two lines gets both marked. Marked lines show filled cyan with a §N tag.
+  It isn't an op: the page stays verified, and only its `section_heads` list (line ids,
+  in reading order) changes, in the review and in `data/verified_lines/`. To compare the
+  marks with `corpus/STRUCTURE.md`: `uv run python -m dev.line_review.section_heads`.
 - **Gutter break (B):** click at the height where something interrupts the column gutter
   without a text line across it (an ornament). Reading order is column-first: each column
   reads top to bottom, and only a gutter interruption (a line across it, a title on it,
@@ -82,6 +89,7 @@ page_number.py       finds the printed page number so a fresh review starts with
 storage.py           paths, review read/write, status transitions, verified output
 baseline_manifest.py checks paddle-filled against baseline_sha256.json (--accept to update)
 rewrite_verified.py  rewrites verified files after a format change (--reopen for content changes)
+section_heads.py     lists the marked Vol I season headings beside corpus/STRUCTURE.md's table, each with its thematic verse page
 lines.py             find a line by verified id or baseline key
 crops.py             line and context crops
 transcribe.py        transcriptions per task, the test-set sample

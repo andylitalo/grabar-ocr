@@ -487,3 +487,12 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
   v4 + rule: **96.3% (93.1–98.8%) on 163 lines**, 0 broken; the engines rose 0.7–1.8
   points. `reports/phase11_ceiling.md` is committed as the reference for the region
   migration (Phase 11, "Where this stands").
+- **2026-11-30: Vol I season headings.** Title tool, Shift-click a line on a verified Vol
+  I page (pp.453-551) to mark it as a season heading, again to unmark
+  (`docs/backlog/book_structure.md`, "Vol I sections"). Not an op: a page-level
+  `section_heads` list of line ids, saved by its own endpoint on verified pages, written
+  to the review and to `data/verified_lines/`. The page stays verified; ops, ids,
+  geometry, reading order, `verified_at` and the materialize and overlap cache keys don't
+  change. The field is in `rewrite_verified.PAGE_FIELDS` (a change to it is content), and
+  is written only when a page has marks, so the existing files reproduce unchanged.
+  Tests: `tests/test_line_review_section_heads.py`.
