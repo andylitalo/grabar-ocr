@@ -518,7 +518,37 @@ such lines of the 102 agreed ones, argon 3, and the 3 above are missed by both. 
 overlap gets past a consensus, so a trio's misses are at most the fewest any member makes.
 The image arms are the ones most likely to break this overlap.
 
-#### Routing rules beyond consensus (planned, 2026-11-23)
+#### Routing rules beyond consensus (planned 2026-11-23; measured 2026-11-30; decided 2026-12-01)
+
+**Decided (maintainer, 2026-12-01).** Three rules route lines, starting conservatively:
+
+- **hymn tone codes**: the lowercase half of the risk patterns' tone-code regex;
+- **day rows** that break the calendar cycle;
+- **near-duplicate lines**.
+
+The weekday codes and the uppercase day tones are left to the day-row check, which
+verifies them against the cycle. The day-row check doesn't check known breaks in the
+book's structure (month headings, and pairs that break in both weekday and tone). Rare
+word forms are left out. On the ceiling lines the three rules route 10.2% of the lines
+the baseline skips (the full v6 patterns alone route 16.2%). They catch 3 of the
+baseline's 4 misses ("Measured" below).
+
+**Why accept ~10% for hymn tones (maintainer, 2026-12-01).** Almost all of the 10.2% is
+the hymn-tone rule (9.4%). That is a lot of review, and it should come down once there
+is a better way to check these codes. But the hymn tones must be right. A later
+artifact from the OCR is planned to serve each hymn with its tone through the
+`armenian-lectionary` API, so that a prayer app can assemble the sharakan and its music.
+A wrong tone there gives the wrong music. So the review starts conservatively.
+
+The rule's precision and recall, measured on the typed ceiling lines, were judged
+acceptable for a code this important (details under "Risk patterns" below):
+
+- **As a detector of tone codes:** recall 21/23 (91%), precision 21/21 (100%).
+- **As a catcher of errors:** precision 2/9, about 22% (95% interval roughly 3–60%):
+  about one flagged line in five that the baseline would skip is wrong. Recall 2/2: both
+  wrong hymn tones the baseline lets through are caught (95% lower bound 22%).
+
+Details by rule follow.
 
 Any of these sends a line to the first pass **even when the three agree**:
 
@@ -527,6 +557,38 @@ Any of these sends a line to the first pass **even when the three agree**:
   both engines misread the same way, so agreement there carries less evidence. They catch
   3 of 3.1 Pro's 6 agreed-line errors (p494, p457, p638), but flag ~30% of agreed lines
   (32 of 102), so measure their cost in coverage too.
+  - **Decided (2026-12-01): only the lowercase tone codes route**, `[աբգդ]` in place of
+    `[ԱԲԳԴաբգդ]` in the tone-code regex (`route_hymn_tones`). These are hymn tones (`դկ.`
+    after `Հարց`, `Համբ`, `Շարական`, `ահ`): each hymn's own tone, which the calendar can't
+    predict. Both risk-pattern catches on the ceiling lines are of this kind (p457 `գկ.`
+    for `դկ.`, p638 `այ.` for `աձ.`). The uppercase day tones and the weekday codes are
+    checked by the day rows instead. This cuts the rule's share of baseline-skipped lines
+    from 16.2% to 9.4%. The v6 patterns themselves are unchanged: v6 still sends agreed
+    lines that match them for an image re-read.
+  - **Precision and recall (2026-12-01, typed ceiling lines; small numbers).**
+    - **As a detector of tone codes:** 23 typed lines hold a hymn tone code. The rule
+      flags 21 of them (recall 91%), and all 21 flagged lines really hold one (precision
+      100%). In the two misses, Paddle dropped the code's second letter (`ա.` for `աձ.`,
+      `դ.` for `դձ.`). Tesseract read both in full, so the engines disagreed, the lines
+      were routed anyway, and 3.1 Pro fixed them.
+    - **As a catcher of errors** (the measure that matters for review): the baseline
+      skips 9 of the flagged lines, and 2 of those 9 are wrong (precision about 22%;
+      95% interval roughly 3–60%). Both errors are wrong hymn tones (p457, p638). They
+      are the only wrong hymn tones the baseline lets through, so recall is 2 of 2. With
+      n = 2, the 95% lower bound on that recall is only 22%.
+    - **A known hole, book-wide:** a code with its second letter lost slips past the
+      regex. After a hymn marker (`Հարց`, `Համբ`, `Շարական`, `ահ`), a lone `ա.`/`բ.`/`գ.`/
+      `դ.`/`կ.` appears on 153 lines of Paddle's reading. On 149 of them Tesseract
+      disagrees, so they are routed anyway. Only 4 have both engines agreeing. On the 3 of
+      those 4 that fall on pages 3.1 Pro corrected, its output keeps the truncated code
+      (p485.019 `ահ. բ.`, p603.012 `Հարց կ.`, p627.022 `Հարց ա.`).
+    - **Decided (maintainer, 2026-12-01): a lone letter after a hymn word is flagged too**
+      (`TRUNCATED_HYMN_TONE`: `ա.`, `բ.`, `գ.`, `դ.`, `ձ.` or `կ.` right after `Հարց`,
+      `Հրց`, `Համբ`, `Հմբ`, `Շարական` or `ահ`). On Paddle's reading it adds 157 lines to the
+      1,976 the rule already flagged. Almost all of them are lines the engines disagree
+      on, so it adds about 0.1 point to what the adopted rules route on the ceiling lines
+      (10.1% → 10.2%). The two typed lines the plain regex missed (p512.070, p533.058)
+      are flagged now.
 - **Day rows that break the calendar cycle** (maintainer, 2026-11-30). The Second
   Volume's day rows start with the day, the weekday and the day's tone: `29. Շբ. ԴԿ.
   Յակոբայ…`. The tone is the day's mode, which advances one step a civil day through the
@@ -550,6 +612,58 @@ Any of these sends a line to the first pass **even when the three agree**:
   - It is a routing rule, not part of the audit: day rows aren't a random sample of the
     book. Report what its breaks show (which letters, which pages) in case it points to
     patterns.
+  - **Built** (2026-11-30, `route_day_rows`), on pp.557–641. The probe's patterns weren't
+    kept, so the counts differ a little. On Paddle's reading: 1,679 strict day rows, 1,945
+    loose, 1,233 pairs 1–7 days apart, 55 breaking (probe: ~1,645, ~1,900, 1,208, 58).
+    **Breaks are mostly `Գ`/`Դ`, or jumps between tables.** The counts in this bullet
+    are from the first build. The re-anchoring at month headings ("Decided", below) has
+    since removed the jumps.
+    - **13 rows are off alone**: they break with both neighbours, and the neighbours fit one
+      cycle across them. 12 of the 13 are `Գ`↔`Դ`: tone `ԳԿ`→`ԴԿ` ×5, `ԴՁ`→`ԳՁ` ×2,
+      `ԴԿ`→`ԳԿ` ×1, weekday `Գշ`→`Դշ` ×4. The 13th is `ԱԿ` for `ԳԿ` (p589). They're on
+      pp.557, 565 (2), 570, 589, 591, 611, 612, 614, 622, 624, 632 and 639. In 10 of the 13,
+      Tesseract reads the same letter as Paddle, so agreement can't catch them. Where
+      Tesseract had the expected `Գ` (p622, p624), 3.1 Pro v4 kept Paddle's `Դ`.
+    - **26 pairs break in the weekday.** 24 of them are jumps to another month or table
+      that day numbers 1–7 apart can't tell from the next row: `Բուն բարեկենդան` → the
+      next month ×4; `Խաչվերաց` → `Տասներորդ` (Sunday to Sunday, 2 days apart) ×7, or →
+      `Պահք Յիսնակաց` ×2; `Առաջին։ Սկիզբն` → `Վեցերորդ` ×4; `Աւետեաց` → `Համբարձումն` or
+      `Գալուստ` ×4; and three more. The other 2 are `Գշ`→`Դշ` (p560, p624). The 3 tone-only
+      breaks with one neighbour are `ԳԿ`→`ԴԿ` (p589, `Վերափոխումն`), `ԲԿ`→`ԱԿ` (p590) and
+      `ԱՁ`→`ԴՁ` (p635). In all, the breaks point to 18 likely misreads (13 rows off alone,
+      2 weekdays, 3 tones), and **15 of the 18 are `Գ`↔`Դ`**. None has been checked
+      against the page image yet.
+    - **Routed:** 337 lines on Paddle (2.4%): 266 day-row starts that don't parse (weekdays
+      read with `չ` for `շ`, e.g. `Դչ`, `Բչ`, `Գչ`; `Բկ` for `ԲԿ`), and 71 from breaks. On
+      the stand-in text (below): 219 lines, of which 138 don't parse. 17 rows are off alone,
+      11 of them on pages 3.1 Pro corrected, so its output keeps these misreads.
+    - **Decided (maintainer, 2026-12-01): known breaks in structure aren't checked.** The
+      rule should recognise the book's own structure and not flag it. Two things are not
+      checked:
+      - **A month heading** between two rows re-anchors the cycle. A heading is a
+        capitalised one-word line within one edit of a month name; OCR readings such as
+        `Ցուլիս` and `Փեsրուար` still count. The headings explain the jumps: at
+        `Խաչվերաց` or `Բուն բարեկենդան` the table sends the reader to the First Volume
+        (`տես յԱռաջին հատորն`) and skips whole months. The next row comes after a heading
+        such as `Նոյեմբեր` or `Ապրիլ`, with a day number 1–7 higher.
+      - **A pair that breaks in both weekday and tone.** A one-letter misread breaks only
+        one of the two.
+    - **After the change, on Paddle:** 1,240 pairs 1–7 days apart; 29 are across a month
+      heading and 2 break both ways. Of the 1,209 pairs checked, **31 break**. Every one
+      is a likely misread: the 13 rows off alone (26 pairs), the 3 tone-only breaks and
+      the 2 weekday-only breaks above. None is a jump. Lines routed: 289 (266 that don't
+      parse, 23 from breaks; before, 71). On the stand-in: 169 (138, 31).
+    - **The 23 lines routed from breaks.** 13 are rows off alone: each is the one row
+      that is likely wrong. The other 10 come from 5 pairs that break with one neighbour
+      only. One row of each pair is likely wrong, but a relative check can't tell which,
+      so it routes both. That makes about 5 of the 23 false positives by design. An
+      absolute check would pick the wrong row: compute each row's date, weekday and tone
+      from its table's taregir and month, through `armenian-lectionary`'s
+      `calculate_liturgical_mode`. That needs each table's taregir (the region keys)
+      and care with Julian taregirs against the Gregorian engine. **Decided (maintainer,
+      2026-12-01): build it as a follow-up** once entries carry `(taregir, month, day)`.
+      The plan is in `docs/backlog/book_structure.md`, "Follow-up: the day's tone,
+      checked absolutely".
 - **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
   more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
   and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
@@ -558,6 +672,10 @@ Any of these sends a line to the first pass **even when the three agree**:
   variants (a capital `Եւ` at a line start, `Աւետարան` against `աւետարան`, punctuation, a
   hyphenated fragment), so the rule only sends a line for review. It never changes the
   text.
+  - **Built** (2026-11-30, `route_near_duplicates`), compared after the scorer's
+    normalization. It reproduces the probe exactly (181 lines, 76 agreed) once a line that
+    is itself printed three or more times is left alone. That stops two recurring variants
+    of a line from routing each other. On the stand-in text: 144 lines.
 - **Rare word forms** (maintainer, 2026-11-30; a check first, then maybe a rule). Count
   every word form over the book's own consensus text. The idea is that a particular
   misreading is rarer than the word it corrupts. Letter-numerals and codes are skipped.
@@ -573,6 +691,76 @@ Any of these sends a line to the first pass **even when the three agree**:
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
     `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
     only (arak29.org) and would need a crawl. Left out for now.
+  - **The check (2026-11-30): yes, on engine text; it can't be answered on corrected text
+    yet.** There is no consensus text, so forms were counted over each stand-in's own
+    text, book-wide. A word of a typed line is wrong when it falls outside the blocks that
+    match the typed line. Codes, letter-numerals, anything with a digit, and the two halves
+    of a hyphenated line break are skipped.
+
+    | text | rule | wrong words that are rare | right words that are rare | ratio |
+    |---|---|--:|--:|--:|
+    | Paddle | (a) | 11/24 = 45.8% | 27/557 = 4.8% | 9.5× |
+    | Paddle | (b) | 6/24 = 25.0% | 10/557 = 1.8% | 13.9× |
+    | Tesseract | (a) | 10/34 = 29.4% | 26/546 = 4.8% | 6.2× |
+    | Tesseract | (b) | 6/34 = 17.6% | 9/546 = 1.6% | 10.7× |
+    | 3.1 Pro v4+rules | (a), (b) | 0/1 | 27/580, 10/580 | – |
+
+    (b) separates wrong words from right ones better than (a), and it routes about a
+    quarter as many lines (3.8% of the baseline's skipped lines, against 14.4%), as
+    expected. On 3.1 Pro's text the check has nothing to measure: its errors left on the
+    typed lines are codes and punctuation, and only one wrong word remains. So the rule is
+    for scattered word misreadings that a corrector lets through, and the ceiling lines
+    hold almost none. On the ceiling lines (b) caught no real error. It routed p543.047
+    only by chance: the rare form `միջոցդ` is correct, and the error is a comma.
+  - **Decided (2026-12-01): left out.** It costs 3.8% of the baseline's skipped lines (and
+    (a) 14.4%) with no catch to show for it. The check's code is in commit `14b2e00` of PR
+    #43. It can be re-run on the trio's text if word errors are found to survive it.
+
+**Measured on the ceiling lines (2026-11-30; re-run for the decisions of 2026-12-01).**
+Code: `dev/ocr_eval/routing.py`, run with `uv run python -m dev.ocr_eval.routing`. Report:
+`reports/phase11_routing.md`, which also lists every breaking day-row pair. No
+consensus-trio text exists yet, so the rules read a **stand-in**: 3.1 Pro v4 + the `՚ի`
+rule on the 103 pages it corrected (8,556 lines), and Paddle + the rule elsewhere (14,127
+lines in all). The tone and weekday codes read Paddle's text, as the v6 patterns do.
+
+The baseline is the "likely correct" bucket: the engines agree, and 3.1 Pro v4 left the
+line unchanged. A rule takes the lines it routes out of what the baseline skips. The 163
+typed lines are weighted back to the book by the sample's strata, as recounted in Phase 9
+step 4 (2026-11-30). The first measurement used the old strata. The recount moves the
+weighted coverage up by about 2.5 points, and leaves every count of lines unchanged.
+
+- **coverage**: the book's share of lines still skipped;
+- **residual**: the book's share of lines that are skipped *and* wrong;
+- **upper**: the one-sided 95% Clopper–Pearson bound on the error rate among the skipped
+  typed lines;
+- **routes**: the share of the 5,353 lines the baseline skips on those 103 pages that the
+  rule routes.
+
+| rule | coverage | wrong / skipped typed | residual | upper | routes | baseline misses caught |
+|---|--:|--:|--:|--:|--:|---|
+| baseline | 62.8% | 4 / 98 | 2.56% | 9.1% | – | – |
+| hymn tone codes | 57.0% | 2 / 89 | 1.28% | 6.9% | 9.4% | p638, p457 |
+| day rows | 62.8% | 4 / 98 | 2.56% | 9.1% | 0.2% | – |
+| near-duplicates | 62.1% | 3 / 97 | 1.92% | 7.8% | 0.7% | p632 |
+| **adopted: all three** | **56.4%** | **1 / 88** | **0.64%** | **5.3%** | **10.2%** | p632, p638, p457 |
+| for comparison: full v6 risk patterns | 52.5% | 2 / 82 | 1.28% | 7.5% | 16.2% | p638, p457 |
+
+The baseline lets through four wrong typed lines:
+
+- **p632.057** (`ճըդ-` for `ճըգ-`): the near-duplicate rule catches it, because the right
+  line is printed four times.
+- **p638.027 and p457.006** (hymn tones): the hymn-tone rule catches both.
+- **p543.047** (a comma read as a period): no rule catches it.
+
+No typed line the baseline skips falls in a broken day-row pair, so the day-row rule
+changes nothing on the ceiling lines. Its evidence is the breaks above. With four misses,
+the table is better evidence of what each rule costs than of what it catches:
+
+- **Hymn tone codes** cost 9.4%, the most of the three.
+- **Near-duplicates** cost 0.7%.
+- **Day rows** cost 0.2% here. On raw Paddle they route 2.0% of the book (289 lines),
+  almost all of them day-row starts that don't parse.
+
 - **Engine confidence: recorded, not a routing rule** (maintainer, 2026-12-01; recorded
   on the ceiling sample 2026-11-30, see below). Unlike the others here, it sends no line
   to the first pass. The prediction files hold only text.

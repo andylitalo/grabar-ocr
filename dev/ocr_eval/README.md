@@ -47,3 +47,12 @@ LLM correction (`correct.py`, `--prompt v2|v3|v4|v5`; v4 adds line images for di
 neighbouring lines)
 and the `՚ի` rule (`rules.py`) write more prediction files to the ceiling set, scored the
 same way.
+
+## Routing rules (`routing.py`)
+
+The routing rules beyond consensus (Phase 11 doc, "Routing rules beyond consensus"),
+as decided 2026-12-01: hymn tone codes, day rows that break the calendar cycle, and
+near-duplicate lines.
+They are pure functions over `{line key: text}` and reading order, and only route lines.
+`uv run python -m dev.ocr_eval.routing` measures them on the typed ceiling lines and writes
+`reports/phase11_routing.md`.

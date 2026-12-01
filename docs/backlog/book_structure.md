@@ -204,6 +204,33 @@ the assigned date confirms it. Read it only; never re-run the script that builds
 where the day or the weekday was misread. Section Բ (Easter Mar 23) opens with Jan 6
 `ԵՐԿՈՒՇԱԲԱԹ` Monday and prints Easter at `23. Կիր.` in its March run, as computed.
 
+**Follow-up: the day's tone, checked absolutely (maintainer, 2026-12-01).** Once each
+entry has its `(taregir, month, day)`, check its tone code as well as its weekday. The
+tone is the day's mode (`ԱՁ ԱԿ ԲՁ ԲԿ ԳՁ ԳԿ ԴՁ ԴԿ`). It advances one step a civil day and
+is re-anchored at `ԴԿ` on Great Barekendan, which the taregir's Easter fixes.
+`armenian-lectionary`'s `calculate_liturgical_mode` computes it.
+
+This replaces the relative day-row check (`dev/ocr_eval/routing.py`, `route_day_rows`;
+Phase 11, "Routing rules beyond consensus") as the routing rule for day rows. The
+relative check compares neighbouring rows, so it can't do three things this one can:
+
+- tell which row of a pair is wrong when a row breaks with one neighbour only (it routes
+  both, about 5 false positives on Paddle's reading);
+- check a row with no other row within 7 days;
+- catch a run of rows all misread the same way.
+
+Before relying on it:
+
+- **Julian dates, Gregorian engine.** The taregir fixes a Julian Easter, while the
+  engine is Gregorian. Give it the Julian date, or convert through the Paschal table, as
+  for the weekdays.
+- **Days before Great Barekendan.** From Jan 6 to Great Barekendan, the mode follows the
+  previous year's anchor, which a section's taregir alone may not fix. Confirm on the
+  first sections how the book's printed tones run there, and how
+  `calculate_liturgical_mode` handles it.
+- **The relative check's cases still apply:** day rows that don't parse, and the
+  Barekendan row reading `ԴԿ`.
+
 **Rules to build in:**
 
 - **The church year runs Jan 6 → Jan 5.** A section's month order is Jan (from the 6th),

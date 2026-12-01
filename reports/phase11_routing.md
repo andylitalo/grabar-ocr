@@ -1,0 +1,97 @@
+# Phase 11: routing rules beyond consensus
+
+Generated 2026-12-01T17:45:57+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
+
+**Text the rules read.** There is no consensus-trio text yet. The stand-in is 3.1 Pro v4 + the `՚ի` rule (`corr-gemini-3.1-pro-v4+rules`) on the 103 pages it corrected (8,556 lines) and Paddle + the rule elsewhere (14,127 lines in all). The count of lines printed 3+ times is taken over it. The tone and weekday codes read Paddle's text, as the v6 patterns do.
+
+## Day rows
+
+- **Paddle**: 1,679 strict day rows, 1,945 loose; 266 start like a day row but don't parse; 1,240 pairs 1–7 days apart, of which not checked: month heading 29, weekday and tone both break 2; 1,209 checked, **31 break** (10 weekday, 21 tone); 289 lines routed (23 from breaks).
+- **stand-in**: 1,809 strict day rows, 1,947 loose; 138 start like a day row but don't parse; 1,376 pairs 1–7 days apart, of which not checked: month heading 31, weekday and tone both break 1; 1,344 checked, **41 break** (15 weekday, 26 tone); 169 lines routed (31 from breaks).
+
+Breaking pairs on Paddle's reading, by kind (`classify_breaks`): out of cycle 26, tone 3, weekday 2.
+
+**Rows off alone** (both neighbours fit one cycle across them): 13, on pp. 557, 565, 570, 589, 591, 611, 612, 614, 622, 624, 632, 639. Expected (from the neighbours) → printed: tone ԳԿ → ԴԿ ×5, weekday Գշ → Դշ ×4, tone ԴՁ → ԳՁ ×2, tone ԴԿ → ԳԿ ×1, tone ԳԿ → ԱԿ ×1.
+
+Tesseract's reading and the stand-in's are shown beside Paddle's.
+
+| page | Paddle | Tesseract | stand-in | expected |
+|---|---|---|---|---|
+| 557 | `16. Ուր. ԴԿ. Յիշատակ Յովնանու ` | `16. Ուր. ԴԿ. Յ` | `16. Ուր. ԴԿ. Յ` | Ուր. ԳԿ. |
+| 565 | `6. Եշ. ԴԿ. Աբրահամու եւ Խորենա` | `6. Եշ. ԳԿ. Աբր` | `6. Եշ. ԴԿ. Աբր` | Եշ. ԳԿ. |
+| 565 | `16. Կիր. ԳԿ. Խաչվերաց։ Մինչե- ` | `16. Կիր. ԳԿ. Խ` | `16. Կիր. ԳԿ. Խ` | Կիր. ԴԿ. |
+| 570 | `5. Բշ. ԴԿ. Գենարիոսի եպիսկոպոս` | `5. Բշ. ԴԿ. Գեն` | `5. Բշ. ԴԿ. Գեն` | Բշ. ԳԿ. |
+| 589 | `27. Գշ. ԱԿ. Հիպերիքեանց, - և Ս` | `27. Գշ. ԱԿ. Հի` | `27. Գշ. ԱԿ. Հի` | Գշ. ԳԿ. |
+| 591 | `9. Շբ. ԴԿ. Եփեսոսի սուրբ Ժողով` | `9. Շբ. ԴԿ. Եփե` | `9. Շբ. ԴԿ. Եփե` | Շբ. ԳԿ. |
+| 611 | `30. Դշ. ԴՁ. Հիպերիքեանց,-և Սեւ` | `30. Դշ. ԴՉ. Հի` | `30. Դշ. ԴՁ. Հի` | Գշ. ԴՁ. |
+| 612 | `4. Դշ. ԱԿ. Աբգարու թագաւորին։` | `4. Դշ. ԱԿ. Աբգ` | `4. Դշ. ԱԿ. Աբգ` | Գշ. ԱԿ. |
+| 614 | `9. Շբ. ԴԿ. Տօն Յղութեան սրբոյ ` | `9. Շբ. ԴԿ. Տօն` | `9. Շբ. ԴԿ. Տօն` | Շբ. ԳԿ. |
+| 622 | `21. Դշ. ԱՁ. Կիրակոսի եւ Յուղիտ` | `21. Գչշ. ԱՁ. Կ` | `21. Դշ. ԱՁ. Կի` | Գշ. ԱՁ. |
+| 624 | `5. Դշ. ԴՁ. Երկոտասան մարգարէից` | `5. Գշ. ԴՉ. Երկ` | `5. Դշ. ԴՁ. Երկ` | Գշ. ԴՁ. |
+| 632 | `9. Շբ. ԳՁ. Տօն Յղութեան սրբոյ ` | `9. Շբ. ԳՉ. Տօն` | `9. Շբ. ԳՁ. Տօն` | Շբ. ԴՁ. |
+| 639 | `10. Գշ. ԳՁ. Երկոտասան մարգարէի` | `10. Գշ. ԳՁ. Եր` | `10. Գշ. ԳՁ. Եր` | Գշ. ԴՁ. |
+
+On the stand-in: 17 rows off alone, 11 of them on pages 3.1 Pro v4 corrected: `29. Դշ. ԲՁ. Յա` (expected Գշ. ԲՁ.), `5. Բշ. ԴԿ. Գեն` (expected Բշ. ԳԿ.), `8. Դշ. ԴԿ. Պահ` (expected Դշ. ԳԿ.), `27. Գշ. ԱԿ. Հի` (expected Գշ. ԳԿ.), `9. Շբ. ԴԿ. Եփե` (expected Շբ. ԳԿ.), `30. Դշ. ԴՁ. Հի` (expected Գշ. ԴՁ.), `21. Դշ. ԱՁ. Կի` (expected Գշ. ԱՁ.), `5. Դշ. ԴՁ. Երկ` (expected Գշ. ԴՁ.), `11. Բշ. ԴՁ. Պա` (expected Բշ. ԳՁ.), `9. Շբ. ԳՁ. Տօն` (expected Շբ. ԴՁ.), `14. Գշ. ԲՁ. Պա` (expected Դշ. ԲՁ.).
+
+All breaking pairs (tone expected from the row before → printed):
+
+| page | before | after | gap | weekday | tone | kind |
+|---|---|---|--:|---|---|---|
+| 557 | `15. Եշ. ԳՁ. պահոց։ Հարց. աղց` | `16. Ուր. ԴԿ. Յիշատակ Յովնանո` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
+| 557 | `16. Ուր. ԴԿ. Յիշատակ Յովնանո` | `17. Շբ. ԴՁ. Տօն ծննդեան սրբո` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
+| 560 | `27. Կիր. ԱՁ. Վեցերորդ։ Հարց ` | `29. Դշ. ԲՁ. Յակոբայ եւ Յովհա` | 2 | breaks | ok | weekday |
+| 565 | `2. Կիր. ԱԿ. Չորրորդ։ Հարց գ.` | `6. Եշ. ԴԿ. Աբրահամու եւ Խորե` | 4 | ok | ԳԿ → ԴԿ | out of cycle |
+| 565 | `6. Եշ. ԴԿ. Աբրահամու եւ Խորե` | `8. Շբ. ԴԿ. Տօն Ծննդեանն սուր` | 2 | ok | ԱԿ → ԴԿ | out of cycle |
+| 565 | `10. Բշ. ԱԿ. Պահք սուրբ Խաչին` | `16. Կիր. ԳԿ. Խաչվերաց։ Մինչե` | 6 | ok | ԴԿ → ԳԿ | out of cycle |
+| 565 | `16. Կիր. ԳԿ. Խաչվերաց։ Մինչե` | `23. Կիր. ԴՁ. Երկրորդ։ Հմբ. դ` | 7 | ok | ԳՁ → ԴՁ | out of cycle |
+| 570 | `4. Կիր. ԳՁ. Երկրորդ։ Հարց բկ` | `5. Բշ. ԴԿ. Գենարիոսի եպիսկոպ` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
+| 570 | `5. Բշ. ԴԿ. Գենարիոսի եպիսկոպ` | `6. Գշ. ԴՁ. Աբգարու թագաւորին` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
+| 589 | `9. Կիր. ԴՁ. Հինգերորդ։ Հարց.` | `16. Կիր. ԴԿ. Վերափոխումն սու` | 7 | ok | ԳԿ → ԴԿ | tone |
+| 589 | `25. Կիր. ԲԿ. Եօթներորդ. Գիւտ` | `27. Գշ. ԱԿ. Հիպերիքեանց, - և` | 2 | ok | ԳԿ → ԱԿ | out of cycle |
+| 589 | `27. Գշ. ԱԿ. Հիպերիքեանց, - և` | `31. Շբ. ԱԿ. Ամենայն սրբոց՝ հ` | 4 | ok | ԳԿ → ԱԿ | out of cycle |
+| 590 | `3. Կիր. ԱԿ. Եօթներորդ։ Պահք։` | `5. Գշ. ԱԿ. Ճրագալոյց Ծննդեան` | 2 | ok | ԲԿ → ԱԿ | tone |
+| 591 | `7. Եշ. ԲԿ. Ադրիանոսի եւ կնոջ` | `9. Շբ. ԴԿ. Եփեսոսի սուրբ Ժող` | 2 | ok | ԳԿ → ԴԿ | out of cycle |
+| 591 | `9. Շբ. ԴԿ. Եփեսոսի սուրբ Ժող` | `10. Կիր. ԴՁ. Հինգերորդ։ Հարց` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
+| 611 | `28. Կիր. ԳՁ. Եօթներորդ։ Գիւտ` | `30. Դշ. ԴՁ. Հիպերիքեանց,-և Ս` | 2 | breaks | ok | out of cycle |
+| 611 | `30. Դշ. ԴՁ. Հիպերիքեանց,-և Ս` | `31. Դշ. ԴԿ. Հարց գկ. Սուրբ ա` | 1 | breaks | ok | out of cycle |
+| 612 | `3. Բշ. ԱՁ. Գենարիոսի եպիսկոպ` | `4. Դշ. ԱԿ. Աբգարու թագաւորին` | 1 | breaks | ok | out of cycle |
+| 612 | `4. Դշ. ԱԿ. Աբգարու թագաւորին` | `9. Կիր. ԴՁ. Երրորդ. Տօն Յղու` | 5 | breaks | ok | out of cycle |
+| 614 | `4. Բշ. ԱՁ. Գենարիոսի, եւ Մեր` | `9. Շբ. ԴԿ. Տօն Յղութեան սրբո` | 5 | ok | ԳԿ → ԴԿ | out of cycle |
+| 614 | `9. Շբ. ԴԿ. Տօն Յղութեան սրբո` | `10. Կիր. ԴՁ. Երրորդ։ Հարց բկ` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
+| 622 | `20. Բշ. ԴԿ. Թէոդոսի թագաւորի` | `21. Դշ. ԱՁ. Կիրակոսի եւ Յուղ` | 1 | breaks | ok | out of cycle |
+| 622 | `21. Դշ. ԱՁ. Կիրակոսի եւ Յուղ` | `23. Եշ. ԲՁ. Վահանայ Գողթնացւ` | 2 | breaks | ok | out of cycle |
+| 624 | `29. Բշ. ԳԿ. Որդւոցն Որոտման։` | `30. Դշ. ԴՁ. Պահք Ծննդեան Քրի` | 1 | breaks | ok | weekday |
+| 624 | `4. Բշ. ԳԿ. Մակաբայեցւոցն, Եղ` | `5. Դշ. ԴՁ. Երկոտասան մարգարէ` | 1 | breaks | ok | out of cycle |
+| 625 | `5. Դշ. ԴՁ. Երկոտասան մարգարէ` | `9. Շբ. ԲՁ. Որդւոց եւ թոռանց ` | 4 | breaks | ok | out of cycle |
+| 632 | `6. Դշ. ԲԿ. Հարց դձ. Ճշմարտապ` | `9. Շբ. ԳՁ. Տօն Յղութեան սրբո` | 3 | ok | ԴՁ → ԳՁ | out of cycle |
+| 632 | `9. Շբ. ԳՁ. Տօն Յղութեան սրբո` | `10. Կիր. ԴԿ. Երրորդ։ Հարց բկ` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
+| 635 | `14. Եշ. ԴՁ. Յովհաննու Կարապե` | `16. Շբ. ԴՁ. Պետրոսի հայրապետ` | 2 | ok | ԱՁ → ԴՁ | tone |
+| 639 | `8. Կիր. ԳՁ. Չորրորդ։ Հարց գ.` | `10. Գշ. ԳՁ. Երկոտասան մարգար` | 2 | ok | ԴՁ → ԳՁ | out of cycle |
+| 639 | `10. Գշ. ԳՁ. Երկոտասան մարգար` | `14. Շբ. ԲՁ. Տեառնընդառաջ։` | 4 | ok | ԱՁ → ԲՁ | out of cycle |
+
+Unparseable day-row starts on Paddle (weekday + tone token, top 15): `Կիր Բկ` ×17, `Բչ ԱԿ` ×10, `Դչ ԱՁ` ×10, `Բչ ԲՁ` ×9, `Դչ ԱԿ` ×9, `Դչ ԴԿ` ×8, `Դչ ԳՁ` ×8, `Դչ ԲՁ` ×8, `Բչ ԴԿ` ×7, `Գչ ԱՁ` ×7, `Կիր ԱՁ` ×6, `Գչ ԱԿ` ×6, `Բչ ԱՁ` ×6, `Դչ ԳԿ` ×6, `Գչ ԴՁ` ×6.
+
+## Near-duplicate lines
+
+Paddle alone: **181 lines** (1.3%), 76 where both engines agree. Stand-in: 144.
+
+
+## Coverage and residual against the baseline
+
+Typed ceiling lines: 163 (100 agree, 63 disagree stratum), weighted back to the book by the sample's strata (as recounted in Phase 9 step 4, 2026-11-30). The baseline skips a line when the engines agree and 3.1 Pro v4 left it unchanged; a rule takes the lines it routes out of the skipped set. **Coverage** = the book's share of lines skipped; **residual** = the book's share of lines skipped *and* wrong (v4+rules against the typed text); the upper bound is one-sided 95% Clopper–Pearson on the error rate among the skipped typed lines. *Routes* = the share of the 5,353 baseline-skipped lines on the 103 corrected pages the rule routes.
+
+| rule | coverage | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | routes | baseline misses caught |
+|---|--:|--:|--:|--:|--:|--:|---|
+| baseline | 62.8% | 98 | 4 | 2.56% | 9.1% | 0.0% | – |
+| hymn tone codes | 57.0% | 89 | 2 | 1.28% | 6.9% | 9.4% | `p638.027`, `p457.006` |
+| day rows | 62.8% | 98 | 4 | 2.56% | 9.1% | 0.2% | – |
+| near-duplicates | 62.1% | 97 | 3 | 1.92% | 7.8% | 0.7% | `p632.057` |
+| **adopted: all three** | 56.4% | 88 | 1 | 0.64% | 5.3% | 10.2% | `p632.057`, `p638.027`, `p457.006` |
+| for comparison: full v6 risk patterns | 52.5% | 82 | 2 | 1.28% | 7.5% | 16.2% | `p638.027`, `p457.006` |
+
+Baseline misses (skipped and wrong) and what each rule says about them:
+
+- `p632.057`: typed `Պարսամայ, եւ Ոնոփրիոսի ճըգ-`, v4+rules `Պարսամայ, եւ Ոնոփրիոսի ճըդ-` — near-duplicates: one edit from «Պարսամայ, եւ Ոնոփրիոսի ճըգ-» (×4)
+- `p543.047`: typed `և միջոցդ իբրու անշարժք, սակայն ոմանք տօնք շար-`, v4+rules `և միջոցդ իբրու անշարժք. սակայն ոմանք տօնք շար-` — no rule fires
+- `p638.027`: typed `աձ. Ըզքեզ արդար եւ ուղիղ դա-`, v4+rules `այ. Ըզքեզ արդար եւ ուղիղ դա-` — hymn tone codes: hymn tone code; for comparison: full v6 risk patterns: tone code
+- `p457.006`: typed `Եւ առաւօտու օրհնութիւն. դկ. Խոր-`, v4+rules `Եւ առաւօտու օրհնութիւն. գկ. Խոր-` — hymn tone codes: hymn tone code; for comparison: full v6 risk patterns: tone code
