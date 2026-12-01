@@ -563,6 +563,19 @@ def mint_ids(page: int, lines: list[dict], state: dict) -> dict:
 # --- verified output --------------------------------------------------------------
 
 
+def section_heads(review: dict, line_ids: list[str]) -> list[str]:
+    """The review's Vol I season-heading marks (``section_heads``, line ids) that are
+    lines of the page, in reading order. ``line_ids``: the page's ids in reading order.
+
+    Marks are page annotations, not ops: they change no line. A marked line that a later
+    split or merge retires drops out here (re-mark its successor). A page with no marks
+    has no ``section_heads`` field in its verified file, so files from before the field
+    stay byte for byte.
+    """
+    marked = set(review.get("section_heads") or ())
+    return [i for i in line_ids if i in marked]
+
+
 def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
                     page_el: dict | None = None) -> dict:
     """The committed ``data/verified_lines/page_<N>.json`` record for a verified review.
@@ -578,6 +591,7 @@ def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
     missing = [l["key"] for l in lines if l["key"] not in ids]
     if missing:
         raise OpError(f"page {seg['page']}: no id minted for {missing}")
+    heads = section_heads(review, [ids[line["key"]] for line in lines])
     return {
         "page": seg["page"],
         "baseline": {"tool": seg.get("tool", "paddle-filled"), "sha256": baseline_sha256},
@@ -585,6 +599,7 @@ def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
         "page_number": page["page_number"],
         "section_titles": [{"letter": t["letter"], "box": t["box"]}
                            for t in review.get("section_titles", [])],
+        **({"section_heads": heads} if heads else {}),
         "lines": [
             {"id": ids[l["key"]], "order": n, "key": l["key"], "boundary": l["boundary"],
              "baseline": l["baseline"], "baseline_source": l["baseline_source"],

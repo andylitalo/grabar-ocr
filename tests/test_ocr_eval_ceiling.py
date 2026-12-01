@@ -251,3 +251,94 @@ def test_migrate_sets_aside_in_the_same_form(tmp_path, monkeypatch):
         "shape changed", "p1.002", "T1", sid)
     assert rec["stale_settings"] == {sid: {"v": 1}} and rec["uniform_settings"]
     assert rec["lines"] == {"p1.001": "Ա"}
+
+
+def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_path, monkeypatch, capsys):
+    """After the engines re-read reshaped lines, ``restrata`` moves each pick to its
+    current stratum and recounts the population, keeping the picks themselves."""
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    # p520.001 now agrees (drawn as a disagreement); p520.002 now disagrees (drawn agreeing);
+    # p520.003 is unchanged; p520.004 agrees after normalization (doubled space); p520.005 isn't picked
+    tess = {"p520.001": "Ա", "p520.002": "Բ", "p520.003": "Գ", "p520.004": "Դ  Ե", "p520.005": "Զ"}
+    paddle = {"p520.001": "Ա", "p520.002": "Չ", "p520.003": "Գ", "p520.004": "Դ Ե", "p520.005": "Ձ"}
+    for engine, lines_ in zip(ceiling.ENGINES, (tess, paddle)):
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": lines_}))
+    picks = [{"id": "p520.001", "stratum": "disagree", "page": 520, "was": "p520~line_001"},
+             {"id": "p520.002", "stratum": "agree", "page": 520},
+             {"id": "p520.003", "stratum": "agree", "page": 520}]
+    drawn = {"seed": "s", "engines": list(ceiling.ENGINES), "population": {"agree": 7, "disagree": 3},
+             "quotas": {"disagree": 1, "agree": 2}, "made_at": "T", "picks": picks}
+    tr.save_sample(drawn, "ceiling")
+    tr.save_line("p520.002", text="Բ", status="done", task="ceiling")
+
+    ceiling.restrata()
+    smp = tr.load_sample("ceiling")
+    assert smp["population"] == {"agree": 3, "disagree": 2}
+    assert [(p["id"], p["stratum"]) for p in smp["picks"]] == [
+        ("p520.001", "agree"), ("p520.002", "disagree"), ("p520.003", "agree")]
+    assert smp["picks"][0]["was"] == "p520~line_001"  # picks keep every other field
+    assert {k: v for k, v in smp.items() if k not in ("picks", "population")} == {
+        k: v for k, v in drawn.items() if k not in ("picks", "population")}
+    out = capsys.readouterr().out
+    assert "p520.002: agree -> disagree (typed)" in out and "2 of 3 picks changed" in out
+
+    before = tr.sample_path("ceiling").read_bytes()
+    ceiling.restrata()
+    assert tr.sample_path("ceiling").read_bytes() == before
+    assert "unchanged" in capsys.readouterr().out
+
+
+def test_restrata_refuses_a_pick_the_engines_have_not_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    for engine in ceiling.ENGINES:
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": {"p520.001": "Ա"}}))
+    tr.save_sample({"seed": "s", "population": {"agree": 1, "disagree": 0},
+                    "quotas": {"agree": 2, "disagree": 0},
+                    "picks": [{"id": "p520.001", "stratum": "agree", "page": 520},
+                              {"id": "p520.002", "stratum": "agree", "page": 520}]}, "ceiling")
+    before = tr.sample_path("ceiling").read_bytes()
+    with pytest.raises(SystemExit, match="p520.002"):
+        ceiling.restrata()
+    assert tr.sample_path("ceiling").read_bytes() == before
+
+
+def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, monkeypatch):
+    """The bootstrap used to share one generator across rows, so adding a corrector's
+    predictions shifted every later row's 95% interval."""
+    monkeypatch.setattr(ceiling, "BOOTSTRAP", 400)
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    (tmp_path / "reports").mkdir()
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    ids = [f"p520.{i:03d}" for i in range(1, 61)]  # enough lines for the intervals to differ
+    ref = {k: "ԱԲԳԴԵԶԷԸԹԺԻԼ"[i % 12] for i, k in enumerate(ids)}
+    tess = {k: ("Ս" if i % 3 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    paddle = {k: ("Ս" if i % 4 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    for engine, lines_ in zip(ceiling.ENGINES, (tess, paddle)):
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": lines_}))
+    picks = [{"id": k, "stratum": "agree" if tess[k] == paddle[k] else "disagree", "page": 520}
+             for k in ids]
+    tr.save_sample({"seed": "s", "population": {"agree": 60, "disagree": 40},
+                    "quotas": {"agree": 30, "disagree": 30}, "picks": picks}, "ceiling")
+    for k, text in ref.items():
+        tr.save_line(k, text=text, status="done", task="ceiling")
+
+    def rows() -> dict[str, str]:
+        ceiling.score()
+        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+        return {line.split("`")[1]: line for line in report.splitlines() if line.startswith("| `")}
+
+    (pred_dir / "corr-b.json").write_text(json.dumps({"lines": tess}))
+    before = rows()
+    for name in ("corr-a1", "corr-a2", "corr-a3"):  # read before corr-b
+        (pred_dir / f"{name}.json").write_text(json.dumps({"lines": paddle}))
+    after = rows()
+    assert "corr-a1" in after and before["corr-b"].split("|")[6].strip() != "–"
+    assert {e: after[e] for e in before} == before  # corr-b is read after corr-a

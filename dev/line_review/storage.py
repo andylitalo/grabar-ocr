@@ -55,6 +55,9 @@ SCHEMA = 2
 # printed "454"). Only a default for the page-number prompt; a mismatch is flagged.
 PRINTED_OFFSET = 4
 STATUSES = ("unreviewed", "fixing", "fixed", "verified")
+# Vol I (the festal cycle) is PDF pp.453-551; its sections are seasons opened by a display
+# heading, marked by hand (``set_section_heads``; docs/backlog/book_structure.md).
+VOL_I_PAGES = range(453, 552)
 _PAGE_DIR_RE = re.compile(r"^page_(\d+)$")
 
 
@@ -386,3 +389,38 @@ def _set_status(page: int, status: str, revision: int | None) -> dict:
         _mark_resumed(page)
     review["status"] = status
     return _write_review(review)
+
+
+def set_section_heads(page: int, line_ids: list[str], revision: int | None = None) -> dict:
+    """Mark ``line_ids`` as the page's Vol I season-heading lines (replacing the marks).
+
+    Not an op: the page must be verified and stays verified. Only the review's
+    ``section_heads`` (ids, in reading order) and the verified file's copy of it change;
+    the ops, section titles, geometry, ids, reading order and ``verified_at`` don't, so
+    the materialize, cache and overlap keys stay as they were. An empty list removes the
+    field, so unmarking a page restores its verified file byte for byte.
+    """
+    with page_lock(page):
+        review = load_review(page)
+        _guard_baseline(review)
+        _check_revision(review, revision)
+        if page not in VOL_I_PAGES:
+            raise StateError(f"page {page} isn't in Vol I (pp.{VOL_I_PAGES.start}-"
+                             f"{VOL_I_PAGES.stop - 1}); season headings are Vol I only")
+        if review["status"] != "verified":
+            raise StateError(f"page {page} is {review['status']}: season headings are "
+                             "marked on verified pages (their lines have ids)")
+        page_el = materialized_page(page, review["ops"], review.get("section_titles", []))
+        ids = review.get("ids", {})
+        on_page = [ids[line["key"]] for line in page_el["lines"] if line["key"] in ids]
+        if unknown := sorted(set(line_ids) - set(on_page)):
+            raise mz.OpError(f"page {page}: no line {unknown} on this verified page")
+        heads = mz.section_heads({"section_heads": line_ids}, on_page)
+        if heads:
+            review["section_heads"] = heads
+        else:
+            review.pop("section_heads", None)
+        record = mz.verified_record(load_baseline(page), review,
+                                    baseline_sha256=baseline_sha256(page), page_el=page_el)
+        write_atomic(verified_path(page), mz.dumps(record))
+        return _write_review(review)

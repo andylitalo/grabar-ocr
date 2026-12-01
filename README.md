@@ -22,14 +22,14 @@ can cite.
 | phase | what | status |
 |---|---|---|
 | [8](docs/phase_8_line_segmentation_survey.md) | line-segmentation survey | done: the `paddle-filled` baseline |
-| [9](docs/phase_9_line_segmentation_review.md) | human review of every line box | review done, gate passed 2026-11-23; "After the gate" steps 1–3 done (#30: retyped lines, v4 + rule 96.3% on 163, not yet committed as a report), step 4 (recompute the strata) next |
+| [9](docs/phase_9_line_segmentation_review.md) | human review of every line box | review done, gate passed 2026-11-23; "After the gate" done: steps 1–3 (#30: retyped lines, engines re-run) and step 4 (strata recomputed, report committed, 2026-11-30) |
 | [10](docs/phase_10_ocr_test_set.md) | blank-typed OCR test set | built; deferred, Phase 11 chose on the ceiling sample instead |
-| [11](docs/phase_11_ocr_comparison.md) | OCR engine + corrector choice | decided: `hye-calfa-n` + `paddle-calfa-tiny` → Gemini 3.1 Pro **v4** → `՚ի` rule, **95.0%** of 160 typed lines error-free ([report](reports/phase11_ceiling.md)); a corrector comparison for a consensus first pass is planned in PR #29 |
+| [11](docs/phase_11_ocr_comparison.md) | OCR engine + corrector choice | decided: `hye-calfa-n` + `paddle-calfa-tiny` → Gemini 3.1 Pro **v4** → `՚ի` rule, **96.3%** of 163 typed lines error-free ([report](reports/phase11_ceiling.md)); a corrector comparison for a consensus first pass is planned in PR #29 |
 | [12](docs/phase_12_hosted_labeler.md) | hosted labeler at `ocr.andylitalo.com` | planned, not built; the infrastructure smoke test passed |
 
 Next, in order:
 
-1. Finish Phase 9's "After the gate" steps, then mark the Vol I season headings.
+1. Mark the Vol I season headings (Phase 9's "After the gate" steps are done).
 2. Move the data to region keys ([`docs/backlog/region_keyed_data.md`](docs/backlog/region_keyed_data.md)).
    This moves the typed answers to a private repo, and the book-wide run's outputs go to
    GCS rather than git.

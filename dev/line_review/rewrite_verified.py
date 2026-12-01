@@ -2,8 +2,8 @@
 
 Ids come from the reviews, so they don't change; only pages whose status is
 ``verified`` are rewritten. A rewrite that would change what was verified (line ids,
-order, keys, geometry, initials, sources, the page number or section titles), or whose
-ops no longer apply at all, e.g. after a change to the
+order, keys, geometry, initials, sources, the page number, section titles or Vol I
+season-heading marks), or whose ops no longer apply at all, e.g. after a change to the
 reading-order or geometry code, is refused: the page is listed and left alone, since
 nobody has looked at the new result. ``--reopen`` sends those pages back to fixing
 (their files are marked ``resumed_at``) so they get re-verified in the review UI.
@@ -22,7 +22,7 @@ from . import storage
 
 LINE_FIELDS = ("id", "order", "key", "boundary", "baseline", "bbox", "initial", "source",
                "derived_from")
-PAGE_FIELDS = ("page_number", "section_titles")
+PAGE_FIELDS = ("page_number", "section_titles", "section_heads")
 
 
 def content(record: dict) -> dict:
@@ -53,7 +53,7 @@ def describe(old: dict, new: dict) -> str:
                                                for f in ("source", "derived_from"))):
         parts.append(f"source changed on {sourced}")
     if any(old.get(f) != new.get(f) for f in PAGE_FIELDS):
-        parts.append("page number or section titles changed")
+        parts.append("page number, section titles or season headings changed")
     return "; ".join(parts) or "content changed"
 
 

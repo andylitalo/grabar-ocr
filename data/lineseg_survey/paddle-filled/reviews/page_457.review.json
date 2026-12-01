@@ -118,8 +118,12 @@
  "retired_keys": {},
  "next_seq": 68,
  "verified_at": "2026-11-18T21:25:07+00:00",
- "updated_at": "2026-11-18T21:25:07+00:00",
- "revision": 13,
+ "updated_at": "2026-11-30T23:03:24+00:00",
+ "revision": 15,
  "add_keys": {},
- "id_cuts": {}
+ "id_cuts": {},
+ "section_heads": [
+  "p457.001",
+  "p457.002"
+ ]
 }

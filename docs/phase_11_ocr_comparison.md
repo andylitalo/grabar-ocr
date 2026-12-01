@@ -467,8 +467,8 @@ monthly cap.
 1. ~~Re-run both Calfa engines and retype the set-aside ceiling lines.~~ Done 2026-11-23
    (Phase 9 "After the gate", step 3; merged as #30): 79 lines retyped, both engines read
    every verified line, 3.1 Pro v4 filled the 103 pages: 96.3% (93.3–98.8%) on 163 lines,
-   0 broken. Run the rest after Phase 9's step 4 (the strata: 40 of the 492 picks now
-   flip), so every row uses the same weights.
+   0 broken. Phase 9's step 4 recomputed the strata on 2026-11-30 (40 of the 492 picks
+   moved; v4 + rule still 96.3%, "Where this stands"), so the rest run on the same weights.
 2. The non-Gemini models first, as they are the most likely to make different errors:
    Opus 5.5 (`v4`, `v4-all`, `image-only`) and GPT 6.2 Sol (`v4`). Then argon's fill.
 3. The other Gemini 4 models (carbon, hydrogen, neon) only if a Gemini slot is still in
@@ -1133,26 +1133,55 @@ How the capital's readings and status are recorded is decided in the next sectio
   one, and is recorded with the run's outputs, not in `data/verified_lines/` (which holds
   what review checked).
 
-#### Where this stands (pick-up note, 2026-11-13)
+#### Where this stands (pick-up note, 2026-11-30)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
-  `՚ի` rule. 95.0% error-free on the ceiling sample (160 lines). `correct.py --prompt v4`.
-- **Ceiling sample** (2026-11-17, pp.453–516 verified): 57 disagreements + 103 agreements
-  typed (plus 1 bad crop and 1 illegible), 335 of 497 picks still keyed to the baseline
-  (`p<N>~line_…`). Three page-number lines with picks (p490, p500, p511; disagreements,
-  untyped) were deleted in review, and their picks dropped. p467.061, a bad crop before, was
-  retyped. p516.072 was retyped after its shape changed, but has no engine or v4 reading of
-  its new crop yet, so the score covers 159 lines until the after-gate re-run. They move to line ids with each review batch's
-  data PR, and once more after the review (`python -m dev.line_review.migrate repair`,
-  Phase 9 "After the gate"; since 2026-11-13 verify no longer moves them). Lines whose
-  shape changed are set aside under `stale/` and come back untyped, to retype.
+  `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
+  2026-11-30; 95.0% on 160 before the layout review). `correct.py --prompt v4`.
+- **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
+  `population` and each pick's `stratum` came from the engines' output when it was drawn
+  (2026-10-09, mostly baseline lines). `uv run python -m dev.ocr_eval.ceiling restrata`
+  recomputes both from the current `tess-calfa-n` and `paddle-calfa-tiny` predictions,
+  with `ceiling sample`'s own comparison; picks keep their ids. Book: 14,388 lines (36.6%
+  disagree) → 14,127 lines, every verified line but the Paschal table (5,079 disagree, 36.0%). 40 of 492 picks changed
+  stratum (29 disagree → agree, 11 agree → disagree); of the 163 typed and predicted,
+  4 went to agree and 7 to disagree (typed: 60 disagree + 103 agree → 63 + 100). Error-free
+  lines, weighted to the book (`reports/phase11_ceiling.md`, now the reference for the
+  region conversion):
+
+  | engine | 2026-11-13 report (160 lines) | after step 3, old strata (163) | **recomputed strata (163)** |
+  |---|--:|--:|--:|
+  | `tess-calfa-n` | 57.5% | 57.2% | **58.8%** (52.6–64.6) |
+  | `tess-calfa-n+rules` | 66.2% | 67.0% | **68.8%** (63.9–73.5) |
+  | `paddle-calfa-tiny` | 70.3% | 71.2% | **71.9%** (65.2–78.5) |
+  | `paddle-calfa-tiny+rules` | 79.0% | 79.8% | **80.7%** (75.4–86.0) |
+  | `corr-gemini-3.1-pro-v4` | 85.7% | 87.7% | **87.5%** (81.8–92.5) |
+  | `corr-gemini-3.1-pro-v4+rules` | 95.0% | 96.3% | **96.3%** (93.1–98.8), 0 broken |
+
+  The middle column is step 3's re-run (retyped lines, new engine and v4 readings) scored
+  on the old strata; only the last column's change is the strata's. The engines gain
+  because typed lines they misread now disagree (e.g. `p467.061`, `p520.016`): their
+  errors move out of the agree stratum, which weighs 64% of the book, into the disagree
+  one (`tess-calfa-n` wrong on agree: 22/103 → 18/100). "Agreed but wrong" goes from 22
+  lines to 18: 5 of the 7 typed agree → disagree picks left it, and `p563.008` joined
+  (both engines drop `՚ի`, which the rule restores). v4 + rule is unchanged: its 6 errors
+  split 2 + 4 both before and after. The v2/v3/v5 and Gemini 4 rows now cover only 41
+  lines: those correctors weren't re-run after the review moved their readings to
+  `stale`. The report also has the v4-json rows (#35, merged after the re-run): on the
+  recomputed strata, v4-json + rule is 95.7% (92.5–98.3%) on 163 lines with 1 broken,
+  so v4 stays. Each row's bootstrap interval has its own seed (since 2026-11-30), so
+  adding a predictions file no longer moves the other rows' intervals.
+- **Ceiling sample** (2026-11-30): 492 picks, all keyed by line id after the review's
+  `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
+  page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
+  strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
 - **Next (maintainer's order):** finish the layout review for the whole book → `migrate
   repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → the
   drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
   from the `scaled` crop) + v4 + rule over the book (~$20 Gemini), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
-  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata);
-  `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
+  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
+  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
@@ -1173,9 +1202,7 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
-- **Open:** ceiling lines on pages re-verified with changed shapes need retyping (the stale
-  text can prefill them); their stratum (agree/disagree) should be recomputed after the
-  OCR re-run. Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
+- **Open:** Opus 5.5 and GPT 6.1 haven't been run as correctors (only the p615 smoke
   test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
   broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
   staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
@@ -1224,9 +1251,10 @@ every other candidate by a wide margin. The ceiling experiment (both Calfa engin
 all 14,388 lines, a stratified 160-line typed sample) then measured what matters for
 correcting rather than typing: error-free lines. LLM correction, out of scope in the
 plan, became the deciding step. The chosen pipeline (hye-calfa-n + Paddle → Gemini 3.1 Pro
-prompt v4 → `՚ի` rule, 95.0% error-free) and its reasons are in "Decision" above. The 300-line
-test set is deferred until the layout review is done; it then checks the choice on the
-display and drop-cap strata, which the ceiling sample under-covers.
+prompt v4 → `՚ի` rule, 95.0% error-free when chosen; 96.3% on 163 lines after the layout
+review, on the recomputed strata) and its reasons are in "Decision" above. The 300-line
+test set isn't scheduled; the layout review it waited for is done. It would check the
+choice on the display and drop-cap strata, which the ceiling sample under-covers.
 
 ## Out of scope
 
