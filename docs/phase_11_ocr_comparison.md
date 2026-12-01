@@ -573,8 +573,9 @@ Any of these sends a line to the first pass **even when the three agree**:
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
     `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
     only (arak29.org) and would need a crawl. Left out for now.
-- **Engine confidence** (recorded on the ceiling sample 2026-11-30; see below): the
-  prediction files hold only text.
+- **Engine confidence: recorded, not a routing rule** (maintainer, 2026-12-01; recorded
+  on the ceiling sample 2026-11-30, see below). Unlike the others here, it sends no line
+  to the first pass. The prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
   `CTCLabelDecode`) computes a probability for each character and averages them into
   `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
@@ -604,7 +605,7 @@ Any of these sends a line to the first pass **even when the three agree**:
   - **Check:** both engines are deterministic. All 492 readings in each file match the
     committed predictions (`common.reading`), and the Paddle decode reproduces PaddleX's
     `rec_text` and `rec_score` on every line (the runner checks that on each one).
-  - **First look (exploratory, thresholds not fixed in advance, 6 errors; no decision).**
+  - **First look (exploratory, thresholds not fixed in advance, 6 errors).**
     On the 163 typed lines:
 
     | rule (lowest in the line) | flags | wrong in the engine's own reading | own wrong lines caught | v4 + rule errors caught |
@@ -621,8 +622,40 @@ Any of these sends a line to the first pass **even when the three agree**:
     because an unsure space isn't the error: counted with spaces, the rule also flags
     `p593.055`, but only for a space at 0.49 (blank 0.48) between `յայլ` and `տարիսն`,
     while the error is the dropped `ք` later in the line. Margins (`p` − `alt_p`) and gaps
-    weren't tried. Any rule built on these is fixed in advance and measured like the
-    others, once the book-wide run gives the consensus text.
+    weren't tried.
+  - **Why so few catches:** the flags find the engines' *unsure* errors, and v4 already
+    fixes those. At least one engine is wrong on 81 of the 163 lines, and v4 + rule fixes
+    75 of them. The two rules together flag 30 lines. At least one engine is wrong on 29
+    of them, and v4 + rule gets 29 right. Engine disagreement, already a routing signal,
+    covers 19 of the 30. That leaves 11 flagged lines where the engines agree, and only
+    one of them is still wrong after v4 (`p457.006`).
+
+    | line | engines | error after v4 + rule | flagged |
+    |---|---|---|---|
+    | `p457.006` | agree, both wrong | `դկ` → `գկ` (a hymn tone) | Paddle |
+    | `p543.047` | agree, both wrong | `,` → `.` | no |
+    | `p632.057` | agree, both wrong | `ճըգ` → `ճըդ` | no |
+    | `p638.027` | agree, both wrong | `աձ` → `այ` | no |
+    | `p464.075` | disagree; Paddle right (`ՁԵ`) | v4 took Tesseract's `ԶԵ` | no |
+    | `p593.055` | disagree, both wrong | both dropped `ք` (`եդեալքդ`); v4 kept the drop | no |
+
+    The two disagreements are already routed by engine disagreement. The other four are
+    errors both engines made **with confidence**: they read the same wrong letter, v4
+    had no reason to doubt it, and except at `p457.006` no character in those lines is
+    near either threshold. A confidence threshold can't see that kind of error, which is
+    what is left after v4. Among the lines where the engines agree, the rules flag 11 of
+    103 (10.7%) and catch 1 of the 4 errors there, against ~0.4 expected from reviewing a
+    random 10.7%. One error can't tell that apart from luck. (The sample is stratified:
+    disagreements are 60 of 163 here but ~37% of the book, so the flag rates above aren't
+    the book's.)
+  - **Decision (maintainer, 2026-12-01): no confidence rule in the production pipeline
+    for now.** Nothing is routed or flagged on engine confidence, and it isn't an input
+    to the certainty score below. The flags add little beyond what v4 and engine
+    disagreement already cover. The confidences are still **recorded** (the ceiling sample
+    now, and the book-wide run, which runs once), so a better use can be tested later
+    without re-running the engines: margins or the runner-up at a given character (`գ`
+    against `դ`), or the gaps for dropped letters. Any such rule is fixed in advance and
+    measured like the others on the book-wide consensus text before it goes in.
   - **Book-wide:** the same command without `--sample` covers every line of a set. Paddle
     takes 0.02 s a line and Tesseract 0.09 s. At ~1 KB per line per engine, the whole book
     (14,127 lines) is ~27 MB, so it goes to GCS with the other book-wide outputs, not to git.
@@ -659,8 +692,7 @@ It is not a status: statuses stay few, and a cell per voting pattern
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
   whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
-  near-duplicates, rare word forms); engine confidence;
-  how far apart the readings are (edit distance).
+  near-duplicates, rare word forms); how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
   the lines nobody has typed, a **one-coin** Dawid & Skene (1979) model is the prior. Each

@@ -2,9 +2,9 @@
 
 The predictions files (``common``) hold only text. This module keeps, beside them, what the
 engines know about each reading: a probability for every character and the runner-up
-character at that position (how close ``ձ`` came to ``կ``), so a later rule can route the
-lines an engine was unsure of. How to use them is still open (Phase 11, "Routing rules
-beyond consensus", "Engine confidence"); this only records them.
+character at that position (how close ``ձ`` came to ``կ``). They are recorded for later
+use only: no rule routes or flags lines on them (decided 2026-12-01; Phase 11, "Routing
+rules beyond consensus", "Engine confidence").
 
     data/ocr_predictions/<set>/confidence/<engine>.jsonl
 
