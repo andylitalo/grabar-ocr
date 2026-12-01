@@ -1,15 +1,15 @@
 # Phase 11: routing rules beyond consensus
 
-Generated 2026-12-01T17:13:44+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
+Generated 2026-12-01T17:30:51+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
 
 **Text the rules read.** There is no consensus-trio text yet. The stand-in is 3.1 Pro v4 + the `՚ի` rule (`corr-gemini-3.1-pro-v4+rules`) on the 103 pages it corrected (8,556 lines) and Paddle + the rule elsewhere (14,127 lines in all). The count of lines printed 3+ times is taken over it. The tone and weekday codes read Paddle's text, as the v6 patterns do.
 
 ## Day rows
 
-- **Paddle**: 1,679 strict day rows, 1,945 loose; 266 start like a day row but don't parse; 1,233 pairs 1–7 days apart, **55 break** (34 weekday, 44 tone); 337 lines routed.
-- **stand-in**: 1,809 strict day rows, 1,947 loose; 138 start like a day row but don't parse; 1,369 pairs 1–7 days apart, **66 break** (40 weekday, 50 tone); 219 lines routed.
+- **Paddle**: 1,679 strict day rows, 1,945 loose; 266 start like a day row but don't parse; 1,240 pairs 1–7 days apart, of which not checked: month heading 29, weekday and tone both break 2; 1,209 checked, **31 break** (10 weekday, 21 tone); 289 lines routed (23 from breaks).
+- **stand-in**: 1,809 strict day rows, 1,947 loose; 138 start like a day row but don't parse; 1,376 pairs 1–7 days apart, of which not checked: month heading 31, weekday and tone both break 1; 1,344 checked, **41 break** (15 weekday, 26 tone); 169 lines routed (31 from breaks).
 
-Breaking pairs on Paddle's reading, by kind (`classify_breaks`): out of cycle 26, weekday 26, tone 3.
+Breaking pairs on Paddle's reading, by kind (`classify_breaks`): out of cycle 26, tone 3, weekday 2.
 
 **Rows off alone** (both neighbours fit one cycle across them): 13, on pp. 557, 565, 570, 589, 591, 611, 612, 614, 622, 624, 632, 639. Expected (from the neighbours) → printed: tone ԳԿ → ԴԿ ×5, weekday Գշ → Դշ ×4, tone ԴՁ → ԳՁ ×2, tone ԴԿ → ԳԿ ×1, tone ԳԿ → ԱԿ ×1.
 
@@ -40,55 +40,31 @@ All breaking pairs (tone expected from the row before → printed):
 | 557 | `15. Եշ. ԳՁ. պահոց։ Հարց. աղց` | `16. Ուր. ԴԿ. Յիշատակ Յովնանո` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
 | 557 | `16. Ուր. ԴԿ. Յիշատակ Յովնանո` | `17. Շբ. ԴՁ. Տօն ծննդեան սրբո` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
 | 560 | `27. Կիր. ԱՁ. Վեցերորդ։ Հարց ` | `29. Դշ. ԲՁ. Յակոբայ եւ Յովհա` | 2 | breaks | ok | weekday |
-| 560 | `5. Գշ. ԱԿ. Ճրագալոյց Ծննդեան` | `12. Կիր. ԱՁ. Բարեկենդան Առաջ` | 7 | breaks | ok | weekday |
-| 561 | `14. Կիր. ԴԿ. Խաչվերաց։ Մինչէ` | `16. Կիր. ԴՁ. Տասներորդ։ Բարե` | 2 | breaks | ԱԿ → ԴՁ | weekday |
 | 565 | `2. Կիր. ԱԿ. Չորրորդ։ Հարց գ.` | `6. Եշ. ԴԿ. Աբրահամու եւ Խորե` | 4 | ok | ԳԿ → ԴԿ | out of cycle |
 | 565 | `6. Եշ. ԴԿ. Աբրահամու եւ Խորե` | `8. Շբ. ԴԿ. Տօն Ծննդեանն սուր` | 2 | ok | ԱԿ → ԴԿ | out of cycle |
 | 565 | `10. Բշ. ԱԿ. Պահք սուրբ Խաչին` | `16. Կիր. ԳԿ. Խաչվերաց։ Մինչե` | 6 | ok | ԴԿ → ԳԿ | out of cycle |
 | 565 | `16. Կիր. ԳԿ. Խաչվերաց։ Մինչե` | `23. Կիր. ԴՁ. Երկրորդ։ Հմբ. դ` | 7 | ok | ԳՁ → ԴՁ | out of cycle |
-| 567 | `7. Ուր. ԳՁ. Տօն Աւետեաց սրբո` | `14. Կիր. ԱԿ. Գալուստ Հոգւոյն` | 7 | breaks | ԲԿ → ԱԿ | weekday |
-| 568 | `17. Կիր. ԴԿ. Խաչվերոց։ Մինչե` | `19. Կիր. ԴՁ. Տասներորդ։ Բարե` | 2 | breaks | ԱԿ → ԴՁ | weekday |
 | 570 | `4. Կիր. ԳՁ. Երկրորդ։ Հարց բկ` | `5. Բշ. ԴԿ. Գենարիոսի եպիսկոպ` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
 | 570 | `5. Բշ. ԴԿ. Գենարիոսի եպիսկոպ` | `6. Գշ. ԴՁ. Աբգարու թագաւորին` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
-| 578 | `7. Կիր. ԴԿ. Նոր։ - Տօն Աւետե` | `9. Եշ. ԴԿ. Տօն Համբարձման Քր` | 2 | breaks | ԱԿ → ԴԿ | weekday |
-| 583 | `17. Կիր. ԱՁ. Խաչվերաց։ Մինչե` | `19. Կիր. ԴԿ. Տասներորդ։ Համբ` | 2 | breaks | ԲՁ → ԴԿ | weekday |
-| 584 | `7. Եշ. ԳՁ. Տօն Աւետեաց սրբու` | `12. Եշ. ԴԿ. Համբարձումն Քրիս` | 5 | breaks | ԱԿ → ԴԿ | weekday |
-| 588 | `7. Գշ. ԲՁ. Տօն Աւետեաց որբու` | `14. Եշ. ԴԿ. Համբարձումն Քրիս` | 7 | breaks | ԱԿ → ԴԿ | weekday |
 | 589 | `9. Կիր. ԴՁ. Հինգերորդ։ Հարց.` | `16. Կիր. ԴԿ. Վերափոխումն սու` | 7 | ok | ԳԿ → ԴԿ | tone |
 | 589 | `25. Կիր. ԲԿ. Եօթներորդ. Գիւտ` | `27. Գշ. ԱԿ. Հիպերիքեանց, - և` | 2 | ok | ԳԿ → ԱԿ | out of cycle |
 | 589 | `27. Գշ. ԱԿ. Հիպերիքեանց, - և` | `31. Շբ. ԱԿ. Ամենայն սրբոց՝ հ` | 4 | ok | ԳԿ → ԱԿ | out of cycle |
 | 590 | `3. Կիր. ԱԿ. Եօթներորդ։ Պահք։` | `5. Գշ. ԱԿ. Ճրագալոյց Ծննդեան` | 2 | ok | ԲԿ → ԱԿ | tone |
 | 591 | `7. Եշ. ԲԿ. Ադրիանոսի եւ կնոջ` | `9. Շբ. ԴԿ. Եփեսոսի սուրբ Ժող` | 2 | ok | ԳԿ → ԴԿ | out of cycle |
 | 591 | `9. Շբ. ԴԿ. Եփեսոսի սուրբ Ժող` | `10. Կիր. ԴՁ. Հինգերորդ։ Հարց` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
-| 591 | `14. Կիր. ԱԿ. Խաչվերաց։ Տես յ` | `16. Կիր. ԱՁ. Տասներորդ։ Համբ` | 2 | breaks | ԲԿ → ԱՁ | weekday |
-| 598 | `17. Կիր. ԱԿ. Խաչվերաց։ Տես մ` | `20. Բշ. ԱԿ. Պահք Յիսնակաց։ Հ` | 3 | breaks | ԳՁ → ԱԿ | weekday |
-| 607 | `14. Կիր. ԲՁ. Խաչվերաց։ Տես մ` | `17. Բշ. ԲՁ. Պահք Յիսնակաց։ Հ` | 3 | breaks | ԳԿ → ԲՁ | weekday |
-| 608 | `9. Կիր. ԱՁ. Առաջին։ Սկիզբն Յ` | `14. Կիր. ԲԿ. Վեցերորդ։ Հարց ` | 5 | breaks | ԳԿ → ԲԿ | weekday |
-| 611 | `2. Շբ. ԲՁ. Տօն Ծննդեան սուրբ` | `9. Կիր. ԲԿ. Հինդերորդ։ Հարց ` | 7 | breaks | ԱԿ → ԲԿ | weekday |
 | 611 | `28. Կիր. ԳՁ. Եօթներորդ։ Գիւտ` | `30. Դշ. ԴՁ. Հիպերիքեանց,-և Ս` | 2 | breaks | ok | out of cycle |
 | 611 | `30. Դշ. ԴՁ. Հիպերիքեանց,-և Ս` | `31. Դշ. ԴԿ. Հարց գկ. Սուրբ ա` | 1 | breaks | ok | out of cycle |
 | 612 | `3. Բշ. ԱՁ. Գենարիոսի եպիսկոպ` | `4. Դշ. ԱԿ. Աբգարու թագաւորին` | 1 | breaks | ok | out of cycle |
 | 612 | `4. Դշ. ԱԿ. Աբգարու թագաւորին` | `9. Կիր. ԴՁ. Երրորդ. Տօն Յղու` | 5 | breaks | ok | out of cycle |
-| 613 | `17. Կիր. ԲՁ. Խաչվերաց։ Տես յ` | `19. Կիր. ԱԿ. Տասներորդ։ Համբ` | 2 | breaks | ԳՁ → ԱԿ | weekday |
 | 614 | `4. Բշ. ԱՁ. Գենարիոսի, եւ Մեր` | `9. Շբ. ԴԿ. Տօն Յղութեան սրբո` | 5 | ok | ԳԿ → ԴԿ | out of cycle |
 | 614 | `9. Շբ. ԴԿ. Տօն Յղութեան սրբո` | `10. Կիր. ԴՁ. Երրորդ։ Հարց բկ` | 1 | ok | ԱՁ → ԴՁ | out of cycle |
-| 615 | `12. Կիր. ԱՁ. Առաջին։ Սկիզբն ` | `17. Կիր. ԲԿ. Վեցերորդ։ Հարց ` | 5 | breaks | ԳԿ → ԲԿ | weekday |
-| 617 | `5. Եշ. ԴԿ. Ճրագալոյց Ծննդեան` | `7. Դշ. ԳԿ. Պահոց։ Տօն Աւետեա` | 2 | breaks | ԱԿ → ԳԿ | weekday |
-| 618 | `13. Կիր. ԱՁ. Առաջին։ Սկիզբն ` | `18. Կիր. ԲԿ. Վեցերորդ։ Հարց ` | 5 | breaks | ԳԿ → ԲԿ | weekday |
 | 622 | `20. Բշ. ԴԿ. Թէոդոսի թագաւորի` | `21. Դշ. ԱՁ. Կիրակոսի եւ Յուղ` | 1 | breaks | ok | out of cycle |
 | 622 | `21. Դշ. ԱՁ. Կիրակոսի եւ Յուղ` | `23. Եշ. ԲՁ. Վահանայ Գողթնացւ` | 2 | breaks | ok | out of cycle |
-| 623 | `15. Կիր. ԱՁ. Առաջին։ Սկիզբն ` | `20. Կիր. ԲԿ. Վեցերորդ։ Հարց ` | 5 | breaks | ԳԿ → ԲԿ | weekday |
-| 623 | `14. Կիր. ԲԿ. Խաչվերաց։ Տես յ` | `16. Կիր. ԲՁ. Տասներորդ։ Համբ` | 2 | breaks | ԳԿ → ԲՁ | weekday |
 | 624 | `29. Բշ. ԳԿ. Որդւոցն Որոտման։` | `30. Դշ. ԴՁ. Պահք Ծննդեան Քրի` | 1 | breaks | ok | weekday |
 | 624 | `4. Բշ. ԳԿ. Մակաբայեցւոցն, Եղ` | `5. Դշ. ԴՁ. Երկոտասան մարգարէ` | 1 | breaks | ok | out of cycle |
 | 625 | `5. Դշ. ԴՁ. Երկոտասան մարգարէ` | `9. Շբ. ԲՁ. Որդւոց եւ թոռանց ` | 4 | breaks | ok | out of cycle |
-| 625 | `3. Կիր. ԴԿ. Բուն բարեկենդան։` | `7. Կիր. ԲՁ. Վեցերորդ։ Տօն Աւ` | 4 | breaks | ԲԿ → ԲՁ | weekday |
-| 628 | `4. Կիր. ԴԿ. Բուն բարեկենդան։` | `7. Շբ. ԳՁ. Կիւրղի Երուսաղեմա` | 3 | breaks | ԲՁ → ԳՁ | weekday |
-| 631 | `5. Կիր. ԴԿ. Բուն բարեկենդան։` | `7. Ուր. ԱՁ. Տօն Աւետեաց Ս. Կ` | 2 | breaks | ԱԿ → ԱՁ | weekday |
-| 631 | `17. Կիր. ԲԿ. Խաչվերաց։ Տես յ` | `19. Կիր. ԲՁ. Տասներորդ։ Համբ` | 2 | breaks | ԳԿ → ԲՁ | weekday |
 | 632 | `6. Դշ. ԲԿ. Հարց դձ. Ճշմարտապ` | `9. Շբ. ԳՁ. Տօն Յղութեան սրբո` | 3 | ok | ԴՁ → ԳՁ | out of cycle |
 | 632 | `9. Շբ. ԳՁ. Տօն Յղութեան սրբո` | `10. Կիր. ԴԿ. Երրորդ։ Հարց բկ` | 1 | ok | ԳԿ → ԴԿ | out of cycle |
-| 633 | `6. Կիր. ԴԿ. Բուն բարեկենդան։` | `7. Եշ. ԴԿ. Պահոց. Տօն Աւետեա` | 1 | breaks | ԱՁ → ԴԿ | weekday |
 | 635 | `14. Եշ. ԴՁ. Յովհաննու Կարապե` | `16. Շբ. ԴՁ. Պետրոսի հայրապետ` | 2 | ok | ԱՁ → ԴՁ | tone |
 | 639 | `8. Կիր. ԳՁ. Չորրորդ։ Հարց գ.` | `10. Գշ. ԳՁ. Երկոտասան մարգար` | 2 | ok | ԴՁ → ԳՁ | out of cycle |
 | 639 | `10. Գշ. ԳՁ. Երկոտասան մարգար` | `14. Շբ. ԲՁ. Տեառնընդառաջ։` | 4 | ok | ԱՁ → ԲՁ | out of cycle |
@@ -108,9 +84,9 @@ Typed ceiling lines: 163 (103 agree, 60 disagree stratum), weighted back to the 
 |---|--:|--:|--:|--:|--:|--:|---|
 | baseline | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.0% | – |
 | hymn tone codes | 54.8% | 89 | 2 | 1.23% | 6.9% | 9.4% | `p638.027`, `p457.006` |
-| day rows | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.4% | – |
+| day rows | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.2% | – |
 | near-duplicates | 59.7% | 97 | 3 | 1.85% | 7.8% | 0.7% | `p632.057` |
-| **adopted: all three** | 54.2% | 88 | 1 | 0.62% | 5.3% | 10.3% | `p632.057`, `p638.027`, `p457.006` |
+| **adopted: all three** | 54.2% | 88 | 1 | 0.62% | 5.3% | 10.1% | `p632.057`, `p638.027`, `p457.006` |
 | for comparison: full v6 risk patterns | 50.5% | 82 | 2 | 1.23% | 7.5% | 16.2% | `p638.027`, `p457.006` |
 
 Baseline misses (skipped and wrong) and what each rule says about them:

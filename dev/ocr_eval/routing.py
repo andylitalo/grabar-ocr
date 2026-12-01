@@ -10,7 +10,9 @@ Adopted (maintainer, 2026-12-01):
 - **hymn tone codes**: the lowercase half of the "v6 risk patterns" tone-code regex
   (``դկ.``, after Հարց/Համբ/Շարական/ահ). Each is its hymn's own tone, which the calendar
   can't predict. The uppercase day tones and the weekday codes are left to the day rows.
-- **day rows** that break the calendar cycle (Second Volume, ``29. Շբ. ԴԿ. …``).
+- **day rows** that break the calendar cycle (Second Volume, ``29. Շբ. ԴԿ. …``), re-anchored
+  at month headings and Great Barekendan; a pair breaking in weekday and tone at once is
+  a jump between tables, not a break.
 - **near-duplicate lines**: one edit away from a line (12+ characters) printed 3+ times.
 
 Rare word forms were checked and left out (Phase 11 doc; the check's code is in commit
@@ -74,6 +76,20 @@ STRICT_DAY_ROW = re.compile(rf"^\s*(\d{{1,2}})\.\s*({_WD})\.\s*({_TN})\.")
 LOOSE_DAY_ROW = re.compile(r"^\s*(\d{1,2})\s*[.,։]\s*(\S{1,4}?)\s*[.,։]?\s+(\S{1,3}?)[.,։]")
 # Great Barekendan, where the cycle is re-anchored (always ԴԿ).
 GREAT_BAREKENDAN = re.compile(r"[Բբ]ուն\s+[Բբ]արեկենդան")
+# Month headings: a line of its own between day rows. A table often skips whole months
+# here (``տես յԱռաջին հատորն``, see the First Volume), so the next row's day number can
+# rise by 1-7 although it is weeks later.
+MONTHS = ("Յունուար", "Փետրուար", "Մարտ", "Ապրիլ", "Մայիս", "Յունիս", "Յուլիս", "Օգոստոս",
+          "Սեպտեմբեր", "Հոկտեմբեր", "Նոյեմբեր", "Դեկտեմբեր")
+
+
+def is_month_heading(text: str) -> bool:
+    """A one-word, capitalised line within one edit of a month name (``Ցուլիս``,
+    ``Փեsրուար`` are OCR readings of headings)."""
+    words = normalize(text).strip(".,:; ").split()
+    if len(words) != 1 or not words[0][:1].isupper():
+        return False
+    return any(within_one_edit(words[0].lower(), m.lower()) for m in MONTHS)
 
 
 @dataclass(frozen=True)
@@ -83,6 +99,7 @@ class DayRow:
     weekday: int  # index into WEEKDAYS
     tone: int  # index into TONES
     barekendan: bool
+    section: int = 0  # month headings passed so far in reading order
 
 
 @dataclass(frozen=True)
@@ -112,30 +129,50 @@ def parse_day_row(text: str) -> DayRow | str | None:
 
 def day_rows(texts: Mapping[str, str], order: Sequence[str],
              pages: Iterable[int] = SECOND_VOLUME) -> tuple[list[DayRow], list[str]]:
-    """(parsed day rows, keys of unparseable day-row lines), in reading order, on ``pages``."""
+    """(parsed day rows, keys of unparseable day-row lines), in reading order, on ``pages``.
+    Each row carries the count of month headings before it (its ``section``)."""
     pages = set(pages)
     rows, bad = [], []
+    section = 0
     for key in order:
         if key not in texts or _page(key) not in pages:
             continue
+        if is_month_heading(texts[key]):
+            section += 1
+            continue
         parsed = parse_day_row(texts[key])
         if isinstance(parsed, DayRow):
-            rows.append(DayRow(key, parsed.day, parsed.weekday, parsed.tone, parsed.barekendan))
+            rows.append(DayRow(key, parsed.day, parsed.weekday, parsed.tone, parsed.barekendan,
+                               section))
         elif parsed == "unparseable":
             bad.append(key)
     return rows, bad
 
 
-def day_pairs(rows: Sequence[DayRow]) -> list[DayPair]:
-    """Consecutive rows with the day rising by 1-7. A pair ending at Great Barekendan is
-    not checked: the cycle is re-anchored there."""
+def day_pairs(rows: Sequence[DayRow], skipped: Counter | None = None) -> list[DayPair]:
+    """The pairs checked: consecutive rows with the day rising by 1-7. Not checked (each
+    counted in ``skipped`` by reason): a pair across a month heading, a pair ending at
+    Great Barekendan (the cycle is re-anchored there), and a pair that breaks in both the
+    weekday and the tone. A one-letter misread breaks only one of the two; both at once is
+    a jump to another table (maintainer, 2026-12-01)."""
+    skipped = Counter() if skipped is None else skipped
     out = []
     for a, b in zip(rows, rows[1:]):
         gap = b.day - a.day
-        if not 1 <= gap <= MAX_GAP or b.barekendan:
+        if not 1 <= gap <= MAX_GAP:
             continue
-        out.append(DayPair(a, b, gap, (b.weekday - a.weekday) % 7 == gap % 7,
-                           (b.tone - a.tone) % 8 == gap % 8))
+        if a.section != b.section:
+            skipped["month heading"] += 1
+            continue
+        if b.barekendan:
+            skipped["Great Barekendan"] += 1
+            continue
+        pair = DayPair(a, b, gap, (b.weekday - a.weekday) % 7 == gap % 7,
+                       (b.tone - a.tone) % 8 == gap % 8)
+        if not (pair.weekday_ok or pair.tone_ok):
+            skipped["weekday and tone both break"] += 1
+            continue
+        out.append(pair)
     return out
 
 
@@ -153,6 +190,8 @@ def rows_off_alone(rows: Sequence[DayRow]) -> list[tuple[DayRow, str, str]]:
     for a, r, c in zip(rows, rows[1:], rows[2:]):
         if not (1 <= r.day - a.day <= MAX_GAP and 1 <= c.day - r.day <= MAX_GAP):
             continue
+        if not a.section == r.section == c.section:
+            continue
         if r.barekendan or c.barekendan or consistent(a, r) or consistent(r, c):
             continue
         if consistent(a, c):
@@ -166,9 +205,7 @@ def classify_breaks(pairs: Sequence[DayPair]) -> dict[DayPair, str]:
 
     - ``out of cycle``: one row of the pair breaks with both neighbours, and the
       neighbours fit one cycle across it, so that row alone is off (a misread there);
-    - ``weekday``: the weekday breaks too (often a jump to another month or table, which
-      day numbers 1-7 apart can't tell from the next row);
-    - ``tone``: the rest.
+    - ``weekday`` or ``tone``: the rest, by which of the two breaks.
     """
     by_after = {p.after.key: p for p in pairs}
     by_before = {p.before.key: p for p in pairs}
@@ -371,14 +408,18 @@ def main() -> None:  # pragma: no cover - a report over the committed data
         rows, bad = day_rows(texts, order)
         loose = sum(1 for k in order if k in texts and _page(k) in SECOND_VOLUME
                     and LOOSE_DAY_ROW.match(texts[k]))
-        pairs = day_pairs(rows)
+        skipped: Counter = Counter()
+        pairs = day_pairs(rows, skipped)
         brk = [p for p in pairs if p.breaks]
         routed = route_day_rows(texts, order)
         out.append(f"- **{name}**: {len(rows):,} strict day rows, {loose:,} loose; "
-                   f"{len(bad)} start like a day row but don't parse; {len(pairs):,} pairs "
-                   f"1–7 days apart, **{len(brk)} break** ({sum(not p.weekday_ok for p in brk)} "
-                   f"weekday, {sum(not p.tone_ok for p in brk)} tone); "
-                   f"{len(routed):,} lines routed.")
+                   f"{len(bad)} start like a day row but don't parse; "
+                   f"{len(pairs) + sum(skipped.values()):,} pairs 1–7 days apart, of which "
+                   "not checked: " + ", ".join(f"{r} {c}" for r, c in skipped.most_common()) +
+                   f"; {len(pairs):,} checked, **{len(brk)} break** "
+                   f"({sum(not p.weekday_ok for p in brk)} weekday, "
+                   f"{sum(not p.tone_ok for p in brk)} tone); {len(routed):,} lines routed "
+                   f"({len(routed) - len(bad)} from breaks).")
     rows, bad = day_rows(paddle, order)
     pairs = day_pairs(rows)
     kinds = classify_breaks(pairs)

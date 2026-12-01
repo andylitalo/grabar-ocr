@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 import pytest
 
@@ -103,9 +104,37 @@ def test_day_rows_are_only_read_in_the_second_volume():
 
 def test_breaks_are_classified():
     texts, order = book("4. Կիր. ԳՁ. Ա", "5. Բշ. ԴԿ. Բ", "6. Գշ. ԴՁ. Գ",
-                        "12. Կիր. ԱՁ. Դ")  # 6 Tue -> 12 Sun: weekday and tone break
+                        "7. Դշ. ԲՁ. Դ")  # Wed after Tue is right, ԲՁ for ԴԿ is not
     kinds = r.classify_breaks(r.day_pairs(r.day_rows(texts, order)[0]))
-    assert sorted(kinds.values()) == ["out of cycle", "out of cycle", "weekday"]
+    assert sorted(kinds.values()) == ["out of cycle", "out of cycle", "tone"]
+
+
+@pytest.mark.parametrize("text,heading", [
+    ("Նոյեմբեր", True), ("Ցուլիս", True), ("Փեsրուար", True), ("Ապիլ", True),
+    ("մարտի", False),  # a word of running text
+    ("Նոյեմբեր ամսոյ", False),
+])
+def test_month_headings(text, heading):
+    assert r.is_month_heading(text) is heading
+
+
+def test_a_month_heading_reanchors_the_cycle():
+    # 14 Sep (Sunday) ... see the First Volume ... then 16 Nov (Sunday): a jump, not a break
+    texts, order = book("14. Կիր. ԴԿ. Խաչվերաց։ Մինչէ ի տասներորդ", "տես յԱռաջին հատորն",
+                        "Նոյեմբեր", "16. Կիր. ԴՁ. Տասներորդ։", "17. Բշ. ԴԿ. Ե")
+    skipped = Counter()
+    pairs = r.day_pairs(r.day_rows(texts, order)[0], skipped)
+    assert [(p.before.key, p.after.key) for p in pairs] == [("p600.004", "p600.005")]
+    assert skipped == {"month heading": 1}
+    assert r.route_day_rows(texts, order) == {}
+
+
+def test_a_pair_breaking_in_both_weekday_and_tone_is_a_jump_not_a_break():
+    texts, order = book("2. Շբ. ԲՁ. Տօն Ծննդեան", "9. Կիր. ԲԿ. Հինգերորդ։")
+    skipped = Counter()
+    assert r.day_pairs(r.day_rows(texts, order)[0], skipped) == []
+    assert skipped == {"weekday and tone both break": 1}
+    assert r.route_day_rows(texts, order) == {}
 
 
 # --- risk patterns ---------------------------------------------------------------------------
