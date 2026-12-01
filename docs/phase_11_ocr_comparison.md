@@ -615,9 +615,15 @@ line-end change the 2026-10-14 check found concerning. The two residual lines ar
 wrong by both Geminis, so another Gemini 4 would have to read them right to change the
 result; carbon, hydrogen and neon are the models most likely to share argon's errors.
 
-**Decision: pending (maintainer).** What the numbers leave open: trio or the best pair
-(GPT costs ~$3 over the book's 103 pages, so ~$4–5 for the whole book), and argon or 3.1
-Pro in the Gemini slot.
+**Decision (maintainer, 2026-12-01): the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol.**
+- **Trio, not the best pair.** GPT costs ~$4–5 over the whole book (~$3 on the 103 pages),
+  and the ceiling lines can't show whether a third vote catches anything; the book-wide
+  audit can.
+- **Argon in the Gemini slot**, as the rule picks: 3.1 Pro is a preview model that may not
+  be served as long, and argon's broken line (`p617.002`) is one neither Opus nor GPT broke,
+  so the trio disagrees there and the line goes to review. That is the general answer to a
+  member that breaks lines: consensus routes a break by one member, unless the others make
+  the same break.
 
 #### Routing rules beyond consensus (planned 2026-11-23; measured 2026-11-30; decided 2026-12-01)
 
@@ -1495,8 +1501,8 @@ How the capital's readings and status are recorded is decided in the next sectio
   the rule: argon + Opus 5.5 `v4-all` + GPT 6.2 Sol, skipping 93.4% of the book's lines
   with a 1.21% residual (95% upper bound 4.1%) against the baseline's 62.8% and 2.56%
   (9.1%). It still skips two lines every corrector reads wrong, so it fails the 99.9%
-  screen. `image-only` is not usable as a vote (69.2%, 17 broken). Trio vs best pair and
-  the Gemini slot: maintainer's decision, pending. Carbon, hydrogen and neon not run.
+  screen. `image-only` is not usable as a vote (69.2%, 17 broken). Decided (maintainer,
+  2026-12-01): the trio, with argon in the Gemini slot. Carbon, hydrogen and neon not run.
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 
