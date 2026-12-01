@@ -25,18 +25,19 @@ LAYOUT_DIR = REPO_ROOT / "data" / "verified_lines"
 def geometry(boundary: list) -> str:
     """Fingerprint of a line's shape: the sha256 of its boundary rounded to whole pixels,
     first 16 hex characters. Depends on the vertex order, which the materializer fixes;
-    if that order ever changes, version the region id (``p520/g2:…``)."""
+    if that order ever changes, version the region id (``p520/g2:…``).
+
+    Computed here only, in Python, and only when a line is materialized: the ``region``
+    stored in the layout is authoritative, and nothing else (the transcribe page's
+    JavaScript, a GCS tool) may recompute it. Another language's rounding differs on
+    ``.5`` (Python rounds half to even), and a float that drifts in its last bit after
+    a shapely upgrade could change the id of a line that didn't move."""
     pts = [[round(x), round(y)] for x, y in boundary]
     return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
 
 
 def region_id(page: int, boundary: list) -> str:
     return f"p{page}/{geometry(boundary)}"
-
-
-def page_of(region: str) -> int:
-    """``p520/5ca6df5c851878ef`` -> 520."""
-    return int(region[1:].split("/")[0])
 
 
 def _load(page: int, layout_dir: Path) -> dict | None:

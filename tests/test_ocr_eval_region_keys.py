@@ -62,7 +62,6 @@ def tree(tmp_path):
 
 def test_region_id_is_the_transcriptions_geometry():
     assert layout.region_id(520, B1) == f"p520/{tr.geometry({'boundary': B1})}"
-    assert layout.page_of(R1) == 520
 
 
 def test_layout_lines_in_reading_order(tree):
@@ -161,3 +160,42 @@ def test_check_score_matches_the_report_scored_by_id(tree, tmp_path):
     page = tree["tr_root"] / "ceiling" / "page_520.json"
     page.write_text(page.read_text().replace('"Բ"', '"Ե"'))
     assert rk.check_score(**tree, reference=ref)  # a changed reference text shows
+
+
+def test_check_readings_catches_an_added_reading(tree, tmp_path):
+    inv = tmp_path / "inventory.jsonl"
+    rk.inventory(tree["pred_root"], inv)
+    rk.convert(**tree)
+    path = tree["pred_root"] / "ceiling" / "corr-x.json"
+    rec = json.loads(path.read_text())
+    rec["lines"]["p520/00000000deadbeef"] = "Դ"  # a reading under a region no key had
+    _dump(path, rec)
+    problems = rk.check_readings(tree["pred_root"], inv, tree["layout_dir"])
+    assert problems == ["ceiling/corr-x.json: 2 lines readings before, 3 now"]
+
+
+def test_refuses_a_transcription_with_no_geometry(tree):
+    path = tree["tr_root"] / "ceiling" / "page_520.json"
+    page = json.loads(path.read_text())
+    del page["p520.001"]["geometry"]
+    _dump(path, page)
+    with pytest.raises(rk.Refused, match="p520.001 has no geometry"):
+        rk.convert(**tree)
+
+
+def test_refuses_a_stale_transcription_with_no_geometry(tree):
+    path = tree["tr_root"] / "ceiling" / "stale" / "page_520.json"
+    stale = json.loads(path.read_text())
+    del stale[0]["record"]["geometry"]
+    _dump(path, stale)
+    with pytest.raises(rk.Refused, match="stale p520.002 has no geometry"):
+        rk.convert(**tree)
+
+
+def test_refuses_a_layout_with_two_lines_on_one_region(tree):
+    path = tree["layout_dir"] / "page_520.json"
+    rec = json.loads(path.read_text())
+    rec["lines"][1]["boundary"] = B1
+    _dump(path, rec)
+    with pytest.raises(rk.Refused, match="two lines with one region"):
+        rk.convert(**tree)

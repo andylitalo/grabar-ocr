@@ -165,6 +165,10 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if bot
   `data/verified_lines/`: every file stays one JSON document, so readers keep `json.loads`
   and values and nesting are unchanged (not JSONL; the GCS outputs needn't match).
   Transcription records drop `geometry`, which the region key holds after the slash.
+  Every writer of these files (the runners, `confidence.write`, the transcribe page,
+  `migrate`, `materialize` and `region_keys`) goes through `dev/line_review/jsonfmt.py`,
+  so the next write of a converted file changes only the records that changed
+  (`tests/test_jsonfmt.py` checks the writers and every converted committed file).
 - **Step 3.** `region_keys convert` works over every predictions file it finds, so new
   `corr-*` files convert the same way. Converted: 24 predictions files, 165
   transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
@@ -185,6 +189,18 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if bot
   (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
   `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
   Once the data PR is merged, none of them runs on `main` until step 5 switches them.
+  So the data PR waits until step 5 is merged (and, before that, the corrector
+  comparison's runs on the id-keyed data), and `main` is never left with files its tools
+  can't read.
+- **Rebuilding the data PR (don't rebase it).** `inventory` refuses region-keyed files,
+  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead:
+  merge or rebase the code branch, reset the data branch onto it (dropping the old data
+  commit), run `inventory`, `convert` and `check` (exit 0), commit, and put the new code
+  SHA in the data PR's "How to rebuild". If `reports/phase11_ceiling.md` changed on `main`
+  (e.g. PR #54's scorer fix), that new report is the reference: it must have been made by
+  `ceiling score` from the id-keyed data on `main`, and `check` scores with the same
+  scorer. A predictions section `convert` doesn't know (PR #54's `no_reading`) must be
+  converted, inventoried and checked like `lines` first.
 - **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
   fixes, then step 6.
 

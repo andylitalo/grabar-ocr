@@ -22,6 +22,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from dev.line_review import jsonfmt
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / "crops"
 PREDICTIONS_DIR = REPO_ROOT / "data" / "ocr_predictions"
@@ -214,7 +216,7 @@ def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
         if stale_settings:
             rec["stale_settings"] = stale_settings
         tmp = path.with_name(f".{path.name}.tmp")
-        tmp.write_text(json.dumps(rec, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.write_text(jsonfmt.dumps(rec, expand=jsonfmt.PREDICTIONS), encoding="utf-8")
         os.replace(tmp, path)
 
 

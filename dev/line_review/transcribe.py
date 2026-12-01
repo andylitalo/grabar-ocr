@@ -18,7 +18,7 @@ import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import layout, storage
+from . import jsonfmt, layout, storage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRANSCRIPTIONS_DIR = REPO_ROOT / "data" / "transcriptions"
@@ -129,7 +129,7 @@ def load_sample(task: str = TESTSET) -> dict:
 
 
 def save_sample(sample: dict, task: str = TESTSET) -> None:
-    storage.write_atomic(sample_path(task), json.dumps(sample, indent=1, ensure_ascii=False) + "\n")
+    storage.write_atomic(sample_path(task), jsonfmt.dumps(sample, expand=jsonfmt.SAMPLE))
 
 
 # --- transcriptions --------------------------------------------------------------
@@ -145,8 +145,7 @@ def load_page(page: int, task: str = TESTSET) -> dict:
 
 
 def _write_page(page: int, task: str, records: dict) -> None:
-    storage.write_atomic(_page_path(page, task),
-                         json.dumps(dict(sorted(records.items())), indent=1, ensure_ascii=False) + "\n")
+    storage.write_atomic(_page_path(page, task), jsonfmt.dumps(dict(sorted(records.items()))))
 
 
 def load_line(line_id: str, task: str = TESTSET, cache: dict | None = None) -> dict | None:

@@ -36,7 +36,7 @@ import os
 import sys
 from pathlib import Path
 
-from dev.line_review import layout
+from dev.line_review import jsonfmt, layout
 
 from . import common
 
@@ -53,28 +53,8 @@ class Refused(RuntimeError):
 # --- format ----------------------------------------------------------------------
 
 
-def _one(v) -> str:
-    return json.dumps(v, ensure_ascii=False)
-
-
-def dumps(obj: dict | list, expand: tuple[str, ...] = ()) -> str:
-    """JSON with one record per line: a list as one item per line; a dict as one field per
-    line, and the fields named in ``expand`` (a dict or list) as one entry per line."""
-    if isinstance(obj, list):
-        return "[\n" + ",\n".join(f" {_one(x)}" for x in obj) + "\n]\n" if obj else "[]\n"
-    if not obj:
-        return "{}\n"
-    parts = []
-    for k, v in obj.items():
-        if k in expand and isinstance(v, dict) and v:
-            body = ",\n".join(f"  {_one(kk)}: {_one(vv)}" for kk, vv in v.items())
-            parts.append(f"{_one(k)}: {{\n{body}\n }}")
-        elif k in expand and isinstance(v, list) and v:
-            body = ",\n".join(f"  {_one(x)}" for x in v)
-            parts.append(f"{_one(k)}: [\n{body}\n ]")
-        else:
-            parts.append(f"{_one(k)}: {_one(v)}")
-    return "{\n " + ",\n ".join(parts) + "\n}\n"
+_one = jsonfmt.one
+dumps = jsonfmt.dumps
 
 
 def _read(path: Path):
@@ -225,14 +205,14 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
     originals = {p: _read(p) for p in prediction_files(pred_root)}
     for path, rec in originals.items():
         new = convert_predictions(rec, regions, str(path.relative_to(pred_root)))
-        writes[path] = dumps(new, expand=("lines", "stale", "stale_settings"))
+        writes[path] = dumps(new, expand=jsonfmt.PREDICTIONS)
         stats["predictions files"] += 1
     for path in confidence_files(pred_root):
         rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
         preds = originals.get(path.parent.parent / f"{path.stem}.json", {})
         out, dropped = convert_confidence(rows, preds.get("lines", {}), regions,
                                           str(path.relative_to(pred_root)))
-        writes[path] = "".join(_one(r) + "\n" for r in out)
+        writes[path] = jsonfmt.jsonl(out)
         stats["confidence kept"] += len(out) - 1 if out else 0
         stats["confidence dropped"] += dropped
     for task in _tasks(tr_root):
@@ -246,7 +226,7 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
             stats["stale transcriptions"] += len(new)
         if (task / "sample.json").exists():
             new = convert_sample(_read(task / "sample.json"), regions, f"{task.name}/sample.json")
-            writes[task / "sample.json"] = dumps(new, expand=("picks",))
+            writes[task / "sample.json"] = dumps(new, expand=jsonfmt.SAMPLE)
             stats["picks"] += len(new["picks"])
     for path, text in writes.items():
         if path.read_text(encoding="utf-8") != text:

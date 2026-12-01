@@ -44,7 +44,6 @@ Line ids (``p<page>.<NNN>``) are minted from the materialized lines at verificat
 
 from __future__ import annotations
 
-import json
 import re
 
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box as shapely_box
@@ -52,7 +51,7 @@ from shapely.ops import split as shapely_split, unary_union
 
 from dev.lineseg_survey.ensemble import insert_in_order
 
-from . import duplicates, layout
+from . import duplicates, jsonfmt, layout
 
 
 class OpError(ValueError):
@@ -584,6 +583,9 @@ def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
     ``verified_at``), so re-materializing reproduces the file byte for byte. ``page_el``:
     the review's ``materialize_page`` result, if the caller already has it.
     """
+    if "width" not in seg or "height" not in seg:
+        # regions are hashed in render pixels, so a record must say which render it used
+        raise OpError(f"page {seg.get('page')}: the baseline has no render width/height")
     page = page_el if page_el is not None else materialize_page(
         baseline_lines(seg), review.get("ops", []), review.get("section_titles", []))
     lines = page["lines"]
@@ -597,8 +599,7 @@ def verified_record(seg: dict, review: dict, *, baseline_sha256: str,
         "baseline": {"tool": seg.get("tool", "paddle-filled"), "sha256": baseline_sha256},
         "verified_at": review.get("verified_at"),
         # regions hash the boundary in these render pixels (dev/line_review/layout.py)
-        **({"render": {"width": seg["width"], "height": seg["height"]}}
-           if "width" in seg and "height" in seg else {}),
+        "render": {"width": seg["width"], "height": seg["height"]},
         "page_number": page["page_number"],
         "section_titles": [{"letter": t["letter"], "box": t["box"]}
                            for t in review.get("section_titles", [])],
@@ -619,14 +620,4 @@ def dumps(record: dict) -> str:
     """A verified record as diff-friendly JSON: one top-level field per line, and one
     compact line record per line of text (polygons inline), so a re-verify that changes
     one line changes one line of the file. See "Data storage" in AGENTS.md."""
-    def one(v) -> str:
-        return json.dumps(v, ensure_ascii=False)
-
-    fields = []
-    for k, v in record.items():
-        if k == "lines" and isinstance(v, list) and v:
-            body = ",\n".join(f"  {one(l)}" for l in v)
-            fields.append(f'"lines": [\n{body}\n ]')
-        else:
-            fields.append(f"{one(k)}: {one(v)}")
-    return "{\n " + ",\n ".join(fields) + "\n}\n"
+    return jsonfmt.dumps(record, expand=jsonfmt.VERIFIED)
