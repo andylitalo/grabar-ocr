@@ -190,6 +190,10 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   `migrate`, `materialize` and `region_keys`) goes through `dev/line_review/jsonfmt.py`,
   so the next write of a converted file changes only the records that changed
   (`tests/test_jsonfmt.py` checks the writers and every converted committed file).
+- **Step 2b.** `region_keys regions` stored the 14,709 lines of the layout and found the
+  exact shape of all 127 stale transcriptions outside it, each exactly once (122 on the
+  paddle-filled baseline, 5 in an earlier version of the page's verified file); every
+  live transcription's shape is its line's current one.
 - **Step 3.** `region_keys convert` works over every predictions file it finds, so new
   `corr-*` files convert the same way. Converted: 24 predictions files, 165
   transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
@@ -197,15 +201,18 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   region and no two keys shared one: `migrate repair` had already set aside every reading
   and transcription of a reshaped line, so each live transcription's `geometry` was its
   line's current shape. Some stale transcriptions are on baseline keys
-  (`p467~line_061`); their `geometry` is in the same render pixels, so their regions are
-  real ones. Stale predictions keep their old keys, as planned.
+  (`p467~line_061`); their shapes are in the same render pixels, so their regions are
+  real ones. Stale predictions keep their old keys, as planned. `no_reading` (image-only
+  correctors) is renamed, inventoried and checked like `lines`.
 - **Step 4.** `region_keys check` scores the converted ceiling data through the layout
   with today's scorer (`ceiling.report`, split out of `ceiling.score`): every line of the
   reference report matches (v4 + `՚ի` rule 96.3% on 163). Every reading of the inventory
   is present, live or in `stale`, with the same text, every stale entry with all its
-  fields, and no reading was added. An independent comparison with the id-keyed files
-  found the transcriptions, stale transcriptions and sample picks equal apart from the
-  renaming.
+  fields, and no reading was added. Every region named anywhere (the layout, predictions,
+  confidence records, transcriptions, stale transcriptions and picks) is in the region
+  store under its own boundary's id. An independent comparison found the transcriptions,
+  stale transcriptions, picks and readings equal to the earlier conversion apart from the
+  region keys.
 - **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
   (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
   `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
