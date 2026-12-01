@@ -649,8 +649,8 @@ Any of these sends a line to the first pass **even when the three agree**:
     disagreements are 60 of 163 here but ~37% of the book, so the flag rates above aren't
     the book's.)
   - **Decision (maintainer, 2026-12-01): no confidence rule in the production pipeline
-    for now.** Nothing is routed or flagged on engine confidence, and it isn't an input
-    to the certainty score below. The flags add little beyond what v4 and engine
+    for now.** Nothing is routed or flagged on engine confidence. It stays a candidate
+    input to the certainty score below, kept only if fitting shows it adds something. The flags add little beyond what v4 and engine
     disagreement already cover. The confidences are still **recorded** (the ceiling sample
     now, and the book-wide run, which runs once), so a better use can be tested later
     without re-running the engines: margins or the runner-up at a given character (`գ`
@@ -692,7 +692,9 @@ It is not a status: statuses stay few, and a cell per voting pattern
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
   whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
-  near-duplicates, rare word forms); how far apart the readings are (edit distance).
+  near-duplicates, rare word forms); engine confidence (a candidate only: it goes in if
+  fitting on the typed lines shows it adds something, not as a routing rule; see "Engine
+  confidence" above); how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
   the lines nobody has typed, a **one-coin** Dawid & Skene (1979) model is the prior. Each
