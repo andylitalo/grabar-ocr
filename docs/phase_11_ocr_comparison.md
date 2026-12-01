@@ -573,7 +573,9 @@ Any of these sends a line to the first pass **even when the three agree**:
     (`hub/data/bible_hy`, labelled Nor Ejmiatsin) is modern Eastern Armenian (Genesis 1:1
     `Ի սկզբանէ Աստուած ստեղծեց երկինքն ու երկիրը`), and the 1895 Grabar Bible is online
     only (arak29.org) and would need a crawl. Left out for now.
-- **Engine confidence** (not stored yet): the prediction files hold only text.
+- **Engine confidence: recorded, not a routing rule** (maintainer, 2026-12-01; recorded
+  on the ceiling sample 2026-11-30, see below). Unlike the others here, it sends no line
+  to the first pass. The prediction files hold only text.
   `run_paddle.py` keeps `rec_text` and drops `rec_score`. Paddle's CTC decoder (PaddleX
   `CTCLabelDecode`) computes a probability for each character and averages them into
   `rec_score`. **Keep the per-character probabilities** (maintainer, 2026-11-30), with the
@@ -582,6 +584,81 @@ Any of these sends a line to the first pass **even when the three agree**:
   word confidences (TSV output), and symbol ones through `ResultIterator`. Record all of
   them in the book-wide run (it runs once), and on the ceiling lines first. Measure every
   rule the same way as the trio: coverage and residual against the baseline.
+  - **Recorded (2026-11-30)** for the 492 ceiling-sample picks, both engines
+    (`run_paddle --confidence --sample`, `run_tesseract --model hye-calfa-n --confidence
+    --sample`; format in `dev/ocr_eval/confidence.py`). Each file goes in
+    `data/ocr_predictions/ceiling/confidence/<engine>.jsonl`, apart from the predictions
+    files, which aren't touched. Paddle: each character's probability (the value PaddleX
+    averages into `rec_score`), the runner-up class at that frame, and for each gap
+    between characters the strongest letter in its blank frames other than the two
+    characters beside the gap. Those neighbours are left out because a blank frame next to
+    a character mostly carries that character's own run starting or fading: before they
+    were excluded, 95% of the recorded gaps (6,292 of 6,634) named a neighbour. With them
+    out, 719 of 14,918 gaps keep a letter (55 at 0.1 or more). That letter is a candidate
+    for one the engine nearly read and dropped, not a proven one: on `p593.055`, where
+    Paddle drops the `ք` of `եդեալքդ`, the gap there names `ո` (0.16), not `ք`. Tesseract (hOCR with `hocr_char_boxes`, `lstm_choice_mode=2`; one
+    call gives the text and the confidences): word confidences, each character's `x_conf`,
+    and its best other LSTM choice. The choices use their own scale, so the chosen
+    character's choice confidence is kept beside the alternative's. Not the TSV or
+    `ResultIterator`: hOCR has both levels and the alternatives, through pytesseract,
+    with no new dependency.
+  - **Check:** both engines are deterministic. All 492 readings in each file match the
+    committed predictions (`common.reading`), and the Paddle decode reproduces PaddleX's
+    `rec_text` and `rec_score` on every line (the runner checks that on each one).
+  - **First look (exploratory, thresholds not fixed in advance, 6 errors).**
+    On the 163 typed lines:
+
+    | rule (lowest in the line) | flags | wrong in the engine's own reading | own wrong lines caught | v4 + rule errors caught |
+    |---|--:|--:|--:|--:|
+    | Tesseract `x_conf` < 90 | 24 (14.7%) | 23 of 24 | 23 of 70 (33%) | 0 of 6 |
+    | Paddle `p` < 0.5, letters and punctuation (not spaces) | 13 (8.0%) | 12 of 13 | 12 of 47 (26%) | 1 of 6 |
+
+    Both are precise but miss most errors: about two-thirds of each engine's wrong lines
+    have no character under the threshold. Tesseract's catches none of the 6 lines v4 +
+    rule still gets wrong: the corrector already fixes what Tesseract is unsure of.
+    Paddle's catches one, the tone error `p457.006`: both engines read `գկ`, Paddle gives
+    `գ` 0.42 with `դ` the runner-up at 0.16, and Tesseract's choices give `գ` 89.6 and `դ`
+    81.5. Spaces are left out of Paddle's rule because Tesseract's `chars` has none, and
+    because an unsure space isn't the error: counted with spaces, the rule also flags
+    `p593.055`, but only for a space at 0.49 (blank 0.48) between `յայլ` and `տարիսն`,
+    while the error is the dropped `ք` later in the line. Margins (`p` − `alt_p`) and gaps
+    weren't tried.
+  - **Why so few catches:** the flags find the engines' *unsure* errors, and v4 already
+    fixes those. At least one engine is wrong on 81 of the 163 lines, and v4 + rule fixes
+    75 of them. The two rules together flag 30 lines. At least one engine is wrong on 29
+    of them, and v4 + rule gets 29 right. Engine disagreement, already a routing signal,
+    covers 21 of the 30. That leaves 9 flagged lines where the engines agree, and only
+    one of them is still wrong after v4 (`p457.006`). (Strata as recomputed 2026-11-30.)
+
+    | line | engines | error after v4 + rule | flagged |
+    |---|---|---|---|
+    | `p457.006` | agree, both wrong | `դկ` → `գկ` (a hymn tone) | Paddle |
+    | `p543.047` | agree, both wrong | `,` → `.` | no |
+    | `p632.057` | agree, both wrong | `ճըգ` → `ճըդ` | no |
+    | `p638.027` | agree, both wrong | `աձ` → `այ` | no |
+    | `p464.075` | disagree; Paddle right (`ՁԵ`) | v4 took Tesseract's `ԶԵ` | no |
+    | `p593.055` | disagree, both wrong | both dropped `ք` (`եդեալքդ`); v4 kept the drop | no |
+
+    The two disagreements are already routed by engine disagreement. The other four are
+    errors both engines made **with confidence**: they read the same wrong letter, v4
+    had no reason to doubt it, and except at `p457.006` no character in those lines is
+    near either threshold. A confidence threshold can't see that kind of error, which is
+    what is left after v4. Among the lines where the engines agree, the rules flag 9 of
+    100 (9.0%) and catch 1 of the 4 errors there, against ~0.4 expected from reviewing a
+    random 9%. One error can't tell that apart from luck. (The sample is stratified:
+    disagreements are 63 of 163 here but 36% of the book, so the flag rates above aren't
+    the book's.)
+  - **Decision (maintainer, 2026-12-01): no confidence rule in the production pipeline
+    for now.** Nothing is routed or flagged on engine confidence. It stays a candidate
+    input to the certainty score below, kept only if fitting shows it adds something. The flags add little beyond what v4 and engine
+    disagreement already cover. The confidences are still **recorded** (the ceiling sample
+    now, and the book-wide run, which runs once), so a better use can be tested later
+    without re-running the engines: margins or the runner-up at a given character (`գ`
+    against `դ`), or the gaps for dropped letters. Any such rule is fixed in advance and
+    measured like the others on the book-wide consensus text before it goes in.
+  - **Book-wide:** the same command without `--sample` covers every line of a set. Paddle
+    takes 0.02 s a line and Tesseract 0.09 s. At ~1 KB per line per engine, the whole book
+    (14,127 lines) is ~27 MB, so it goes to GCS with the other book-wide outputs, not to git.
 
 #### Planned: certainty score and the consensus audit (maintainer, 2026-11-25; bound reworked 2026-11-26)
 
@@ -615,8 +692,9 @@ It is not a status: statuses stay few, and a cell per voting pattern
 
 - **Inputs:** how many of the three give the chosen reading (3, 2 or 1) and which ones;
   whether the engines agree; hits from the routing rules (risk patterns, day-row breaks,
-  near-duplicates, rare word forms); engine confidence;
-  how far apart the readings are (edit distance).
+  near-duplicates, rare word forms); engine confidence (a candidate only: it goes in if
+  fitting on the typed lines shows it adds something, not as a routing rule; see "Engine
+  confidence" above); how far apart the readings are (edit distance).
 - **Starting from the ceiling lines.** The typed ceiling lines (163, weighted back to the
   book by the strata) are answers from day one, so the score is fitted on them. For
   the lines nobody has typed, a **one-coin** Dawid & Skene (1979) model is the prior. Each

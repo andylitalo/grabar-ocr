@@ -93,6 +93,13 @@ line id.
      keeps its true region, so the current layout doesn't find it; it becomes a prefill
      candidate instead of a silent mismatch. Stale records (`stale/`) convert the same way.
    - **sample picks**: `{"region": …, "id": …}`.
+   - **confidence records** (`data/ocr_predictions/<set>/confidence/*.jsonl`, since
+     2026-11-30): id → region, like the predictions. They sit in a subfolder, so
+     `migrate repair` and the `*.json` readers don't see them. Each record carries the
+     `text` it was read as, so a record whose line changed shape is found by comparing it
+     with the predictions file (`confidence.mismatches`), not by its key. Convert only the
+     matching records and drop the rest; they can be re-read for free (deterministic,
+     local engines).
    - **crops**: not converted; re-export them under region names (they cost nothing).
    - Refuse to finish if any key maps to no region or two keys map to one region with
      different values.
