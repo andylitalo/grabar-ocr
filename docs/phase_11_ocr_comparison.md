@@ -440,9 +440,14 @@ line image is ~75 tokens, so imaging every line (~75 a page) adds only ~3–4k t
 Most remaining errors sit on lines where both engines agree, and no corrector sees an image
 of them, so these arms test whether images fix that:
 
-- **`v4-all`**: v4 with the image of **every** line, not only the disagreements. Same
-  rules and output format. Its question: does seeing agreed lines fix the shared
-  agreed-line errors (tone codes, case, punctuation) without breaking correct lines?
+- **`v4-all`**: v4 with the image of **every** line, not only the disagreements. v4's
+  rules and output format, except that where an image *clearly* shows a different letter,
+  letter-numeral, abbreviation, case or punctuation mark, the model writes what is printed
+  even on an agreed line (maintainer, 2026-12-01: v4's strict rules there date from when
+  the models were trusted less with punctuation, case and abbreviations; without this
+  the arm couldn't fix the very errors it tests). Its question: does seeing agreed lines
+  fix the shared agreed-line errors (tone codes, case, punctuation) without breaking
+  correct lines?
 - **`image-only`**: the line images and the page layout, **no engine readings**. Opus
   transcribes from the images alone, so its errors don't come from the Calfa engines. Its
   question: is it accurate enough to be a useful independent vote in the trio? The drift
@@ -474,6 +479,11 @@ monthly cap.
 3. The other Gemini 4 models (carbon, hydrogen, neon) only if a Gemini slot is still in
    question: they're the most likely to share argon's errors.
 4. `ceiling score`, then the measurements below.
+
+Done 2026-12-01 (steps 2 and 4; results below). Opus `v4` was dropped (maintainer,
+2026-12-01): it is only a control for `v4-all`, the trio needs one Opus arm, and one imaged
+arm breaks the overlap for the whole trio, since a line is skipped only if all three agree.
+Step 3 wasn't run (see "Is a Gemini slot in question?" below).
 
 Every model then reads the same engine output on the same lines. One difference stays:
 3.1 Pro's and argon's v4 files were built over several runs and only fill missing lines,
@@ -517,6 +527,97 @@ reading and no corrector changes it, all three agree on the wrong line: 3.1 Pro 
 such lines of the 102 agreed ones, argon 3, and the 3 above are missed by both. Only the
 overlap gets past a consensus, so a trio's misses are at most the fewest any member makes.
 The image arms are the ones most likely to break this overlap.
+
+#### Corrector comparison: results (2026-12-01)
+
+**Runs.** One run per arm over the 103 pages with typed lines (8,556 lines), each page
+smoke-tested first on p.615; no page failed, and no answer came from a fallback model.
+Predictions: `corr-opus-5.5-v4-all`, `corr-opus-5.5-image-only`, `corr-gpt-6.2-v4` and
+argon's fill of `corr-gemini-4-v4` (all 103 pages had lines to fill, 5,890 of 8,556: the
+layout review had moved its readings to `stale`; its other 2,666 lines are from the
+2026-10-14 run), each with `+rules`. Cost, at list prices, from the logged tokens:
+
+| arm | in / out tokens | ≈ cost | fallback lines |
+|---|--:|--:|--:|
+| Opus 5.5 `v4-all` | 1.27M / 0.38M | $12.70 | 4 `too_far` (drop-cap headings) |
+| Opus 5.5 `image-only` | 0.90M / 0.48M | $13.10 | **160 no reading** (all `too_far`) |
+| GPT 6.2 Sol `v4` | 0.57M / 0.16M | $2.70 | 6 `too_far` |
+| argon `v4` fill | 3.69M / 0.20M | $9.40 (Google's low tier) | 5 `too_far` |
+
+About $38 in all, against the planned $40–60.
+
+**Scores** (`reports/phase11_ceiling.md`; with the `՚ի` rule; 163 typed lines, weighted to
+the book by the strata):
+
+| corrector + rule | error-free | 95% interval | wrong (disagree / agree) | broke |
+|---|--:|--:|--:|--:|
+| argon `v4` | **96.9%** | 93.9–99.4% | 2/63 · 3/100 | 1 (p617.002 `Ե-` → `Եւ`, as on 2026-10-14) |
+| Opus 5.5 `v4-all` | **96.4%** | 93.3–98.8% | 3/63 · 3/100 | 0 |
+| Gemini 3.1 Pro `v4` | 96.3% | 93.1–98.8% | 2/63 · 4/100 | 0 |
+| GPT 6.2 Sol `v4` | 95.2% | 91.5–98.1% | 4/63 · 4/100 | 1 |
+| Opus 5.5 `image-only` | 69.2% (160 lines) | 62.3–76.2% | 27/61 · 23/99 | **17** |
+
+The intervals of the four text-corrector rows overlap almost entirely: on 163 lines they
+can't be told apart. Two findings stand out all the same:
+
+- **`v4-all` fixes agreed-line errors without breaking lines.** It reads `p457.006` `դկ.`
+  right where both engines, both Geminis and GPT keep `գկ.`, and on p.615 it corrected
+  `Սստուածածնի` → `Աստուածածնի`, which both engines agreed on. With the loosened rule it
+  broke none of the 100 agreed lines. It isn't better everywhere: it reads `p638.027`
+  `աձ.` as `այ.` and `p632.057` `ճըգ-` as `ճըդ-`, which argon reads right.
+- **`image-only` is not usable as a vote.** From the images alone Opus writes plausible
+  Grabar that isn't printed (`ուտիքն ութ օր` → `առաջին ութն օր`, `հատորն տես` →
+  `Հարցն ասա`). The drift guard caught 160 such lines as no reading; many more slip under
+  its 30% limit (50 wrong of 160 typed, 17 of them agreed lines both engines read right).
+
+**The trio by the rule fixed in advance** (`reports/phase11_consensus.md`): Google →
+**argon** (96.9% vs 3.1 Pro's 96.3%: 5 wrong lines against 6), Anthropic → **Opus `v4-all`**
+(`image-only` 68.1% counting its no readings), OpenAI → **GPT 6.2 Sol**.
+
+**Consensus** (exact strings after the scorer's normalization; coverage and residual
+weighted to the book; upper bound one-sided 95% Clopper–Pearson on the rate among skipped
+typed lines):
+
+| first pass skips | coverage | skipped typed | wrong | residual | 95% upper |
+|---|--:|--:|--:|--:|--:|
+| baseline ("likely correct": engines agree, 3.1 Pro unchanged) | 62.8% | 98 | 4 | 2.56% | 9.1% |
+| **trio** (argon + Opus `v4-all` + GPT) | **93.4%** | 152 | 2 | **1.21%** | **4.1%** |
+| best pair: argon + Opus `v4-all` | 95.7% | 156 | 2 | 1.21% | 4.0% |
+| pair: argon + GPT | 95.8% | 156 | 3 | 1.85% | 4.9% |
+| pair: Opus `v4-all` + GPT | 95.2% | 155 | 3 | 1.85% | 4.9% |
+| baseline + adopted routing rules | 56.4% | 88 | 1 | 0.64% | 5.3% |
+| trio + adopted routing rules | 82.0% | 133 | 2 | 1.21% | 4.7% |
+| *for information: trio with `image-only`* | 65.0% | 105 | 0 | 0% | 2.8% |
+
+- **Against the baseline**, the trio skips half again as many lines (93.4% vs 62.8%) with
+  half the residual (1.21% vs 2.56%; upper bounds 4.1% vs 9.1%). The coverage gain is
+  mostly disagreement lines where all three correctors pick the same reading, which the
+  baseline never skips. Three of the baseline's four misses go to review because the
+  correctors disagree on them: `p457.006` (Opus right, the others wrong), `p638.027` and
+  `p632.057` (argon right, Opus wrong).
+- **Against the best pair**, the third corrector catches nothing on these lines: argon +
+  Opus `v4-all` skip the same 2 wrong lines and 4 more right ones. GPT's value could only
+  show on a line both others get wrong the same way, and the two such lines here GPT
+  gets wrong too. 163 lines can't tell the trio from the pair.
+- **The screen fails.** The trio still skips 2 wrong lines that every corrector reads the
+  same: `p543.047` (comma printed, period read, both engines agree) and `p593.055`
+  (`եդեալքդ` → `եդեալդ`). So the trio can't meet the 99.9% target, and the ceiling sample
+  bounds its skipped lines only at ~4%. The adopted routing rules route neither line;
+  they cost the trio 11 points of coverage here and catch nothing it skips.
+- **`image-only` in the trio** skips no wrong typed line (0 of 105, upper bound 2.8%), but
+  only 65% of the book, about what the baseline skips: its own errors send the rest to
+  review. Not a pick under the rule; recorded.
+
+**Is a Gemini slot in question?** No, by the rule: argon wins by one line and carbon,
+hydrogen and neon weren't run. Two cautions for the maintainer's reading: argon wins on 5
+wrong lines against 3.1 Pro's 6, inside the noise, and it again broke `p617.002`, the kind of
+line-end change the 2026-10-14 check found concerning. The two residual lines are read
+wrong by both Geminis, so another Gemini 4 would have to read them right to change the
+result; carbon, hydrogen and neon are the models most likely to share argon's errors.
+
+**Decision: pending (maintainer).** What the numbers leave open: trio or the best pair
+(GPT costs ~$3 over the book's 103 pages, so ~$4–5 for the whole book), and argon or 3.1
+Pro in the Gemini slot.
 
 #### Routing rules beyond consensus (planned 2026-11-23; measured 2026-11-30; decided 2026-12-01)
 
@@ -1390,13 +1491,12 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
-- **Open:** Opus 5.5 and GPT 6.2 Sol haven't been run as correctors (Opus 5.5 and GPT
-  6.1 only in the p615 smoke test). Gemini 4 (`gemini-4-argon`) was tried on v4 on 2026-10-14: 96.3% vs 95.0% but 1
-  broken line (160 lines; 96.2% on 157 in the report since the 2026-11-13 restore);
-  staying with 3.1 Pro ("Gemini 4 check" above). The other Gemini 4 models, Opus 5.5
-  (also with images of every line, and from images alone) and GPT 6.2 Sol are planned,
-  one model from each maker forming a consensus trio for the first pass ("Planned:
-  corrector comparison" above).
+- **Corrector comparison run (2026-12-01; "Corrector comparison: results").** Trio by
+  the rule: argon + Opus 5.5 `v4-all` + GPT 6.2 Sol, skipping 93.4% of the book's lines
+  with a 1.21% residual (95% upper bound 4.1%) against the baseline's 62.8% and 2.56%
+  (9.1%). It still skips two lines every corrector reads wrong, so it fails the 99.9%
+  screen. `image-only` is not usable as a vote (69.2%, 17 broken). Trio vs best pair and
+  the Gemini slot: maintainer's decision, pending. Carbon, hydrogen and neon not run.
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 

@@ -1,25 +1,31 @@
 # Phase 11: ceiling of the Calfa engines, and LLM correction (provisional)
 
-Generated 2026-11-30T23:08:45+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored). Rates are weighted back to the whole book from the two strata.
+Generated 2026-12-01T19:19:55+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored). Rates are weighted back to the whole book from the two strata.
 
 Book: 14127 lines; the OCR engines disagree on 5079 (36.0%). Typed so far: 63 of 274 sampled disagreements, 100 of 218 agreements.
 
 | engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |
 |---|--:|--:|--:|--:|--:|--:|--:|
+| `corr-gemini-4-v4+rules` | 163 | 2/63 | 3/100 | **96.9%** | 93.9%–99.4% | 33 | 1 |
+| `corr-opus-5.5-v4-all+rules` | 163 | 3/63 | 3/100 | **96.4%** | 93.3%–98.8% | 28 | 0 |
 | `corr-gemini-3.1-pro-v4+rules` | 163 | 2/63 | 4/100 | **96.3%** | 93.1%–98.8% | 27 | 0 |
 | `corr-gemini-3.1-pro-v4-json+rules` | 163 | 3/63 | 4/100 | **95.7%** | 92.5%–98.3% | 23 | 1 |
+| `corr-gpt-6.2-v4+rules` | 163 | 4/63 | 4/100 | **95.2%** | 91.5%–98.1% | 21 | 1 |
+| `corr-opus-5.5-v4-all` | 163 | 3/63 | 5/100 | **95.1%** | 91.4%–98.1% | 20 | 0 |
 | `corr-gemini-3.1-pro-v3+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
 | `corr-gemini-3.1-pro-v5+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
-| `corr-gemini-4-v4+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.6%–100.0% | 20 | 1 |
 | `corr-gemini-3.1-pro+rules` | 41 | 2/13 | 1/28 | **92.2%** | 82.1%–100.0% | 13 | 1 |
 | `corr-gemini-3.1-pro-v4-json` | 163 | 4/63 | 16/100 | **87.5%** | 82.3%–92.4% | 8 | 1 |
 | `corr-gemini-3.1-pro-v4` | 163 | 4/63 | 16/100 | **87.5%** | 81.8%–92.5% | 8 | 0 |
+| `corr-gpt-6.2-v4` | 163 | 5/63 | 16/100 | **86.9%** | 82.0%–91.9% | 8 | 1 |
+| `corr-gemini-4-v4` | 163 | 7/63 | 15/100 | **86.4%** | 80.8%–91.4% | 7 | 1 |
 | `corr-gemini-3.1-pro-v3` | 41 | 1/13 | 5/28 | **85.8%** | 74.4%–95.4% | 7 | 1 |
 | `corr-gemini-3.1-pro-v5` | 41 | 1/13 | 5/28 | **85.8%** | 74.8%–95.4% | 7 | 1 |
-| `corr-gemini-4-v4` | 41 | 1/13 | 5/28 | **85.8%** | 75.7%–95.4% | 7 | 1 |
 | `corr-gemini-3.1-pro` | 41 | 2/13 | 5/28 | **83.0%** | 70.6%–93.1% | 6 | 1 |
 | `paddle-calfa-tiny+rules` | 163 | 27/63 | 6/100 | **80.7%** | 75.4%–86.0% | 5 | 0 |
 | `paddle-calfa-tiny` | 163 | 29/63 | 18/100 | **71.9%** | 65.2%–78.5% | 4 | – |
+| `corr-opus-5.5-image-only+rules` | 160 | 27/61 | 23/99 | **69.2%** | 62.3%–76.2% | 3 | 17 |
+| `corr-opus-5.5-image-only` | 160 | 27/61 | 23/99 | **69.2%** | 62.1%–76.2% | 3 | 17 |
 | `tess-calfa-n+rules` | 163 | 48/63 | 6/100 | **68.8%** | 63.9%–73.5% | 3 | 0 |
 | `tess-calfa-n` | 163 | 52/63 | 18/100 | **58.8%** | 52.6%–64.6% | 2 | – |
 
