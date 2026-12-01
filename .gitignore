@@ -104,6 +104,7 @@ runs/
 # A run's lock and half-written save (dev/ocr_eval/common.py, confidence.py): never commit.
 /data/ocr_predictions/**/.*.json.lock
 /data/ocr_predictions/**/.*.jsonl.lock
+/reports/.*.json.lock
 /data/ocr_predictions/**/.*.json.tmp
 /data/ocr_predictions/**/.*.jsonl.tmp
 *.pdf

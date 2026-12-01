@@ -29,6 +29,28 @@ prompt in all versions.
 
     uv run python -m dev.ocr_eval.correct --model gemini-3.1-pro --prompt v5   # + neighbours
 
+Two image arms for the corrector comparison (Phase 11, "Planned: corrector comparison"),
+sized for Opus, where a line image costs ~75 tokens:
+
+    uv run python -m dev.ocr_eval.correct --model opus-5.5 --prompt v4-all      # every line imaged
+    uv run python -m dev.ocr_eval.correct --model opus-5.5 --prompt image-only  # no OCR readings
+
+``v4-all`` is v4 with the image of every line, not only the disagreements, and leave to fix
+what an image clearly shows on an agreed line too. ``image-only`` sends no engine readings:
+the line images, numbered in reading order with each line's place on the page, and the
+book's printing conventions; the model transcribes. Its errors then don't come from the
+engines, which is what makes it an independent vote. The drift guard still compares its
+answer with the engines' readings to catch a shifted row, but a line that still falls back
+gets **no reading** (``no_reading`` in the predictions file: its reason and the rejected
+answer), never the OCR's.
+
+**Raw answers.** Every answer is kept as it came, one file per request, under
+``runs/correct/<engine>/<run start>/`` (git-ignored), so a changed parser or drift check can
+be replayed over a paid run instead of paying for it again. A run's settings record the
+request parameters that shape an answer (``CALL_SETTINGS``). An Anthropic answer from a
+server-side fallback model is rejected (the page fails; a resumed run asks again), so an
+arm's answers are all its own model's.
+
 **Fallback lines.** An answer is matched to the page's lines by number. A line falls back to
 the OCR reading when the answer is *misaligned* there (it misses the line, echoes both
 readings, or holds a nearby line's text: a row was dropped and the rest renumbered) or is
@@ -46,7 +68,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import fcntl
 import io
+import itertools
 import json
 import os
 import re
@@ -77,6 +101,16 @@ MODELS = {
 MAX_TOKENS = 32_000
 GEMINI_THINKING_BUDGET = 512  # Phase 5b: same answers as dynamic thinking, ~10x faster
 HTTP_TIMEOUT_S = 300
+# The request parameters that shape an answer, per provider: the calls below read them from
+# here, and a run records its provider's in its settings, so runs compared across models
+# say how each was asked.
+CALL_SETTINGS = {
+    # fallbacks: a refused request is re-run server-side on another model; such an answer
+    # is rejected (``Declined``), so every saved answer is the named model's own.
+    "anthropic": {"max_tokens": MAX_TOKENS, "effort": "medium", "fallbacks": "default"},
+    "gemini": {"max_output_tokens": MAX_TOKENS, "thinking_budget": GEMINI_THINKING_BUDGET},
+    "openai": {"max_completion_tokens": MAX_TOKENS, "reasoning_effort": "low"},
+}
 
 SYSTEM = (
     "You correct OCR of Classical Armenian (Grabar) printed in Bolorgir script, from a 1915 "
@@ -145,9 +179,56 @@ CONTEXT_IMAGES = (
     "still return EVERY line of the page, from 1 to the last, including the lines without an "
     "image, in the format above."
 )
+# v4-all = v3 + the image of every line. The strict rules forbid touching punctuation, case
+# or abbreviations where the readings agree; here the image is evidence enough to override
+# that, but only where it clearly shows something else (the shared agreed-line errors are
+# tone codes, case and punctuation, which v4's rules leave in place).
+ALL_LINE_IMAGES = (
+    "\n\nLINE IMAGES. After the lines, the scanned image of EVERY line follows, labeled "
+    "`Line <number>`. For a line with two readings, look at the disputed letters in the image "
+    "to choose between them: the image settles look-alike letters (Ձ/Չ/Զ, շ/չ, է/ե, գ/դ) that "
+    "the meaning cannot. For a line shown once, check it against its image: where the image "
+    "CLEARLY shows a different letter, letter-numeral, abbreviation, case or punctuation mark "
+    "than the reading, write what is printed, even though the rules above would otherwise "
+    "leave it. Where the image is unclear, leave the reading as it is. Transcribe what is "
+    "printed; do not correct the printed text itself. Still return EVERY line of the page, "
+    "from 1 to the last, in the format above."
+)
+# image-only: no engine readings at all, so the transcription is an independent vote. The
+# conventions are facts about the print (the same as v3's common errors, minus the OCR).
+IMAGE_ONLY = (
+    "You transcribe Classical Armenian (Grabar) printed in Bolorgir script, from a 1915 "
+    "Jerusalem edition of the Tonatsuyts (a liturgical calendar and lectionary). You are given "
+    "one page as the scanned image of each line, labeled `Line <number>` in reading order. "
+    "Before the images, the lines are listed by number with where each one sits on the page "
+    "(its left and right edges as a share of the page's text width), so short, indented or "
+    "centred lines such as headings can be told apart. Use the meaning of the Grabar across "
+    "the lines to read letters the print leaves unclear.\n\n"
+    "STRICT RULES:\n"
+    "- Transcribe EXACTLY what is printed: every letter, its case, and every punctuation mark "
+    "(period, comma, `։`, `՟`, `·`, `՞`, `՛`, `՚`, `՝`, hyphen) and space as printed. A word "
+    "broken at the line's end keeps its hyphen.\n"
+    "- Do NOT expand abbreviations or letter-numerals (`ժ.`, `վ.`, `ԺԱ.`, `դկ.`), modernize "
+    "spelling, translate, correct the printed text, or add or remove content.\n"
+    "- Write Armenian letters only: the text has no Latin letters, and digits only where "
+    "digits are printed.\n"
+    "- Return EXACTLY the same line numbers in the same order, formatted as "
+    "`<number>\\t<text>`, one per line, and nothing else.\n\n"
+    "CONVENTIONS OF THIS BOOK:\n"
+    "1. Tone codes: a letter-numeral followed by Ձ (for ձայն): ԱՁ. ԲՁ. ԳՁ. ԴՁ., lowercase "
+    "աձ. բձ. գձ. դձ.; the plagal tones use Կ: ԱԿ. ԲԿ. ԳԿ. ԴԿ., lowercase ակ. բկ. գկ. դկ.\n"
+    "2. Weekday codes: a letter-numeral followed by շ (from շաբթի): Բշ. Գշ. Դշ. Եշ.; also Կիր. "
+    "Ուր. Շբ.\n"
+    "3. The preposition ի standing alone is printed with an apostrophe before it: ՚ի.\n"
+    "4. Look-alike letters to read with care: Ձ/Չ/Զ, շ/չ, զ/ղ, է/ե, գ/դ, տ/ա, ի/ե, ծ/յ, ո/օ."
+)
 PROMPTS = {"v2": SYSTEM, "v3": SYSTEM + COMMON_ERRORS, "v4": SYSTEM + COMMON_ERRORS + LINE_IMAGES,
-           "v5": SYSTEM + COMMON_ERRORS + CONTEXT_IMAGES}
-WITH_IMAGES = {"v4": "line", "v5": "context"}
+           "v5": SYSTEM + COMMON_ERRORS + CONTEXT_IMAGES,
+           "v4-all": SYSTEM + COMMON_ERRORS + ALL_LINE_IMAGES, "image-only": IMAGE_ONLY}
+# prompt version -> (image kind, image every line rather than only the disagreements)
+WITH_IMAGES = {"v4": ("line", False), "v5": ("context", False), "v4-all": ("line", True),
+               "image-only": ("line", True)}
+NO_READINGS = {"image-only"}  # versions shown no engine readings: a fallback is no reading
 CONTEXT_MARGIN = 1.3  # line heights above and below: one neighbour each side
 
 Images = list[tuple[int, bytes]]  # (line number, PNG) for the lines with two readings
@@ -164,6 +245,11 @@ def _load_env() -> None:
 # --- providers ---------------------------------------------------------------------
 
 
+class Declined(RuntimeError):
+    """The model refused, or another model answered in its place: asking again won't
+    change that, so ``with_retries`` doesn't (the page fails; a resumed run asks again)."""
+
+
 def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
     import anthropic
 
@@ -173,19 +259,22 @@ def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images =
                     {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                  "data": base64.b64encode(png).decode()}}]
 
+    cfg = CALL_SETTINGS["anthropic"]
     client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S)
     # Opus 5.5: thinking is always on (effort controls depth; default medium). Streaming
     # because a page plus thinking can run long. Server-side refusal fallback on by default.
     with client.beta.messages.stream(
-        model=model, max_tokens=MAX_TOKENS, system=system,
-        output_config={"effort": "medium"},
+        model=model, max_tokens=cfg["max_tokens"], system=system,
+        output_config={"effort": cfg["effort"]},
         # `fallbacks` via extra_body: the repo's SDK (0.107) predates the typed parameter.
-        betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": "default"},
+        betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": cfg["fallbacks"]},
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
     if msg.stop_reason == "refusal":
-        raise RuntimeError(f"refused: {msg.stop_details}")
+        raise Declined(f"refused: {msg.stop_details}")
+    if not msg.model.startswith(model):  # a fallback model answered: not this model's vote
+        raise Declined(f"answered by {msg.model}, not {model} (server-side fallback)")
     text = "".join(b.text for b in msg.content if b.type == "text")
     return text, {"in": msg.usage.input_tokens, "out": msg.usage.output_tokens, "served_by": msg.model}
 
@@ -202,8 +291,9 @@ def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = ()
     resp = client.models.generate_content(
         model=model, contents=contents,
         config=types.GenerateContentConfig(
-            system_instruction=system, max_output_tokens=MAX_TOKENS,
-            thinking_config=types.ThinkingConfig(thinking_budget=GEMINI_THINKING_BUDGET)))
+            system_instruction=system, max_output_tokens=CALL_SETTINGS["gemini"]["max_output_tokens"],
+            thinking_config=types.ThinkingConfig(
+                thinking_budget=CALL_SETTINGS["gemini"]["thinking_budget"])))
     um = resp.usage_metadata
     return resp.text or "", {"in": um.prompt_token_count or 0, "out": um.candidates_token_count or 0,
                              "served_by": resp.model_version}
@@ -220,7 +310,8 @@ def call_openai(model: str, user: str, system: str = SYSTEM, images: Images = ()
 
     client = OpenAI(timeout=HTTP_TIMEOUT_S, max_retries=0)
     resp = client.chat.completions.create(
-        model=model, max_completion_tokens=MAX_TOKENS, reasoning_effort="low",
+        model=model, max_completion_tokens=CALL_SETTINGS["openai"]["max_completion_tokens"],
+        reasoning_effort=CALL_SETTINGS["openai"]["reasoning_effort"],
         messages=[{"role": "system", "content": system}, {"role": "user", "content": content}])
     return resp.choices[0].message.content or "", {
         "in": resp.usage.prompt_tokens, "out": resp.usage.completion_tokens, "served_by": resp.model}
@@ -234,7 +325,7 @@ def with_retries(fn, attempts: int = 3):
         try:
             return fn()
         except Exception as e:  # noqa: BLE001 - provider error types differ
-            if attempt == attempts - 1:
+            if attempt == attempts - 1 or isinstance(e, Declined):
                 raise
             print(f"  retry after {type(e).__name__}: {str(e)[:120]}", flush=True)
             time.sleep(10 * (attempt + 1))
@@ -255,16 +346,29 @@ def page_prompt(keys: list[str], preds: dict[str, dict[str, str]]) -> str:
     return "\n".join(rows)
 
 
+def layout_prompt(page_lines: list[dict]) -> str:
+    """The page's lines by number with no text, for ``image-only``: each line's left and
+    right edges as a share of the width the page's lines span (headings are short and
+    centred, verses indented). The page is the lines asked for (a re-ask window is
+    measured on itself, which is near enough: its lines share the column)."""
+    x0 = min(line["bbox"][0] for line in page_lines)
+    x1 = max(line["bbox"][2] for line in page_lines)
+    width = max(x1 - x0, 1.0)
+    return "\n".join(f"{n}\t[{round(100 * (line['bbox'][0] - x0) / width)}–"
+                     f"{round(100 * (line['bbox'][2] - x0) / width)}%]"
+                     for n, line in enumerate(page_lines, 1))
+
+
 def page_images(page: int, page_lines: list[dict], preds: dict[str, dict[str, str]],
-                kind: str = "line") -> Images:
-    """For every line with two readings: its crop as the engines read it (``line``), or the
-    line outlined between its neighbours (``context``)."""
+                kind: str = "line", every: bool = False) -> Images:
+    """For every line with two readings (``every``: every line): its crop as the engines
+    read it (``line``), or the line outlined between its neighbours (``context``)."""
     from PIL import Image
 
     render = Image.open(storage.render_path(page)).convert("L")
     out = []
     for n, line in enumerate(page_lines, 1):
-        if disagrees(line["key"], preds):
+        if every or disagrees(line["key"], preds):
             buf = io.BytesIO()
             img = (crops.line_crop(render, line) if kind == "line"
                    else crops.context_crop(render, line, page_lines, margin=CONTEXT_MARGIN))
@@ -307,10 +411,12 @@ def _answer_rows(text: str) -> dict[int, str]:
     return got
 
 
-def parse_reasons(text: str, keys: list[str],
-                  preds: dict[str, dict[str, str]]) -> tuple[dict[str, str], dict[str, str]]:
+def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], *,
+                  keep_answer: bool = False) -> tuple[dict[str, str], dict[str, str]]:
     """Corrected text per key, and why each line that fell back did (``MISALIGNED`` or
-    ``too_far``), in page order. A fallback keeps the OCR (the agreed reading, else Paddle's).
+    ``too_far``), in page order. A fallback keeps the OCR (the agreed reading, else Paddle's),
+    or with ``keep_answer`` the answer's own text for the line ("" if missing), for a caller
+    that keeps fallbacks apart (``split_no_reading``).
 
     - ``missing``: no answer for the line;
     - ``echoed``: the answer still carries the two readings (`A: … ‖ B: …`);
@@ -331,7 +437,7 @@ def parse_reasons(text: str, keys: list[str],
         else:
             near = keys[max(0, n - 1 - SHIFT_REACH): n - 1] + keys[n: n + SHIFT_REACH]
             reason = "shifted" if any(not drifted(t, j, preds) for j in near) else "too_far"
-        out[k] = preds[ENGINES[1]].get(k, "")
+        out[k] = t if keep_answer else preds[ENGINES[1]].get(k, "")
         reasons[k] = reason
     return out, reasons
 
@@ -347,7 +453,7 @@ def misaligned(reasons: dict[str, str]) -> list[str]:
 
 
 def correct_page(call, keys: list[str], preds: dict[str, dict[str, str]], *, tries: int = 2,
-                 label: str = "") -> tuple[dict[str, str], dict[str, str], dict]:
+                 label: str = "", keep_answer: bool = False) -> tuple[dict[str, str], dict[str, str], dict]:
     """Ask ``call`` (one model request: ``() -> (text, usage)``) for a page's corrections,
     again while the answer is misaligned (``MISALIGNED`` lines), up to ``tries`` times; a
     ``too_far`` line alone isn't a reason to ask again, since it comes back the same (and
@@ -362,7 +468,7 @@ def correct_page(call, keys: list[str], preds: dict[str, dict[str, str]], *, tri
         text, u = call()
         total["in"] += u["in"]
         total["out"] += u["out"]
-        corrected, reasons = parse_reasons(text, keys, preds)
+        corrected, reasons = parse_reasons(text, keys, preds, keep_answer=keep_answer)
         attempts.append((len(reasons), len(misaligned(reasons)), n, corrected, reasons))
         if reasons:
             print(f"  {label}: {len(reasons)} fallback lines (try {n}): "
@@ -390,13 +496,14 @@ def reask_windows(keys: list[str], bad: list[str], context: int = REASK_CONTEXT)
 
 
 def reask(ask, keys: list[str], preds: dict[str, dict[str, str]], corrected: dict[str, str],
-          bad: list[str], *, context: int = REASK_CONTEXT,
-          label: str = "") -> tuple[dict[str, str], dict[str, str], dict]:
+          bad: list[str], *, context: int = REASK_CONTEXT, label: str = "",
+          keep_answer: bool = False) -> tuple[dict[str, str], dict[str, str], dict]:
     """Ask again for just these lines (the misaligned ones), each with ``context``
     neighbours either side so the meaning across lines is still there: ``ask(window keys)
     -> (text, usage)`` is one request for those lines, formatted like a page. Only an asked
     line's answer is taken (its neighbours keep the page's), and only if it passes the same
-    checks; a line that falls back again keeps the OCR. One request per window, no retry.
+    checks; a line that falls back again keeps the OCR (with ``keep_answer``, the re-ask's
+    own text, as ``parse_reasons``). One request per window, no retry.
     Returns (lines, {key: reason} of the lines that still fell back, usage summed over the
     requests)."""
     corrected, still, total = dict(corrected), {}, {"in": 0, "out": 0}
@@ -406,27 +513,56 @@ def reask(ask, keys: list[str], preds: dict[str, dict[str, str]], corrected: dic
         text, u = ask(window)
         total["in"] += u["in"]
         total["out"] += u["out"]
-        got, reasons_w = parse_reasons(text, window, preds)
+        got, reasons_w = parse_reasons(text, window, preds, keep_answer=keep_answer)
         for k in (k for k in window if k in bad):
+            corrected[k] = got[k]  # a fallback's is the OCR, as the page's was
             if k in reasons_w:
                 still[k] = reasons_w[k]
-            else:
-                corrected[k] = got[k]
     if bad:
         print(f"  {label}: re-asked {len(bad)} misaligned lines in {len(windows)} requests; "
               f"{len(still)} still fall back", flush=True)
     return corrected, still, total
 
 
-def missing_lines(keys: list[str], out: dict[str, str]) -> list[str]:
-    """The page's lines with no correction yet."""
-    return [k for k in keys if k not in out]
+def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, str] | None = None) -> list[str]:
+    """The page's lines with no correction yet (a line recorded as ``no_reading`` was asked
+    and isn't asked again)."""
+    return [k for k in keys if k not in out and k not in (no_reading or {})]
 
 
-def new_lines(corrected: dict[str, str], out: dict[str, str]) -> dict[str, str]:
+def split_no_reading(corrected: dict[str, str],
+                     reasons: dict[str, str]) -> tuple[dict[str, str], dict[str, dict]]:
+    """For a version shown no engine readings (asked with ``keep_answer``): the lines that
+    fell back get no reading rather than the OCR's, which would make the vote depend on the
+    engines again. Returns (lines, ``no_reading``: ``{key: {"reason", "text"}}``, the
+    rejected answer kept so a changed drift check can re-judge it without a new run)."""
+    return ({k: v for k, v in corrected.items() if k not in reasons},
+            {k: {"reason": r, "text": corrected.get(k, "")} for k, r in reasons.items()})
+
+
+def new_no_reading(no_reading: dict[str, dict], seen: dict[str, dict],
+                   out: dict[str, str]) -> dict[str, dict]:
+    """The lines of a page's ``no_reading`` not yet in the file, as a reading or as no
+    reading (existing entries are never replaced, as with ``new_lines``)."""
+    return {k: v for k, v in no_reading.items() if k not in out and k not in seen}
+
+
+def new_lines(corrected: dict[str, str], out: dict[str, str],
+              no_reading: dict[str, dict] | None = None) -> dict[str, str]:
     """Of a page's corrections, the lines not corrected before: an existing correction is
-    never replaced (it is what the scores were measured on)."""
-    return {k: v for k, v in corrected.items() if k not in out}
+    never replaced (it is what the scores were measured on), nor an existing no reading (a
+    line is in ``lines`` or ``no_reading``, never both)."""
+    return {k: v for k, v in corrected.items() if k not in out and k not in (no_reading or {})}
+
+
+def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict) -> None:
+    """Keep a model's raw answer (``runs/``, git-ignored), so a changed parser or drift
+    check can be replayed over a run without paying for it again."""
+    run_dir.mkdir(parents=True, exist_ok=True)
+    rec = {"page": page, "keys": keys, "usage": usage, "text": text,
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+    (run_dir / f"p{page}-{next(seq):05d}.json").write_text(
+        json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def main() -> None:
@@ -436,7 +572,9 @@ def main() -> None:
     ap.add_argument("--prompt", choices=list(PROMPTS), default="v2",
                     help="v2: Phase 5 rules; v3: + this book's common errors with examples; "
                          "v4: v3 + images of the lines where the engines disagree; "
-                         "v5: v4 with each image showing the neighbouring lines")
+                         "v5: v4 with each image showing the neighbouring lines; "
+                         "v4-all: v3 + images of every line; "
+                         "image-only: line images and layout, no engine readings")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--redo", action="store_true")
     ap.add_argument("--no-reask", action="store_true",
@@ -458,16 +596,23 @@ def main() -> None:
     except common.Busy as e:
         raise SystemExit(str(e))
     settings = {"model": model, "provider": provider, "prompt_version": a.prompt,
-                "prompt": system, "inputs": list(ENGINES), "reask_context": context}
+                "prompt": system, "inputs": list(ENGINES), "reask_context": context,
+                "call": CALL_SETTINGS[provider]}
     old = common.load_predictions(engine)
     out = dict(old.get("lines", {})) if not a.redo else {}
+    no_reading = dict(old.get("no_reading", {})) if not a.redo else {}
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
-    missing = {p: missing_lines([line["key"] for line in lines.page_lines(p)], out) for p in pages}
+    missing = {p: missing_lines([line["key"] for line in lines.page_lines(p)], out, no_reading)
+               for p in pages}
     todo = [p for p in pages if missing[p]]
     print(f"{engine}: {len(todo)} pages to correct, {sum(len(missing[p]) for p in todo)} lines "
           f"({len(pages) - len(todo)} pages done)")
+    keep_answer = a.prompt in NO_READINGS
+    run_dir = (common.REPO_ROOT / "runs" / "correct" / engine
+               / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    seq = itertools.count(1)  # next() on a count is atomic: the workers share it
     # page -> (usage, fallbacks): a page handled twice (Ctrl-C) counts once. ``fallbacks``:
     # {key: reason} of the lines that fell back after the page's attempts ("before") and
     # after the re-ask ("after"; the same when nothing was re-asked).
@@ -475,26 +620,32 @@ def main() -> None:
 
     def ask(page: int, page_lines: list[dict]):
         """One request for these lines (a page, or a re-ask window), formatted as a page."""
-        images = (page_images(page, page_lines, preds, WITH_IMAGES[a.prompt])
+        images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt])
                   if a.prompt in WITH_IMAGES else [])
-        prompt = page_prompt([line["key"] for line in page_lines], preds)
-        return with_retries(lambda: CALL[provider](model, prompt, system, images))
+        prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
+                  else page_prompt([line["key"] for line in page_lines], preds))
+        text, u = with_retries(lambda: CALL[provider](model, prompt, system, images))
+        save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u)
+        return text, u
 
     def do_page(page: int):
         page_lines = lines.page_lines(page)
         by_key = {line["key"]: line for line in page_lines}
         keys = list(by_key)
         corrected, page_reasons, u = correct_page(lambda: ask(page, page_lines), keys, preds,
-                                                  label=f"p{page}")
+                                                  label=f"p{page}", keep_answer=keep_answer)
         reasons = page_reasons
         bad = misaligned(page_reasons)
         if bad and context:
             corrected, still, u2 = reask(lambda window: ask(page, [by_key[k] for k in window]),
                                          keys, preds, corrected, bad, context=context,
-                                         label=f"p{page}")
+                                         label=f"p{page}", keep_answer=keep_answer)
             reasons = {k: r for k, r in page_reasons.items() if r not in MISALIGNED} | still
             u = {**u, "in": u["in"] + u2["in"], "out": u["out"] + u2["out"]}
-        return page, corrected, {"before": page_reasons, "after": reasons}, u
+        page_no_reading = {}
+        if keep_answer:
+            corrected, page_no_reading = split_no_reading(corrected, reasons)
+        return page, corrected, page_no_reading, {"before": page_reasons, "after": reasons}, u
 
     start = time.time()
     finished = 0
@@ -503,11 +654,13 @@ def main() -> None:
         nonlocal finished
         finished += 1
         try:
-            page, corrected, fallbacks, u = fut.result()
+            page, corrected, page_no_reading, fallbacks, u = fut.result()
         except Exception as e:  # noqa: BLE001
             print(f"  page failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
             return
-        out.update(new_lines(corrected, out))
+        added = new_no_reading(page_no_reading, no_reading, out)
+        out.update(new_lines(corrected, out, no_reading))
+        no_reading.update(added)
         per_page[page] = (u, fallbacks)
         before, after = fallbacks["before"], fallbacks["after"]
         review = [k for k, r in after.items() if r == "too_far"]
@@ -515,7 +668,7 @@ def main() -> None:
               + (f" ({len(before)} before the re-ask)" if before != after else "")
               + (f", needs review: {', '.join(review)}" if review else "")
               + f" ({finished}/{len(todo)}, {(time.time() - start) / finished:.0f} s/page)", flush=True)
-        common._write(engine, settings, out, uniform=uniform)
+        common._write(engine, settings, out, uniform=uniform, no_reading=no_reading)
 
     interrupted = True
     try:
@@ -541,9 +694,16 @@ def _log_usage(engine: str, per_page: dict, interrupted: bool) -> None:
              "pages": len(per_page),
              "served_by": sorted({u["served_by"] for u, _ in per_page.values()})}
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
-    runs = json.loads(log.read_text()) if log.exists() else []
-    runs.append({"engine": engine, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage})
-    log.write_text(json.dumps(runs, indent=1) + "\n")
+    entry = {"engine": engine, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
+    # Runs of different arms finish independently: wait for any other run's read-append-write,
+    # so neither entry is lost (the predictions files' lock fails fast instead of waiting).
+    fd = os.open(log.with_name(f".{log.name}.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        runs = json.loads(log.read_text()) if log.exists() else []
+        log.write_text(json.dumps(runs + [entry], indent=1) + "\n")
+    finally:
+        os.close(fd)  # releases the lock
     print(f"{'interrupted' if interrupted else 'done'}: {usage}")
 
 
