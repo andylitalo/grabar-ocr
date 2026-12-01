@@ -87,7 +87,10 @@ line id.
      entries carry no shape, so they convert to `{old key: …}` history and stay unscored.
      Every stale entry keeps all its fields (`text`, `reason`, `replaced_by`, `at`,
      `predicted_before`, and `settings` where present), along with the file's
-     `stale_settings`.
+     `stale_settings`. A file's `no_reading` section (lines an image-only corrector was
+     asked for and gave no usable reading, `correct.py`) converts like `lines`: id → its
+     line's region, each entry kept whole (`reason`, `text`). Left on old ids, the
+     consensus would read those lines as not run.
    - **transcriptions**: each record is keyed by its own `geometry`, not by the line's
      current one, and keeps the id as `typed_as`. A record typed on a shape edited since
      keeps its true region, so the current layout doesn't find it; it becomes a prefill

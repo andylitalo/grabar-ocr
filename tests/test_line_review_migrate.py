@@ -106,6 +106,26 @@ def test_untyped_picks_and_predictions_follow_too(dirs):
     assert json.loads((pred_dir / "paddle.json").read_text())["lines"] == {"p463.001": "Ա", "p463.002": "Բ"}
 
 
+def test_no_reading_follows_its_line_and_is_dropped_when_the_line_changes(dirs):
+    """An image-only corrector's ``no_reading`` entries move with unchanged lines; a
+    changed line's entry is dropped (it holds no reading; the line is asked again)."""
+    lines = [mline("line_001", 100), mline("line_002", 200), mline("line_003", 300)]
+    tr.save_sample({"picks": [{"id": "p463~line_001", "stratum": "agree", "page": 463}]}, "ceiling")
+    pred_dir = dirs / "predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    nr = {"reason": "too_far", "text": "Բ"}
+    (pred_dir / "corr-x.json").write_text(json.dumps(
+        {"lines": {"p463~line_001": "Ա"},
+         "no_reading": {"p463~line_002": nr, "p463~line_003": {**nr, "text": "Գ"}}}))
+    before = {f"p463~{l['key']}": tr.geometry(l) for l in lines}
+    after = [lines[0], lines[1], mline("line_003", 310)]  # line_003 reshaped
+    migrate.after_verify(463, after, {"line_001": "p463.001", "line_002": "p463.002",
+                                      "line_003": "p463.003"}, before)
+    rec = json.loads((pred_dir / "corr-x.json").read_text())
+    assert rec["lines"] == {"p463.001": "Ա"}
+    assert rec["no_reading"] == {"p463.002": nr}
+
+
 # --- fixes from the PR #2 review -----------------------------------------------------------
 
 

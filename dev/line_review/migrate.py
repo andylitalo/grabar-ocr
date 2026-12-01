@@ -298,8 +298,22 @@ def _move_file_predictions(path, target: dict, changed: dict) -> int:
         if not any(e["text"] == v for e in stale.get(k, [])):
             # same form as a rewrite's (``predicted_before``; ``settings`` only if known)
             stale.setdefault(k, []).append(ocr_common.stale_entry(rec, v, why, nk, _now(), known))
-    if new == preds:
+    # A line asked for and given no reading (``no_reading``, image-only correctors) moves
+    # with its line too. If its line changed or went, the entry is dropped, not set aside:
+    # it holds no reading, and the changed line is to be asked again (the rejected answer
+    # stays in the run's raw answers under runs/).
+    no_reading = rec.get("no_reading", {})
+    new_nr = {}
+    for k, v in sorted(no_reading.items(), key=lambda kv: target.get(kv[0], kv[0]) != kv[0]):
+        nk = target.get(k, k)
+        if k not in changed and nk is not None and nk not in new and nk not in new_nr:
+            new_nr[nk] = v
+    if new == preds and new_nr == no_reading:
         return 0
+    if new_nr:
+        rec["no_reading"] = dict(sorted(new_nr.items()))
+    else:
+        rec.pop("no_reading", None)
     rec["lines"] = dict(sorted(new.items()))
     if stale:
         rec["stale"] = dict(sorted(stale.items()))

@@ -189,12 +189,13 @@ def hold(path: Path) -> None:
 
 
 def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
-           no_reading: dict | None = None) -> None:
+           no_reading: dict[str, dict] | None = None) -> None:
     """Save a predictions file. ``uniform``: every one of ``lines`` was predicted with
     ``settings`` (the caller knows; the default, False, claims nothing). Only then do the
     readings later set aside from this file say which settings made them. ``no_reading``:
-    ``{key: reason}`` of lines the engine was asked for and gave no usable reading (kept
-    out of ``lines``, so scorers skip them; written only when non-empty)."""
+    ``{key: {"reason", "text"}}`` of lines the engine was asked for and gave no usable
+    reading, with the answer it rejected (kept out of ``lines``, so scorers skip them;
+    written only when non-empty)."""
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     rec = {"engine": engine, "settings": settings}
     if uniform:
