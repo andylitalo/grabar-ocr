@@ -1,12 +1,21 @@
 """One-time move of the OCR data from line ids to regions
-(docs/backlog/region_keyed_data.md, "Migration", steps 1, 3 and 4).
+(docs/backlog/region_keyed_data.md, "Migration", steps 1 to 4).
 
     uv run python -m dev.ocr_eval.region_keys inventory   # step 1: every reading, before
+    uv run python -m dev.ocr_eval.region_keys regions     # step 2b: the region store
     uv run python -m dev.ocr_eval.region_keys convert     # step 3: rename only, offline
-    uv run python -m dev.ocr_eval.region_keys check       # step 4: score + readings
+    uv run python -m dev.ocr_eval.region_keys check       # step 4: score, readings, regions
 
 The layout is ``review-2026`` (``data/verified_lines/``, ``dev/line_review/layout.py``);
 run ``dev.line_review.rewrite_verified`` first so every line carries its ``region``.
+
+``regions`` fills the region store (``data/regions/``, ``layout.add_regions``): every
+line of the layout, and the shape every transcription was typed on. A transcription
+stores only ``geometry``, the hash of its shape rounded to whole pixels
+(``transcribe.geometry``), so its exact boundary is found among the shapes the page has
+had (the layout, the paddle-filled baseline and every committed version of its verified
+file) as the one whose rounded hash is that ``geometry``. It refuses, writing nothing, if
+a transcription's shape is found nowhere or twice.
 
 What ``convert`` writes (every value unchanged; only keys move, and the files are written
 one record per line, AGENTS.md "Data storage"):
@@ -15,10 +24,10 @@ one record per line, AGENTS.md "Data storage"):
   ``lines`` and ``no_reading`` keyed by region. ``stale`` keeps its old keys (a stale
   reading has no shape: it is history) and every field of every entry, and
   ``stale_settings`` stays as it is.
-- **transcriptions** (``data/transcriptions/<task>/page_<N>.json``): keyed by each
-  record's own ``geometry`` (the shape it was typed on), which the key now holds; the
-  line id becomes ``typed_as``. Stale records (``stale/``) get ``region`` and
-  ``typed_as`` the same way and stay a list.
+- **transcriptions** (``data/transcriptions/<task>/page_<N>.json``): keyed by the region
+  of the shape each was typed on (its ``geometry``, looked up in the region store), which
+  the key now holds, so ``geometry`` is dropped; the line id becomes ``typed_as``. Stale
+  records (``stale/``) get ``region`` and ``typed_as`` the same way and stay a list.
 - **sample picks**: ``{"region": …, "id": …, …}``.
 - **confidence records** (``<set>/confidence/*.jsonl``): ``key`` -> ``region``, only for
   records whose text matches the predictions file (``confidence.mismatches``); the rest
@@ -34,10 +43,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from dev.line_review import jsonfmt, layout
+from dev.line_review import transcribe as tr
 
 from . import common
 
@@ -108,6 +120,76 @@ def inventory(pred_root: Path = PREDICTIONS_ROOT, out: Path = INVENTORY) -> int:
     return len(rows)
 
 
+# --- step 2b: the region store ----------------------------------------------------
+
+
+def _git(*args: str) -> str:
+    return subprocess.run(["git", *args], cwd=common.REPO_ROOT, capture_output=True, text=True,
+                          check=True).stdout
+
+
+def page_shapes(page: int) -> list[list]:
+    """Every boundary the page's lines have had: the paddle-filled baseline's and every
+    committed version of its verified file on this branch's history."""
+    from dev.line_review import materialize as mz
+    from dev.line_review import storage
+
+    shapes = [l["boundary"] for l in mz.baseline_lines(storage.load_baseline(page))]
+    rel = f"data/verified_lines/page_{page}.json"
+    for sha in _git("log", "--format=%H", "HEAD", "--", rel).split():
+        try:
+            shapes += [l["boundary"] for l in json.loads(_git("show", f"{sha}:{rel}"))["lines"]]
+        except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError):
+            continue  # the file deleted in that commit, or an older format
+    return shapes
+
+
+def _typed_shapes(tr_root: Path) -> dict[int, set[str]]:
+    """page -> the ``geometry`` of every id-keyed transcription, live and stale."""
+    want: dict[int, set[str]] = {}
+    for task in _tasks(tr_root):
+        for path in sorted(task.glob("page_*.json")):
+            for key, r in _read(path).items():
+                if not _is_region(key) and r.get("geometry"):
+                    want.setdefault(layout_page(key), set()).add(r["geometry"])
+        for path in sorted((task / "stale").glob("page_*.json")):
+            for e in _read(path):
+                if "region" not in e and e.get("record", {}).get("geometry"):
+                    want.setdefault(layout_page(e["id"]), set()).add(e["record"]["geometry"])
+    return want
+
+
+def build_regions(tr_root: Path = TRANSCRIPTIONS_ROOT, layout_dir: Path = layout.LAYOUT_DIR,
+                  regions_dir: Path | None = None,
+                  shapes: Callable[[int], list[list]] = page_shapes) -> dict[str, int]:
+    """Store every line of the layout, and the shape every transcription was typed on.
+    Everything is found first; nothing is written on a refusal."""
+    records = {p: layout.page_record(p, layout_dir) for p in layout.pages(layout_dir)}
+    adds: dict[int, list[list]] = {p: [l["boundary"] for l in rec["lines"]] for p, rec in records.items()}
+    problems, found = [], 0
+    for page, geos in sorted(_typed_shapes(tr_root).items()):
+        if page not in records:
+            problems.append(f"page {page}: transcribed, but not in layout {layout.LAYOUT_ID}")
+            continue
+        known: dict[str, dict[str, list]] = {}
+        for b in [*adds[page], *layout.regions(page, regions_dir).values(), *shapes(page)]:
+            known.setdefault(tr.geometry({"boundary": b}), {}).setdefault(layout.geometry(b), b)
+        for g in sorted(geos):
+            match = known.get(g, {})
+            if len(match) != 1:
+                problems.append(f"page {page}: typed on {g}, "
+                                + ("a shape found nowhere" if not match else f"{len(match)} shapes round to it"))
+                continue
+            b = next(iter(match.values()))
+            if all(layout.geometry(b) != layout.geometry(a) for a in adds[page]):
+                adds[page].append(b)
+                found += 1
+    if problems:
+        raise Refused("; ".join(problems))
+    added = sum(layout.add_regions(p, records[p]["render"], bs, regions_dir) for p, bs in adds.items())
+    return {"pages": len(adds), "regions added": added, "typed-on shapes found outside the layout": found}
+
+
 # --- step 3: convert -------------------------------------------------------------
 
 
@@ -138,32 +220,50 @@ def convert_predictions(rec: dict, regions: dict[str, str], where: str) -> dict:
     return {k: (dict(sorted(out[k].items())) if k in LIVE else v) for k, v in rec.items()}
 
 
-def convert_transcriptions(records: dict, where: str) -> dict:
+def typed_on(page: int, regions_dir: Path | None = None) -> dict[str, str | None]:
+    """A transcription's ``geometry`` -> the stored region with that rounded shape, on one
+    page (None if two stored regions round to it: which was typed on can't be told)."""
+    out: dict[str, str | None] = {}
+    for r, b in layout.regions(page, regions_dir).items():
+        g = tr.geometry({"boundary": b})
+        out[g] = None if g in out else r
+    return out
+
+
+def _typed_region(key: str, geo: str | None, index: Callable[[int], dict], where: str,
+                  what: str = "") -> str:
+    """The region a transcription of ``key`` with ``geometry`` ``geo`` was typed on."""
+    if not geo:
+        raise Refused(f"{where}: {what}{key} has no geometry, so no region")
+    found = index(layout_page(key)).get(geo, "")
+    if not found:
+        raise Refused(f"{where}: {what}{key}'s shape ({geo}) is "
+                      + ("two stored regions" if found is None else "not in the region store: run `regions`"))
+    return found
+
+
+def convert_transcriptions(records: dict, index: Callable[[int], dict], where: str) -> dict:
     out: dict[str, dict] = {}
     for key, r in records.items():
         if _is_region(key):
             _put(out, key, r, key, where)
             continue
-        if not r.get("geometry"):
-            raise Refused(f"{where}: {key} has no geometry, so no region")
         new = {f: v for f, v in r.items() if f != "geometry"} | {"typed_as": key}
-        _put(out, f"p{layout_page(key)}/{r['geometry']}", new, key, where)
+        _put(out, _typed_region(key, r.get("geometry"), index, where), new, key, where)
     return dict(sorted(out.items()))
 
 
-def convert_stale_transcriptions(entries: list[dict], where: str) -> list[dict]:
+def convert_stale_transcriptions(entries: list[dict], index: Callable[[int], dict],
+                                 where: str) -> list[dict]:
     out = []
     for e in entries:
         if "region" in e:
             out.append(e)
             continue
-        geo = e.get("record", {}).get("geometry")
-        if not geo:
-            raise Refused(f"{where}: stale {e.get('id')} has no geometry, so no region")
+        region = _typed_region(e["id"], e.get("record", {}).get("geometry"), index, where, "stale ")
         rest = {f: v for f, v in e.items() if f not in ("id", "record")}
         rec = {f: v for f, v in e["record"].items() if f != "geometry"}
-        out.append({"region": f"p{layout_page(e['id'])}/{geo}", "typed_as": e["id"],
-                    **rest, "record": rec})
+        out.append({"region": region, "typed_as": e["id"], **rest, "record": rec})
     return out
 
 
@@ -200,9 +300,16 @@ def layout_page(key: str) -> int:
 
 
 def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_ROOT,
-            layout_dir: Path = layout.LAYOUT_DIR) -> dict[str, int]:
+            layout_dir: Path = layout.LAYOUT_DIR, regions_dir: Path | None = None) -> dict[str, int]:
     """Convert everything in memory, then write it all; nothing is written on a refusal."""
     regions = layout.regions_by_id(layout_dir)
+    indexes: dict[int, dict] = {}
+
+    def index(page: int) -> dict:
+        if page not in indexes:
+            indexes[page] = typed_on(page, regions_dir)
+        return indexes[page]
+
     if len(set(regions.values())) != len(regions):
         raise Refused(f"layout {layout.LAYOUT_ID} has two lines with one region")
     writes: dict[Path, str] = {}
@@ -226,11 +333,11 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
         stats["confidence dropped"] += dropped
     for task in _tasks(tr_root):
         for path in sorted(task.glob("page_*.json")):
-            new = convert_transcriptions(_read(path), str(path.relative_to(tr_root)))
+            new = convert_transcriptions(_read(path), index, str(path.relative_to(tr_root)))
             writes[path] = dumps(new)
             stats["transcriptions"] += len(new)
         for path in sorted((task / "stale").glob("page_*.json")):
-            new = convert_stale_transcriptions(_read(path), str(path.relative_to(tr_root)))
+            new = convert_stale_transcriptions(_read(path), index, str(path.relative_to(tr_root)))
             writes[path] = dumps(new)
             stats["stale transcriptions"] += len(new)
         if (task / "sample.json").exists():
@@ -330,25 +437,69 @@ def check_readings(pred_root: Path = PREDICTIONS_ROOT, inv: Path = INVENTORY,
     return problems
 
 
+def referenced_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_ROOT,
+                       layout_dir: Path = layout.LAYOUT_DIR) -> dict[str, str]:
+    """Every region the layout or the converted data names -> where it was found."""
+    refs: dict[str, str] = {}
+    for p in layout.pages(layout_dir):
+        refs |= {r: f"layout page {p}" for _, r in layout.lines(p, layout_dir)}
+    for path in prediction_files(pred_root):
+        rec, rel = _read(path), str(path.relative_to(pred_root))
+        refs |= {k: rel for section in LIVE for k in rec.get(section, {}) if _is_region(k)}
+    for path in confidence_files(pred_root):
+        rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+        refs |= {r["region"]: str(path.relative_to(pred_root)) for r in rows[1:] if "region" in r}
+    for task in _tasks(tr_root):
+        for path in sorted(task.glob("page_*.json")):
+            refs |= {k: str(path.relative_to(tr_root)) for k in _read(path) if _is_region(k)}
+        for path in sorted((task / "stale").glob("page_*.json")):
+            refs |= {e["region"]: str(path.relative_to(tr_root)) for e in _read(path) if "region" in e}
+        if (task / "sample.json").exists():
+            refs |= {p["region"]: f"{task.name}/sample.json"
+                     for p in _read(task / "sample.json")["picks"] if "region" in p}
+    return refs
+
+
+def check_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_ROOT,
+                  layout_dir: Path = layout.LAYOUT_DIR, regions_dir: Path | None = None) -> list[str]:
+    """Every region named anywhere is in the region store, under its own boundary's id."""
+    problems, stores = [], {}
+    for r, where in sorted(referenced_regions(pred_root, tr_root, layout_dir).items()):
+        page = int(r[1:].split("/")[0])
+        if page not in stores:
+            stores[page] = layout.regions(page, regions_dir)
+        b = stores[page].get(r)
+        if b is None:
+            problems.append(f"{where}: {r} is not in the region store")
+        elif layout.region_id(page, b) != r:
+            problems.append(f"{r}: the stored boundary hashes to {layout.region_id(page, b)}")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["inventory", "convert", "check"])
+    ap.add_argument("step", choices=["inventory", "regions", "convert", "check"])
     a = ap.parse_args(argv)
     try:
         if a.step == "inventory":
             n = inventory()
             print(f"{n} readings in {len(prediction_files())} predictions files -> "
                   f"{INVENTORY.relative_to(common.REPO_ROOT)}")
+        elif a.step == "regions":
+            for k, v in build_regions().items():
+                print(f"{k}: {v}")
         elif a.step == "convert":
             for k, v in convert().items():
                 print(f"{k}: {v}")
         else:
-            score, readings = check_score(), check_readings()
+            score, readings, stored = check_score(), check_readings(), check_regions()
             print(f"score through the layout: {'matches ' + str(REFERENCE.relative_to(common.REPO_ROOT)) if not score else 'DIFFERS'}")
             print("\n".join(score[:40]))
             print(f"readings: {'all present, same text' if not readings else f'{len(readings)} problems'}")
             print("\n".join(readings[:40]))
-            return 1 if score or readings else 0
+            print(f"regions: {'every one in the store' if not stored else f'{len(stored)} problems'}")
+            print("\n".join(stored[:40]))
+            return 1 if score or readings or stored else 0
     except Refused as e:
         print(f"REFUSED: {e}", file=sys.stderr)
         return 2

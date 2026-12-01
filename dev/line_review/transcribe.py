@@ -18,7 +18,7 @@ import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import jsonfmt, layout, storage
+from . import jsonfmt, storage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TRANSCRIPTIONS_DIR = REPO_ROOT / "data" / "transcriptions"
@@ -169,8 +169,14 @@ def effective_line(key: str, task: str, cache: dict | None = None) -> dict | Non
 
 def geometry(line: dict) -> str:
     """Fingerprint of the line shape a transcription was typed against, so a later edit
-    of the shape can be detected (``dev/line_review/migrate.py``)."""
-    return layout.geometry(line["boundary"])
+    of the shape can be detected (``dev/line_review/migrate.py``).
+
+    Rounded to whole pixels, unlike a region id (``layout.geometry``): this is the
+    fingerprint the id-keyed transcriptions store, and ``migrate`` compares with it.
+    Kept as it is until the region-keyed tools replace both (region_keyed_data.md,
+    "Migration", steps 5 and 6)."""
+    pts = [[round(x), round(y)] for x, y in line["boundary"]]
+    return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
 
 
 def save_line(line_id: str, *, text: str, status: str, task: str = TESTSET,

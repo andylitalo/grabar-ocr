@@ -86,6 +86,10 @@ runs/
 # paddle-filled + human review ops, committed so later stages read stable line ids.
 !/data/verified_lines/
 !/data/verified_lines/*.json
+# Region store (data/regions/page_<N>.json): the boundary of every region data is keyed
+# by, append-only (dev/line_review/layout.py).
+!/data/regions/
+!/data/regions/*.json
 # Phase 10 transcriptions keyed by verified line id (data/transcriptions/<task>/...).
 !/data/transcriptions/
 /data/transcriptions/*

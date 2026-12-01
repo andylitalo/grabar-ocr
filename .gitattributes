@@ -17,6 +17,9 @@ data/lineseg_survey/paddle-filled/baseline_sha256.json linguist-generated=true
 # Verified line layouts: human-reviewed, but serialized by the review UI, not read as diffs
 data/verified_lines/** linguist-generated=true
 
+# Region store: every region's boundary, written by the review UI and region_keys
+data/regions/** linguist-generated=true
+
 # Built deliverable (python -m pipeline.promote). Only the generated files: README,
 # STRUCTURE, GLOSSARY, ERRATA, TYPOS and book.*.corrected.md are hand-maintained.
 corpus/book.grabar.md linguist-generated=true

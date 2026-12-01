@@ -17,6 +17,7 @@ import json
 PREDICTIONS = ("lines", "stale", "stale_settings", "no_reading")
 SAMPLE = ("picks",)
 VERIFIED = ("lines",)
+REGIONS = ("regions",)
 
 
 def one(v) -> str:

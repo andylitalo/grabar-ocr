@@ -14,6 +14,7 @@ from dev.ocr_eval import region_keys as rk
 B1 = [[10.0, 10.0], [200.0, 10.0], [200.0, 40.4], [10.0, 40.0]]
 B2 = [[10.0, 50.0], [200.0, 50.0], [200.0, 80.0], [10.0, 80.0]]
 B_OLD = [[10.0, 50.0], [190.0, 50.0], [190.0, 80.0], [10.0, 80.0]]  # p520.002 before an edit
+RENDER = {"width": 1000, "height": 1500}
 R1, R2, R_OLD = (layout.region_id(520, b) for b in (B1, B2, B_OLD))
 STALE = {"p520~line_002": [{"text": "Բ", "reason": "shape changed", "replaced_by": "p520.002",
                             "at": "t", "predicted_before": "t0", "settings": "abc"}]}
@@ -27,8 +28,9 @@ def _dump(path, obj):
 @pytest.fixture
 def tree(tmp_path):
     lay, pred, trs = tmp_path / "verified_lines", tmp_path / "ocr_predictions", tmp_path / "transcriptions"
-    _dump(lay / "page_520.json", {"page": 520, "lines": [
-        {"id": "p520.001", "order": 1, "boundary": B1}, {"id": "p520.002", "order": 2, "boundary": B2}]})
+    _dump(lay / "page_520.json", {"page": 520, "render": RENDER, "lines": [
+        {"id": "p520.001", "order": 1, "region": R1, "boundary": B1},
+        {"id": "p520.002", "order": 2, "region": R2, "boundary": B2}]})
     for e in ceiling.ENGINES:
         _dump(pred / "ceiling" / f"{e}.json",
               {"engine": e, "settings": {}, "lines": {"p520.001": "Ա", "p520.002": "Բ"}})
@@ -44,24 +46,31 @@ def tree(tmp_path):
         {"key": "p520.002", "text": "Ք", "chars": []}]), encoding="utf-8")  # read another crop
     _dump(trs / "ceiling" / "page_520.json", {
         "p520.001": {"text": "Ա", "status": "done", "at": "t", "by": "m", "prefill": None,
-                     "geometry": layout.geometry(B1)},
+                     "geometry": tr.geometry({"boundary": B1})},
         "p520.002": {"text": "Բ", "status": "done", "at": "t", "by": "m", "prefill": None,
-                     "geometry": layout.geometry(B2)}})
+                     "geometry": tr.geometry({"boundary": B2})}})
     _dump(trs / "ceiling" / "stale" / "page_520.json", [
         {"id": "p520.002", "reason": "shape changed", "replaced_by": "p520.002", "at": "t",
          "record": {"text": "Բ", "status": "done", "at": "t0", "by": "m", "prefill": None,
-                    "geometry": layout.geometry(B_OLD)}},
+                    "geometry": tr.geometry({"boundary": B_OLD})}},
         {"id": "p520~line_002", "reason": "replaced on verify", "replaced_by": "p520.002", "at": "t",
          "record": {"text": "Բ", "status": "done", "at": "t0", "by": "m", "prefill": None,
-                    "geometry": layout.geometry(B_OLD)}}])
+                    "geometry": tr.geometry({"boundary": B_OLD})}}])
     _dump(trs / "ceiling" / "sample.json", {"seed": "s", "population": {"agree": 6, "disagree": 4},
                                             "picks": [{"id": "p520.001", "stratum": "agree", "page": 520},
                                                       {"id": "p520.002", "stratum": "disagree", "page": 520}]})
+    # the store: the layout, and B_OLD, the shape p520.002 had when it was first typed
+    rk.build_regions(trs, lay, shapes=lambda page: [B_OLD])
     return {"pred_root": pred, "tr_root": trs, "layout_dir": lay}
 
 
-def test_region_id_is_the_transcriptions_geometry():
-    assert layout.region_id(520, B1) == f"p520/{tr.geometry({'boundary': B1})}"
+def test_region_ids_keep_every_coordinate():
+    """A region hashes the boundary as stored; only the id-keyed transcriptions' fingerprint
+    (transcribe.geometry) rounds to whole pixels."""
+    b1_rounded = [[10, 10], [200, 10], [200, 40], [10, 40]]
+    assert layout.region_id(520, B1) != layout.region_id(520, b1_rounded)
+    assert tr.geometry({"boundary": B1}) == tr.geometry({"boundary": b1_rounded})
+    assert layout.region_id(520, b1_rounded) == layout.region_id(520, [[float(x), float(y)] for x, y in b1_rounded])
 
 
 def test_layout_lines_in_reading_order(tree):
@@ -93,7 +102,7 @@ def test_convert_renames_only(tree):
 def test_converted_files_have_one_record_per_line(tree):
     rk.convert(**tree)
     text = (tree["pred_root"] / "ceiling" / "corr-x.json").read_text()
-    assert f'  "{R1}": "Ա",' in text.splitlines()
+    assert {f'  "{R1}": "Ա"', f'  "{R2}": "Գ"'} == {l.rstrip(",") for l in text.splitlines()[4:6]}
     assert any(line.startswith('  "p520~line_002": [{"text": "Բ"') for line in text.splitlines())
     assert len((tree["tr_root"] / "ceiling" / "page_520.json").read_text().splitlines()) == 4
 
@@ -195,7 +204,7 @@ def test_refuses_a_stale_transcription_with_no_geometry(tree):
 def test_refuses_a_layout_with_two_lines_on_one_region(tree):
     path = tree["layout_dir"] / "page_520.json"
     rec = json.loads(path.read_text())
-    rec["lines"][1]["boundary"] = B1
+    rec["lines"][1]["region"] = R1
     _dump(path, rec)
     with pytest.raises(rk.Refused, match="two lines with one region"):
         rk.convert(**tree)
@@ -230,3 +239,45 @@ def test_no_reading_is_renamed_inventoried_and_checked(tree, tmp_path):
     problems = rk.check_readings(tree["pred_root"], inv, tree["layout_dir"])
     assert problems[0].startswith("ceiling/corr-img.json: no_reading p520.002 was")
     assert "1 no_reading readings before, 0 now" in problems[1]
+
+
+def test_regions_stores_the_layout_and_every_typed_on_shape(tree):
+    assert set(layout.regions(520)) == {R1, R2, R_OLD}
+    assert layout.regions(520)[R_OLD] == B_OLD
+    assert rk.build_regions(tree["tr_root"], tree["layout_dir"], shapes=lambda page: [B_OLD])[
+        "regions added"] == 0  # a second run adds nothing
+
+
+def test_regions_refuses_a_shape_found_nowhere_and_writes_nothing(tree, tmp_path):
+    store = tmp_path / "other-store"
+    with pytest.raises(rk.Refused, match="found nowhere"):
+        rk.build_regions(tree["tr_root"], tree["layout_dir"], store, shapes=lambda page: [])
+    assert not store.exists()
+
+
+def test_regions_refuses_two_shapes_with_one_rounded_hash(tree, tmp_path):
+    near = [[10.0, 50.0], [190.2, 50.0], [190.0, 80.0], [10.0, 80.0]]  # B_OLD to 0.2 px
+    with pytest.raises(rk.Refused, match="2 shapes round to it"):
+        rk.build_regions(tree["tr_root"], tree["layout_dir"], tmp_path / "s",
+                         shapes=lambda page: [B_OLD, near])
+
+
+def test_convert_refuses_a_transcription_whose_shape_isnt_stored(tree, tmp_path):
+    with pytest.raises(rk.Refused, match="not in the region store"):
+        rk.convert(**tree, regions_dir=tmp_path / "empty")
+
+
+def test_the_store_is_append_only(tmp_path):
+    store = tmp_path / "regions"
+    assert layout.add_regions(520, RENDER, [B1, B2], store) == 2
+    assert layout.add_regions(520, RENDER, [B1, B_OLD], store) == 1
+    assert list(layout.regions(520, store)) == sorted([R1, R2, R_OLD])
+    with pytest.raises(layout.RegionError, match="render"):
+        layout.add_regions(520, {"width": 2000, "height": 3000}, [B1], store)
+
+
+def test_check_regions(tree, tmp_path):
+    rk.convert(**tree)
+    assert rk.check_regions(tree["pred_root"], tree["tr_root"], tree["layout_dir"]) == []
+    problems = rk.check_regions(tree["pred_root"], tree["tr_root"], tree["layout_dir"], tmp_path / "empty")
+    assert any(f"{R_OLD} is not in the region store" in p for p in problems)

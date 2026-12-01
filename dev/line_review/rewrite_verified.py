@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
         if record is not None and old is not None and content(old) != content(record):
             why = f"verified content would change: {describe(old, record)}"
         elif record is not None:
-            storage.write_atomic(path, new)
+            storage.write_verified(record)
             print(f"page {page}: rewritten")
             continue
         if args.reopen:

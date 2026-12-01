@@ -37,6 +37,7 @@ from pathlib import Path
 
 import cv2
 
+from . import layout
 from . import materialize as mz
 from . import page_number as pn
 from . import unclip
@@ -340,6 +341,13 @@ def save_ops(page: int, ops: list[dict], section_titles: list[dict],
         return _write_review(review), lines
 
 
+def write_verified(record: dict) -> None:
+    """Write a verified page, its regions added to the region store first, so a layout
+    never names a region the store lacks (dev/line_review/layout.py)."""
+    layout.add_layout_page(record)
+    write_atomic(verified_path(record["page"]), mz.dumps(record))
+
+
 def _mark_resumed(page: int) -> None:
     """Flag the page's verified file as out of date without deleting it: readers skip it
     while the review isn't ``verified``, and the next verify rewrites it whole."""
@@ -384,7 +392,7 @@ def _set_status(page: int, status: str, revision: int | None) -> dict:
         # Transcriptions, picks and predictions keyed to the old line keys are not moved
         # here: `python -m dev.line_review.migrate repair` moves them, with each batch's
         # data PR and once after the layout review (dev/line_review/migrate.py).
-        write_atomic(verified_path(page), mz.dumps(record))
+        write_verified(record)
     elif current == "verified":
         _mark_resumed(page)
     review["status"] = status
@@ -422,5 +430,5 @@ def set_section_heads(page: int, line_ids: list[str], revision: int | None = Non
             review.pop("section_heads", None)
         record = mz.verified_record(load_baseline(page), review,
                                     baseline_sha256=baseline_sha256(page), page_el=page_el)
-        write_atomic(verified_path(page), mz.dumps(record))
+        write_verified(record)
         return _write_review(review)
