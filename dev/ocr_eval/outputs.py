@@ -11,6 +11,8 @@ a manifest". In short:
                                     generated_at, commit, supersedes
     data/ocr_outputs/settings.jsonl settings id -> the engine settings (``common.settings_id``)
     runs/ocr_outputs/<path>         the local copy (gitignored)
+    runs/ocr_outputs/pending.jsonl  pages whose upload failed (an expired login, no
+                                    network), sent later by ``push``
 
 A writer (``Outputs.publish``) writes the page locally, uploads it, then appends its
 manifest record. A reader (``Outputs.read``) fetches a record's file and refuses it unless
@@ -49,6 +51,7 @@ CACHE_DIR = common.REPO_ROOT / "runs" / "ocr_outputs"
 MANIFEST_FORMAT = "grabar-ocr outputs manifest"
 SETTINGS_FORMAT = "grabar-ocr outputs settings"
 PAGE_FORMAT = "grabar-ocr outputs page"
+PENDING_FORMAT = "grabar-ocr outputs pending"  # runs/ocr_outputs/pending.jsonl, local only
 VERSION = 1
 
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")  # a layout id or engine: one path segment
@@ -358,10 +361,15 @@ class Outputs:
     # -- writing
 
     def publish(self, *, layout: str, engine: str, settings: dict, page: int,
-                lines: dict[str, str], header: dict | None = None) -> Record:
+                lines: dict[str, str], header: dict | None = None) -> Record | None:
         """Write one page of ``engine``'s readings locally, upload it, and append its
-        manifest record. Returns the current record; if it already holds exactly these
-        readings, nothing is written and that record is returned.
+        manifest record. Returns the record; if the page's current record already holds
+        exactly these readings, nothing is written and that record is returned.
+
+        If the upload fails (no network, an expired login), the page is kept locally and
+        queued in ``pending.jsonl`` instead, and ``None`` is returned, so a long run keeps
+        going; ``push`` sends the queue later. A page with something queued queues behind
+        it, so its records stay in order.
 
         One writer per (layout, engine) at a time: ``common.lock`` on the engine's local
         folder, as a predictions file is locked today (a runner can ``common.hold`` it for
@@ -372,34 +380,99 @@ class Outputs:
         data = page_bytes(layout, engine, settings, page, lines, header)
         sha = hashlib.sha256(data).hexdigest()
         sid = common.settings_id(settings)
-        path = f"{layout}/{engine}/{sid}/page_{page}/{sha[:16]}.jsonl"
+        if self._code is None:  # once per process, not per page
+            self._code = self._commit()
+        entry = {"bucket": self.bucket.url,
+                 "path": f"{layout}/{engine}/{sid}/page_{page}/{sha[:16]}.jsonl",
+                 "sha256": sha, "bytes": len(data), "layout": layout, "engine": engine,
+                 "settings": sid, "settings_value": settings, "page": page,
+                 "lines": len(lines),
+                 "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                 "commit": self._code[0], "dirty": self._code[1]}
         try:
             with common.lock(self.cache_dir / layout / engine):
-                return self._publish(layout, engine, settings, sid, page, lines, data, sha,
-                                     path)
+                return self._publish(entry, data)
         except common.Busy as e:
             raise common.Busy(f"{layout}/{engine}: {e}") from None
 
-    def _publish(self, layout, engine, settings, sid, page, lines, data, sha, path) -> Record:
-        prev = self.current(layout, engine, page)
-        if prev is not None and prev.sha256 == sha:
-            return prev
-        _write_atomic(self.cache_dir / path, data)  # 1. locally
-        try:  # 2. upload
+    def _publish(self, entry: dict, data: bytes) -> Record | None:
+        key = (entry["layout"], entry["engine"], entry["page"])
+        prev = self.current(*key)
+        queued = [e for e in self.pending() if (e["layout"], e["engine"], e["page"]) == key]
+        latest = queued[-1]["sha256"] if queued else prev.sha256 if prev else None
+        if latest == entry["sha256"]:
+            return None if queued else prev
+        _write_atomic(self.cache_dir / entry["path"], data)  # 1. locally
+        if not queued:
+            try:
+                return self._send(entry, data)  # 2. upload, 3. manifest
+            except IntegrityError:
+                raise
+            except Exception as e:  # noqa: BLE001 -- network, auth, server: keep it for push
+                print(f"upload failed, queued for `outputs push`: {entry['path']}: "
+                      f"{type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        self._append(self.pending_path, PENDING_FORMAT, {}, entry)
+        return None
+
+    def _send(self, entry: dict, data: bytes) -> Record:
+        """Upload ``entry``'s file and append its manifest record (last: a record means
+        the file is in the bucket). ``supersedes`` is the page's current record now."""
+        path, sha = entry["path"], entry["sha256"]
+        try:
             self.bucket.create(path, data)
         except AlreadyExists:  # the same bytes published before (e.g. an A -> B -> A run)
             self._check(self.bucket.get(path), _stub(path, sha), f"{self.bucket.url}/{path}")
-        self._add_settings(sid, settings)
-        if self._code is None:  # once per process, not per page
-            self._code = self._commit()
-        commit, dirty = self._code
-        rec = Record(path=path, sha256=sha, bytes=len(data), layout=layout, engine=engine,
-                     settings=sid, page=page, lines=len(lines),
-                     generated_at=datetime.now(UTC).isoformat(timespec="seconds"),
-                     commit=commit, dirty=dirty, supersedes=prev.path if prev else None)
+        self._add_settings(entry["settings"], entry["settings_value"])
+        prev = self.current(entry["layout"], entry["engine"], entry["page"])
+        if prev is not None and prev.sha256 == sha:
+            return prev
+        fields = {k: v for k, v in entry.items() if k in Record.__dataclass_fields__}
+        rec = Record(**fields, supersedes=prev.path if prev else None)
         self._append(self.manifest_path, MANIFEST_FORMAT, {"bucket": self.bucket.url},
-                     asdict(rec))  # 3. the manifest, last: a record means the file is there
+                     asdict(rec))
         return rec
+
+    # -- the upload queue
+
+    @property
+    def pending_path(self) -> Path:
+        return self.cache_dir / "pending.jsonl"
+
+    def pending(self) -> list[dict]:
+        """Pages written locally whose upload failed, oldest first (this bucket's only)."""
+        return [e for e in _read_jsonl(self.pending_path, PENDING_FORMAT)[1]
+                if e["bucket"] == self.bucket.url]
+
+    def push(self) -> tuple[int, list[str]]:
+        """Upload the queued pages in order and append their records. Returns (pages
+        sent, problems); a page that can't be sent now stays queued, and so does every
+        later page of the same engine and page number. An engine whose run is going
+        (``Busy``) is left for later. New pages wait to be queued while this runs."""
+        sent, problems, kept, blocked = 0, [], [], set()
+        with _appending(self.pending_path) as f:
+            f.seek(0)
+            _, entries = _read_jsonl(self.pending_path, PENDING_FORMAT, f.read())
+            for e in entries:
+                key = (e["layout"], e["engine"], e["page"])
+                if e["bucket"] != self.bucket.url or key in blocked:
+                    kept.append(e)
+                    continue
+                try:
+                    with common.lock(self.cache_dir / e["layout"] / e["engine"]):
+                        data = (self.cache_dir / e["path"]).read_bytes()
+                        self._check(data, _stub(e["path"], e["sha256"]), "queued local copy")
+                        self._send(e, data)
+                    sent += 1
+                except Exception as err:  # noqa: BLE001 -- Busy, network, auth, integrity: retry
+                    problems.append(f"{e['path']}: {type(err).__name__}: {err}")
+                    kept.append(e)
+                    blocked.add(key)
+            f.truncate(0)
+            if kept:
+                f.write(json.dumps({"format": PENDING_FORMAT, "version": VERSION}) + "\n")
+                f.writelines(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n"
+                             for e in kept)
+        return sent, problems
 
     def _add_settings(self, sid: str, settings: dict) -> None:
         known = self.settings_table()
@@ -476,6 +549,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("pull", help="download the current files of a layout and engine")
     p.add_argument("layout")
     p.add_argument("engine")
+    sub.add_parser("push", help="upload the pages queued when an upload failed")
     a = ap.parse_args(argv)
     out = Outputs.from_env()
 
@@ -490,12 +564,20 @@ def main(argv: list[str] | None = None) -> None:
             c[1] += rec.lines
         for (layout, engine), (pages, lines) in sorted(counts.items()):
             print(f"{layout}  {engine}: {pages} pages, {lines} lines")
+        if out.pending():
+            print(f"{len(out.pending())} pages queued for upload: run `push`")
     elif a.cmd == "verify":
         problems = out.verify(download=not a.no_download)
         for line in problems:
             print(line)
         n = len(out.records())
         print(f"{n} records, {len(problems)} problems")
+        sys.exit(1 if problems else 0)
+    elif a.cmd == "push":
+        sent, problems = out.push()
+        for line in problems:
+            print(line)
+        print(f"{sent} sent, {len(out.pending())} still queued")
         sys.exit(1 if problems else 0)
     elif a.cmd == "pull":
         pages = out.pages(a.layout, a.engine)

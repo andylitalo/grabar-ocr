@@ -189,6 +189,13 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   file is in the bucket. `Outputs.read` (and `fetch`, `verify`, `pull`) check the sha256
   of the local copy and of every download against the manifest, and refuse a mismatch.
   A bad download is never kept.
+- **A failed upload doesn't stop a run.** The gcloud login lasts about a day, and a long
+  run can outlive it. If an upload fails (an expired login, no network), the page stays
+  in its local copy, is queued in `runs/ocr_outputs/pending.jsonl`, and the run goes on;
+  later pages of the same engine and page number queue behind it, so records stay in
+  order. `push` uploads the queue in order and appends the records (each `supersedes`
+  the page's record current at that moment), and keeps whatever still fails. No record
+  is written for a page until its file is in the bucket.
 - **Locks:** one writer per (layout, engine) at a time: `common.lock` on that engine's
   local folder, which works like the lock on a predictions file today, so a runner can
   `common.hold` it for the whole run. Runs of different engines append to the one manifest
@@ -200,9 +207,9 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   it through Application Default Credentials, so no key file exists. The login lasts about
   a day (see the Phase 12 smoke test). The paid calls keep their usage log as today.
 - **Commands** (`python -m dev.ocr_eval.outputs`): `list` (current pages and lines per
-  layout and engine), `verify` (every record: known settings id, path matches hash,
+  layout and engine, and the queue), `verify` (every record: known settings id, path matches hash,
   `supersedes` chain, file present and matching; `--no-download` skips the bucket),
-  `pull <layout> <engine>` (download the current files). `OCR_OUTPUTS_BUCKET`
+  `pull <layout> <engine>` (download the current files), `push` (upload the queue). `OCR_OUTPUTS_BUCKET`
   (`gs://…` or `file:///…`), `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` point a dry run
   away from the real bucket and `data/`.
 

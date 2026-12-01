@@ -61,8 +61,9 @@ They are pure functions over `{line key: text}` and reading order, and only rout
 
 Page files of the book-wide run go to the GCS bucket `grabar-ocr-outputs`, tracked by
 the committed manifest and settings table in `data/ocr_outputs/`. Writers publish (local,
-upload, manifest record); readers refuse a file whose sha256 differs from its record;
+upload, manifest record); a failed upload is queued for `push`; readers refuse a file whose sha256 differs from
+its record;
 nothing is overwritten or deleted. Not used by the runners yet (step 5 of
 `docs/backlog/region_keyed_data.md`, where the design and the cloud setup are).
 
-    uv run python -m dev.ocr_eval.outputs list | verify | pull <layout> <engine>
+    uv run python -m dev.ocr_eval.outputs list | verify | push | pull <layout> <engine>

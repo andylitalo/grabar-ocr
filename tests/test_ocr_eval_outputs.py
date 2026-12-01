@@ -255,3 +255,66 @@ def test_a_store_sees_another_writers_appends(out, tmp_path):
     assert out.current("review-2026", "paddle-calfa-tiny", 520) == b
     assert out.current("review-2026", "tess-calfa-n", 521) == c
     assert out.read(b)[1] == {"p520/5ca6df5c851878ef": "x"}  # downloaded into its own cache
+
+
+class FlakyBucket(LocalBucket):
+    """A bucket whose uploads fail while ``down`` (an expired login, no network)."""
+
+    down = False
+
+    def create(self, path: str, data: bytes) -> None:
+        if self.down:
+            raise ConnectionError("login expired")
+        super().create(path, data)
+
+
+@pytest.fixture
+def flaky(tmp_path: Path) -> Outputs:
+    return Outputs(FlakyBucket(tmp_path / "bucket"), tmp_path / "data", tmp_path / "cache",
+                   commit=lambda: ("c0ffee", False))
+
+
+def test_failed_upload_is_queued_and_the_run_goes_on(flaky, tmp_path, capsys):
+    first = publish(flaky)
+    flaky.bucket.down = True
+    assert publish(flaky, lines={"p520/5ca6df5c851878ef": "b"}) is None
+    assert "queued for `outputs push`" in capsys.readouterr().err
+    flaky.bucket.down = False
+    # the same page queues behind it, even with the bucket back; other pages go straight up
+    assert publish(flaky, lines={"p520/5ca6df5c851878ef": "c"}) is None
+    other = publish(flaky, page=521)
+    assert other is not None
+    assert [r.path for r in flaky.records()] == [first.path, other.path]  # no record yet
+    assert len(flaky.pending()) == 2
+    assert publish(flaky, lines={"p520/5ca6df5c851878ef": "c"}) is None  # already queued
+    assert len(flaky.pending()) == 2
+
+    sent, problems = flaky.push()
+    assert (sent, problems, flaky.pending()) == (2, [], [])
+    b, c = flaky.history("review-2026", "paddle-calfa-tiny", 520)[1:]
+    assert (b.supersedes, c.supersedes) == (first.path, b.path)
+    assert flaky.read(c)[1] == {"p520/5ca6df5c851878ef": "c"}
+    assert flaky.verify() == []
+
+
+def test_push_keeps_what_still_fails_in_order(flaky):
+    flaky.bucket.down = True
+    publish(flaky)
+    publish(flaky, lines={"p520/5ca6df5c851878ef": "b"})
+    sent, problems = flaky.push()
+    assert sent == 0 and len(problems) == 1  # the second waits behind the first
+    assert len(flaky.pending()) == 2 and flaky.records() == []
+    flaky.bucket.down = False
+    assert flaky.push() == (2, [])
+    a, b = flaky.history("review-2026", "paddle-calfa-tiny", 520)
+    assert (a.supersedes, b.supersedes) == (None, a.path)
+
+
+def test_push_refuses_a_changed_queued_copy(flaky, tmp_path):
+    flaky.bucket.down = True
+    publish(flaky)
+    entry = flaky.pending()[0]
+    (tmp_path / "cache" / entry["path"]).write_bytes(b"x\n")
+    flaky.bucket.down = False
+    sent, problems = flaky.push()
+    assert sent == 0 and "IntegrityError" in problems[0] and flaky.records() == []
