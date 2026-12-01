@@ -15,7 +15,7 @@ with more than ``EPIGRAPH_MAX_LINES`` lines, or with marks of its own, is flagge
     uv run python -m dev.line_review.section_heads
 
 Each heading shows its line id and a reading of the line: the v4 correction where one
-exists, else ``hye-calfa-n`` (raw OCR, for orientation only).
+exists, else ``tess-calfa-n`` (raw OCR, for orientation only).
 """
 
 from __future__ import annotations
