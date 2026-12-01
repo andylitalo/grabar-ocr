@@ -1,7 +1,7 @@
 # Region-keyed data: plan for the book-wide OCR run
 
 **Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
-(code PR CODE_PR, data PR DATA_PR; "Where the migration stands" below); steps 4b, 5 and 6 to do
+(code PR #51, data PR #52, not merged; "Where the migration stands" below); steps 4b, 5 and 6 to do
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
