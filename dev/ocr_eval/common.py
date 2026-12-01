@@ -188,15 +188,20 @@ def hold(path: Path) -> None:
     _acquire(path)
 
 
-def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False) -> None:
+def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
+           no_reading: dict | None = None) -> None:
     """Save a predictions file. ``uniform``: every one of ``lines`` was predicted with
     ``settings`` (the caller knows; the default, False, claims nothing). Only then do the
-    readings later set aside from this file say which settings made them."""
+    readings later set aside from this file say which settings made them. ``no_reading``:
+    ``{key: reason}`` of lines the engine was asked for and gave no usable reading (kept
+    out of ``lines``, so scorers skip them; written only when non-empty)."""
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     rec = {"engine": engine, "settings": settings}
     if uniform:
         rec["uniform_settings"] = True
     rec["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if no_reading:
+        rec["no_reading"] = dict(sorted(no_reading.items()))
     rec["lines"] = dict(sorted(lines.items()))
     # Atomic (temp file + rename): a run killed mid-write must not leave a truncated file,
     # which every later reader (score, migrate) would fail on.
