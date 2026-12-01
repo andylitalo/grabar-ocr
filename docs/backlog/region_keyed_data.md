@@ -213,7 +213,7 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   (`gs://…` or `file:///…`), `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` point a dry run
   away from the real bucket and `data/`.
 
-### Cloud setup (run once by the maintainer; not run yet)
+### Cloud setup (done 2026-12-01)
 
 ```sh
 P=grabar-ocr; B=gs://grabar-ocr-outputs; SA=ocr-outputs@$P.iam.gserviceaccount.com
@@ -248,7 +248,15 @@ committed manifest; the test objects stay in the bucket under `dry-run/`.
   published, re-read from an empty cache with only the manifest (`verify` clean, every
   line identical), and `ceiling score` reproduced `reports/phase11_ceiling.md` exactly.
   Publishing took about 1 ms a page.
-- **Against GCS:** pending the cloud setup above.
+- **Against GCS (2026-12-01),** as the service account: the 5 pages with the most typed
+  ceiling lines (458, 485, 574, 632, 640; 16 typed lines), 80 page files over the 16
+  engines. `verify` from an empty cache was clean, every line was identical, and the
+  ceiling score of those pages read back from GCS matched the score of the same pages
+  read from the local copy. Replacing an object (an upload without the create-only
+  precondition) and deleting one were both refused (403), and `verify` stayed clean.
+  The test objects are under `dry-run/` in the bucket; the maintainer deletes them
+  with their own login when no longer needed:
+  `gcloud storage rm -r --all-versions gs://grabar-ocr-outputs/dry-run/`.
 
 ## Later: a new layout model (not built; the design keeps room for it)
 
