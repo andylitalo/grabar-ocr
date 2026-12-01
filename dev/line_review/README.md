@@ -89,7 +89,7 @@ page_number.py       finds the printed page number so a fresh review starts with
 storage.py           paths, review read/write, status transitions, verified output
 baseline_manifest.py checks paddle-filled against baseline_sha256.json (--accept to update)
 rewrite_verified.py  rewrites verified files after a format change (--reopen for content changes)
-section_heads.py     lists the marked Vol I season headings beside corpus/STRUCTURE.md's table
+section_heads.py     lists the marked Vol I season headings beside corpus/STRUCTURE.md's table, each with its thematic verse page
 lines.py             find a line by verified id or baseline key
 crops.py             line and context crops
 transcribe.py        transcriptions per task, the test-set sample

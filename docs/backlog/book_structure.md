@@ -76,6 +76,22 @@ Annunciation, 508, 520, 527, 550) open entries and aren't marked (maintainer,
 `corpus/STRUCTURE.md` places them the other way round (p.498, pp.504–506) and has no row
 for the Resurrection canon on p.483.
 
+**Thematic verses (maintainer, 2026-12-01).** Each season heading follows a page that holds
+only a short verse for the season: pp.456, 482, 496, 502, 514, 522, 530 (2–3 lines each;
+p.501 is blank). A season starts at its verse, not its heading: the verse is the first
+node of the season's outline, `{kind: "epigraph", lines: [...]}`. It's found, not marked:
+the nearest earlier page with lines before the heading's page. `section_heads` prints it
+and flags a page with more than four lines or marks of its own. The section-assignment
+step below should refuse those pages too.
+
+**Subsections: open, decided from the text later (maintainer, 2026-12-01).** Inside a
+season the print has lesser dividers, such as an ornament band over a body-type
+"Կանոն …" title (p.471, Palm Sunday: «Կանոն Գալստեան Քրիստոսի Աստուծոյ մերոյ
+յԵրուսաղէմ») and a short double rule over a centered line (p.463: «Եւ ապա պահք
+Առաջաւորին, եւ տօնք ոչ գոն»). Lent and Holy Week probably have dividers too, not yet
+found. How these nest (a second tier of sections, or outline nodes) is decided once the
+corrected text exists. For now only the season headings are marked.
+
 **A Vol I section is a season, opened by a display heading** (maintainer, 2026-11-23): the
 large centered title under an ornamental band, such as «ԿԱՆՈՆ / ՀԱՄԲԱՐՁՄԱՆՆ ՔՐԻՍՏՈՍԻ
 ԱՍՏՈՒԾՈՅ ՄԵՐՈՅ» ("Canon of the Ascension of Christ our God"). The feast or day lines inside

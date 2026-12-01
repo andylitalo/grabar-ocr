@@ -194,3 +194,33 @@ def test_listing_puts_heads_beside_the_table_rows(store):
     head = next(s for s in lines if "p500.001" in s)
     assert "ԿԱՆՈՆ" in head and "no row" in head
     assert lines.index(head) > next(i for i, s in enumerate(lines) if "p.499" in s)
+
+
+def write_verified(page: int, n: int) -> None:
+    storage.VERIFIED_DIR.mkdir(parents=True, exist_ok=True)
+    lines = [{"id": f"p{page}.{i:03d}"} for i in range(1, n + 1)]
+    storage.verified_path(page).write_text(json.dumps({"lines": lines}), encoding="utf-8")
+
+
+def test_epigraph_is_the_nearest_earlier_page_with_lines(store):
+    write_verified(498, 2)  # the verse
+    write_verified(499, 0)  # blank, skipped
+    assert section_heads.epigraph(500, [(500, "p500.001")]) == (498, ["p498.001", "p498.002"], True)
+
+
+@pytest.mark.parametrize("n, marked, ok", [(4, False, True), (5, False, False), (2, True, False)])
+def test_epigraph_flags_a_page_that_is_not_just_a_verse(store, n, marked, ok):
+    write_verified(499, n)
+    heads = [(499, "p499.001")] * marked + [(500, "p500.001")]
+    assert section_heads.epigraph(500, heads)[2] is ok
+
+
+def test_listing_shows_the_verse_once_before_each_heading(store):
+    write_verified(499, 2)
+    verify()
+    storage.set_section_heads(PAGE, ["p500.001", "p500.002"])
+    out = section_heads.report([], section_heads.marked_heads(),
+                               [{"p499.001": "Յարեաւ", "p499.002": "Աստուած"}]).splitlines()
+    verses = [s for s in out if s.startswith("v ")]
+    assert len(verses) == 1 and "p.499" in verses[0] and "Յարեաւ / Աստուած" in verses[0]
+    assert out.index(verses[0]) + 1 == next(i for i, s in enumerate(out) if "p500.001" in s)
