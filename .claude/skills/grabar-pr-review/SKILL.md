@@ -24,14 +24,14 @@ These hold for the whole review:
 
 ## Checklists
 
-**Code.** Read it as a staff engineer would.
+**Code.**
 - Correctness on edge cases.
 - Writes to hash-pinned data go through their guards (the `paddle-filled` baseline sha256, the frozen Phase 4 sets).
 - Reruns are idempotent and writes are atomic.
 - Paid work survives Ctrl+C.
 - Tests use tmp dirs, never the committed `data/`.
 - Check reuse against existing helpers instead of copies.
-- Use `codegraph` impact queries to list changed functions that no test covers.
+- List changed functions that no test covers. The CodeGraph index lives only in the main checkout and reflects `main`, so query it there for callers of changed functions, and use grep in the review worktree for functions the PR adds.
 - Run the suite: `uv run --extra dev pytest`.
 
 **Data.** Check that the PR is data only and agrees with the code on `main`.
@@ -59,4 +59,4 @@ These hold for the whole review:
 
 Report findings ranked most severe first, as a numbered list. Each finding gives `file:line`, a concrete failure scenario and a recommended fix. After the findings, list in a separate numbered block the open decisions the user must make. Ideas from the literature, or improvements outside the PR's goal, go in a third block marked out of scope.
 
-The review is done when every checklist item for the PR's kinds has either a finding or a sentence saying it passed. End by saying whether the PR is ready to merge. When the user replies item by item, items they ask you to "explain" are explained, not implemented.
+The review is done when every checklist item for the PR's kinds has either a finding or a sentence saying it passed. End by saying whether the PR is ready to merge. Leave the review worktree in place for follow-up fixes. Session cleanup removes it. When the user replies item by item, items they ask you to "explain" are explained, not implemented.

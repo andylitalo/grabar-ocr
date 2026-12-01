@@ -11,19 +11,15 @@ The plan lives in the docs. This skill reads the current state and answers from 
    - `git fetch` and `git log --oneline -15 origin/main`
    - `gh pr list --state open` and `gh pr list --state merged --limit 10`
    - `git worktree list`
-   - The project memories for grabar-ocr, if you have them
+   - The project memories for grabar-ocr, if you have them. Treat them as leads; where they disagree with git or the docs, git and the docs win.
 
    Done when every open PR and every worktree is matched to a step in the plan, or named as unmatched.
-2. **Plan.** Read the pick-up notes, each named "Where this stands" or "pick-up note":
-   - `docs/phase_11_ocr_comparison.md` (OCR, the book-wide run)
-   - `docs/phase_12_hosted_labeler.md` (the labeler, "Order of work")
-   - `docs/phase_9_line_segmentation_review.md` ("After the gate")
-   - `docs/backlog/` (book structure, region-keyed migration)
+2. **Plan.** Start from `AGENTS.md`: its "Current phase docs" list says which phases are live, and its "Planned:" storage items gate later steps. The maintainer's order is the staged order in `docs/backlog/README.md`. Then read the pick-up note in each live phase doc (a section named "Where this stands", "pick-up note", "Order of work" or "After the gate") and the `docs/backlog/` plan each one points to.
 
-   Also read `AGENTS.md`'s phase lines and its storage plans, because some are timed. Answer files move to `grabar-ocr-private` at the region-keyed migration. The book-wide outputs need GCS before that run.
-3. **Reconcile.** Compare the docs with the state from step 1. List each pick-up note that is out of date: a merged PR it still calls open, a step marked next that is already done, or numbers superseded by a later report. Offer a docs fix for each.
+   Done when every live phase doc and every backlog item that is no longer blocked has been read.
+3. **Reconcile.** Compare the docs with the state from step 1. List each pick-up note that is out of date: a merged PR it still calls open, a step marked next that is already done, or numbers superseded by a later report. Offer a docs fix for each. Done when every pick-up note has been checked against step 1.
 4. **Answer.**
-   - Name the next step in the maintainer's order and the docs section it comes from.
+   - Name the next step in the staged order and the docs section it comes from.
    - Say what the user must do themselves (marking, typing, retyping, merging) and what an agent can do.
    - Flag any step whose prerequisite hasn't merged.
 
