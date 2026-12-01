@@ -1,0 +1,62 @@
+---
+name: grabar-pr-review
+description: Review a grabar-ocr pull request (code, data, docs/plan, or experiment). Use when asked to "review PR N" in this repo, for consistency, accuracy, or readiness to merge.
+---
+
+# Review a grabar-ocr PR
+
+The review produces **findings**. Nothing is committed, pushed or posted until the user replies to them.
+
+## Setup
+
+1. Read `AGENTS.md` and the doc sections the PR touches or claims to advance (usually a phase doc's "Where this stands" or a `docs/backlog/` file). Read the PR body and any linked or stacked PRs.
+2. Check out the head in your own worktree: `git worktree add --detach ../grabar-ocr-rev<N> origin/<branch>`. Symlink gitignored crops and renders from the main checkout when a check needs them. Engine venvs (`.venv_ml`, `dev/lineseg_survey/.venv-hyocr`) stay in the main checkout.
+3. Classify the PR as **code**, **data**, **docs/plan** or **experiment**. A PR can be more than one; apply each matching checklist.
+
+## Guardrails
+
+These hold for the whole review:
+
+- Run only free, local code. Any check that needs a paid API (Gemini, OpenAI, Anthropic) goes into the findings as a proposal, with a cost estimate.
+- Keep scripts in a tmp dir. If a command rewrites `data/` or `reports/` (`ceiling score`, `migrate repair`, `rules`), restore those paths with `git checkout` afterwards.
+- Leave the live layout-review server (port 8092) and worktrees owned by other sessions untouched.
+- Every numeric claim gets recomputed from the committed files, not trusted.
+
+## Checklists
+
+**Code.** Read it as a staff engineer would.
+- Correctness on edge cases.
+- Writes to hash-pinned data go through their guards (the `paddle-filled` baseline sha256, the frozen Phase 4 sets).
+- Reruns are idempotent and writes are atomic.
+- Paid work survives Ctrl+C.
+- Tests use tmp dirs, never the committed `data/`.
+- Check reuse against existing helpers instead of copies.
+- Use `codegraph` impact queries to list changed functions that no test covers.
+- Run the suite: `uv run --extra dev pytest`.
+
+**Data.** Check that the PR is data only and agrees with the code on `main`.
+- Rerun the rebuild command from the PR body and diff the result against the PR.
+- `test_verified_lines_reproduce` and the baseline manifest pass.
+- No hash-pinned file changed.
+- Stale and superseded records are kept, not dropped.
+- Spot-check a sample of records; don't read them line by line.
+- New committed output dirs are marked `linguist-generated`.
+
+**Docs/plan.** Check consistency and accuracy against the repo.
+- Every number matches the committed data and reports, and the arithmetic adds up.
+- No contradiction with other phase docs, `AGENTS.md` or recorded decisions.
+- Statistics are stated as what they are: an error bound is the upper end of a 95% CI, with a finite-population correction where the population is the book.
+- "Next" lists name every step that the new decisions add.
+- Citations are verified online (year, authors).
+
+**Experiment.** Check how strongly the results support the conclusion.
+- The method can be reproduced from the committed code and data.
+- Comparisons are like-for-like: same lines, same scoring, the same part of the line counted.
+- Report confidence intervals, and precision and recall for any flagging rule.
+- Cut claims that go further than the data. Note negative results as findings worth recording, not as failures.
+
+## Findings
+
+Report findings ranked most severe first, as a numbered list. Each finding gives `file:line`, a concrete failure scenario and a recommended fix. After the findings, list in a separate numbered block the open decisions the user must make. Ideas from the literature, or improvements outside the PR's goal, go in a third block marked out of scope.
+
+The review is done when every checklist item for the PR's kinds has either a finding or a sentence saying it passed. End by saying whether the PR is ready to merge. When the user replies item by item, items they ask you to "explain" are explained, not implemented.
