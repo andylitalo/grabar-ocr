@@ -212,3 +212,21 @@ def test_confidence_matches_by_region_whichever_file_was_converted_first(tree):
     assert stats["confidence kept"] == 1 and stats["confidence dropped"] == 1
     rows = [json.loads(s) for s in conf.read_text().splitlines()]
     assert rows[1:] == [{"region": R1, "text": "Ա", "chars": [["Ա", 99.0]]}]
+
+
+def test_no_reading_is_renamed_inventoried_and_checked(tree, tmp_path):
+    path = tree["pred_root"] / "ceiling" / "corr-img.json"
+    _dump(path, {"engine": "corr-img", "no_reading": {"p520.002": {"reason": "empty", "text": ""}},
+                 "lines": {"p520.001": "Ա"}})
+    inv = tmp_path / "inventory.jsonl"
+    rk.inventory(tree["pred_root"], inv)
+    rk.convert(**tree)
+    rec = json.loads(path.read_text())
+    assert rec == {"engine": "corr-img", "no_reading": {R2: {"reason": "empty", "text": ""}},
+                   "lines": {R1: "Ա"}}
+    assert rk.check_readings(tree["pred_root"], inv, tree["layout_dir"]) == []
+    rec["no_reading"] = {}
+    _dump(path, rec)
+    problems = rk.check_readings(tree["pred_root"], inv, tree["layout_dir"])
+    assert problems[0].startswith("ceiling/corr-img.json: no_reading p520.002 was")
+    assert "1 no_reading readings before, 0 now" in problems[1]

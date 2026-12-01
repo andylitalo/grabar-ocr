@@ -12,8 +12,9 @@ What ``convert`` writes (every value unchanged; only keys move, and the files ar
 one record per line, AGENTS.md "Data storage"):
 
 - **predictions** (every ``data/ocr_predictions/**/*.json``, whatever engine or corrector):
-  ``lines`` keyed by region. ``stale`` keeps its old keys (a stale reading has no shape:
-  it is history) and every field of every entry, and ``stale_settings`` stays as it is.
+  ``lines`` and ``no_reading`` keyed by region. ``stale`` keeps its old keys (a stale
+  reading has no shape: it is history) and every field of every entry, and
+  ``stale_settings`` stays as it is.
 - **transcriptions** (``data/transcriptions/<task>/page_<N>.json``): keyed by each
   record's own ``geometry`` (the shape it was typed on), which the key now holds; the
   line id becomes ``typed_as``. Stale records (``stale/``) get ``region`` and
@@ -96,10 +97,10 @@ def inventory(pred_root: Path = PREDICTIONS_ROOT, out: Path = INVENTORY) -> int:
     rows = []
     for path in prediction_files(pred_root):
         rec, rel = _read(path), str(path.relative_to(pred_root))
-        if any(_is_region(k) for k in rec.get("lines", {})):
+        if any(_is_region(k) for section in LIVE for k in rec.get(section, {})):
             raise Refused(f"{rel} is already region-keyed: take the inventory before converting")
-        rows += [{"file": rel, "section": "lines", "key": k, "i": 0, "entry": t}
-                 for k, t in rec.get("lines", {}).items()]
+        rows += [{"file": rel, "section": section, "key": k, "i": 0, "entry": t}
+                 for section in LIVE for k, t in rec.get(section, {}).items()]
         rows += [{"file": rel, "section": "stale", "key": k, "i": i, "entry": e}
                  for k, es in rec.get("stale", {}).items() for i, e in enumerate(es)]
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -124,11 +125,17 @@ def _put(out: dict, region: str, value, key: str, where: str) -> None:
     out[region] = value
 
 
+# Sections keyed by line, renamed to regions (``stale`` keeps its old keys: it is history).
+LIVE = ("lines", "no_reading")
+
+
 def convert_predictions(rec: dict, regions: dict[str, str], where: str) -> dict:
-    lines: dict[str, str] = {}
-    for k, t in rec.get("lines", {}).items():
-        _put(lines, _region_of(k, regions, where), t, k, where)
-    return {k: (dict(sorted(lines.items())) if k == "lines" else v) for k, v in rec.items()}
+    out = {}
+    for section in LIVE:
+        out[section] = {}
+        for k, v in rec.get(section, {}).items():
+            _put(out[section], _region_of(k, regions, where), v, k, f"{where} {section}")
+    return {k: (dict(sorted(out[k].items())) if k in LIVE else v) for k, v in rec.items()}
 
 
 def convert_transcriptions(records: dict, where: str) -> dict:
@@ -302,17 +309,18 @@ def check_readings(pred_root: Path = PREDICTIONS_ROOT, inv: Path = INVENTORY,
             files[f] = _read(path)
         rec = files[f]
         seen[f, row["section"]] = seen.get((f, row["section"]), 0) + 1
-        if row["section"] == "lines":
-            got = rec.get("lines", {}).get(regions.get(row["key"], ""))
+        if row["section"] in LIVE:
+            got = rec.get(row["section"], {}).get(regions.get(row["key"], ""))
             if got != row["entry"]:
-                problems.append(f"{f}: {row['key']} was {row['entry']!r}, now {got!r}")
+                where = "" if row["section"] == "lines" else f"{row['section']} "
+                problems.append(f"{f}: {where}{row['key']} was {row['entry']!r}, now {got!r}")
         else:
             entries = rec.get("stale", {}).get(row["key"], [])
             got = entries[row["i"]] if row["i"] < len(entries) else None
             if got != row["entry"]:
                 problems.append(f"{f}: stale {row['key']}[{row['i']}] was {row['entry']}, now {got}")
     for f, rec in files.items():
-        for section in ("lines", "stale"):
+        for section in (*LIVE, "stale"):
             now = sum(len(v) if section == "stale" else 1 for v in rec.get(section, {}).values())
             if now != seen.get((f, section), 0):
                 problems.append(f"{f}: {seen.get((f, section), 0)} {section} readings before, {now} now")
