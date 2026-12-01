@@ -41,11 +41,22 @@ TONE_CODE = re.compile(r"(^|[\s.,։])[ԱԲԳԴաբգդ][ՁԿՉԶձկչզյ3)]\.(
 WEEKDAY_CODE = re.compile(r"(^|[\s.,։])[ԲԳԴԵբգդե][շչ]\.(?=\s|$)")
 # The routed part: TONE_CODE with a lowercase first letter only (a hymn's tone).
 HYMN_TONE_CODE = re.compile(r"(^|[\s.,։])[աբգդ][ՁԿՉԶձկչզյ3)]\.(?=\s|$)")
+# A hymn tone code with a letter lost (``Հարց ա.`` for ``Հարց աձ.``): a lone letter of the
+# code right after a word that introduces a hymn (maintainer, 2026-12-01).
+HYMN_WORDS = r"Հարց|Հրց|Համբ|Հմբ|Շարական|(?<![^\s.,։])ահ"
+TRUNCATED_HYMN_TONE = re.compile(rf"(?:{HYMN_WORDS})\.?\s+[աբգդձկ]\.(?=\s|$)")
 
 
 def route_hymn_tones(texts: Mapping[str, str]) -> dict[str, str]:
-    """Lines with a lowercase tone code: a hymn's own tone, which no calendar predicts."""
-    return {k: "hymn tone code" for k, t in texts.items() if HYMN_TONE_CODE.search(t)}
+    """Lines with a lowercase tone code (a hymn's own tone, which no calendar predicts),
+    or a lone letter of one after a hymn word."""
+    out = {}
+    for k, t in texts.items():
+        if HYMN_TONE_CODE.search(t):
+            out[k] = "hymn tone code"
+        elif TRUNCATED_HYMN_TONE.search(t):
+            out[k] = "hymn tone code with a letter missing"
+    return out
 
 
 def route_risk_patterns(texts: Mapping[str, str]) -> dict[str, str]:

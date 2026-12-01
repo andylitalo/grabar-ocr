@@ -156,6 +156,20 @@ def test_only_hymn_tone_codes_are_routed(text, routed):
     assert (r.route_hymn_tones({"k": text}) == {"k": "hymn tone code"}) is routed
 
 
+@pytest.mark.parametrize("text,routed", [
+    ("- և Գորդիոսի, եւայլն։ Հարց ա.", True),
+    ("Երեքշաբաթի. ահ. բ. Ի գերեղման", True),
+    ("26. Կիր. ԲԿ. Հինգերորդ։ Հարց կ.", True),
+    ("Փոխ, Տէր թագաւորեաց։ Շարական դ.", True),
+    ("Համբարձումն Քրիստոսի։ Ա. Ընթերցուած", False),  # not a hymn word, and a capital
+    ("Աստուածահ ա. բան", False),  # ահ inside a word
+    ("Հարց. Որ եկիր", False),
+])
+def test_a_lone_letter_after_a_hymn_word_is_routed(text, routed):
+    assert (r.route_hymn_tones({"k": text}) ==
+            {"k": "hymn tone code with a letter missing"}) is routed
+
+
 # --- near-duplicates -------------------------------------------------------------------------
 
 @pytest.mark.parametrize("a,b,expected", [

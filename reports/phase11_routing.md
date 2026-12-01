@@ -1,6 +1,6 @@
 # Phase 11: routing rules beyond consensus
 
-Generated 2026-12-01T17:30:51+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
+Generated 2026-12-01T17:37:57+00:00 by `uv run python -m dev.ocr_eval.routing`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Routing rules beyond consensus".
 
 **Text the rules read.** There is no consensus-trio text yet. The stand-in is 3.1 Pro v4 + the `՚ի` rule (`corr-gemini-3.1-pro-v4+rules`) on the 103 pages it corrected (8,556 lines) and Paddle + the rule elsewhere (14,127 lines in all). The count of lines printed 3+ times is taken over it. The tone and weekday codes read Paddle's text, as the v6 patterns do.
 
@@ -86,7 +86,7 @@ Typed ceiling lines: 163 (103 agree, 60 disagree stratum), weighted back to the 
 | hymn tone codes | 54.8% | 89 | 2 | 1.23% | 6.9% | 9.4% | `p638.027`, `p457.006` |
 | day rows | 60.3% | 98 | 4 | 2.46% | 9.1% | 0.2% | – |
 | near-duplicates | 59.7% | 97 | 3 | 1.85% | 7.8% | 0.7% | `p632.057` |
-| **adopted: all three** | 54.2% | 88 | 1 | 0.62% | 5.3% | 10.1% | `p632.057`, `p638.027`, `p457.006` |
+| **adopted: all three** | 54.2% | 88 | 1 | 0.62% | 5.3% | 10.2% | `p632.057`, `p638.027`, `p457.006` |
 | for comparison: full v6 risk patterns | 50.5% | 82 | 2 | 1.23% | 7.5% | 16.2% | `p638.027`, `p457.006` |
 
 Baseline misses (skipped and wrong) and what each rule says about them:

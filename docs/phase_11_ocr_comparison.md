@@ -529,17 +529,26 @@ The image arms are the ones most likely to break this overlap.
 The weekday codes and the uppercase day tones are left to the day-row check, which
 verifies them against the cycle. The day-row check doesn't check known breaks in the
 book's structure (month headings, and pairs that break in both weekday and tone). Rare
-word forms are left out. On the ceiling lines the three rules route 10.1% of the lines
+word forms are left out. On the ceiling lines the three rules route 10.2% of the lines
 the baseline skips (the full v6 patterns alone route 16.2%). They catch 3 of the
 baseline's 4 misses ("Measured" below).
 
-**Why accept ~10% for hymn tones (maintainer, 2026-12-01).** Almost all of the 10.1% is
+**Why accept ~10% for hymn tones (maintainer, 2026-12-01).** Almost all of the 10.2% is
 the hymn-tone rule (9.4%). That is a lot of review, and it should come down once there
 is a better way to check these codes. But the hymn tones must be right. A later
 artifact from the OCR is planned to serve each hymn with its tone through the
 `armenian-lectionary` API, so that a prayer app can assemble the sharakan and its music.
-A wrong tone there gives the wrong music. So the review starts conservatively. Details by
-rule follow.
+A wrong tone there gives the wrong music. So the review starts conservatively.
+
+The rule's precision and recall, measured on the typed ceiling lines, were judged
+acceptable for a code this important (details under "Risk patterns" below):
+
+- **As a detector of tone codes:** recall 21/23 (91%), precision 21/21 (100%).
+- **As a catcher of errors:** precision 2/9, about 22% (95% interval roughly 3–60%):
+  about one flagged line in five that the baseline would skip is wrong. Recall 2/2: both
+  wrong hymn tones the baseline lets through are caught (95% lower bound 22%).
+
+Details by rule follow.
 
 Any of these sends a line to the first pass **even when the three agree**:
 
@@ -572,8 +581,14 @@ Any of these sends a line to the first pass **even when the three agree**:
       `դ.`/`կ.` appears on 153 lines of Paddle's reading. On 149 of them Tesseract
       disagrees, so they are routed anyway. Only 4 have both engines agreeing. On the 3 of
       those 4 that fall on pages 3.1 Pro corrected, its output keeps the truncated code
-      (p485.019 `ահ. բ.`, p603.012 `Հարց կ.`, p627.022 `Հարց ա.`). Flagging a lone letter
-      after a marker would close this hole for about 4 more lines. Not adopted yet.
+      (p485.019 `ահ. բ.`, p603.012 `Հարց կ.`, p627.022 `Հարց ա.`).
+    - **Decided (maintainer, 2026-12-01): a lone letter after a hymn word is flagged too**
+      (`TRUNCATED_HYMN_TONE`: `ա.`, `բ.`, `գ.`, `դ.`, `ձ.` or `կ.` right after `Հարց`,
+      `Հրց`, `Համբ`, `Հմբ`, `Շարական` or `ահ`). On Paddle's reading it adds 157 lines to the
+      1,976 the rule already flagged. Almost all of them are lines the engines disagree
+      on, so it adds about 0.1 point to what the adopted rules route on the ceiling lines
+      (10.1% → 10.2%). The two typed lines the plain regex missed (p512.070, p533.058)
+      are flagged now.
 - **Day rows that break the calendar cycle** (maintainer, 2026-11-30). The Second
   Volume's day rows start with the day, the weekday and the day's tone: `29. Շբ. ԴԿ.
   Յակոբայ…`. The tone is the day's mode, which advances one step a civil day through the
@@ -638,6 +653,14 @@ Any of these sends a line to the first pass **even when the three agree**:
       is a likely misread: the 13 rows off alone (26 pairs), the 3 tone-only breaks and
       the 2 weekday-only breaks above. None is a jump. Lines routed: 289 (266 that don't
       parse, 23 from breaks; before, 71). On the stand-in: 169 (138, 31).
+    - **The 23 lines routed from breaks.** 13 are rows off alone: each is the one row
+      that is likely wrong. The other 10 come from 5 pairs that break with one neighbour
+      only. One row of each pair is likely wrong, but a relative check can't tell which,
+      so it routes both. That makes about 5 of the 23 false positives by design. An
+      absolute check would pick the wrong row: compute each row's date, weekday and tone
+      from its table's taregir and month, through `armenian-lectionary`'s
+      `calculate_liturgical_mode`. That needs each table's taregir (the region keys)
+      and care with Julian taregirs against the Gregorian engine. Not built.
 - **Near-duplicate lines** (2026-11-30). A line one edit away from a line printed three or
   more times in the book (12 characters or longer) is routed. Rubrics and formulas recur,
   and a shared misreading rarely repeats exactly. Probe on Paddle's reading: 181 lines
@@ -715,7 +738,7 @@ recounted yet (Phase 9 step 4).
 | hymn tone codes | 54.8% | 2 / 89 | 1.23% | 6.9% | 9.4% | p638, p457 |
 | day rows | 60.3% | 4 / 98 | 2.46% | 9.1% | 0.2% | – |
 | near-duplicates | 59.7% | 3 / 97 | 1.85% | 7.8% | 0.7% | p632 |
-| **adopted: all three** | **54.2%** | **1 / 88** | **0.62%** | **5.3%** | **10.1%** | p632, p638, p457 |
+| **adopted: all three** | **54.2%** | **1 / 88** | **0.62%** | **5.3%** | **10.2%** | p632, p638, p457 |
 | for comparison: full v6 risk patterns | 50.5% | 2 / 82 | 1.23% | 7.5% | 16.2% | p638, p457 |
 
 The baseline lets through four wrong typed lines:
