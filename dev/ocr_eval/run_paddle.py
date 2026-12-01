@@ -55,6 +55,8 @@ def main() -> None:
                     help="with --confidence: only the set's sample picks")
     add_set_arg(ap)
     a = ap.parse_args()
+    if a.sample and not a.confidence:
+        ap.error("--sample needs --confidence")
     use_set(a.set)
 
     rec_dir = models.get_paddle_rec_dir()

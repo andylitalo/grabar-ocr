@@ -49,13 +49,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=list(ENGINES), required=True)
     ap.add_argument("--redo", action="store_true")
-    ap.add_argument("--workers", type=int, default=8, help="parallel tesseract processes")
+    ap.add_argument("--workers", type=int,
+                    help="parallel tesseract processes (default 8; not with --confidence)")
     ap.add_argument("--confidence", action="store_true",
                     help="write confidence/<engine>.jsonl, not the predictions file")
     ap.add_argument("--sample", action="store_true",
                     help="with --confidence: only the set's sample picks")
     add_set_arg(ap)
     a = ap.parse_args()
+    if a.sample and not a.confidence:
+        ap.error("--sample needs --confidence")
+    if a.workers is not None and a.confidence:
+        ap.error("--confidence reads one line at a time; drop --workers")
     use_set(a.set)
     settings = {"lang": a.model, "psm": PSM, "dpi": 300, "whitelist": True}
     if a.confidence:
@@ -67,7 +72,7 @@ def main() -> None:
         return
     run(ENGINES[a.model], settings,
         lambda png: recognize(Image.open(png), PSM, a.model, whitelist=True),
-        only_missing=not a.redo, workers=a.workers)
+        only_missing=not a.redo, workers=a.workers or 8)
 
 
 if __name__ == "__main__":

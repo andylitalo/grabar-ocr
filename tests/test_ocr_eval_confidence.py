@@ -45,6 +45,17 @@ def test_ctc_gaps_keep_the_letter_nearly_read():
     assert rec["gaps"] == [None, ["բ", 0.3], None]
 
 
+def test_ctc_gaps_leave_out_the_neighbours_own_runs():
+    # the blank frames by ա and կ carry ա fading and կ starting; բ is the only candidate
+    probs = frames({A: 0.9}, {A: 0.4, BB: 0.1}, {K: 0.45}, {K: 0.9})
+    rec = confidence.ctc_record(probs, CHARSET)
+    assert rec["text"] == "ակ"
+    assert rec["gaps"] == [None, ["բ", 0.1], None]
+    # with nothing else in the gap, it is null, not the neighbour
+    rec = confidence.ctc_record(frames({A: 0.9}, {A: 0.4}, {K: 0.9}), CHARSET)
+    assert rec["gaps"] == [None, None, None]
+
+
 def test_ctc_gap_below_the_floor_is_null():
     rec = confidence.ctc_record(frames({}, {A: 0.9}, {BB: 0.0005}), CHARSET)
     assert rec["gaps"] == [None, None]  # the leading blank frame is all blank
@@ -120,9 +131,9 @@ def test_run_keeps_records_with_the_same_settings_and_limits_to_keys(ceiling_set
     confidence.run("eng", {"s": 1}, read, keys=["p500.001"])
     confidence.run("eng", {"s": 1}, read, keys=["p500.001", "p500.002"])
     assert calls == ["p500.001", "p500.002"]
-    confidence.run("eng", {"s": 2}, read, keys=["p500.001"])  # new settings: read again
-    assert calls[-1] == "p500.001"
-    assert set(confidence.load("eng")[1]) == {"p500.001"}
+    confidence.run("eng", {"s": 2}, read, keys=["p500.001", "p500.002"])  # new settings
+    assert calls[-2:] == ["p500.001", "p500.002"]  # read again
+    assert set(confidence.load("eng")[1]) == {"p500.001", "p500.002"}
 
 
 def test_one_failing_line_does_not_lose_the_run(ceiling_set):
@@ -133,3 +144,54 @@ def test_one_failing_line_does_not_lose_the_run(ceiling_set):
 
     confidence.run("eng", {"s": 1}, read)
     assert set(confidence.load("eng")[1]) == {"p500.001", "p500.003"}
+
+
+def test_redo_with_keys_rereads_only_those_and_keeps_the_rest(ceiling_set):
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
+    calls = []
+
+    def read(png):
+        calls.append(png.stem)
+        return {"text": "բ"}
+
+    confidence.run("eng", {"s": 1}, read, keys=["p500.002"], redo=True)
+    assert calls == ["p500.002"]
+    recs = confidence.load("eng")[1]
+    assert set(recs) == {"p500.001", "p500.002", "p500.003"}
+    assert recs["p500.002"]["text"] == "բ" and recs["p500.001"]["text"] == "ա"
+
+
+def test_keyed_run_with_new_settings_refuses_to_drop_other_records(ceiling_set):
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
+    with pytest.raises(SystemExit):
+        confidence.run("eng", {"s": 2}, lambda png: {"text": "ա"}, keys=["p500.001"])
+    assert len(confidence.load("eng")[1]) == 3
+
+
+def test_a_new_format_is_read_again(ceiling_set, monkeypatch):
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
+    monkeypatch.setattr(confidence, "FORMAT", confidence.FORMAT + 1)
+    calls = []
+    confidence.run("eng", {"s": 1}, lambda png: calls.append(png.stem) or {"text": "ա"})
+    assert len(calls) == 3
+
+
+def test_nothing_to_do_leaves_the_file_alone(ceiling_set):
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
+    before = confidence.path("eng").read_bytes()
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
+    assert confidence.path("eng").read_bytes() == before
+
+
+def test_an_empty_file_loads_as_empty(ceiling_set):
+    confidence.path("eng").parent.mkdir(parents=True)
+    confidence.path("eng").write_text("\n", encoding="utf-8")
+    assert confidence.load("eng") == ({}, {})
+
+
+def test_a_record_with_no_prediction_is_a_mismatch(ceiling_set, capsys):
+    confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"}, keys=["p500.001"])
+    (ceiling_set / "pred" / "eng.json").write_text(json.dumps({"lines": {}}), encoding="utf-8")
+    assert confidence.mismatches("eng", confidence.load("eng")[1]) == [("p500.001", None, "ա")]
+    confidence.report_mismatches("eng", confidence.load("eng")[1])
+    assert "0 of 1 records match the predictions file; 1 have no line there" in capsys.readouterr().out

@@ -17,9 +17,12 @@ so a reader can check it still matches the predictions file before trusting it.
   ``p`` is the probability PaddleX averages into ``rec_score`` (the first frame of the
   character's run) and ``alt`` the next most likely class at that frame (``null`` for the
   CTC blank). ``gaps`` has one entry per gap between characters (and both ends):
-  ``[char, p]``, the strongest non-blank class in that gap's blank frames, or ``null``
-  if the gap has no blank frames or nothing reached ``GAP_FLOOR``. It shows a letter the
-  engine nearly read and dropped.
+  ``[char, p]``, the strongest class in that gap's blank frames other than the blank and
+  the characters on either side of the gap, or ``null`` if the gap has no blank frames or
+  nothing reached ``GAP_FLOOR``. The neighbours are left out because a blank frame next to
+  a character mostly carries that character's own run starting or fading (95% of gaps on
+  the ceiling sample before they were excluded); what is left is a candidate for a letter
+  the engine nearly read and dropped, not a proven one.
 - **Tesseract** (hOCR, ``hocr_char_boxes`` + ``lstm_choice_mode=2``): ``words`` =
   ``[word, conf]`` and ``chars`` = ``[char, conf, choice_conf, alt, alt_conf]``,
   confidences 0–100 as Tesseract gives them (to two places). ``conf`` is the character's
@@ -58,6 +61,8 @@ def load(engine: str) -> tuple[dict, dict[str, dict]]:
     if not p.exists():
         return {}, {}
     rows = [json.loads(s) for s in p.read_text(encoding="utf-8").splitlines() if s.strip()]
+    if not rows:
+        return {}, {}
     return rows[0], {r["key"]: r for r in rows[1:]}
 
 
@@ -96,29 +101,36 @@ def ctc_record(probs, charset: list[str], blank: int = 0) -> dict:
     best = probs.argmax(axis=-1)
     order = np.argsort(-probs, axis=-1)
     chars, gaps, ps = [], [], []
-    gap = None  # strongest non-blank (class, p) in the current gap's blank frames
+    frames: list[int] = []  # the current gap's blank frames
+    prev = None  # the class of the character before the current gap
+
+    def close(nxt: int | None) -> list | None:
+        """The current gap's strongest class, leaving out the blank and both neighbours."""
+        if not frames:
+            return None
+        masked = probs[frames].max(axis=0)
+        masked[[c for c in (blank, prev, nxt) if c is not None]] = -1
+        j = int(masked.argmax())
+        return None if masked[j] < GAP_FLOOR else [charset[j], _r(masked[j])]
+
     for t, k in enumerate(best):
+        k = int(k)
         if k == blank:
-            masked = probs[t].copy()
-            masked[blank] = -1
-            j = int(masked.argmax())
-            if gap is None or masked[j] > gap[1]:
-                gap = (j, float(masked[j]))
+            frames.append(t)
             continue
         if t and best[t - 1] == k:
             continue  # the same character's run
-        gaps.append(gap)
-        gap = None
+        gaps.append(close(k))
+        frames, prev = [], k
         alt = int(order[t][1])
         ps.append(float(probs[t, k]))
         chars.append([charset[k], _r(probs[t, k]),
                       None if alt == blank else charset[alt], _r(probs[t, alt])])
-    gaps.append(gap)
+    gaps.append(close(None))
     return {"text": "".join(c[0] for c in chars),
             "score": _r(np.mean(ps)) if ps else 0.0,  # PaddleX's rec_score
             "chars": chars,
-            "gaps": [None if g is None or g[1] < GAP_FLOOR else [charset[g[0]], _r(g[1])]
-                     for g in gaps]}
+            "gaps": gaps}
 
 
 # --- Tesseract: hOCR -----------------------------------------------------------------
@@ -207,9 +219,11 @@ def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
         redo: bool = False) -> None:
     """Call ``read(png_path) -> record`` (a dict with ``text``) on every crop, or the crops
     in ``keys``, and save the confidence file. Lines already recorded with the same
-    settings are kept unless ``redo``. Never touches the predictions file; at the end,
-    lists the lines whose text differs from it (``common.reading``), which should be none:
-    the engines are deterministic."""
+    settings and format are kept; ``redo`` reads again every line in scope (only ``keys``
+    when given; records outside them stay). A keyed run with new settings is refused if it
+    would drop records outside ``keys``. Never touches the predictions file; at the end,
+    lists the records whose text differs from it (``common.reading``) or that it no longer
+    has, which should be none: the engines are deterministic."""
     try:
         with common.lock(path(engine)):
             _run(engine, settings, read, keys, redo)
@@ -219,38 +233,60 @@ def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
 
 def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) -> None:
     header, old = load(engine)
-    records = dict(old) if not redo and header.get("settings") == settings else {}
-    todo = [p for p in common.crop_paths(keys) if p.stem not in records]
+    same = header.get("settings") == settings and header.get("format") == FORMAT
+    if old and not same:
+        outside = sorted(set(old) - set(keys)) if keys is not None else []
+        if outside:
+            sys.exit(f"{engine}: settings or format changed, and {len(outside)} records "
+                     f"outside this run's keys would be lost (e.g. {outside[:3]}); "
+                     "run the whole set instead")
+        print(f"{engine}: settings or format changed; reading again", flush=True)
+    records = dict(old) if same else {}
+    if redo:
+        records = {k: r for k, r in records.items() if keys is not None and k not in keys}
+    crops = common.crop_paths(keys)
+    todo = [p for p in crops if p.stem not in records]
     if keys is not None:
-        missing = sorted(set(keys) - {p.stem for p in common.crop_paths(keys)})
+        missing = sorted(set(keys) - {p.stem for p in crops})
         if missing:
             print(f"  no crop for {len(missing)} keys, e.g. {missing[:3]}")
     print(f"{engine} confidence: {len(todo)} to read, {len(records)} kept", flush=True)
+    dirty = records != old  # something dropped; nothing read yet
     start = time.time()
     try:
         for i, png in enumerate(todo, 1):
             try:
                 records[png.stem] = {"key": png.stem, **read(png)}
+                dirty = True
             except Exception as e:  # noqa: BLE001 -- one bad line shouldn't lose the run
                 print(f"  {png.stem}: {type(e).__name__}: {e}", flush=True)
             if i % 50 == 0 or i == len(todo):
                 print(f"  {i}/{len(todo)} ({(time.time() - start) / i:.2f} s/line)", flush=True)
-                write(engine, settings, records)
+                if dirty:
+                    write(engine, settings, records)
+                    dirty = False
     finally:
-        write(engine, settings, records)
+        if dirty:
+            write(engine, settings, records)
     report_mismatches(engine, records)
 
 
-def mismatches(engine: str, records: dict[str, dict]) -> list[tuple[str, str, str]]:
-    """``(key, predictions text, confidence text)`` where the two readings differ."""
+def mismatches(engine: str, records: dict[str, dict]) -> list[tuple[str, str | None, str]]:
+    """``(key, predictions text, confidence text)`` for every record that doesn't match the
+    predictions file: the two readings differ, or the predictions file has no line under
+    that key (``None``; e.g. ``set_aside`` moved it to stale). Only the rest are safe to
+    trust or convert."""
     lines = common.load_predictions(engine).get("lines", {})
-    return [(k, lines[k], r["text"]) for k, r in sorted(records.items())
-            if k in lines and common.reading(lines[k]) != common.reading(r["text"])]
+    return [(k, lines.get(k), r["text"]) for k, r in sorted(records.items())
+            if k not in lines or common.reading(lines[k]) != common.reading(r["text"])]
 
 
 def report_mismatches(engine: str, records: dict[str, dict]) -> None:
     bad = mismatches(engine, records)
+    gone = sum(a is None for _, a, _ in bad)
     print(f"{engine}: {len(records) - len(bad)} of {len(records)} records match the "
-          f"predictions file" + (f"; {len(bad)} differ:" if bad else ""))
+          f"predictions file"
+          + (f"; {len(bad) - gone} differ" if len(bad) > gone else "")
+          + (f"; {gone} have no line there" if gone else "") + (":" if bad else ""))
     for k, a, b in bad[:20]:
-        print(f"  {k}\n    predictions: {a}\n    confidence:  {b}")
+        print(f"  {k}\n    predictions: {'(none)' if a is None else a}\n    confidence:  {b}")
