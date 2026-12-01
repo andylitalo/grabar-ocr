@@ -1433,6 +1433,10 @@ How the capital's readings and status are recorded is decided in the next sectio
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
   `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
   2026-11-30; 95.0% on 160 before the layout review). `correct.py --prompt v4`.
+  **Superseded for the first pass (2026-12-01):** the book-wide run uses the trio argon
+  `v4` + Opus 5.5 `v4-all` + GPT 6.2 Sol `v4`, each + `՚ի` rule, and skips the lines all
+  three agree on ("Corrector comparison: results"); the book-wide cost estimates below
+  still assume 3.1 Pro alone.
 - **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
   `population` and each pick's `stratum` came from the engines' output when it was drawn
   (2026-10-09, mostly baseline lines). `uv run python -m dev.ocr_eval.ceiling restrata`
