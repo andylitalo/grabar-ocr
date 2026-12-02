@@ -44,6 +44,7 @@ DISAGREE_SAMPLE = 300
 AGREE_SAMPLE = 200
 EXCLUDED_PAGES = {641}  # the Paschal table
 BOOTSTRAP, SEED = 2000, 11
+MAX_SKIPPED = 0.05  # share of resamples an engine may have no rate on and still show an interval
 
 
 def export() -> None:
@@ -212,21 +213,35 @@ def score() -> None:
            "| engine | coverage (answered / typed) | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
            "|---|--:|--:|--:|--:|--:|--:|--:|"]
     resamples = _resamples(typed, BOOTSTRAP)
-    rows = []
+    rows, notes = [], []
     for e in preds:
         keys = [k for k in typed if covers(e, k)]
         by = {s: [k for k in keys if typed[k][0] == s] for s in ("disagree", "agree")}
         r = rate(e, by)
-        boots = sorted(b for b in (rate(e, {s: [k for k in ks if covers(e, k)] for s, ks in rs.items()})
-                                   for rs in resamples) if b == b) if r == r else []
+        boots = [rate(e, {s: [k for k in ks if covers(e, k)] for s, ks in rs.items()})
+                 for rs in resamples] if r == r else []
+        # A resample with none of an engine's lines in a populated stratum gives no rate.
+        # Leaving those out narrows the interval, so past MAX_SKIPPED it isn't shown.
+        skipped = sum(b != b for b in boots)
+        boots = sorted(b for b in boots if b == b)
+        if skipped:
+            notes.append(f"- `{e}`: {skipped} of {len(resamples)} resamples had none of its "
+                         "lines in a stratum; " + ("its interval leaves them out."
+                                                   if skipped <= MAX_SKIPPED * len(resamples)
+                                                   else "too many to show an interval."))
+        if skipped > MAX_SKIPPED * len(resamples):
+            boots = []
         lo, hi = (boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1]) if boots else (r, r)
+        interval = f"{pct(1 - hi)}–{pct(1 - lo)}" if boots else "–"
         broke = sum(1 for k in by["agree"] if not wrong(ENGINES[0], k) and wrong(e, k))
         silent = sum(k in no_reading[e] for k in keys)
         coverage = f"{len(keys) - silent}/{len(typed)}" + (f" + {silent} no reading" if silent else "")
         rows.append((r if r == r else 9, f"| `{e}` | {coverage} | {sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])} | "
                     f"{sum(wrong(e, k) for k in by['agree'])}/{len(by['agree'])} | **{pct(1 - r)}** | "
-                    f"{'–' if r != r else f'{pct(1 - hi)}–{pct(1 - lo)}'} | {per(r)} | {broke if e not in ENGINES else '–'} |"))
+                    f"{interval} | {per(r)} | {broke if e not in ENGINES else '–'} |"))
     out += [row for _, row in sorted(rows)]
+    if notes:
+        out += ["", *notes]
     out += ["", "## Agreed but wrong (both OCR engines made the same mistake)", ""]
     agreed = [k for k, (st, _) in typed.items() if st == "agree"]
     both = [k for k in agreed if wrong(ENGINES[0], k)]

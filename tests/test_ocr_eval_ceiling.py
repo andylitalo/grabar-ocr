@@ -419,3 +419,31 @@ def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch):
     for rs in real(typed, 50):  # each stratum resampled at its own size, from its own lines
         assert all(len(rs[s]) == sum(v == s for v in strata.values()) for s in rs)
         assert all(strata[k] == s for s, ks in rs.items() for k in ks)
+
+
+def test_an_engine_missing_from_a_resampled_stratum_is_noted_or_has_no_interval(tmp_path, monkeypatch):
+    """A resample can hold none of a sparse engine's lines in a stratum. Such resamples are
+    left out and noted; past MAX_SKIPPED of them the interval would be too narrow to show.
+    A no-reading line on the disagree stratum counts wrong there too."""
+    ids = [f"p520.{i:03d}" for i in range(1, 21)]
+    ref = {k: "ԱԲԳԴԵԶԷԸԹԺ"[i % 10] for i, k in enumerate(ids)}
+    strata = {k: "disagree" if i < 10 else "agree" for i, k in enumerate(ids)}
+    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, strata,
+                                  {"agree": 60, "disagree": 40})
+    agree = {k: ref[k] for k in ids[10:]}
+    # 1 of 10 disagreements: (9/10)^10 ≈ 35% of resamples miss it, so no interval
+    (pred_dir / "corr-one.json").write_text(json.dumps({"lines": {ids[0]: ref[ids[0]], **agree}}))
+    # 3 of 10, one a no reading: (7/10)^10 ≈ 3% are missed, so an interval and a note
+    (pred_dir / "corr-three.json").write_text(json.dumps({
+        "lines": {ids[0]: ref[ids[0]], ids[1]: ref[ids[1]], **agree},
+        "no_reading": {ids[2]: {"reason": "drift", "text": "Ս"}}}))
+    got = rows()
+    report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+    assert got["corr-one"][3] == "**100.0%**" and got["corr-one"][4] == "–"
+    assert "- `corr-one`: " in report and "too many to show an interval." in report
+    assert got["corr-three"][:2] == ["12/20 + 1 no reading", "1/3"]
+    assert got["corr-three"][4] != "–"
+    [note] = [line for line in report.splitlines() if line.startswith("- `corr-three`:")]
+    skipped = int(note.split(": ")[1].split(" of ")[0])
+    assert 0 < skipped <= ceiling.MAX_SKIPPED * ceiling.BOOTSTRAP and "leaves them out" in note
+    assert "- `corr-a" not in report and "- `tess" not in report  # full coverage: no note
