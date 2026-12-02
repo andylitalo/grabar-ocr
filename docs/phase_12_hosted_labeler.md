@@ -197,7 +197,8 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 
 - **R0:** the maintainer alone: practice pages, then real pages. Tests the operational
   unknowns (see "Risks to test in R0").
-- **R1:** recalibration pages and the trusted-labeler adjudication queue are built.
+- **R1:** recalibration pages and the trusted-labeler adjudication queue (on the pick
+  screen, "The labeling screen") are built.
 - **R2:** invited contributors.
 
 ### Cloud
@@ -334,8 +335,35 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   (status `flagged`, `docs/phase_11_ocr_comparison.md`, "Drop-cap capitals") is a task of
   its own, apart from correcting lines. The screen shows the capital's crop and its line,
   and one key types the letter; Enter submits and advances to the next flagged capital.
+  The readers' letters are shown as options on the pick screen (below), so one key picks
+  one, and any other letter can still be typed.
   The answer is saved as the line's `initial` (status `typed`). It doesn't hold up the
   line's own review. **To do before the app is deployed** (order of work, step 5).
+- **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
+  (`dev/line_review/static/pick.html`): the line crop, the page around it, and two or
+  more readings, each with the places it differs from the others highlighted. A number
+  key picks a reading and advances; if none is printed, the line is typed and Enter
+  submits. On the GPT check (157 lines, two readings each) one reading was picked on 156
+  and only 1 was typed. Built for up to three readings, with a highlight on every span
+  that differs (`pick.html` marks only one span, between the common prefix and suffix).
+  Which reading came from which pass or model isn't shown, and the order is shuffled.
+  It is used for:
+  - **the adjudication queue** (R1): pass A against pass B, E's differences from the
+    human-final text, changes on audit lines to confirm, and reports on lines outside a
+    package to confirm. Only trusted labelers see it, so showing every reading hides
+    nothing that must stay hidden;
+  - **flagged capitals** (above).
+- **Readings in pass A, decided later** (maintainer, 2026-12-02). A hybrid is a candidate:
+  the prefilled box as now, plus a strip under it showing the other corrector readings,
+  any of which one key copies into the box. It isn't adopted yet, because it conflicts
+  with the package rules: audit lines (one reading, all three correctors agree) would
+  look different from flagged lines with a strip; a plant in only one reading is undone
+  by picking another, so plants would go in the part the readings share and *c* would be
+  measured per mode; and the highlight may draw attention away from the agreed part,
+  where most of v4's remaining errors are. It is tested in R0 ("Risks to test in R0")
+  and adopted only if the catch rate outside the highlight holds up.
+- **Pass B shows no readings** (maintainer, 2026-12-02): blind, from the prefill, as
+  under "How 99.9% is reached".
 
 ### Text rules
 
@@ -712,6 +740,9 @@ So that later sessions don't reopen them:
   certainty score per line: the cells would be too small to measure.
 - **Accepting reports on lines outside the package** → a second person checks them.
 - **Review mode for pass B** → blind pass B (about the same cost, independent).
+- **The pick screen in pass B** (corrector readings shown) → no readings (maintainer,
+  2026-12-02): if both passes see the same readings, they tend to pick the same wrong
+  one, which makes their misses shared and the capture–recapture estimate too low.
 - **D (pass B from a different prefill)** → deferred; raw engine output shares v4's
   agreed-line errors.
 - **One pass + targeted second pass, with nothing checking the lines left out** → can't
@@ -794,6 +825,10 @@ Both should have display lines and a drop cap, and no answers already in the pub
   reconnecting.
 - **Plant realism.** The catch rate on plants against the catch rate on real errors in
   gold lines, and against the find rate on blank-typed audit lines.
+- **The readings strip in pass A** ("The labeling screen", decided later). On ceiling
+  lines with plants in the part the readings share, the catch rate with the strip
+  against without it, and the time per line. Adopt it only if the catch rate outside the
+  highlight doesn't drop; then decide how audit lines stay hidden.
 
 ## Gate
 
