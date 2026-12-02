@@ -7,8 +7,8 @@ a manifest". In short:
                                     one page of one engine's readings (a header line,
                                     then one {"region", "text"} per line); never changed
     data/ocr_outputs/manifest.jsonl one record per published page file, append-only:
-                                    path, sha256, layout, engine, settings id, page, lines,
-                                    generated_at, commit, supersedes
+                                    path, sha256, bytes, layout, engine, settings id,
+                                    page, lines, generated_at, commit, dirty, supersedes
     data/ocr_outputs/settings.jsonl settings id -> the engine settings (``common.settings_id``)
     runs/ocr_outputs/<path>         the local copy (gitignored)
     runs/ocr_outputs/pending.jsonl  pages whose upload failed (an expired login, no
@@ -200,11 +200,12 @@ def parse_page(data: bytes) -> tuple[dict, dict[str, str]]:
 
 
 def git_commit(repo: Path = common.REPO_ROOT) -> tuple[str, bool]:
-    """HEAD and whether code differs from it (the outputs' own files don't count)."""
+    """HEAD and whether the working tree differs from it: changed or new files, except
+    the outputs' own (gitignored files, such as ``runs/``, don't count)."""
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True,
                           capture_output=True, text=True).stdout.strip()
     status = subprocess.run(
-        ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no", "--",
+        ["git", "-C", str(repo), "status", "--porcelain", "--",
          ".", ":(exclude)data/ocr_outputs"],
         check=True, capture_output=True, text=True).stdout
     return head, bool(status.strip())
@@ -280,8 +281,9 @@ class Outputs:
 
     @classmethod
     def from_env(cls) -> Outputs:
-        """``OCR_OUTPUTS_BUCKET`` (default gs://grabar-ocr-outputs) and
-        ``OCR_OUTPUTS_DIR`` (default data/ocr_outputs) point a dry run elsewhere."""
+        """``OCR_OUTPUTS_BUCKET`` (default gs://grabar-ocr-outputs), ``OCR_OUTPUTS_DIR``
+        (default data/ocr_outputs) and ``OCR_OUTPUTS_CACHE`` (default runs/ocr_outputs)
+        point a dry run elsewhere."""
         return cls(bucket_from_url(os.environ.get("OCR_OUTPUTS_BUCKET", f"gs://{BUCKET}")),
                    Path(os.environ.get("OCR_OUTPUTS_DIR", OUTPUTS_DIR)),
                    Path(os.environ.get("OCR_OUTPUTS_CACHE", CACHE_DIR)))

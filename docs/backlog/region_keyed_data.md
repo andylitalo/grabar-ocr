@@ -153,8 +153,9 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   readings, which are the point here.
 - **Bucket:** `gs://grabar-ocr-outputs`, in project `grabar-ocr`, `us-central1`, Standard
   class. Uniform access control, public access prevention on, object versioning on. There
-  is no lifecycle rule, so nothing expires. Private, like the Phase 12 buckets: what is public
-  goes out through releases.
+  is no lifecycle rule, so nothing expires. Soft delete keeps a deleted object
+  recoverable (and billed) for 7 days, the default. Private, like the Phase 12 buckets:
+  what is public goes out through releases.
 - **Object paths:** `<layout>/<engine>/<settings id>/page_<N>/<sha256[:16]>.jsonl`, one
   page of one engine's readings. The file name is the content's hash, so a re-run with
   other settings, or with the same settings but new readings, writes beside the old file
@@ -175,8 +176,8 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   ```
 
   (Each record is written on one line; it's wrapped here.) `commit` is the code that wrote
-  the file, read once per process; `dirty` says the code had uncommitted changes (the
-  manifest's own files don't count).
+  the file, read once per process; `dirty` says the working tree had changed or new files
+  (the manifest's own files and gitignored ones don't count).
   **Superseded, not overwritten:** the newest record for a (layout, engine, page) is
   current. A newer one names the path it replaced in `supersedes`, and the old file stays
   in the bucket, listed and readable. Publishing readings identical to the current ones
@@ -200,7 +201,11 @@ version) go to a GCS bucket, tracked by a committed manifest that our own code w
   local folder, which works like the lock on a predictions file today, so a runner can
   `common.hold` it for the whole run. Runs of different engines append to the one manifest
   at once: appends take an exclusive `flock` and wait for each other, and readers take a
-  shared one. `common.py` is unchanged.
+  shared one. `common.py` is unchanged. These locks, the manifest and the local copy all
+  live in one checkout, so **the book-wide run publishes from the main checkout only**,
+  never from a worktree: two checkouts could each publish the same (layout, engine), and
+  their manifests would fork (two records superseding the same one). Its manifest
+  commits go straight to a data PR.
 - **Credentials:** a service account `ocr-outputs@grabar-ocr.iam.gserviceaccount.com`
   with `roles/storage.objectCreator` and `roles/storage.objectViewer` on this bucket only
   (create and read, never delete or overwrite). The maintainer's gcloud login impersonates

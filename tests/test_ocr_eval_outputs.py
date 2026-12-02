@@ -318,3 +318,20 @@ def test_push_refuses_a_changed_queued_copy(flaky, tmp_path):
     flaky.bucket.down = False
     sent, problems = flaky.push()
     assert sent == 0 and "IntegrityError" in problems[0] and flaky.records() == []
+
+
+def test_git_commit_counts_new_files_but_not_the_outputs_or_ignored(tmp_path):
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+    git("init", "-q")
+    (tmp_path / ".gitignore").write_text("runs/\n")
+    git("add", ".")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+    (tmp_path / "runs").mkdir()
+    (tmp_path / "runs" / "scratch.txt").write_text("x")
+    (tmp_path / "data" / "ocr_outputs").mkdir(parents=True)
+    (tmp_path / "data" / "ocr_outputs" / "manifest.jsonl").write_text("{}\n")
+    assert outputs.git_commit(tmp_path)[1] is False
+    (tmp_path / "new_module.py").write_text("")  # untracked code a runner may import
+    assert outputs.git_commit(tmp_path)[1] is True
