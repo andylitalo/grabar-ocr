@@ -1059,6 +1059,15 @@ weighted coverage up by about 2.5 points, and leaves every count of lines unchan
 | **adopted: all three** | **56.4%** | **1 / 88** | **0.64%** | **5.3%** | **10.2%** | p632, p638, p457 |
 | for comparison: full v6 risk patterns | 52.5% | 2 / 82 | 1.28% | 7.5% | 16.2% | p638, p457 |
 
+*Re-run 2026-12-02 on the 208 typed lines* (`reports/phase11_routing.md`). The baseline
+skips 62.3% with 5 wrong of 108. The fifth is `p560.051`: line-end `Եւ` read `Ե-`, and no
+rule fires. All three rules together skip 56.5% with 2 wrong of 98 (1.15%; upper bound
+6.3%), and they route 10.1% of the 5,392 lines the baseline skips on the 103 pages. Since
+#57 the routing measurement shares `dev/ocr_eval/typed.py` with the consensus report. Two
+readings now compare with spaces dropped, as in the consensus and the scorer, not
+collapsed. That moves the baseline's skipped lines on the pages from 5,353 to 5,392, and no
+typed-line number.
+
 The baseline lets through four wrong typed lines:
 
 - **p632.057** (`ճըդ-` for `ճըգ-`): the near-duplicate rule catches it, because the right

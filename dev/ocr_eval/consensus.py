@@ -29,14 +29,14 @@ from __future__ import annotations
 import json
 import math
 import unicodedata
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import combinations
 
-from .routing import BASELINE, PADDLE, SET, TESS, clopper_pearson_upper, page_of
-from .score import edits, normalize
+from .routing import BASELINE, PADDLE, SET, TESS, page_of
+from .score import normalize
+from .typed import Typed, baseline, measure, same
 
 RULES = "+rules"
 # Candidates per maker: predictions files before the `՚ի` rule (the rule's files are scored).
@@ -52,11 +52,6 @@ PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (4, 20),
          "corr-opus-5.5-v4": (4, 20), "corr-opus-5.5-v4-all": (4, 20),
          "corr-opus-5.5-image-only": (4, 20),
          "corr-gpt-6.2-v4": (2, 10)}
-
-
-def same(a: str, b: str) -> bool:
-    """The consensus comparison: the scorer's normalization and nothing more."""
-    return normalize(a, spaces=False) == normalize(b, spaces=False)
 
 
 def _letters(s: str) -> str:
@@ -82,28 +77,6 @@ def agreed(key: str, members: Sequence[Mapping[str, str]]) -> str | None:
     if any(t is None for t in texts):
         return None
     return texts[0] if all(same(texts[0], t) for t in texts[1:]) else None
-
-
-@dataclass(frozen=True)
-class Typed:
-    """The typed ceiling lines: reference text and book weight per key."""
-    ref: Mapping[str, str]
-    stratum: Mapping[str, str]
-    weight: Mapping[str, float]
-
-    @classmethod
-    def from_sample(cls, refs: Mapping[str, tuple[str, str]],
-                    population: Mapping[str, int]) -> Typed:
-        """``refs``: key -> (stratum, text); ``population``: lines per stratum in the book."""
-        total = sum(population.values())
-        n = Counter(s for s, _ in refs.values())
-        return cls(ref={k: t for k, (_, t) in refs.items()},
-                   stratum={k: s for k, (s, _) in refs.items()},
-                   weight={k: population[s] / total / n[s] for k, (s, _) in refs.items()})
-
-    def wrong(self, key: str, text: str | None) -> bool:
-        return text is None or edits(normalize(self.ref[key], spaces=False),
-                                     normalize(text, spaces=False)) > 0
 
 
 @dataclass(frozen=True)
@@ -148,86 +121,6 @@ def pick(scores: Mapping[str, Score], cost: Mapping[str, float]) -> tuple[str, b
     return ranked[0], tied
 
 
-@dataclass(frozen=True)
-class Skip:
-    coverage: float      # weighted share of the book skipped
-    residual: float      # weighted share skipped and wrong
-    skipped: int         # typed lines skipped
-    wrong: list[str]     # typed lines skipped and wrong
-    upper: float         # 95% upper bound on the error rate among skipped lines
-    residual_upper: float  # 95% upper bound on the residual (the book's share)
-
-    @property
-    def rate(self) -> float:
-        """Error rate among the skipped typed lines (unweighted, the bound's estimate)."""
-        return len(self.wrong) / self.skipped if self.skipped else 0.0
-
-
-def _gamma_p(a: float, x: float) -> float:
-    """Regularized lower incomplete gamma P(a, x) (series, or continued fraction past a+1)."""
-    if x <= 0:
-        return 0.0
-    log_front = a * math.log(x) - x - math.lgamma(a)
-    if x < a + 1:
-        term = total = 1 / a
-        n = a
-        while abs(term) > abs(total) * 1e-15:
-            n += 1
-            term *= x / n
-            total += term
-        return total * math.exp(log_front)
-    b, c, d = x + 1 - a, 1e300, 1 / (x + 1 - a)
-    h = d
-    for i in range(1, 1000):
-        an = -i * (i - a)
-        b += 2
-        d = an * d + b
-        d = 1e-300 if abs(d) < 1e-300 else d
-        c = b + an / c
-        c = 1e-300 if abs(c) < 1e-300 else c
-        d = 1 / d
-        h *= d * c
-        if abs(d * c - 1) < 1e-15:
-            break
-    return 1 - math.exp(log_front) * h
-
-
-def _gamma_quantile(q: float, a: float) -> float:
-    lo, hi = 0.0, max(1.0, a)
-    while _gamma_p(a, hi) < q:
-        hi *= 2
-    for _ in range(100):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if _gamma_p(a, mid) < q else (lo, mid)
-    return hi
-
-
-def fay_feuer_upper(counts: Sequence[tuple[int, float]], alpha: float = 0.05) -> float:
-    """One-sided upper limit of a weighted sum of counts ``sum(w * x)``, by the gamma method
-    (Fay & Feuer 1997, Statistics in Medicine 16:791–801). ``counts``: (x, w) per stratum,
-    with every stratum's weight, events or not. With equal weights it is the exact Poisson
-    limit times the weight; for binomial counts it is conservative."""
-    y = sum(w * x for x, w in counts)
-    v = sum(w * w * x for x, w in counts)
-    wm = max(w for _, w in counts)
-    shape = (y + wm) ** 2 / (v + wm ** 2)
-    return (v + wm ** 2) / (y + wm) * _gamma_quantile(1 - alpha, shape)
-
-
-def measure(typed: Typed, skipped: Mapping[str, str]) -> Skip:
-    """``skipped``: key -> the text the first pass would publish without review."""
-    keys = [k for k in typed.ref if k in skipped]
-    bad = [k for k in keys if typed.wrong(k, skipped[k])]
-    # The residual sums, per stratum, (wrong and skipped lines) x (book weight per typed line).
-    per_stratum = {s: (0, typed.weight[k]) for k, s in typed.stratum.items()}
-    for k in bad:
-        x, w = per_stratum[typed.stratum[k]]
-        per_stratum[typed.stratum[k]] = (x + 1, w)
-    return Skip(sum(typed.weight[k] for k in keys), sum(typed.weight[k] for k in bad),
-                len(keys), bad, clopper_pearson_upper(len(bad), len(keys)),
-                fay_feuer_upper(list(per_stratum.values())))
-
-
 def consensus(keys, members: Sequence[Mapping[str, str]]) -> dict[str, str]:
     out = {}
     for k in keys:
@@ -235,14 +128,6 @@ def consensus(keys, members: Sequence[Mapping[str, str]]) -> dict[str, str]:
         if t is not None:
             out[k] = t
     return out
-
-
-def baseline(keys, tess: Mapping[str, str], paddle: Mapping[str, str],
-             corrected: Mapping[str, str], scored: Mapping[str, str]) -> dict[str, str]:
-    """The "likely correct" bucket: engines agree and the corrector left the line as read
-    (judged on its raw output; the published text is its ``՚ի``-rule version)."""
-    return {k: scored[k] for k in keys if k in corrected and k in scored
-            and same(tess[k], paddle[k]) and same(corrected[k], paddle[k])}
 
 
 HEADER = ("| first pass skips | coverage | on pages | skipped typed | wrong among them | "

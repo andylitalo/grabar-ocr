@@ -26,7 +26,6 @@ Rare word forms were checked and left out (Phase 11 doc; the check's code is in 
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
@@ -314,25 +313,6 @@ def route_near_duplicates(texts: Mapping[str, str], min_len: int = 12,
     return out
 
 
-# --- statistics ------------------------------------------------------------------------------
-
-def clopper_pearson_upper(k: int, n: int, alpha: float = 0.05) -> float:
-    """One-sided upper limit of a binomial proportion (k of n), by bisection."""
-    if n == 0:
-        return 1.0
-    if k >= n:
-        return 1.0
-
-    def cdf(p: float) -> float:
-        return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
-
-    lo, hi = k / n, 1.0
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if cdf(mid) > alpha else (lo, mid)
-    return hi
-
-
 def page_of(key: str) -> int:
     """The page number of a line id (`p520.013`) or baseline key (`p520~line_013`)."""
     return int(key[1:].split("~" if "~" in key else ".")[0])
@@ -365,7 +345,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
 
     from . import common
     from .ceiling import random_picks, reference
-    from .score import edits
+    from .typed import Typed, baseline, measure, same
 
     order = reading_order()
     paddle, tess = _load(PADDLE), _load(TESS)
@@ -375,26 +355,13 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     standin = {**paddle_r, **v4r}
 
     smp = tr.load_sample(SET)
-    pop = smp["population"]
-    total = pop["agree"] + pop["disagree"]
-    typed = {}
-    for p in random_picks(smp):
-        ref = reference(p["id"])
-        if ref is not None and all(p["id"] in d for d in (paddle, tess, v4, v4r)):
-            typed[p["id"]] = (p["stratum"], ref)
-    per_stratum = Counter(s for s, _ in typed.values())
-    weight = {k: pop[s] / total / per_stratum[s] for k, (s, _) in typed.items()}
-
-    def same(a: str, b: str) -> bool:
-        return normalize(a) == normalize(b)
-
-    def wrong(k: str) -> bool:
-        return edits(normalize(typed[k][1], spaces=False), normalize(v4r[k], spaces=False)) > 0
-
-    def skipped_by_baseline(k: str) -> bool:
-        return same(paddle[k], tess[k]) and same(v4[k], paddle[k])
-
-    base_book = [k for k in v4 if skipped_by_baseline(k)]
+    refs = {p["id"]: (p["stratum"], ref) for p in random_picks(smp)
+            if (ref := reference(p["id"])) is not None
+            and all(p["id"] in d for d in (paddle, tess, v4, v4r))}
+    typed = Typed.from_sample(refs, smp["population"])
+    per_stratum = Counter(typed.stratum.values())
+    # The baseline's skipped lines on the 103 corrected pages, with the text it publishes.
+    base = baseline(v4, tess, paddle, v4, v4r)
 
     rules = {
         "hymn tone codes": route_hymn_tones(paddle),
@@ -479,20 +446,19 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             f"{len(rules['near-duplicates'])}.", ""]
 
     # 4. Coverage and residual against the baseline, on the typed ceiling lines.
-    def measure(routed: Mapping[str, str]) -> tuple[str, ...]:
-        skip = [k for k in typed if skipped_by_baseline(k) and k not in routed]
-        cov = sum(weight[k] for k in skip)
-        bad_skip = [k for k in skip if wrong(k)]
-        res = sum(weight[k] for k in bad_skip)
-        book_routed = sum(1 for k in base_book if k in routed)
-        caught = [k for k in typed if skipped_by_baseline(k) and wrong(k) and k in routed]
-        return (f"{100 * cov:.1f}%", f"{len(skip)}", f"{len(bad_skip)}",
-                f"{100 * res:.2f}%", f"{100 * clopper_pearson_upper(len(bad_skip), len(skip)):.1f}%",
-                f"{100 * book_routed / len(base_book):.1f}%",
+    misses = [k for k in typed.ref if k in base and typed.wrong(k, base[k])]
+
+    def row(routed: Mapping[str, str]) -> tuple[str, ...]:
+        m = measure(typed, {k: t for k, t in base.items() if k not in routed})
+        book_routed = sum(1 for k in base if k in routed)
+        caught = [k for k in misses if k in routed]
+        return (f"{100 * m.coverage:.1f}%", f"{m.skipped}", f"{len(m.wrong)}",
+                f"{100 * m.residual:.2f}%", f"{100 * m.upper:.1f}%",
+                f"{100 * book_routed / len(base):.1f}%",
                 ", ".join(f"`{k}`" for k in caught) or "–")
 
     out += ["", "## Coverage and residual against the baseline", "",
-            f"Typed ceiling lines: {len(typed)} ({per_stratum['agree']} agree, "
+            f"Typed ceiling lines: {len(typed.ref)} ({per_stratum['agree']} agree, "
             f"{per_stratum['disagree']} disagree stratum), weighted back to the book by the "
             "sample's strata (as recounted in Phase 9 step 4, 2026-11-30). The baseline "
             "skips a line when the engines agree and 3.1 Pro v4 left it unchanged; a rule "
@@ -500,18 +466,17 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             "of lines skipped; **residual** = the book's share of lines skipped *and* wrong "
             "(v4+rules against the typed text); the upper bound is one-sided 95% "
             "Clopper–Pearson on the error rate among the skipped typed lines. *Routes* = the "
-            f"share of the {len(base_book):,} baseline-skipped lines on the 103 corrected "
+            f"share of the {len(base):,} baseline-skipped lines on the 103 corrected "
             "pages the rule routes.", "",
             "| rule | coverage | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | routes | baseline misses caught |",
             "|---|--:|--:|--:|--:|--:|--:|---|"]
-    out.append("| baseline | " + " | ".join(measure({})) + " |")
+    out.append("| baseline | " + " | ".join(row({})) + " |")
     for name, routed in rules.items():
-        out.append(f"| {name} | " + " | ".join(measure(routed)) + " |")
-    misses = [k for k in typed if skipped_by_baseline(k) and wrong(k)]
+        out.append(f"| {name} | " + " | ".join(row(routed)) + " |")
     out += ["", "Baseline misses (skipped and wrong) and what each rule says about them:", ""]
     for k in misses:
         hits = [f"{n}: {r[k]}" for n, r in rules.items() if k in r and not n.startswith("**")]
-        out.append(f"- `{k}`: typed `{typed[k][1]}`, v4+rules `{v4r[k]}`"
+        out.append(f"- `{k}`: typed `{typed.ref[k]}`, v4+rules `{v4r[k]}`"
                    + (f" — {'; '.join(hits)}" if hits else " — no rule fires"))
 
     path = common.REPO_ROOT / "reports" / "phase11_routing.md"
