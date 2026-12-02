@@ -62,6 +62,7 @@ from datetime import datetime, timezone
 
 from dev.ocr_eval import common as ocr_common
 
+from . import jsonfmt
 from . import lines as lines_mod
 from . import storage
 from . import transcribe as tr
@@ -91,8 +92,8 @@ def _stale_path(page: int, task: str):
     return tr.TRANSCRIPTIONS_DIR / task / "stale" / f"page_{page}.json"
 
 
-def _write_json(path, obj) -> None:
-    storage.write_atomic(path, json.dumps(obj, indent=1, ensure_ascii=False) + "\n")
+def _write_json(path, obj, expand: tuple[str, ...] = ()) -> None:
+    storage.write_atomic(path, jsonfmt.dumps(obj, expand=expand))
 
 
 def before_shapes(page: int, previous_verified: dict | None = None) -> dict[str, str]:
@@ -319,7 +320,7 @@ def _move_file_predictions(path, target: dict, changed: dict) -> int:
         rec["stale"] = dict(sorted(stale.items()))
     if known:
         rec["stale_settings"] = dict(sorted(known.items()))
-    _write_json(path, rec)
+    _write_json(path, rec, jsonfmt.PREDICTIONS)
     return 1
 
 

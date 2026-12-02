@@ -453,6 +453,8 @@ of them, so these arms test whether images fix that:
   question: is it accurate enough to be a useful independent vote in the trio? The drift
   guard still catches row shifts, but a drifted line is recorded as **no reading** rather
   than falling back to the OCR, which would make the vote depend on the engines again.
+  `ceiling score` counts a no-reading line as wrong (a line the arm never ran on is left
+  out), and its coverage column shows answered and no-reading lines apart.
 
 Both are new prompt versions in `correct.py` (code PR first). `v4-all` is not v6: v6
 images only the agreed lines matching the patterns fixed in advance, and is scored against
@@ -1627,7 +1629,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   trio, "Corrector comparison: results"), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
   to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
-  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes); then the same
+  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes;
+  steps 1–4 built and checked 2026-12-01, the score through the layout matching
+  `reports/phase11_ceiling.md` exactly: "Where the migration stands"); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:

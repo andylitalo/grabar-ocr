@@ -22,7 +22,7 @@ All implementation is guided by phase documents in `docs/` (version-controlled �
 This matters because early phases test assumptions (e.g., "does off-the-shelf TrOCR work at all on Bolorgir?"). If an assumption fails, the next phase changes — often significantly. Building ahead of validation wastes effort and obscures where the real problem is.
 
 **Current phase docs** (all phases: `docs/phase_*.md`; the staged order: `docs/backlog/README.md`):
-- `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); next the region-keyed migration (`docs/backlog/region_keyed_data.md`)
+- `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); region-keyed migration steps 1–4 built and checked 2026-12-01 (`docs/backlog/region_keyed_data.md`, "Where the migration stands")
 - `docs/phase_11_ocr_comparison.md` — **corrector comparison run 2026-12-01, decisions partly pending**: the first pass skips lines a consensus of correctors agrees on (one per maker, `՚ի` rule). Trio by the fixed rule = argon (provisional) + Opus 5.5 `v4-all` + GPT 6.2 Sol: 93.3% of lines skipped (baseline 62.8%); residual 1.21% of the book (95% upper 3.9%), 1.3% of skipped lines wrong (upper 4.1%). The coverage gain is established, the residual gain isn't, and the 99.9% screen fails. Pending (2026-12-02, "Corrector comparison: results"): the Gemini slot goes to 3.1 Pro unless the fresh argon run (A, done: 5 wrong vs 6, so argon provisionally) still has fewer typed lines wrong on 346 lines (tie → 3.1 Pro; argon is the fallback if 3.1 Pro, a preview, is withdrawn); the Opus `v4` control (D, done) keeps `v4-all`; typing the 157-line GPT list (B) decides trio vs pair, and 183 more ceiling lines typed (C). Next after that: the book-wide OCR run (~$56 for the trio)
 - `docs/phase_10_ocr_test_set.md` — built 2026-10-04 (12 lines typed), not scheduled: Phase 11 chose on the ceiling sample instead. The layout review it waited for is done; the 300-line set would check that choice on the display and drop-cap strata, which the ceiling sample under-covers
 - `docs/phase_8_line_segmentation_survey.md` — done: the `paddle-filled` line baseline
@@ -97,11 +97,15 @@ made it and it's big or will be remade, it goes outside git with a manifest.
   - **Format changes only.** Rounding coordinates or dropping fields that can be
     recomputed changes the data itself. Do that only when designing a new format, after
     checking that nothing downstream reads those fields.
-- **Planned: the book-wide OCR run (after the Phase 9 layout review).** Its outputs, the full
-  book times every engine and prompt version, go in GCS and are tracked with DVC (or GCS
-  plus a committed manifest of path, sha256, settings and date), **not** committed to git.
-  Rewriting large files on every iteration is what bloats history, and removing them later
-  means rewriting history. Set this up before that run starts.
+- **The book-wide OCR run (after the Phase 9 layout review).** Its outputs, the full book
+  times every engine and prompt version, go in the GCS bucket `grabar-ocr-outputs`, tracked
+  by a committed manifest (`data/ocr_outputs/`, written by `dev/ocr_eval/outputs.py`: path,
+  sha256, layout, settings id, date, code commit), **not** committed to git. Rewriting
+  large files on every iteration is what bloats history, and removing them later means
+  rewriting history. Objects are never overwritten or deleted; a re-run supersedes.
+  Publish from the main checkout only, never from a worktree, and commit the manifest in a
+  data PR. Design: `docs/backlog/region_keyed_data.md`, "Book-wide outputs: GCS and a
+  manifest".
 - **Planned: answers move to a private repo (at the region-keyed migration).** This repo is
   public, and the hosted labeler (`docs/phase_12_hosted_labeler.md`) reuses typed lines as
   hidden gold. The ceiling and test-set transcriptions, and later the gold lines and practice

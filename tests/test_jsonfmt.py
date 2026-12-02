@@ -1,0 +1,104 @@
+"""One text format for committed line data (dev/line_review/jsonfmt.py): every writer
+produces it, and every region-keyed committed file is already in it byte for byte, so the
+next write of a converted file changes only the records that changed."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from dev.line_review import jsonfmt, migrate
+from dev.line_review import transcribe as tr
+from dev.ocr_eval import common, confidence
+
+REPO = Path(__file__).resolve().parents[1]
+R1, R2 = "p520/0123456789abcdef", "p520/fedcba9876543210"
+
+
+def _canonical(path: Path, expand: tuple[str, ...] = ()) -> bool:
+    text = path.read_text(encoding="utf-8")
+    return text == jsonfmt.dumps(json.loads(text), expand=expand)
+
+
+def test_dumps_is_json_with_one_record_per_line():
+    rec = {"engine": "e", "lines": {R1: "Ա", R2: "Բ"}, "stale": {}, "settings": {"p": 1}}
+    text = jsonfmt.dumps(rec, expand=jsonfmt.PREDICTIONS)
+    assert json.loads(text) == rec
+    assert text.splitlines() == ['{', ' "engine": "e",', ' "lines": {', f'  "{R1}": "Ա",',
+                                 f'  "{R2}": "Բ"', ' },', ' "stale": {},', ' "settings": {"p": 1}', '}']
+    assert jsonfmt.dumps([]) == "[]\n" and jsonfmt.dumps({}) == "{}\n"
+
+
+def test_predictions_writer(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    common._write("e", {"p": 1}, {R2: "Բ", R1: "Ա"})
+    assert _canonical(tmp_path / "e.json", jsonfmt.PREDICTIONS)
+
+
+def test_transcription_and_sample_writers(tmp_path, monkeypatch):
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path)
+    tr._write_page(520, "ceiling", {R1: {"text": "Ա", "status": "done", "typed_as": "p520.001"}})
+    tr.save_sample({"seed": "s", "picks": [{"region": R1, "id": "p520.001"}]}, "ceiling")
+    assert _canonical(tmp_path / "ceiling" / "page_520.json")
+    assert _canonical(tmp_path / "ceiling" / "sample.json", jsonfmt.SAMPLE)
+
+
+def test_migrate_writer(tmp_path):
+    path = tmp_path / "stale.json"
+    migrate._write_json(path, [{"region": R1, "typed_as": "p520.001", "record": {"text": "Ա"}}])
+    assert _canonical(path)
+
+
+def test_confidence_writer(tmp_path, monkeypatch):
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    confidence.write("e", {}, {R1: {"region": R1, "text": "Ա", "chars": [["Ա", 99.0]]}})
+    text = confidence.path("e").read_text(encoding="utf-8")
+    assert text == jsonfmt.jsonl([json.loads(s) for s in text.splitlines()])
+
+
+def _committed(pattern: str) -> list[Path]:
+    return sorted(p for p in REPO.glob(pattern) if not p.name.startswith("."))
+
+
+def _load(path: Path):
+    text = path.read_text(encoding="utf-8")
+    return [json.loads(s) for s in text.splitlines()] if path.suffix == ".jsonl" else json.loads(text)
+
+
+def _converted(path: Path) -> bool:
+    """Region-keyed already (id-keyed files keep their old format until converted)."""
+    rec = _load(path)
+    if path.suffix == ".jsonl":
+        return len(rec) > 1 and all("region" in r for r in rec[1:])
+    if path.name == "sample.json":
+        return bool(rec["picks"]) and all("region" in p for p in rec["picks"])
+    keys = rec.get("lines", rec) if isinstance(rec, dict) else [e.get("region", "") for e in rec]
+    return any("/" in k for k in keys)
+
+
+def _converted_files(*patterns: str) -> list[Path]:
+    return [p for pat in patterns for p in _committed(pat) if _converted(p)]
+
+
+@pytest.mark.parametrize("path", _converted_files("data/ocr_predictions/**/*.json"), ids=str)
+def test_committed_predictions_are_canonical(path):
+    assert _canonical(path, jsonfmt.PREDICTIONS)
+
+
+@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/page_*.json",
+                                                  "data/transcriptions/*/stale/page_*.json"), ids=str)
+def test_committed_transcriptions_are_canonical(path):
+    assert _canonical(path)
+
+
+@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/sample.json"), ids=str)
+def test_committed_samples_are_canonical(path):
+    assert _canonical(path, jsonfmt.SAMPLE)
+
+
+@pytest.mark.parametrize("path", _converted_files("data/ocr_predictions/**/confidence/*.jsonl"), ids=str)
+def test_committed_confidence_is_canonical(path):
+    text = path.read_text(encoding="utf-8")
+    assert text == jsonfmt.jsonl(_load(path))

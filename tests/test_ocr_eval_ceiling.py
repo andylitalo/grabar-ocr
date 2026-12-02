@@ -342,3 +342,108 @@ def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, 
     after = rows()
     assert "corr-a1" in after and before["corr-b"].split("|")[6].strip() != "–"
     assert {e: after[e] for e in before} == before  # corr-b is read after corr-a
+
+
+def _ceiling_set(tmp_path, monkeypatch, ref: dict[str, str], strata: dict[str, str],
+                 population: dict[str, int]):
+    """A tmp ceiling set: both OCR engines read every line as typed; returns the
+    predictions dir and a function that scores and returns {engine: report row cells}."""
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    (tmp_path / "reports").mkdir()
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    for engine in ceiling.ENGINES:
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": ref}))
+    picks = [{"id": k, "stratum": strata[k], "page": 520} for k in ref]
+    tr.save_sample({"seed": "s", "population": population,
+                    "quotas": {s: sum(v == s for v in strata.values()) for s in population},
+                    "picks": picks}, "ceiling")
+    for k, text in ref.items():
+        tr.save_line(k, text=text, status="done", task="ceiling")
+
+    def rows() -> dict[str, list[str]]:
+        ceiling.score()
+        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+        return {line.split("`")[1]: [c.strip() for c in line.split("|")[2:-1]]
+                for line in report.splitlines() if line.startswith("| `")}
+
+    return pred_dir, rows
+
+
+def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path, monkeypatch):
+    """An image-only corrector's ``no_reading`` lines were asked for and not answered:
+    wrong. A line the corrector never ran on stays out of its rate; coverage shows both."""
+    ids = [f"p520.{i:03d}" for i in range(1, 9)]
+    ref = dict(zip(ids, "ԱԲԳԴԵԶԷԸ"))
+    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, {k: "agree" for k in ids},
+                                  {"agree": 100, "disagree": 0})
+    answered = {k: ref[k] for k in ids[:5]}  # all right
+    (pred_dir / "corr-img.json").write_text(json.dumps({
+        "lines": answered,
+        "no_reading": {ids[5]: {"reason": "drift", "text": "Ս"}}}))  # ids[6:] never run
+    (pred_dir / "corr-partial.json").write_text(json.dumps({"lines": answered}))
+    got = rows()
+    # coverage, wrong on disagree, wrong on agree, error-free, interval, per error, broke
+    assert got["corr-img"][:4] == ["5/8 + 1 no reading", "0/0", "1/6", "**83.3%**"]
+    assert got["corr-img"][6] == "1"  # the engines agreed and were right: broken
+    assert got["corr-partial"][:4] == ["5/8", "0/0", "0/5", "**100.0%**"]
+    assert got["tess-calfa-n"][0] == "8/8"
+
+
+def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch):
+    """One set of resamples, drawn once per score from the seed alone, scores every
+    engine: two engines with the same readings get the same interval, whatever their
+    names, and a second run writes the same table."""
+    monkeypatch.setattr(ceiling, "BOOTSTRAP", 300)
+    ids = [f"p520.{i:03d}" for i in range(1, 41)]
+    ref = {k: "ԱԲԳԴԵԶԷԸԹԺԻԼ"[i % 12] for i, k in enumerate(ids)}
+    strata = {k: "disagree" if i % 2 else "agree" for i, k in enumerate(ids)}
+    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, strata,
+                                  {"agree": 60, "disagree": 40})
+    noisy = {k: ("Ս" if i % 5 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    for name in ("corr-a", "corr-zz"):
+        (pred_dir / f"{name}.json").write_text(json.dumps({"lines": noisy}))
+
+    draws = []
+    real = ceiling._resamples
+    monkeypatch.setattr(ceiling, "_resamples", lambda *a: draws.append(a) or real(*a))
+    first = rows()
+    assert len(draws) == 1  # one draw for all engines
+    assert first["corr-a"][4] == first["corr-zz"][4] != "–"
+    assert first["corr-a"][4].split("–")[0] != first["corr-a"][4].split("–")[1]
+    assert rows() == first
+
+    typed = {k: (strata[k], ref[k]) for k in ids}
+    assert real(typed, 50) == real(typed, 50)
+    for rs in real(typed, 50):  # each stratum resampled at its own size, from its own lines
+        assert all(len(rs[s]) == sum(v == s for v in strata.values()) for s in rs)
+        assert all(strata[k] == s for s, ks in rs.items() for k in ks)
+
+
+def test_an_engine_missing_from_a_resampled_stratum_is_noted_or_has_no_interval(tmp_path, monkeypatch):
+    """A resample can hold none of a sparse engine's lines in a stratum. Such resamples are
+    left out and noted; past MAX_SKIPPED of them the interval would be too narrow to show.
+    A no-reading line on the disagree stratum counts wrong there too."""
+    ids = [f"p520.{i:03d}" for i in range(1, 21)]
+    ref = {k: "ԱԲԳԴԵԶԷԸԹԺ"[i % 10] for i, k in enumerate(ids)}
+    strata = {k: "disagree" if i < 10 else "agree" for i, k in enumerate(ids)}
+    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, strata,
+                                  {"agree": 60, "disagree": 40})
+    agree = {k: ref[k] for k in ids[10:]}
+    # 1 of 10 disagreements: (9/10)^10 ≈ 35% of resamples miss it, so no interval
+    (pred_dir / "corr-one.json").write_text(json.dumps({"lines": {ids[0]: ref[ids[0]], **agree}}))
+    # 3 of 10, one a no reading: (7/10)^10 ≈ 3% are missed, so an interval and a note
+    (pred_dir / "corr-three.json").write_text(json.dumps({
+        "lines": {ids[0]: ref[ids[0]], ids[1]: ref[ids[1]], **agree},
+        "no_reading": {ids[2]: {"reason": "drift", "text": "Ս"}}}))
+    got = rows()
+    report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+    assert got["corr-one"][3] == "**100.0%**" and got["corr-one"][4] == "–"
+    assert "- `corr-one`: " in report and "too many to show an interval." in report
+    assert got["corr-three"][:2] == ["12/20 + 1 no reading", "1/3"]
+    assert got["corr-three"][4] != "–"
+    [note] = [line for line in report.splitlines() if line.startswith("- `corr-three`:")]
+    skipped = int(note.split(": ")[1].split(" of ")[0])
+    assert 0 < skipped <= ceiling.MAX_SKIPPED * ceiling.BOOTSTRAP and "leaves them out" in note
+    assert "- `corr-a" not in report and "- `tess" not in report  # full coverage: no note

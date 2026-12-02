@@ -1,8 +1,8 @@
 # Region-keyed data: plan for the book-wide OCR run
 
-**Status:** planned, not built (maintainer, 2026-11-13) · **Blocked by:** the Phase 9 layout
-review and the one-time `migrate repair` after it · **Do before:** the book-wide OCR run
-(`docs/phase_11_ocr_comparison.md`, "Where this stands")
+**Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
+(code PR #51, data PR #52, not merged; "Where the migration stands" below); steps 4b, 5 and 6 to do
+· **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
 
@@ -23,17 +23,29 @@ was read**, the exact area of the page image, instead of by a name.
 ```
 layouts/<layout_id>/page_520.json   the lines of one segmentation, in reading order:
                                     [{"id": "p520.013", "region": "p520/5ca6df5c851878ef", ...}]
-regions                             region id -> {page, boundary}   (the boundary is in the
-                                    layout files; a region is only an index over them)
+regions/page_520.json               region id -> boundary, every region ever made, append-only
+                                    (data on a reshaped line's old region keeps its shape)
 crops/<region>.png                  one crop per region
 predictions/<engine>.json           {"lines": {region: text}, "settings": ...}
 transcriptions/<task>/page_520.json {region: {text, status, by, at, typed_as: "p520.013", prefill}}
 ```
 
-- **Region id** = `p<page>/` + `transcribe.geometry(line)`: the sha256 of the boundary
-  rounded to whole pixels, first 16 hex characters. Transcriptions already store this
-  fingerprint as `geometry` (the shape they were typed against), so they convert with no
-  loss. A region never changes and is never renamed.
+- **Region id** = `p<page>/` + `layout.geometry(boundary)`: the sha256 of the boundary
+  with every coordinate exactly as stored (nothing rounded; maintainer, 2026-12-01:
+  14% of the coordinates have fractions, many at `.5`; only `-0.0` is read as `0.0`, so
+  one shape never gets two ids), first 16 hex characters. A
+  region never changes and is never renamed. It is computed in Python only, when a line
+  is materialized; the stored `region` is authoritative and is never recomputed
+  elsewhere. Transcriptions store a coarser fingerprint (`geometry`, rounded to whole
+  pixels), so the migration finds each one's exact shape before keying it.
+- **Region store** (`data/regions/page_<N>.json`, maintainer, 2026-12-01): the boundary
+  of every region ever made, append-only, written when a page is verified
+  (`storage.write_verified`) and by the migration. A layout file is rewritten when its
+  page is re-verified, so a reshaped line's old boundary would otherwise survive only in
+  git history; the store keeps it, so data on an old region can still be cropped and
+  matched by overlap. It duplicates the current layout's boundaries (about 4 MB) so that
+  "every region named anywhere is in the store" is one lookup and one test
+  (`tests/test_region_store.py`).
 - **Layout** = one complete segmentation of the book: the reviewed one (`review-2026`,
   today's `data/verified_lines/`), or a later model's. It owns reading order and line
   numbers, so `p520.013` is an attribute of a line in a layout, not a key of the data.
@@ -54,7 +66,8 @@ transcriptions/<task>/page_520.json {region: {text, status, by, at, typed_as: "p
 Settle before building:
 
 - **Hash input.** Hash the boundary in the coordinates the verified lines use (render
-  pixels) and record the render's resolution in the layout file; if the renders are ever
+  pixels, exactly as stored) and record the render's resolution in the layout file and
+  the region store; if the renders are ever
   remade at another resolution, scale to the recorded one before hashing, or every region
   changes. The hash depends on the polygon's vertex order, which the materializer fixes;
   if that ever changes, version the id (`p520/g2:…`).
@@ -80,6 +93,11 @@ line id.
    `data/verified_lines/page_*.json` (computed from the boundary; no review), and
    `materialize.verified_record` writes it from then on. These files become layout
    `review-2026`.
+
+   **2b. Fill the region store** with every line of the layout and the shape every
+   transcription was typed on (found among the page's baseline and every committed
+   version of its verified file, by its rounded `geometry`; refuse if one is found
+   nowhere or twice).
 3. **Convert the data, offline, rename only** (one script, one data commit):
    - **predictions** (`data/ocr_predictions/`, test set and ceiling): id → its line's region.
      `repair` already set aside predictions of lines whose shape changed (each file's
@@ -140,36 +158,208 @@ line id.
 6. **Retire the renaming in `migrate.py`.** Keep only the pick follow-up from step 3's
    design and the stale prefill below.
 
+### Where the migration stands (pick-up note, 2026-12-01)
+
+Steps 1–4 are built and pass; 4b, 5 and 6 are next. The commands, from the repo root:
+
+```
+uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
+uv run python -m dev.ocr_eval.region_keys inventory # step 1: runs/region_keys/inventory.jsonl
+uv run python -m dev.ocr_eval.region_keys regions   # step 2b: layout + typed-on shapes into the store
+uv run python -m dev.ocr_eval.region_keys convert   # step 3 (idempotent)
+uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all three checks pass
+```
+
+- **Step 1.** `ceiling score` reproduced `reports/phase11_ceiling.md` exactly (only the
+  `Generated` line differs). The inventory holds 212,038 readings (`lines` and `stale`)
+  from 24 predictions files; it is scratch (`runs/`, ignored), remade before each
+  conversion.
+- **Step 2.** `materialize.verified_record` writes each line's `region` and the page's
+  `render` size (`{"width", "height"}` from the baseline: the pixels regions are hashed
+  in). `rewrite_verified` rewrote all 191 pages, format only (ids, order and geometry
+  unchanged), and `test_verified_lines_reproduce` passes. The rewrite ships with the code
+  PR, since the reproduce test needs the two together, and so does the region store of
+  the layout's lines (`data/regions/`), which `tests/test_region_store.py` checks
+  against the layout. That rewrite filled the store because it rewrote every page:
+  `rewrite_verified` adds a page's regions only when it rewrites the page's file, and
+  skips a file that is already current. Since every page is current now, it adds
+  nothing; to refill a missing or partial store, run `region_keys regions`, which adds
+  every line of the layout and every typed-on shape and is safe to repeat. `dev/line_review/layout.py`
+  holds the region id, the store, `layout.lines(page) -> [(id, region)]` and the
+  `review-2026` layout.
+- **File format (maintainer, 2026-12-01).** JSON, one record per line, the same as
+  `data/verified_lines/`: every file stays one JSON document, so readers keep `json.loads`
+  and values and nesting are unchanged (not JSONL; the GCS outputs needn't match).
+  Transcription records drop `geometry`, which the region key holds after the slash.
+  Every writer of these files (the runners, `confidence.write`, the transcribe page,
+  `migrate`, `materialize` and `region_keys`) goes through `dev/line_review/jsonfmt.py`,
+  so the next write of a converted file changes only the records that changed
+  (`tests/test_jsonfmt.py` checks the writers and every converted committed file).
+- **Step 2b.** `region_keys regions` stored the 14,709 lines of the layout and found the
+  exact shape of all 127 stale transcriptions outside it, each exactly once (122 on the
+  paddle-filled baseline, 5 in an earlier version of the page's verified file); every
+  live transcription's shape is its line's current one.
+- **Step 3.** `region_keys convert` works over every predictions file it finds, so new
+  `corr-*` files convert the same way. Converted: 24 predictions files, 165
+  transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
+  confidence records (none dropped: all match their predictions file). No key lacked a
+  region and no two keys shared one: `migrate repair` had already set aside every reading
+  and transcription of a reshaped line, so each live transcription's `geometry` was its
+  line's current shape. Some stale transcriptions are on baseline keys
+  (`p467~line_061`); their shapes are in the same render pixels, so their regions are
+  real ones. Stale predictions keep their old keys, as planned. `no_reading` (image-only
+  correctors) is renamed, inventoried and checked like `lines`.
+- **Step 4.** `region_keys check` scores the converted ceiling data through the layout
+  with today's scorer (`ceiling.report`, split out of `ceiling.score`): every line of the
+  reference report matches (v4 + `՚ի` rule 96.3% on 163). Every reading of the inventory
+  is present, live or in `stale`, with the same text, every stale entry with all its
+  fields, and no reading was added. Every region named anywhere (the layout, predictions,
+  confidence records, transcriptions, stale transcriptions and picks) is in the region
+  store under its own boundary's id. An independent comparison found the transcriptions,
+  stale transcriptions, picks and readings equal to the earlier conversion apart from the
+  region keys.
+- **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
+  (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
+  `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
+  Once the data PR is merged, none of them runs on `main` until step 5 switches them.
+  So the data PR waits until step 5 is merged (and, before that, the corrector
+  comparison's runs on the id-keyed data), and `main` is never left with files its tools
+  can't read.
+- **Rebuilding the data PR (don't rebase it).** `inventory` refuses region-keyed files,
+  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead
+  (merge order, 2026-12-02: #54, #51, #55, #56, then #52): reset the data branch onto
+  `main` (dropping the old data commit), then run `ceiling score` first (step 1: the
+  reference must be today's scorer on today's id-keyed data, including any predictions
+  files merged since; commit `reports/phase11_ceiling.md` if it changed beyond its
+  `Generated` line), then `inventory`, `regions`, `convert` and `check` (exit 0), commit,
+  and put the code SHA in the data PR's "How to rebuild". `check` takes about a second
+  since #54 cached `wrong()`. `no_reading` (#50, scored since #54) is converted,
+  inventoried, checked and scored through the layout like `lines`.
+- **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
+  fixes, then step 6.
+
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
-Decided (AGENTS.md, "Data storage"): the test-set and ceiling files stay in git (from step
-4b, in the private repo `grabar-ocr-private`). The
-book-wide outputs (about 14k lines × every engine and prompt version) go to GCS, tracked
-with DVC or with GCS plus a committed manifest of path, sha256, settings and date (step 5
-above adds the layout id). Set this up before the run starts.
+**Decided** (maintainer, 2026-12-01; built in `dev/ocr_eval/outputs.py`, not yet used by
+any runner). The test-set and ceiling files stay in git (from step 4b, in the private repo
+`grabar-ocr-private`). The book-wide outputs (about 14k lines × every engine and prompt
+version) go to a GCS bucket, tracked by a committed manifest that our own code writes.
 
-The rest of this section is a proposal (2026-11-16), to settle before building it:
+- **Tool: our own manifest, not DVC.** It needs one module beside `common._write` and no
+  new package (it uses `google-auth` and `requests`, already installed through
+  `google-genai`; `pyproject.toml` now names `google-auth` directly). DVC's pull/push and cache would have to be bent to keep superseded
+  readings, which are the point here.
+- **Bucket:** `gs://grabar-ocr-outputs`, in project `grabar-ocr`, `us-central1`, Standard
+  class. Uniform access control, public access prevention on, object versioning on. There
+  is no lifecycle rule, so nothing expires. Soft delete keeps a deleted object
+  recoverable (and billed) for 7 days, the default. Private, like the Phase 12 buckets:
+  what is public goes out through releases.
+- **Object paths:** `<layout>/<engine>/<settings id>/page_<N>/<sha256[:16]>.jsonl`, one
+  page of one engine's readings. The file name is the content's hash, so a re-run with
+  other settings, or with the same settings but new readings, writes beside the old file
+  and never over it. Uploads are create-only (`ifGenerationMatch=0`), and the writer's
+  service account has no delete permission. Versioning is a second net.
+- **Page file:** a header line (`format`, `version`, `layout`, `engine`, `settings_id`,
+  `settings`, `page`, plus any extra fields a writer adds, such as a corrector's region-list
+  hash), then one `{"region", "text"}` per line, sorted by region. There is no timestamp in
+  it, so the same readings always hash to the same path.
+- **Manifest:** `data/ocr_outputs/manifest.jsonl`, committed and append-only. The first
+  line is a header naming the bucket, then one record per line:
 
-- **Tool:** DVC, or a committed manifest written by our own code. A manifest is less
-  machinery: one more writer beside `common._write`, and no new dependency. DVC adds
-  pull/push and caching.
-- **Bucket and paths:** one bucket, with objects at
-  `<layout_id>/<engine>/<settings id>/page_<N>.json` (or per-engine files), so a re-run
-  with other settings writes beside the old one instead of over it. Turn on object
-  versioning, so an overwrite is never a loss.
-- **Manifest** (committed, one record per line): `path, sha256, layout_id, engine,
-  settings id, lines, generated_at`, plus the code commit that wrote it. The engine
-  settings themselves go in a committed table keyed by settings id, like `stale_settings`.
-- **Writers and readers:** a run writes locally, uploads, then appends its manifest
-  record. `score` and `correct` read through the manifest and refuse a file whose sha256
-  doesn't match it.
-- **Same rules as in git:** no reading is ever deleted (a re-run writes a new object; the
-  old one stays, listed as superseded), and the locks in `common.py` still guard the local
-  copy.
-- **Credentials:** a service account for the Mac, never in git. The paid calls keep their
-  usage log.
-- **Check before the run:** a dry run on a few pages uploads, writes the manifest,
-  re-downloads into a clean checkout and scores the same as locally.
+  ```
+  {"bytes": 2113, "commit": "<git sha>", "dirty": false, "engine": "paddle-calfa-tiny",
+   "generated_at": "2026-12-02T10:00:00+00:00", "layout": "review-2026", "lines": 31,
+   "page": 520, "path": "review-2026/paddle-calfa-tiny/1a2b3c4d5e6f/page_520/….jsonl",
+   "settings": "1a2b3c4d5e6f", "sha256": "<64 hex>", "supersedes": null}
+  ```
+
+  (Each record is written on one line; it's wrapped here.) `commit` is the code that wrote
+  the file, read once per process; `dirty` says the working tree had changed or new files
+  (the manifest's own files and gitignored ones don't count).
+  **Superseded, not overwritten:** the newest record for a (layout, engine, page) is
+  current. A newer one names the path it replaced in `supersedes`, and the old file stays
+  in the bucket, listed and readable. Publishing readings identical to the current ones
+  adds nothing.
+- **Settings table:** `data/ocr_outputs/settings.jsonl`, committed: a header, then
+  `{"id", "settings"}` per line, keyed by `common.settings_id` (the same 12-hex id
+  `stale_settings` uses). An id is written once; the same id with other settings is refused.
+- **Writers and readers:** `Outputs.publish` writes the page under `runs/ocr_outputs/`
+  (gitignored), uploads it, then appends the manifest record, so a record always means the
+  file is in the bucket. `Outputs.read` (and `fetch`, `verify`, `pull`) check the sha256
+  of the local copy and of every download against the manifest, and refuse a mismatch.
+  A bad download is never kept.
+- **A failed upload doesn't stop a run.** The gcloud login lasts about a day, and a long
+  run can outlive it. If an upload fails (an expired login, no network), the page stays
+  in its local copy, is queued in `runs/ocr_outputs/pending.jsonl`, and the run goes on;
+  later pages of the same engine and page number queue behind it, so records stay in
+  order. `push` uploads the queue in order and appends the records (each `supersedes`
+  the page's record current at that moment), and keeps whatever still fails. No record
+  is written for a page until its file is in the bucket.
+- **Locks:** one writer per (layout, engine) at a time: `common.lock` on that engine's
+  local folder, which works like the lock on a predictions file today, so a runner can
+  `common.hold` it for the whole run. Runs of different engines append to the one manifest
+  at once: appends take an exclusive `flock` and wait for each other, and readers take a
+  shared one. `common.py` is unchanged. These locks, the manifest and the local copy all
+  live in one checkout, so **the book-wide run publishes from the main checkout only**,
+  never from a worktree: two checkouts could each publish the same (layout, engine), and
+  their manifests would fork (two records superseding the same one). Its manifest
+  commits go straight to a data PR.
+- **Credentials:** a service account `ocr-outputs@grabar-ocr.iam.gserviceaccount.com`
+  with `roles/storage.objectCreator` and `roles/storage.objectViewer` on this bucket only
+  (create and read, never delete or overwrite). The maintainer's gcloud login impersonates
+  it through Application Default Credentials, so no key file exists. The login lasts about
+  a day (see the Phase 12 smoke test). The paid calls keep their usage log as today.
+- **Commands** (`python -m dev.ocr_eval.outputs`): `list` (current pages and lines per
+  layout and engine, and the queue), `verify` (every record: known settings id, path matches hash,
+  `supersedes` chain, file present and matching; `--no-download` skips the bucket),
+  `pull <layout> <engine>` (download the current files), `push` (upload the queue). `OCR_OUTPUTS_BUCKET`
+  (`gs://…` or `file:///…`), `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` point a dry run
+  away from the real bucket and `data/`.
+
+### Cloud setup (done 2026-12-01)
+
+```sh
+P=grabar-ocr; B=gs://grabar-ocr-outputs; SA=ocr-outputs@$P.iam.gserviceaccount.com
+gcloud storage buckets create $B --project=$P --location=us-central1 \
+  --default-storage-class=STANDARD --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets update $B --versioning
+gcloud iam service-accounts create ocr-outputs --project=$P \
+  --display-name="Book-wide OCR outputs (Mac runs)"
+gcloud storage buckets add-iam-policy-binding $B \
+  --member=serviceAccount:$SA --role=roles/storage.objectCreator
+gcloud storage buckets add-iam-policy-binding $B \
+  --member=serviceAccount:$SA --role=roles/storage.objectViewer
+gcloud iam service-accounts add-iam-policy-binding $SA --project=$P \
+  --member="user:$(gcloud config get-value account)" \
+  --role=roles/iam.serviceAccountTokenCreator
+gcloud auth application-default login --impersonate-service-account=$SA
+```
+
+The bucket's storage is pennies a month at this size (page files are a few kB) and falls
+under the existing "grabar-ocr monthly" budget. If the name is taken (bucket names are
+global), choose another and change `outputs.BUCKET`.
+
+### Check before the run
+
+A dry run on a few pages uploads, writes a manifest, re-downloads into a clean checkout
+and scores the same as locally. It uses committed ceiling predictions copied to a tmp
+dir, a manifest outside `data/`, and a layout id `dry-run`, so it leaves no record in the
+committed manifest; the test objects stay in the bucket under `dry-run/`.
+
+- **Rehearsed locally (2026-12-01),** with a folder standing in for the bucket: the 16
+  committed ceiling predictions files, split into 1,960 page files over 183 pages, were
+  published, re-read from an empty cache with only the manifest (`verify` clean, every
+  line identical), and `ceiling score` reproduced `reports/phase11_ceiling.md` exactly.
+  Publishing took about 1 ms a page.
+- **Against GCS (2026-12-01),** as the service account: the 5 pages with the most typed
+  ceiling lines (458, 485, 574, 632, 640; 16 typed lines), 80 page files over the 16
+  engines. `verify` from an empty cache was clean, every line was identical, and the
+  ceiling score of those pages read back from GCS matched the score of the same pages
+  read from the local copy. Replacing an object (an upload without the create-only
+  precondition) and deleting one were both refused (403), and `verify` stayed clean.
+  The test objects are under `dry-run/` in the bucket; the maintainer deletes them
+  with their own login when no longer needed:
+  `gcloud storage rm -r --all-versions gs://grabar-ocr-outputs/dry-run/`.
 
 ## Later: a new layout model (not built; the design keeps room for it)
 
@@ -188,7 +378,7 @@ with no data. To carry transcriptions over:
   before switching.
 
 What this needs from today's data, and has: transcriptions keyed by region, each region's
-boundary kept (in its layout file), and the `prefill` field.
+boundary kept (in the region store, `data/regions/`), and the `prefill` field.
 
 ## Fixes deferred from the PR #2 review (make them with step 5)
 
@@ -208,9 +398,12 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
 - **Usage log:** count every billed call as it returns (including one that bills, then
   raises, such as a refusal), so a failed page still counts; write the log in a `finally`;
   count timed-out calls as `unmetered_calls`.
-- **`ceiling.score`:** a paired bootstrap (one resample of the typed lines per iteration,
-  every engine scored on it) instead of one shared random stream across engines; score the
-  table on lines every engine covers and report coverage apart.
+- **`ceiling.score`:** ~~a paired bootstrap (one resample of the typed lines per
+  iteration, every engine scored on it); report coverage apart~~ done (#54): a corrector's
+  `no_reading` lines count as wrong, lines it never ran on are left out and shown in a
+  coverage column. Still open: also score the table on the lines every engine covers
+  (maintainer, 2026-12-02: after the corrector comparison data lands, over the engines
+  that cover all 163 typed lines; the 41-line v1/v3/v5 files are left out of it).
 - **Empty replies** (`run_gemini.py`): raise instead of storing `""`, so the next run
   retries; record repeat failures as `failures: {key: reason}`, and count a missing line
   as wrong (or report coverage) in the score.

@@ -647,3 +647,12 @@ def test_dumps_writes_one_line_per_line_record():
     assert len(rows) == len(record) + 2 + len(record["lines"]) + 1  # braces, lines' brackets
     assert sum(r.startswith('  {"id": ') for r in rows) == len(record["lines"])
     assert mz.dumps({"page": 1, "lines": []}) == '{\n "page": 1,\n "lines": []\n}\n'
+
+
+def test_verified_record_needs_the_render_size():
+    """Regions are hashed in render pixels, so the record must say which render."""
+    review = {"page": 500, "status": "verified", "ops": [], **mz.mint_ids(500, run([]), mz.empty_id_state())}
+    assert mz.verified_record(SEG, review, baseline_sha256="abc")["render"] == {"width": 2000, "height": 3000}
+    seg = {k: v for k, v in SEG.items() if k != "height"}
+    with pytest.raises(mz.OpError, match="no render width/height"):
+        mz.verified_record(seg, review, baseline_sha256="abc")
