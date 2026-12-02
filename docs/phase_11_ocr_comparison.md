@@ -537,24 +537,26 @@ The image arms are the ones most likely to break this overlap.
 
 **Runs.** One run per arm over the 103 pages with typed lines (8,556 lines), each page
 smoke-tested first on p.615; no page failed, and no answer came from a fallback model.
-Predictions: `corr-opus-5.5-v4-all`, `corr-opus-5.5-image-only`, `corr-gpt-6.2-v4` and
-argon's fill of `corr-gemini-4-v4`, each with `+rules`. Argon's fill re-ran the 5,890 lines
-the layout review had moved to `stale` (every page had some). Its other 2,666 lines are
-still the 2026-10-14 answers. These are lines whose boxes the review left unchanged, but
-the rest of their page did change. **126 of the 163 typed lines are such old answers**,
-including 4 of argon's 5 wrong lines and its broken `p617.002`. Each new model, by
-contrast, read every page in one run. A fresh whole-page argon run is pending
-("Pending runs and checks" below). Cost from the logged tokens:
+Predictions: `corr-opus-5.5-v4-all`, `corr-opus-5.5-image-only`, `corr-gpt-6.2-v4`,
+`corr-opus-5.5-v4` (D, the control, 2026-12-02) and `corr-gemini-4-v4`, each with
+`+rules`. Argon's file is now **run A** (2026-12-02): a fresh run of every line of the 103
+pages (`--redo`), one run per page like the other arms. Its earlier answers are kept in
+the file's `stale` section and at ab9628e: the 2026-12-01 fill of the 5,890 lines the
+layout review had moved to `stale`, and 2,666 lines still from 2026-10-14 (41 of the 163
+typed lines, `p617.002` among them). Cost from the logged tokens:
 
 | arm | in / out tokens | ≈ cost | fallback lines |
 |---|--:|--:|--:|
 | Opus 5.5 `v4-all` | 1.27M / 0.38M | $12.70 | 4 `too_far` (drop-cap headings) |
 | Opus 5.5 `image-only` | 0.90M / 0.48M | $13.10 | **160 no reading** (all `too_far`) |
 | GPT 6.2 Sol `v4` | 0.57M / 0.16M | $2.70 | 6 `too_far` |
-| argon `v4` fill | 3.69M / 0.20M | $18.80 ($9.40 at the introductory $2 / $10) | 5 `too_far` |
+| argon `v4` fill (2026-12-01, superseded by A) | 3.69M / 0.20M | $18.80 ($9.40 at the introductory $2 / $10) | 5 `too_far` |
+| **A.** argon `v4`, fresh (2026-12-02) | 3.69M / 0.20M | $18.80 at $4 / $20 | 5 `too_far` |
+| **D.** Opus 5.5 `v4` (2026-12-02) | 0.81M / 0.38M | $10.80 | 4 `too_far` |
 
-About $47 in all, or $38 if the fill was still billed at argon's introductory price,
-against the planned $40–60. Google's pricing page (2026-12-02) lists `gemini-4-argon` as
+About $47 for the first four, or $38 if the fill was still billed at argon's introductory
+price; A and D add about $30 (estimated $19 and $10–11; costs at list price, the rate
+actually charged for A not yet checked on the key's billing page). Google's pricing page (2026-12-02) lists `gemini-4-argon` as
 **stable** at $4 / $20 per MTok (batch and flex $2 / $10). Secondary sources say the
 introductory $2 / $10 ended 2026-11-30, the day before the fill. The key's billing page
 settles it. `gemini-3.1-pro-preview` is still listed as **preview** at $2 / $12 (prompts up to
@@ -565,10 +567,11 @@ the book by the strata):
 
 | corrector + rule | error-free | 95% interval | wrong (disagree / agree) | broke |
 |---|--:|--:|--:|--:|
-| argon `v4` | **96.9%** | 93.9–99.4% | 2/63 · 3/100 | 1 (`p617.002` `Ե-` → `Եւ`, the 2026-10-14 answer) |
+| argon `v4` (A, fresh) | **96.9%** | 93.7–99.4% | 1/63 · 4/100 | 1 (`p617.002` `Ե-` → `Եւ`, again) |
 | Opus 5.5 `v4-all` | **96.4%** | 93.3–98.8% | 3/63 · 3/100 | 0 |
 | Gemini 3.1 Pro `v4` | 96.3% | 93.1–98.8% | 2/63 · 4/100 | 0 |
 | GPT 6.2 Sol `v4` | 95.2% | 91.5–98.1% | 4/63 · 4/100 | 1 |
+| Opus 5.5 `v4` (D, control) | 94.6% | 90.9–97.6% | 5/63 · 4/100 | 0 |
 | Opus 5.5 `image-only` | 69.2% (160 lines) | 62.3–76.2% | 27/61 · 23/99 | **17** |
 
 `image-only`'s row leaves out its 3 typed lines with no reading. Counting them as wrong, as
@@ -586,16 +589,36 @@ can't be told apart. Two findings:
     Opus reads `ճըդ-` and `այ.`;
   - Opus has one more wrong disagreement line than the Geminis (3 against 2).
 
-  What made the difference can't be told: the arm changes both the images (every line) and
-  the rule (it may correct agreed lines). The Opus `v4` control is pending.
+  **The `v4` control (D).** `v4-all` has 6 wrong lines, `v4` 9. Paired line by line, 4
+  lines only `v4` gets wrong and 1 only `v4-all` (exact sign test p ≈ 0.38): no
+  established difference. What the discordant lines point to:
+  - `v4-all`'s two agreed-line wins (`p457.006` `դկ.`, `p505.015` `զոգի`) are letter fixes
+    v4's own rules already allow; `v4` had no image of those lines. **So the images, not
+    the loosened rule**, account for what gain there is.
+  - its two disagreement-line wins (`p523.034` `ԺԱ.`, `p467.061` `կիւրակէ`) are on lines
+    both arms see the image of: run-to-run variation, not the arm.
+  - the loosened rule won no typed line: `p543.047`'s comma is wrong in both.
+
+  D alone can't separate the two changes (it differs from `v4-all` in both); that would
+  take `v4` with the loosened rule and no images. In consensus the images matter: the
+  trio with `v4` instead of `v4-all` skips `p457.006` wrong (3 wrong of 153 skipped, against
+  2 of 152).
 - **`image-only` is not usable as a vote.** From the images alone Opus writes plausible
   Grabar that isn't printed (`ուտիքն ութ օր` → `առաջին ութն օր`, `հատորն տես` →
   `Հարցն ասա`). The drift guard caught 160 such lines as no reading; many more slip under
   its 30% limit (50 wrong of 160 typed, 17 of them agreed lines both engines read right).
 
 **The trio by the rule fixed in advance** (`reports/phase11_consensus.md`): Google →
-**argon** (96.9% vs 3.1 Pro's 96.3%: 5 wrong lines against 6), Anthropic → **Opus `v4-all`**
-(`image-only` 68.1% counting its no readings), OpenAI → **GPT 6.2 Sol**.
+**argon, provisionally** (A: 5 typed lines wrong against 3.1 Pro's 6, so fewer, as the
+2026-12-02 rule requires; paired, 2 lines only argon gets wrong and 3 only 3.1 Pro, p = 1;
+decided on 346 lines, "Decisions"), Anthropic → **Opus `v4-all`** (6 wrong; `v4` 9,
+`image-only` 68.1% counting its no readings), OpenAI → **GPT 6.2 Sol**.
+
+**Run to run.** Argon's fresh run (A) against its earlier answers, compared as consensus
+compares them: 23 of the 2,666 lines kept from 2026-10-14 differ (0.9%, 95% upper bound
+1.2%) and 65 of the 5,890 from the 2026-12-01 fill (1.1%, upper 1.4%). On typed lines, 0
+of 41 and 2 of 124 differ (`p505.015`, `p523.017`). `p617.002` breaks again: a
+reproducible break, not a one-off.
 
 **Consensus.** Readings are compared as exact strings after the scorer's normalization.
 Coverage and residual are weighted to the book. The residual's bound is a one-sided 95%
@@ -605,16 +628,17 @@ skipped typed lines, with a one-sided 95% Clopper–Pearson bound.
 | first pass skips | coverage | skipped typed | wrong | residual (95% upper) | error rate in skipped (95% upper) |
 |---|--:|--:|--:|--:|--:|
 | baseline ("likely correct": engines agree, 3.1 Pro unchanged) | 62.8% | 98 | 4 | 2.56% (5.9%) | 4.08% (9.1%) |
-| **trio** (argon + Opus `v4-all` + GPT) | **93.4%** | 152 | 2 | **1.21% (3.9%)** | **1.32% (4.1%)** |
+| **trio** (argon + Opus `v4-all` + GPT) | **93.3%** | 152 | 2 | **1.21% (3.9%)** | **1.32% (4.1%)** |
 | best pair: argon + Opus `v4-all` | 95.7% | 156 | 2 | 1.21% (3.9%) | 1.28% (4.0%) |
-| pair: argon + GPT | 95.8% | 156 | 3 | 1.85% (4.8%) | 1.92% (4.9%) |
+| pair: argon + GPT | 95.7% | 156 | 3 | 1.85% (4.8%) | 1.92% (4.9%) |
 | pair: Opus `v4-all` + GPT | 95.2% | 155 | 3 | 1.85% (4.8%) | 1.94% (4.9%) |
 | baseline + adopted routing rules | 56.4% | 88 | 1 | 0.64% (3.0%) | 1.14% (5.3%) |
-| trio + adopted routing rules | 82.0% | 133 | 2 | 1.21% (3.9%) | 1.50% (4.7%) |
+| trio + adopted routing rules | 81.4% | 132 | 2 | 1.21% (3.9%) | 1.52% (4.7%) |
 | *for information: trio with `image-only`* | 65.0% | 105 | 0 | 0% (1.9%) | 0% (2.8%) |
-| *for information: trio, `image-only` veto on punctuation or case* | 87.8% | 143 | 1 | 0.57% (2.9%) | 0.70% (3.3%) |
+| *for information: trio with Opus `v4` (the control)* | 93.9% | 153 | 3 | 1.85% (4.8%) | 1.96% (5.0%) |
+| *for information: trio, `image-only` veto on punctuation or case* | 87.7% | 143 | 1 | 0.57% (2.9%) | 0.70% (3.3%) |
 
-- **Against the baseline**, the trio skips half again as many lines (93.4% vs 62.8%).
+- **Against the baseline**, the trio skips half again as many lines (93.3% vs 62.8%).
   - **Coverage is a solid result.** 57 of the 59 typed lines the trio skips and the baseline
     doesn't are disagreement lines where all three correctors pick the same reading. The
     baseline never skips those.
@@ -636,8 +660,8 @@ skipped typed lines, with a one-sided 95% Clopper–Pearson bound.
   - GPT's value could only show on a line both others read wrong in the same way. The two
     such typed lines GPT reads wrong too.
 
-  163 lines can't tell the trio from the pair. On the 103 pages, 155 lines are skipped by the
-  pair and sent to review by GPT; checking them answers it ("Pending runs and checks").
+  163 lines can't tell the trio from the pair. On the 103 pages, 157 lines are skipped by the
+  pair and sent to review by GPT (155 before A); checking them answers it ("Pending runs and checks").
 - **The screen fails.** The trio still skips 2 wrong lines that every corrector reads the
   same:
   - `p543.047`: comma printed, period read; both engines agree;
@@ -699,9 +723,9 @@ lines (a handful a page at most) aren't included.
 - **Trio or best pair: open until the GPT check** ("Pending runs and checks", B).
   On the typed lines the pair is better supported: the same residual, 2.3 points more
   coverage (about 325 fewer lines for people to review across the book), and GPT's 4 extra
-  routes are all false alarms. The pending check covers the 155 lines on the 103 pages that
-  the pair skips and GPT sends back to review. It runs on the fresh argon readings (A),
-  since those change the set.
+  routes are all false alarms. The pending check covers the 157 lines on the 103 pages that
+  the pair skips and GPT sends back to review, on the fresh argon readings (A; 155
+  before).
 - **Gemini slot: 3.1 Pro, unless the fresh argon run (A) has fewer typed lines wrong**
   (with the `՚ի` rule); a tie goes to 3.1 Pro. Decided on all typed lines once the 183
   more ceiling lines (C) are typed, 346 lines in all; any result before that is
@@ -726,16 +750,20 @@ lines (a handful a page at most) aren't included.
   its review worth it.
 
 **Pending runs and checks (2026-12-02):**
-- **A.** Argon `v4`, fresh over the 103 pages in one run per page (~$19 at $4 / $20).
-  Kept apart from the 2026-10-14 answers, so the two can be compared line by line (a
-  run-to-run flip rate). With C, decides the Gemini slot (argon only if fewer typed lines
-  wrong than 3.1 Pro).
-- **D.** Opus 5.5 `v4`, the control for `v4-all` (~$11). It was dropped before any
-  `v4-all` result was seen. It answers whether `v4-all`'s gain comes from the images or
-  from the loosened rule. It is also one of the Anthropic candidates the rule named, so it
-  enters the pick.
-- **B.** The lines the pair (argon + Opus `v4-all`) skips and GPT routes, on A's readings,
-  are checked against the page image, kept apart from the ceiling sample.
+- **A. Done 2026-12-02** ($18.80): argon `v4`, fresh over the 103 pages, one run per page
+  (`--redo`; the earlier answers kept in `stale` and at ab9628e). 5 typed lines wrong
+  against 3.1 Pro's 6: argon provisionally, decided with C. Run to run ~1%; `p617.002`
+  breaks again (results above).
+- **D. Done 2026-12-02** ($10.80): Opus 5.5 `v4`, the control for `v4-all`. 9 typed lines
+  wrong against `v4-all`'s 6, not an established difference; `v4-all` keeps the Anthropic
+  slot. What gain there is points to the images, not the loosened rule (results above).
+- **B. List ready, to type** (2026-12-02): the 157 lines on the 103 pages that argon +
+  Opus `v4-all` agree on and GPT reads differently (`consensus.same`), in the main
+  checkout's git-ignored `runs/compare/b_list.jsonl`: both readings in random order, the
+  key to which is GPT's in `b_list_key.jsonl`. 4 of them are typed ceiling lines, the 4
+  GPT errors above; they stay in, blind, as a check on the checking. With 3.1 Pro in the Gemini slot instead, the list would be 193
+  lines (130 shared); if C hands the slot to 3.1 Pro, the 63 lines not on this list need
+  checking too.
 - **C.** The 183 untyped ceiling picks on these 103 pages (63 agree, 120 disagree), typed
   blind. Every corrector has already read them, so they take the typed sample from 163 to
   346 lines at no API cost, and they are the first test of the image-only veto.
@@ -1621,17 +1649,18 @@ How the capital's readings and status are recorded is decided in the next sectio
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
-  - **Trio by the rule:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. It skips 93.4% of the
+  - **Trio by the rule:** argon (provisional) + Opus 5.5 `v4-all` + GPT 6.2 Sol. It skips 93.3% of the
     book's lines, against the baseline's 62.8%. Its residual is 1.21% of the book (95%
     upper bound 3.9%), with 1.3% of the skipped lines wrong (upper bound 4.1%). The
     baseline's are 2.56% (5.9%) and 4.1% (9.1%).
   - **What's established:** the coverage gain. The residual gain isn't. The trio still skips
     two lines every corrector reads wrong, so it fails the 99.9% screen.
   - **`image-only`** is not usable as a vote (68.1%, 17 broken).
-  - **Pending (2026-12-02):** a fresh whole-page argon run (A) decides the Gemini slot; the
-    Opus `v4` control (D); a check of the lines the best pair skips and GPT routes (B),
-    which decides trio vs pair; 183 more ceiling lines typed (C). Carbon, hydrogen and
-    neon not run.
+  - **Done 2026-12-02:** the fresh argon run (A: 5 typed lines wrong vs 3.1 Pro's 6, argon
+    provisionally) and the Opus `v4` control (D: 9 wrong vs `v4-all`'s 6; `v4-all` stays).
+  - **Pending:** typing the 157-line GPT list (B, `runs/compare/b_list.jsonl`), which
+    decides trio vs pair; 183 more ceiling lines typed (C), which settles the Gemini slot
+    on 346 lines. Carbon, hydrogen and neon not run.
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 
