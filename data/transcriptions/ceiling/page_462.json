@@ -1,26 +1,5 @@
 {
- "p462.038": {
-  "text": "Իսկ յԱռաջաւորի բարեկենդանի կիւրա-",
-  "status": "done",
-  "at": "2026-12-02T18:45:05+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "066c563730da8299"
- },
- "p462.040": {
-  "text": "րելով։ Մեծ. դձ. Ուրախացիր աստուա-",
-  "status": "done",
-  "at": "2026-12-02T18:42:01+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8e93a22606147300"
- },
- "p462.044": {
-  "text": "րահս սրբութեանց իմոց։ Առաքեալն բ.",
-  "status": "done",
-  "at": "2026-12-02T18:37:35+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "d66c92a72a73fda8"
- }
+ "p462/7987d4ac891ea9e4": {"text": "Իսկ յԱռաջաւորի բարեկենդանի կիւրա-", "status": "done", "at": "2026-12-02T18:45:05+00:00", "by": "maintainer", "prefill": null, "typed_as": "p462.038"},
+ "p462/b10ebc066ac01571": {"text": "րահս սրբութեանց իմոց։ Առաքեալն բ.", "status": "done", "at": "2026-12-02T18:37:35+00:00", "by": "maintainer", "prefill": null, "typed_as": "p462.044"},
+ "p462/baf93c215fc1ffcd": {"text": "րելով։ Մեծ. դձ. Ուրախացիր աստուա-", "status": "done", "at": "2026-12-02T18:42:01+00:00", "by": "maintainer", "prefill": null, "typed_as": "p462.040"}
 }

@@ -1,20 +1,4 @@
 {
- "p585.012": {
-  "text": "6. Շբ. ԳԿ. Եփեսոսի սուրբ Ժողովոյն",
-  "status": "done",
-  "at": "2026-12-02T20:42:33+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "36f527c6e3371960",
-  "choice": "2"
- },
- "p585.059": {
-  "text": "26. Դշ. ԴՁ. Հարց գկ. Սուրբ աստուած",
-  "status": "done",
-  "at": "2026-12-02T20:42:54+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "36b0e9c69e660db9",
-  "choice": "2"
- }
+ "p585/1366edfd418db106": {"text": "26. Դշ. ԴՁ. Հարց գկ. Սուրբ աստուած", "status": "done", "at": "2026-12-02T20:42:54+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p585.059"},
+ "p585/6d2eccdc43016b79": {"text": "6. Շբ. ԳԿ. Եփեսոսի սուրբ Ժողովոյն", "status": "done", "at": "2026-12-02T20:42:33+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p585.012"}
 }

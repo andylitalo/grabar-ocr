@@ -1,27 +1,5 @@
 {
- "p627.028": {
-  "text": "25. Եշ. ԲՁ. Եւգինէոսի, Մակարիոսի,",
-  "status": "done",
-  "at": "2026-11-23T20:37:41+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "b9d32f081168a786"
- },
- "p627.035": {
-  "text": "րիչդ արարածոց։ Հմբ. գկ. Տեսիլ",
-  "status": "done",
-  "at": "2026-11-23T20:38:00+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8d7a6c9f10346600"
- },
- "p627.059": {
-  "text": "սուրբս քո։",
-  "status": "done",
-  "at": "2026-10-09T05:26:56+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8bd1a507f2115bea",
-  "migrated_from": "p627~line_060"
- }
+ "p627/06ac1e1cd2991b64": {"text": "րիչդ արարածոց։ Հմբ. գկ. Տեսիլ", "status": "done", "at": "2026-11-23T20:38:00+00:00", "by": "maintainer", "prefill": null, "typed_as": "p627.035"},
+ "p627/3f412c696020c2b2": {"text": "25. Եշ. ԲՁ. Եւգինէոսի, Մակարիոսի,", "status": "done", "at": "2026-11-23T20:37:41+00:00", "by": "maintainer", "prefill": null, "typed_as": "p627.028"},
+ "p627/62b6ff89f293371f": {"text": "սուրբս քո։", "status": "done", "at": "2026-10-09T05:26:56+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p627~line_060", "typed_as": "p627.059"}
 }

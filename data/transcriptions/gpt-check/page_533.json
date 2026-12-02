@@ -1,29 +1,5 @@
 {
- "p533.049": {
-  "text": "մի՛ եւս ելցեն մինչեւ ՚ի Տեառնընդառաջն, և",
-  "status": "done",
-  "at": "2026-12-02T20:38:34+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "50206cbb96177544",
-  "choice": "2"
- },
- "p533.073": {
-  "text": "յարութեան է. գիտ և ասա. գձ. Սրբու-",
-  "status": "done",
-  "at": "2026-12-02T20:38:36+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "3d2a82830fc2ab4c",
-  "choice": "1"
- },
- "p533.083": {
-  "text": "Սաղ. ՃԺԷ. Այսօր է զոր արար տէր։",
-  "status": "done",
-  "at": "2026-12-02T20:38:39+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "045ce9437d269b31",
-  "choice": "1"
- }
+ "p533/7dcc69ae28d3541c": {"text": "յարութեան է. գիտ և ասա. գձ. Սրբու-", "status": "done", "at": "2026-12-02T20:38:36+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p533.073"},
+ "p533/aeee34b6ed8edde1": {"text": "Սաղ. ՃԺԷ. Այսօր է զոր արար տէր։", "status": "done", "at": "2026-12-02T20:38:39+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p533.083"},
+ "p533/b32c1814c9a12d8a": {"text": "մի՛ եւս ելցեն մինչեւ ՚ի Տեառնընդառաջն, և", "status": "done", "at": "2026-12-02T20:38:34+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p533.049"}
 }

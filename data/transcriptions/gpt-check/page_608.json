@@ -1,20 +1,4 @@
 {
- "p608.022": {
-  "text": "և զայլսն յԱռաջին հատորն մինչեւ ՚ի",
-  "status": "done",
-  "at": "2026-12-02T20:43:59+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "f73516714686691e",
-  "choice": "2"
- },
- "p608.029": {
-  "text": "Քրիստոսի, Տես և զայլսն ըստ կար-",
-  "status": "done",
-  "at": "2026-12-02T20:44:01+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "9b4ed652fac143d9",
-  "choice": "2"
- }
+ "p608/7fb2b62682e1b66f": {"text": "Քրիստոսի, Տես և զայլսն ըստ կար-", "status": "done", "at": "2026-12-02T20:44:01+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p608.029"},
+ "p608/b37f95e74093cda6": {"text": "և զայլսն յԱռաջին հատորն մինչեւ ՚ի", "status": "done", "at": "2026-12-02T20:43:59+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p608.022"}
 }

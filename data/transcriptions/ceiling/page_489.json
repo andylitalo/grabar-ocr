@@ -1,18 +1,4 @@
 {
- "p489.078": {
-  "text": "Երեքշաբաթ ահ. աձ Երգեսցուք։ Հարց",
-  "status": "done",
-  "at": "2026-11-13T16:28:02+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "80b8e746b0389d15"
- },
- "p489.084": {
-  "text": "էր ՚ի կեսարիա վ. 23. եկին ընդ նմա։",
-  "status": "done",
-  "at": "2026-11-20T15:04:03+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "7e12062e0208f055"
- }
+ "p489/5bb03797a20cddb9": {"text": "Երեքշաբաթ ահ. աձ Երգեսցուք։ Հարց", "status": "done", "at": "2026-11-13T16:28:02+00:00", "by": "maintainer", "prefill": null, "typed_as": "p489.078"},
+ "p489/9e500afbaf17ca96": {"text": "էր ՚ի կեսարիա վ. 23. եկին ընդ նմա։", "status": "done", "at": "2026-11-20T15:04:03+00:00", "by": "maintainer", "prefill": null, "typed_as": "p489.084"}
 }

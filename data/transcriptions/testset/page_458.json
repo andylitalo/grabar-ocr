@@ -1,18 +1,4 @@
 {
- "p458.056": {
-  "text": "Օրհնութիւնն ասա։ Իսկ զկնի Հայր գը-",
-  "status": "done",
-  "at": "2026-11-20T15:11:37+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "480eaa7ba6eaf4fd"
- },
- "p458.086": {
-  "text": "Եբր. Ա. 1. Բազում մասամբք. վ. 12.",
-  "status": "done",
-  "at": "2026-10-05T05:48:22+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "43fc09e7ba1aee44"
- }
+ "p458/57e7de3f4645f32a": {"text": "Օրհնութիւնն ասա։ Իսկ զկնի Հայր գը-", "status": "done", "at": "2026-11-20T15:11:37+00:00", "by": "maintainer", "prefill": null, "typed_as": "p458.056"},
+ "p458/9bda104628cd9686": {"text": "Եբր. Ա. 1. Բազում մասամբք. վ. 12.", "status": "done", "at": "2026-10-05T05:48:22+00:00", "by": "maintainer", "prefill": null, "typed_as": "p458.086"}
 }

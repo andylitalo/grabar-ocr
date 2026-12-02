@@ -1,20 +1,4 @@
 {
- "p505.029": {
-  "text": "րական գձ. Արեգակն։ Սաղ. ՁԵ. Կեցո",
-  "status": "done",
-  "at": "2026-12-02T20:37:13+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "fb001c8e5c0a1eb7",
-  "choice": "2"
- },
- "p505.053": {
-  "text": "Եւ եղեւ մինչդեռ. վ. 7. իբրեւ երկո-",
-  "status": "done",
-  "at": "2026-12-02T20:37:28+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "78cc53856c1c5d41",
-  "choice": "1"
- }
+ "p505/068f80fc0a231b2f": {"text": "Եւ եղեւ մինչդեռ. վ. 7. իբրեւ երկո-", "status": "done", "at": "2026-12-02T20:37:28+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p505.053"},
+ "p505/e6b05046b5eaab0a": {"text": "րական գձ. Արեգակն։ Սաղ. ՁԵ. Կեցո", "status": "done", "at": "2026-12-02T20:37:13+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p505.029"}
 }

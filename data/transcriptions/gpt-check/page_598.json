@@ -1,29 +1,5 @@
 {
- "p598.025": {
-  "text": "սուրբ Յակոբայ պահոց երեքշաբաթի",
-  "status": "done",
-  "at": "2026-12-02T20:43:38+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8e17e54ed2fc7a39",
-  "choice": "2"
- },
- "p598.054": {
-  "text": "հոց, զյարութեան համբարձիսն, զա-",
-  "status": "done",
-  "at": "2026-12-02T20:43:42+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "83f1682ad41a7026",
-  "choice": "1"
- },
- "p598.072": {
-  "text": "սկիզբն բանդ։ Հմբ. դկ. Հրեշտա-",
-  "status": "done",
-  "at": "2026-12-02T20:43:45+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "fb1cb2e39b3acefa",
-  "choice": "1"
- }
+ "p598/37e92a9c617986c9": {"text": "սուրբ Յակոբայ պահոց երեքշաբաթի", "status": "done", "at": "2026-12-02T20:43:38+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p598.025"},
+ "p598/d683142be3e1d9e7": {"text": "սկիզբն բանդ։ Հմբ. դկ. Հրեշտա-", "status": "done", "at": "2026-12-02T20:43:45+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p598.072"},
+ "p598/d803c635783d1d17": {"text": "հոց, զյարութեան համբարձիսն, զա-", "status": "done", "at": "2026-12-02T20:43:42+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p598.054"}
 }

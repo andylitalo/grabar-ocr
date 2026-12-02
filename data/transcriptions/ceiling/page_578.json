@@ -1,18 +1,4 @@
 {
- "p578.021": {
-  "text": "7. Կիր. ԲՁ. Վարդավառ։ Միջոց ուտիքն",
-  "status": "done",
-  "at": "2026-11-23T20:27:37+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "30d9c02e3251ba7d"
- },
- "p578.067": {
-  "text": "9. Բշ. ԲՁ. Պահք սրբոյ Խաչին։ Հարց",
-  "status": "done",
-  "at": "2026-11-23T20:28:00+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "50140c49c277c293"
- }
+ "p578/74c1a196acc9b12d": {"text": "7. Կիր. ԲՁ. Վարդավառ։ Միջոց ուտիքն", "status": "done", "at": "2026-11-23T20:27:37+00:00", "by": "maintainer", "prefill": null, "typed_as": "p578.021"},
+ "p578/b5cf6ab4e7a708c3": {"text": "9. Բշ. ԲՁ. Պահք սրբոյ Խաչին։ Հարց", "status": "done", "at": "2026-11-23T20:28:00+00:00", "by": "maintainer", "prefill": null, "typed_as": "p578.067"}
 }

@@ -1,11 +1,3 @@
 {
- "p484.085": {
-  "text": "՚ի ձայնէն, զկնի Հոգւոյ Գալստեանն, և այլն",
-  "status": "done",
-  "at": "2026-12-02T20:35:44+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "05f16299fc01505d",
-  "choice": "2"
- }
+ "p484/0c95391be2b1bddc": {"text": "՚ի ձայնէն, զկնի Հոգւոյ Գալստեանն, և այլն", "status": "done", "at": "2026-12-02T20:35:44+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p484.085"}
 }

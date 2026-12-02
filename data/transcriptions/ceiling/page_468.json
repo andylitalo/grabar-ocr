@@ -1,18 +1,4 @@
 {
- "p468.021": {
-  "text": "Ճաշու Մեսեդի ՃԺԸ. Մերձեսցին խնդր։",
-  "status": "done",
-  "at": "2026-11-20T14:56:46+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "b7993b15c9dd0f46"
- },
- "p468.033": {
-  "text": "Մարտիրոսաց։ Հարց դձ. Որք հաղորդե-",
-  "status": "done",
-  "at": "2026-12-02T19:29:03+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "c0454dcbccfcb2a1"
- }
+ "p468/d87bc5220bd93fa3": {"text": "Մարտիրոսաց։ Հարց դձ. Որք հաղորդե-", "status": "done", "at": "2026-12-02T19:29:03+00:00", "by": "maintainer", "prefill": null, "typed_as": "p468.033"},
+ "p468/f1b9c1f522c47cec": {"text": "Ճաշու Մեսեդի ՃԺԸ. Մերձեսցին խնդր։", "status": "done", "at": "2026-11-20T14:56:46+00:00", "by": "maintainer", "prefill": null, "typed_as": "p468.021"}
 }

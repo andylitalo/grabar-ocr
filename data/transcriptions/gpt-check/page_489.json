@@ -1,29 +1,5 @@
 {
- "p489.066": {
-  "text": "ջելն. վ. 43. խաղախորդի։ Սաղ. ԿԴ.",
-  "status": "done",
-  "at": "2026-12-02T20:36:19+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "a0cf1f70d4ee097e",
-  "choice": "2"
- },
- "p489.078": {
-  "text": "Երեքշաբաթ ահ. աձ Երգեսցուք։ Հարց",
-  "status": "done",
-  "at": "2026-12-02T20:36:27+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "80b8e746b0389d15",
-  "choice": "1"
- },
- "p489.089": {
-  "text": "Յետ այսորիկ. վ. 36. մնայ ՚ի վերայ նորա։",
-  "status": "done",
-  "at": "2026-12-02T20:36:32+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "7413f52b61b75e9c",
-  "choice": "2"
- }
+ "p489/5bb03797a20cddb9": {"text": "Երեքշաբաթ ահ. աձ Երգեսցուք։ Հարց", "status": "done", "at": "2026-12-02T20:36:27+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p489.078"},
+ "p489/d15c6028147e3883": {"text": "Յետ այսորիկ. վ. 36. մնայ ՚ի վերայ նորա։", "status": "done", "at": "2026-12-02T20:36:32+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p489.089"},
+ "p489/dfa30bdf8efd815c": {"text": "ջելն. վ. 43. խաղախորդի։ Սաղ. ԿԴ.", "status": "done", "at": "2026-12-02T20:36:19+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p489.066"}
 }

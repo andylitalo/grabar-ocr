@@ -1,18 +1,4 @@
 {
- "p549.011": {
-  "text": "և ուրբաթ և կիւրակէ՝ յառաջ քան զՅայտնու-",
-  "status": "done",
-  "at": "2026-11-23T20:21:44+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "7be86e2143e26d5e"
- },
- "p549.047": {
-  "text": "Յերրորդում աւուր, Հարց ապաշխա-",
-  "status": "done",
-  "at": "2026-11-23T20:22:15+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "0c250d95481cb932"
- }
+ "p549/04e66fc7946d4109": {"text": "և ուրբաթ և կիւրակէ՝ յառաջ քան զՅայտնու-", "status": "done", "at": "2026-11-23T20:21:44+00:00", "by": "maintainer", "prefill": null, "typed_as": "p549.011"},
+ "p549/e8665fed813a3499": {"text": "Յերրորդում աւուր, Հարց ապաշխա-", "status": "done", "at": "2026-11-23T20:22:15+00:00", "by": "maintainer", "prefill": null, "typed_as": "p549.047"}
 }

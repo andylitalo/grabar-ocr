@@ -1,26 +1,5 @@
 {
- "p532.001": {
-  "text": "բարձրագոյն. եւ կղերիկոսքն սպասաւո-",
-  "status": "done",
-  "at": "2026-11-23T20:11:37+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "ca2521c4cc0815fa"
- },
- "p532.051": {
-  "text": "Հոգւոյն սրբոյ. այժմ եւ միշտ եւ յաւի-",
-  "status": "done",
-  "at": "2026-11-23T20:12:13+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "f4f90eca738a406b"
- },
- "p532.068": {
-  "text": "Եւ սարկաւագն ասասցէ։ Օ՜րհնեա՜ տէ՜ր։",
-  "status": "done",
-  "at": "2026-12-02T19:30:41+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "af53b7aabd1c4412"
- }
+ "p532/a81b4a088403bac9": {"text": "Հոգւոյն սրբոյ. այժմ եւ միշտ եւ յաւի-", "status": "done", "at": "2026-11-23T20:12:13+00:00", "by": "maintainer", "prefill": null, "typed_as": "p532.051"},
+ "p532/b0fa12714cf44c15": {"text": "Եւ սարկաւագն ասասցէ։ Օ՜րհնեա՜ տէ՜ր։", "status": "done", "at": "2026-12-02T19:30:41+00:00", "by": "maintainer", "prefill": null, "typed_as": "p532.068"},
+ "p532/e8dba7a3a49a76cb": {"text": "բարձրագոյն. եւ կղերիկոսքն սպասաւո-", "status": "done", "at": "2026-11-23T20:11:37+00:00", "by": "maintainer", "prefill": null, "typed_as": "p532.001"}
 }

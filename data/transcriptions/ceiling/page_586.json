@@ -1,26 +1,5 @@
 {
- "p586.055": {
-  "text": "կանցն Եփեսոսի։",
-  "status": "done",
-  "at": "2026-11-23T20:29:53+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "b2e36328f141f74b"
- },
- "p586.060": {
-  "text": "ջաւորաց։ Եւ զայլսն մինչեւ ՚ի",
-  "status": "done",
-  "at": "2026-12-02T19:23:19+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "6fb0c398d1eb904c"
- },
- "p586.068": {
-  "text": "4. Կիր. ԱՁ. Զատիկ. օր Յարութեան",
-  "status": "done",
-  "at": "2026-12-02T18:44:22+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "9e2e9e486643306a"
- }
+ "p586/32bd79445e954386": {"text": "ջաւորաց։ Եւ զայլսն մինչեւ ՚ի", "status": "done", "at": "2026-12-02T19:23:19+00:00", "by": "maintainer", "prefill": null, "typed_as": "p586.060"},
+ "p586/cfcd604a08547972": {"text": "կանցն Եփեսոսի։", "status": "done", "at": "2026-11-23T20:29:53+00:00", "by": "maintainer", "prefill": null, "typed_as": "p586.055"},
+ "p586/d7fc2bf850d4d72b": {"text": "4. Կիր. ԱՁ. Զատիկ. օր Յարութեան", "status": "done", "at": "2026-12-02T18:44:22+00:00", "by": "maintainer", "prefill": null, "typed_as": "p586.068"}
 }

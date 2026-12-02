@@ -1,19 +1,4 @@
 {
- "p593.055": {
-  "text": "Իսկ յայլ տարիսն որպէս եդեալքդ են",
-  "status": "done",
-  "at": "2026-10-09T05:00:30+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "89bb1bd57422982c",
-  "migrated_from": "p593~line_055"
- },
- "p593.056": {
-  "text": "տօնեսցես անտարակոյս։",
-  "status": "done",
-  "at": "2026-12-02T18:41:43+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "b036c1b84e1e5260"
- }
+ "p593/3a0635d9077cf231": {"text": "Իսկ յայլ տարիսն որպէս եդեալքդ են", "status": "done", "at": "2026-10-09T05:00:30+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p593~line_055", "typed_as": "p593.055"},
+ "p593/9e478595631d60be": {"text": "տօնեսցես անտարակոյս։", "status": "done", "at": "2026-12-02T18:41:43+00:00", "by": "maintainer", "prefill": null, "typed_as": "p593.056"}
 }

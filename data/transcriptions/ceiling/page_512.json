@@ -1,27 +1,5 @@
 {
- "p512.021": {
-  "text": "՚ի յԱստուածաշունչն, այլ Յայսմաւուրքէն է ե-",
-  "status": "done",
-  "at": "2026-11-20T15:10:28+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "da6e835f10287724"
- },
- "p512.048": {
-  "text": "աստուած։ Ճաշու սաղ. ՂԸ. Տեսին։ Ա-",
-  "status": "done",
-  "at": "2026-12-02T19:20:44+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "e73d482648d11ee6"
- },
- "p512.070": {
-  "text": "երկնից։ Յերեկոյին Համբարձի աձ. Սուրբ",
-  "status": "done",
-  "at": "2026-10-09T05:20:39+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "1249c9f05beec6ec",
-  "migrated_from": "p512~line_070"
- }
+ "p512/2304818a620655eb": {"text": "աստուած։ Ճաշու սաղ. ՂԸ. Տեսին։ Ա-", "status": "done", "at": "2026-12-02T19:20:44+00:00", "by": "maintainer", "prefill": null, "typed_as": "p512.048"},
+ "p512/cb2d1801a99181e5": {"text": "երկնից։ Յերեկոյին Համբարձի աձ. Սուրբ", "status": "done", "at": "2026-10-09T05:20:39+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p512~line_070", "typed_as": "p512.070"},
+ "p512/f57508c614d0a07d": {"text": "՚ի յԱստուածաշունչն, այլ Յայսմաւուրքէն է ե-", "status": "done", "at": "2026-11-20T15:10:28+00:00", "by": "maintainer", "prefill": null, "typed_as": "p512.021"}
 }

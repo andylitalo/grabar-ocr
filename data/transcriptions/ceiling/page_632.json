@@ -1,36 +1,6 @@
 {
- "p632.005": {
-  "text": "վասն մերոյ փրկութեան։ Համբ.",
-  "status": "done",
-  "at": "2026-10-09T04:50:52+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "2fe937e1640d7028",
-  "migrated_from": "p632~line_005"
- },
- "p632.057": {
-  "text": "Պարսամայ, եւ Ոնոփրիոսի ճըգ-",
-  "status": "done",
-  "at": "2026-11-23T20:38:56+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "225c545aa19f129f"
- },
- "p632.061": {
-  "text": "20. Եշ. ԲԿ. Թէոդոսի թագաւորին եւ",
-  "status": "done",
-  "at": "2026-11-23T20:39:15+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "c8602f8d23c7d000"
- },
- "p632.064": {
-  "text": "րապետացն։",
-  "status": "done",
-  "at": "2026-10-09T05:36:03+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "099f6da1601e8be9",
-  "migrated_from": "p632~line_068"
- }
+ "p632/0c539a97ce8d3601": {"text": "20. Եշ. ԲԿ. Թէոդոսի թագաւորին եւ", "status": "done", "at": "2026-11-23T20:39:15+00:00", "by": "maintainer", "prefill": null, "typed_as": "p632.061"},
+ "p632/91535275d1c3a186": {"text": "վասն մերոյ փրկութեան։ Համբ.", "status": "done", "at": "2026-10-09T04:50:52+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p632~line_005", "typed_as": "p632.005"},
+ "p632/93161193e1dd848b": {"text": "րապետացն։", "status": "done", "at": "2026-10-09T05:36:03+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p632~line_068", "typed_as": "p632.064"},
+ "p632/f99e8ffeef01e008": {"text": "Պարսամայ, եւ Ոնոփրիոսի ճըգ-", "status": "done", "at": "2026-11-23T20:38:56+00:00", "by": "maintainer", "prefill": null, "typed_as": "p632.057"}
 }

@@ -1,20 +1,4 @@
 {
- "p549.010": {
-  "text": "Ի մէջ աւագ տօնից պատահեալ չորեքշաբաթ",
-  "status": "done",
-  "at": "2026-12-02T20:39:58+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "d220cc60465c6392",
-  "choice": "2"
- },
- "p549.080": {
-  "text": "Ի Կիւրակէն, որ 'ի մէջ Յայտնութեան",
-  "status": "done",
-  "at": "2026-12-02T20:40:03+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "1f00028e1dd08164",
-  "choice": "2"
- }
+ "p549/1e0dc6130cc2575d": {"text": "Ի Կիւրակէն, որ 'ի մէջ Յայտնութեան", "status": "done", "at": "2026-12-02T20:40:03+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p549.080"},
+ "p549/a60c3d85dc1e83ef": {"text": "Ի մէջ աւագ տօնից պատահեալ չորեքշաբաթ", "status": "done", "at": "2026-12-02T20:39:58+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p549.010"}
 }

@@ -1,18 +1,4 @@
 {
- "p539.061": {
-  "text": "ահ. աձ. Հրաշակերտ եւ զօրեղ.",
-  "status": "done",
-  "at": "2026-11-23T20:15:02+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "4bfa577b3f0d2585"
- },
- "p539.082": {
-  "text": "խաչիւս. Կեցո։ Աղօթք, Պահպանեա։",
-  "status": "done",
-  "at": "2026-11-23T20:15:25+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "0b542c0ce9429fcb"
- }
+ "p539/33d6b0fa236eff26": {"text": "խաչիւս. Կեցո։ Աղօթք, Պահպանեա։", "status": "done", "at": "2026-11-23T20:15:25+00:00", "by": "maintainer", "prefill": null, "typed_as": "p539.082"},
+ "p539/c72c30a5394dcee6": {"text": "ահ. աձ. Հրաշակերտ եւ զօրեղ.", "status": "done", "at": "2026-11-23T20:15:02+00:00", "by": "maintainer", "prefill": null, "typed_as": "p539.061"}
 }

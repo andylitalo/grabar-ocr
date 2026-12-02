@@ -1,20 +1,4 @@
 {
- "p464.005": {
-  "text": "՚ի պահոցս առնու, եւ թէ Բ լինիցի գիր տարւոյն զմի",
-  "status": "done",
-  "at": "2026-12-02T20:33:32+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "c431f8237cec2a92",
-  "choice": "2"
- },
- "p464.069": {
-  "text": "ռաքեալն Եբր. ԺԱ. 32. Եւ արդ զի՞նչ",
-  "status": "done",
-  "at": "2026-12-02T20:33:37+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "5e23841ede610af5",
-  "choice": "2"
- }
+ "p464/a3e726a55103cf71": {"text": "ռաքեալն Եբր. ԺԱ. 32. Եւ արդ զի՞նչ", "status": "done", "at": "2026-12-02T20:33:37+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p464.069"},
+ "p464/f5bb660080457fb6": {"text": "՚ի պահոցս առնու, եւ թէ Բ լինիցի գիր տարւոյն զմի", "status": "done", "at": "2026-12-02T20:33:32+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p464.005"}
 }

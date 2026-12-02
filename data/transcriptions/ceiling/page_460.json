@@ -1,34 +1,6 @@
 {
- "p460.020": {
-  "text": "Երկրորդ չորեքշաբաթ։ Ճաշու Սաղմոս",
-  "status": "done",
-  "at": "2026-11-20T15:18:42+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "57976c96d76466ba"
- },
- "p460.031": {
-  "text": "Երրորդ Կիւրակէ. Ճաշու Սաղ. Քեզ",
-  "status": "done",
-  "at": "2026-12-02T18:41:28+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "974c761ef9e2533c"
- },
- "p460.040": {
-  "text": "Երրորդ չորեքշաբաթ. Ճաշու Սաղ. ՁԵ.",
-  "status": "done",
-  "at": "2026-12-02T18:46:21+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "f1bfecd6288e92f6"
- },
- "p460.075": {
-  "text": "Ապա սրբոցն Պետրոսի հայրապետին,",
-  "status": "done",
-  "at": "2026-12-02T18:43:38+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "f7523f624dacbaba"
- }
+ "p460/658fe9fb7a8b4c1e": {"text": "Երրորդ չորեքշաբաթ. Ճաշու Սաղ. ՁԵ.", "status": "done", "at": "2026-12-02T18:46:21+00:00", "by": "maintainer", "prefill": null, "typed_as": "p460.040"},
+ "p460/8b15759a76e927f2": {"text": "Երրորդ Կիւրակէ. Ճաշու Սաղ. Քեզ", "status": "done", "at": "2026-12-02T18:41:28+00:00", "by": "maintainer", "prefill": null, "typed_as": "p460.031"},
+ "p460/cfd24bff04cd1e5b": {"text": "Երկրորդ չորեքշաբաթ։ Ճաշու Սաղմոս", "status": "done", "at": "2026-11-20T15:18:42+00:00", "by": "maintainer", "prefill": null, "typed_as": "p460.020"},
+ "p460/d8f6f384e35c0486": {"text": "Ապա սրբոցն Պետրոսի հայրապետին,", "status": "done", "at": "2026-12-02T18:43:38+00:00", "by": "maintainer", "prefill": null, "typed_as": "p460.075"}
 }

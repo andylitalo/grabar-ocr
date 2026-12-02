@@ -1,11 +1,3 @@
 {
- "p486.076": {
-  "text": "վ. ԺԲ. 4 պսակ է առն իւրում։ Մար-",
-  "status": "done",
-  "at": "2026-12-02T20:36:07+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "2025a683d9dfec71",
-  "choice": "2"
- }
+ "p486/e6e490e5e360665e": {"text": "վ. ԺԲ. 4 պսակ է առն իւրում։ Մար-", "status": "done", "at": "2026-12-02T20:36:07+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p486.076"}
 }

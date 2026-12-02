@@ -1,26 +1,5 @@
 {
- "p599.022": {
-  "text": "1. Բշ. ԲԿ. Պահոց։ Հարց դկ. Օրհ-",
-  "status": "done",
-  "at": "2026-11-23T20:31:55+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "174b67ee2d35b63f"
- },
- "p599.032": {
-  "text": "Թլփատութիւն Քրիստոսի։",
-  "status": "done",
-  "at": "2026-11-23T20:32:09+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "ee8e155bf3852825"
- },
- "p599.055": {
-  "text": "Մայիս",
-  "status": "done",
-  "at": "2026-12-02T19:23:21+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "26fafac0fcee66d9"
- }
+ "p599/8b07093d37381087": {"text": "Մայիս", "status": "done", "at": "2026-12-02T19:23:21+00:00", "by": "maintainer", "prefill": null, "typed_as": "p599.055"},
+ "p599/c3b5c27b340a4536": {"text": "Թլփատութիւն Քրիստոսի։", "status": "done", "at": "2026-11-23T20:32:09+00:00", "by": "maintainer", "prefill": null, "typed_as": "p599.032"},
+ "p599/ef8854bcfa540ed9": {"text": "1. Բշ. ԲԿ. Պահոց։ Հարց դկ. Օրհ-", "status": "done", "at": "2026-11-23T20:31:55+00:00", "by": "maintainer", "prefill": null, "typed_as": "p599.022"}
 }

@@ -1,19 +1,4 @@
 {
- "p464.052": {
-  "text": "21. տանի յարքայութիւն. Մարգարէ",
-  "status": "done",
-  "at": "2026-10-09T04:55:57+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "a737d7aca587a859",
-  "migrated_from": "p464~line_052"
- },
- "p464.075": {
-  "text": "Օրհնեմք զքեզ։ Ճաշու Սաղ. ՁԵ. Կեցո",
-  "status": "done",
-  "at": "2026-11-20T15:19:08+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "b9b4cffec3a31769"
- }
+ "p464/73133ac216efff07": {"text": "Օրհնեմք զքեզ։ Ճաշու Սաղ. ՁԵ. Կեցո", "status": "done", "at": "2026-11-20T15:19:08+00:00", "by": "maintainer", "prefill": null, "typed_as": "p464.075"},
+ "p464/88e0a2dd7b1af8ac": {"text": "21. տանի յարքայութիւն. Մարգարէ", "status": "done", "at": "2026-10-09T04:55:57+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p464~line_052", "typed_as": "p464.052"}
 }

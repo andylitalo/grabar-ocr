@@ -1,11 +1,3 @@
 {
- "p587.058": {
-  "text": "21. Կիր. ԴԿ. Մետասաներորդ։ Տօն Ըն-",
-  "status": "done",
-  "at": "2026-10-09T05:27:45+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "15ff68dfe4bee719",
-  "migrated_from": "p587~line_058"
- }
+ "p587/61d1d7e73aade962": {"text": "21. Կիր. ԴԿ. Մետասաներորդ։ Տօն Ըն-", "status": "done", "at": "2026-10-09T05:27:45+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p587~line_058", "typed_as": "p587.058"}
 }

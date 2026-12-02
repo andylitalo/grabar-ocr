@@ -1,18 +1,4 @@
 {
- "p584.013": {
-  "text": "ես տէր աստուած հարցն մերոց։",
-  "status": "done",
-  "at": "2026-11-23T20:28:54+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "c29c1338d8321d73"
- },
- "p584.037": {
-  "text": "Փետրուար",
-  "status": "done",
-  "at": "2026-12-02T19:24:07+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "5aac271785c1bcc6"
- }
+ "p584/27c88066f24611a2": {"text": "ես տէր աստուած հարցն մերոց։", "status": "done", "at": "2026-11-23T20:28:54+00:00", "by": "maintainer", "prefill": null, "typed_as": "p584.013"},
+ "p584/2d419f6c3c8e12b6": {"text": "Փետրուար", "status": "done", "at": "2026-12-02T19:24:07+00:00", "by": "maintainer", "prefill": null, "typed_as": "p584.037"}
 }

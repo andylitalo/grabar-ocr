@@ -1,35 +1,6 @@
 {
- "p620.040": {
-  "text": "շաբաթ է։ Տես զմիջոցդ յԱռաջին հա-",
-  "status": "done",
-  "at": "2026-12-02T18:45:54+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "e49e4c7ab9188c22"
- },
- "p620.044": {
-  "text": "ճառելի։ Համբ. գձ. Իւղաբեր. և",
-  "status": "done",
-  "at": "2026-12-02T19:29:55+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "2726a22a059e4407"
- },
- "p620.046": {
-  "text": "սուրբ Խաչի պահոցն։",
-  "status": "done",
-  "at": "2026-10-09T05:09:43+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "ff221d26bfb13f07",
-  "migrated_from": "p620~line_046"
- },
- "p620.049": {
-  "text": "8. Գշ. ԴՁ. Պահոց. Տօն Ծննդեան Ս.",
-  "status": "done",
-  "at": "2026-11-23T20:34:55+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "295f398d9f1149a5"
- }
+ "p620/0ebec06277062d39": {"text": "շաբաթ է։ Տես զմիջոցդ յԱռաջին հա-", "status": "done", "at": "2026-12-02T18:45:54+00:00", "by": "maintainer", "prefill": null, "typed_as": "p620.040"},
+ "p620/342702112f05680a": {"text": "ճառելի։ Համբ. գձ. Իւղաբեր. և", "status": "done", "at": "2026-12-02T19:29:55+00:00", "by": "maintainer", "prefill": null, "typed_as": "p620.044"},
+ "p620/b20abc54750eac3e": {"text": "սուրբ Խաչի պահոցն։", "status": "done", "at": "2026-10-09T05:09:43+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p620~line_046", "typed_as": "p620.046"},
+ "p620/c4ff55916dd7a03a": {"text": "8. Գշ. ԴՁ. Պահոց. Տօն Ծննդեան Ս.", "status": "done", "at": "2026-11-23T20:34:55+00:00", "by": "maintainer", "prefill": null, "typed_as": "p620.049"}
 }

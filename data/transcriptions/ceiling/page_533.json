@@ -1,35 +1,6 @@
 {
- "p533.028": {
-  "text": "՚ի խաղաղութեան. այս նշանաւ սուրբ",
-  "status": "done",
-  "at": "2026-10-09T04:55:18+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "865c6e1aff37b8ca",
-  "migrated_from": "p533~line_028"
- },
- "p533.039": {
-  "text": "մենեքեան, եւ սկսանիցին շարական բկ.",
-  "status": "done",
-  "at": "2026-12-02T19:24:45+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "f7df18426abc6943"
- },
- "p533.058": {
-  "text": "Փոխ, Տէր թագաւորեաց։ Շարական դձ.",
-  "status": "done",
-  "at": "2026-11-23T20:12:35+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "7059e28d2595472d"
- },
- "p533.089": {
-  "text": "տրեաց բնակիլ։ Աւետարան Յովհ. Բ. 12.",
-  "status": "done",
-  "at": "2026-11-23T20:12:58+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "a5d8035c438faf24"
- }
+ "p533/0551bfb910b69561": {"text": "տրեաց բնակիլ։ Աւետարան Յովհ. Բ. 12.", "status": "done", "at": "2026-11-23T20:12:58+00:00", "by": "maintainer", "prefill": null, "typed_as": "p533.089"},
+ "p533/327c5d3e6ab58c21": {"text": "մենեքեան, եւ սկսանիցին շարական բկ.", "status": "done", "at": "2026-12-02T19:24:45+00:00", "by": "maintainer", "prefill": null, "typed_as": "p533.039"},
+ "p533/a2f29346ec73083c": {"text": "Փոխ, Տէր թագաւորեաց։ Շարական դձ.", "status": "done", "at": "2026-11-23T20:12:35+00:00", "by": "maintainer", "prefill": null, "typed_as": "p533.058"},
+ "p533/fd0a139f1b2db0a4": {"text": "՚ի խաղաղութեան. այս նշանաւ սուրբ", "status": "done", "at": "2026-10-09T04:55:18+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p533~line_028", "typed_as": "p533.028"}
 }

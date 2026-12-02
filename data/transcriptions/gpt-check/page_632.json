@@ -1,11 +1,3 @@
 {
- "p632.039": {
-  "text": "թիւնդ. ցվերջն։ Եւ զայլսն տես ըստ",
-  "status": "done",
-  "at": "2026-12-02T20:44:47+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8f66c1c14f9519e6",
-  "choice": "2"
- }
+ "p632/0ff3ad37dc75f3f1": {"text": "թիւնդ. ցվերջն։ Եւ զայլսն տես ըստ", "status": "done", "at": "2026-12-02T20:44:47+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p632.039"}
 }

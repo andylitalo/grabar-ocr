@@ -1,20 +1,4 @@
 {
- "p623.047": {
-  "text": "հոց, զյարութեան համբարձիսն և զա-",
-  "status": "done",
-  "at": "2026-12-02T20:44:09+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "7390e4a74a0d4560",
-  "choice": "1"
- },
- "p623.052": {
-  "text": "Ձայն աւետաւոր. ցվերջն։ Բարե-",
-  "status": "done",
-  "at": "2026-12-02T20:44:16+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "6da6a0aeadbd2123",
-  "choice": "1"
- }
+ "p623/496ff07ca4af026a": {"text": "հոց, զյարութեան համբարձիսն և զա-", "status": "done", "at": "2026-12-02T20:44:09+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p623.047"},
+ "p623/58f23812294f88c7": {"text": "Ձայն աւետաւոր. ցվերջն։ Բարե-", "status": "done", "at": "2026-12-02T20:44:16+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p623.052"}
 }

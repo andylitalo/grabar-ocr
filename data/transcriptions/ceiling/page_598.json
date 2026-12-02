@@ -1,26 +1,5 @@
 {
- "p598.044": {
-  "text": "10. Կիր. ԲՁ. Հինգերորդ։ Հարց գկ. Ան-",
-  "status": "done",
-  "at": "2026-12-02T19:23:45+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "e5cac867d4434648"
- },
- "p598.069": {
-  "text": "ստեղի. Հիացան։ Ճաշու շարական",
-  "status": "done",
-  "at": "2026-12-02T19:05:47+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "66c045a8d92502ff"
- },
- "p598.074": {
-  "text": "27. Բշ. ԱՁ. Յուլիանեայ եւ Վասիլու-",
-  "status": "done",
-  "at": "2026-11-23T20:31:35+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "0f8751c65864865c"
- }
+ "p598/c278af898472b2de": {"text": "ստեղի. Հիացան։ Ճաշու շարական", "status": "done", "at": "2026-12-02T19:05:47+00:00", "by": "maintainer", "prefill": null, "typed_as": "p598.069"},
+ "p598/db863c9004615c02": {"text": "10. Կիր. ԲՁ. Հինգերորդ։ Հարց գկ. Ան-", "status": "done", "at": "2026-12-02T19:23:45+00:00", "by": "maintainer", "prefill": null, "typed_as": "p598.044"},
+ "p598/f7e502dd6f734463": {"text": "27. Բշ. ԱՁ. Յուլիանեայ եւ Վասիլու-", "status": "done", "at": "2026-11-23T20:31:35+00:00", "by": "maintainer", "prefill": null, "typed_as": "p598.074"}
 }

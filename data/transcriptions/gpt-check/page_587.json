@@ -1,20 +1,4 @@
 {
- "p587.014": {
-  "text": "որք են զկնի Ծննդեան Ութօրէիցն։",
-  "status": "done",
-  "at": "2026-12-02T20:42:56+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "1b237394359e427c",
-  "choice": "2"
- },
- "p587.069": {
-  "text": "Տես և զայլսն յԱռաջին հատորն, պա-",
-  "status": "done",
-  "at": "2026-12-02T20:42:57+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "8bf9fa58f0b7160a",
-  "choice": "2"
- }
+ "p587/0d29db040632f2da": {"text": "որք են զկնի Ծննդեան Ութօրէիցն։", "status": "done", "at": "2026-12-02T20:42:56+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p587.014"},
+ "p587/6c8c0d3c43c47bc6": {"text": "Տես և զայլսն յԱռաջին հատորն, պա-", "status": "done", "at": "2026-12-02T20:42:57+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p587.069"}
 }

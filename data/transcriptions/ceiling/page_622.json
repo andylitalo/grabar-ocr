@@ -1,19 +1,4 @@
 {
- "p622.056": {
-  "text": "Ըզյարութիւն։ Բարեկենդան Ա-",
-  "status": "done",
-  "at": "2026-11-23T20:35:32+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "0022c70082deb110"
- },
- "p622.063": {
-  "text": "Մարտ",
-  "status": "done",
-  "at": "2026-10-09T05:12:15+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "ead7d850a845ea92",
-  "migrated_from": "p622~line_064"
- }
+ "p622/0417c978f924597c": {"text": "Մարտ", "status": "done", "at": "2026-10-09T05:12:15+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p622~line_064", "typed_as": "p622.063"},
+ "p622/21ec960a23db49fd": {"text": "Ըզյարութիւն։ Բարեկենդան Ա-", "status": "done", "at": "2026-11-23T20:35:32+00:00", "by": "maintainer", "prefill": null, "typed_as": "p622.056"}
 }

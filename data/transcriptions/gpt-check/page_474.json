@@ -1,29 +1,5 @@
 {
- "p474.001": {
-  "text": "մատուցանելոյ. և ոչ մեծ Քարոզից և Աղօթիցն։",
-  "status": "done",
-  "at": "2026-12-02T20:34:56+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "172e889a21d98cbd",
-  "choice": "1"
- },
- "p474.020": {
-  "text": "Աւագ Երեքշաբաթ. ահ. բկ Իմաստուն",
-  "status": "done",
-  "at": "2026-12-02T20:35:00+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "3694bf257b3bca31",
-  "choice": "2"
- },
- "p474.041": {
-  "text": "գեցուսցեն զտասն մանկունսն, եւ տացեն",
-  "status": "done",
-  "at": "2026-12-02T20:35:10+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "0bdbc1bcc7c2d2fc",
-  "choice": "1"
- }
+ "p474/2e6cdd0b0bdea82b": {"text": "Աւագ Երեքշաբաթ. ահ. բկ Իմաստուն", "status": "done", "at": "2026-12-02T20:35:00+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p474.020"},
+ "p474/911f2424fa710f29": {"text": "մատուցանելոյ. և ոչ մեծ Քարոզից և Աղօթիցն։", "status": "done", "at": "2026-12-02T20:34:56+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p474.001"},
+ "p474/9455c38a4da153c1": {"text": "գեցուսցեն զտասն մանկունսն, եւ տացեն", "status": "done", "at": "2026-12-02T20:35:10+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p474.041"}
 }

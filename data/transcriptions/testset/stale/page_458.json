@@ -1,16 +1,3 @@
 [
- {
-  "id": "p458.056",
-  "reason": "shape changed",
-  "replaced_by": "p458.056",
-  "at": "2026-11-18T21:52:23+00:00",
-  "record": {
-   "text": "Օրհնութիւնն ասա։ Իսկ զկնի Հայր գը-",
-   "status": "done",
-   "at": "2026-10-05T05:47:56+00:00",
-   "by": "maintainer",
-   "prefill": null,
-   "geometry": "fe7fffd77e953f98"
-  }
- }
+ {"region": "p458/d7e30dcdab455fda", "typed_as": "p458.056", "reason": "shape changed", "replaced_by": "p458.056", "at": "2026-11-18T21:52:23+00:00", "record": {"text": "Օրհնութիւնն ասա։ Իսկ զկնի Հայր գը-", "status": "done", "at": "2026-10-05T05:47:56+00:00", "by": "maintainer", "prefill": null}}
 ]

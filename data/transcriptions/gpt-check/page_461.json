@@ -1,20 +1,4 @@
 {
- "p461.074": {
-  "text": "բարձի գձ. Մանկունըք նոր։ Ճաշու շարա-",
-  "status": "done",
-  "at": "2026-12-02T20:33:02+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "2964004445858505",
-  "choice": "1"
- },
- "p461.075": {
-  "text": "կան՝ դձ. Այսօր երկնայնոց։ Սաղ. ՃԼԱ. Քա-",
-  "status": "done",
-  "at": "2026-12-02T20:33:08+00:00",
-  "by": "maintainer",
-  "prefill": null,
-  "geometry": "2fa9044521897b0b",
-  "choice": "2"
- }
+ "p461/27e4e387908f037c": {"text": "կան՝ դձ. Այսօր երկնայնոց։ Սաղ. ՃԼԱ. Քա-", "status": "done", "at": "2026-12-02T20:33:08+00:00", "by": "maintainer", "prefill": null, "choice": "2", "typed_as": "p461.075"},
+ "p461/dee2a7fe9ee8821b": {"text": "բարձի գձ. Մանկունըք նոր։ Ճաշու շարա-", "status": "done", "at": "2026-12-02T20:33:02+00:00", "by": "maintainer", "prefill": null, "choice": "1", "typed_as": "p461.074"}
 }
