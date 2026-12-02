@@ -130,6 +130,14 @@ def restrata() -> None:
     print(f"{len(moved)} of {len(smp['picks'])} picks changed stratum -> {tr.sample_path(SET)}")
 
 
+def random_picks(smp: dict) -> list[dict]:
+    """The sample's picks less the ``selected`` ones: picks typed because a rule chose
+    them, not in the sample's random order. Leave those out of any estimate weighted back
+    to the book, or they bias it toward the lines the rule chose."""
+    chosen = {s["id"] for s in smp.get("selected", [])}
+    return [p for p in smp["picks"] if p["id"] not in chosen]
+
+
 def reference(key: str) -> str | None:
     """The human transcription, or None if untyped, illegible or a bad crop."""
     rec = tr.effective_line(key, SET)
@@ -176,7 +184,7 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
     picked = {s: sum(p["stratum"] == s for p in smp["picks"]) for s in ("disagree", "agree")}
-    typed = {p["id"]: (p["stratum"], reference(p["id"])) for p in smp["picks"]}
+    typed = {p["id"]: (p["stratum"], reference(p["id"])) for p in random_picks(smp)}
     typed = {k: v for k, v in typed.items() if v[1] is not None}
     # A typed line whose OCR was dropped (its shape changed on verify) waits for a re-run
     # of the engines: it can't be compared with the engines' agreement yet.

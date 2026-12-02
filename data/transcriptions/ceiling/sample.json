@@ -2998,5 +2998,47 @@
    "reason": "line removed",
    "at": "2026-11-23T19:24:05+00:00"
   }
+ ],
+ "selected": [
+  {
+   "id": "p466.072",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p468.033",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p484.078",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p523.002",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p532.068",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p574.041",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p620.044",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  },
+  {
+   "id": "p628.048",
+   "reason": "image-only veto routes it (typed for the veto test, not in rank order)",
+   "at": "2026-12-02"
+  }
  ]
 }

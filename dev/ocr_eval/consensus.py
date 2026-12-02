@@ -255,7 +255,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     from dev.line_review import transcribe as tr
 
     from . import common
-    from .ceiling import reference
+    from .ceiling import random_picks, reference
     from .routing import reading_order, route_day_rows, route_hymn_tones, route_near_duplicates
 
     common.use_set(SET)
@@ -268,7 +268,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     raw = {e: load(e) for e in names}
     ruled = {e: load(e + RULES)["lines"] for e in names}
     smp = tr.load_sample(SET)
-    refs = {p["id"]: (p["stratum"], reference(p["id"])) for p in smp["picks"]}
+    refs = {p["id"]: (p["stratum"], reference(p["id"])) for p in random_picks(smp)}
     refs = {k: v for k, v in refs.items() if v[1] is not None and k in tess and k in paddle}
     typed = Typed.from_sample(refs, smp["population"])
     gaps = {e: g for e in names if (g := unexplained_gaps(typed, ruled[e], raw[e].get("no_reading", {})))}
