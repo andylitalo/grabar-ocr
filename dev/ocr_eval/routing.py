@@ -146,7 +146,7 @@ def day_rows(texts: Mapping[str, str], order: Sequence[str],
     rows, bad = [], []
     section = 0
     for key in order:
-        if key not in texts or _page(key) not in pages:
+        if key not in texts or page_of(key) not in pages:
             continue
         if is_month_heading(texts[key]):
             section += 1
@@ -333,7 +333,8 @@ def clopper_pearson_upper(k: int, n: int, alpha: float = 0.05) -> float:
     return hi
 
 
-def _page(key: str) -> int:
+def page_of(key: str) -> int:
+    """The page number of a line id (`p520.013`) or baseline key (`p520~line_013`)."""
     return int(key[1:].split("~" if "~" in key else ".")[0])
 
 
@@ -417,7 +418,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     out += ["## Day rows", ""]
     for name, texts in (("Paddle", paddle), ("stand-in", standin)):
         rows, bad = day_rows(texts, order)
-        loose = sum(1 for k in order if k in texts and _page(k) in SECOND_VOLUME
+        loose = sum(1 for k in order if k in texts and page_of(k) in SECOND_VOLUME
                     and LOOSE_DAY_ROW.match(texts[k]))
         skipped: Counter = Counter()
         pairs = day_pairs(rows, skipped)
@@ -444,12 +445,12 @@ def main() -> None:  # pragma: no cover - a report over the committed data
         if tn != TONES[r.tone]:
             subs[f"tone {tn} → {TONES[r.tone]}"] += 1
     out += [f"**Rows off alone** (both neighbours fit one cycle across them): {len(lone)}, on "
-            f"pp. {', '.join(str(p) for p in sorted({_page(r.key) for r, _, _ in lone}))}. "
+            f"pp. {', '.join(str(p) for p in sorted({page_of(r.key) for r, _, _ in lone}))}. "
             "Expected (from the neighbours) → printed: " +
             ", ".join(f"{s} ×{c}" for s, c in subs.most_common()) + ".", "",
             "Tesseract's reading and the stand-in's are shown beside Paddle's.", "",
             "| page | Paddle | Tesseract | stand-in | expected |", "|---|---|---|---|---|"]
-    out += [f"| {_page(r.key)} | `{paddle[r.key][:30]}` | `{tess[r.key][:14]}` | "
+    out += [f"| {page_of(r.key)} | `{paddle[r.key][:30]}` | `{tess[r.key][:14]}` | "
             f"`{standin[r.key][:14]}` | {wd}. {tn}. |" for r, wd, tn in lone]
     lone_s = rows_off_alone(day_rows(standin, order)[0])
     out += ["", f"On the stand-in: {len(lone_s)} rows off alone, "
@@ -461,7 +462,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             "|---|---|---|--:|---|---|---|"]
     for p in (p for p in pairs if p.breaks):
         exp = TONES[(p.before.tone + p.gap) % 8]
-        out.append(f"| {_page(p.after.key)} | `{paddle[p.before.key][:28]}` | "
+        out.append(f"| {page_of(p.after.key)} | `{paddle[p.before.key][:28]}` | "
                    f"`{paddle[p.after.key][:28]}` | {p.gap} | {'ok' if p.weekday_ok else 'breaks'} | "
                    f"{'ok' if p.tone_ok else f'{exp} → {TONES[p.after.tone]}'} | {kinds[p]} |")
     unparsed = Counter(LOOSE_DAY_ROW.match(paddle[k]).group(2) + " " +
