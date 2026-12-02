@@ -1,6 +1,6 @@
 # Phase 11: corrector comparison and consensus
 
-Generated 2026-12-02T18:43:24+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
+Generated 2026-12-02T18:45:24+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
 
 Typed ceiling lines: 163 (100 agree, 63 disagree stratum), weighted back to the book by the strata. Every corrector is scored with the `՚ի` rule. A line a corrector gave no reading for counts as not error-free and never agrees.
 
@@ -39,7 +39,7 @@ For information only (not a pick: the rule above chose the trio):
 |---|--:|--:|--:|--:|--:|--:|--:|--:|---|
 | trio with `corr-opus-5.5-v4` | 93.9% | 94.2% | 153 | 3 | 1.85% | 4.8% | 1.96% | 5.0% | `p593.055`, `p543.047`, `p457.006` |
 | trio with `corr-opus-5.5-image-only` | 65.0% | 63.8% | 105 | 0 | 0.00% | 1.9% | 0.00% | 2.8% | – |
-| all five correctors | 64.4% | 62.2% | 104 | 0 | 0.00% | 1.9% | 0.00% | 2.8% | – |
+| all 6 correctors | 64.4% | 62.2% | 104 | 0 | 0.00% | 1.9% | 0.00% | 2.8% | – |
 | trio, `corr-opus-5.5-image-only` vetoing on punctuation or case only | 87.7% | 89.3% | 143 | 1 | 0.57% | 2.9% | 0.70% | 3.3% | `p593.055` |
 
 The veto (set down 2026-12-02, after `p543.047` suggested it) sends to review a skipped line where `corr-opus-5.5-image-only` reads it differently only in punctuation or case. It routes 409 of the 8,053 lines the trio skips on the corrected pages, 9 of them typed: 1 the trio has wrong (`p543.047`), 8 it has right. Lines typed after 2026-12-02 test it.
