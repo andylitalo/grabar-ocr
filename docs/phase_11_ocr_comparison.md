@@ -486,7 +486,7 @@ Done 2026-12-01 (steps 2 and 4; results below). Opus `v4` was dropped before the
 (maintainer, 2026-12-01): it is only a control for `v4-all`, the trio needs one Opus arm,
 and one imaged arm breaks the overlap for the whole trio, since a line is skipped only if
 all three agree. Reinstated 2026-12-02 as the control, since the results can't tell the
-images from the loosened rule ("Pending runs and checks" below). Step 3 wasn't run (see
+images from the loosened rule ("Runs and checks after the first results" below). Step 3 wasn't run (see
 "Is a Gemini slot in question?" below).
 
 Every model then reads the same engine output on the same lines. One difference stays:
@@ -814,10 +814,10 @@ would first be measured on the typed lines, like the `՚ի` rule.
   none wrong (95% upper bound 26%). That doesn't rule out a 1-in-20 yield, but nothing
   points to one, and a larger test would delay the book-wide run, so none is planned.
 
-**Pending runs and checks (2026-12-02):**
+**Runs and checks after the first results (all done 2026-12-02):**
 - **A. Done 2026-12-02** ($18.80): argon `v4`, fresh over the 103 pages, one run per page
   (`--redo`; the earlier answers kept in `stale` and at ab9628e). 5 typed lines wrong
-  against 3.1 Pro's 6: argon provisionally, decided with C. Run to run ~1%; `p617.002`
+  against 3.1 Pro's 6 on 163 lines (5 against 10 on 208: argon). Run to run ~1%; `p617.002`
   breaks again (results above).
 - **D. Done 2026-12-02** ($10.80): Opus 5.5 `v4`, the control for `v4-all`. 9 typed lines
   wrong against `v4-all`'s 6, not an established difference; `v4-all` keeps the Anthropic
@@ -827,9 +827,7 @@ would first be measured on the typed lines, like the `՚ի` rule.
   Opus `v4-all` agree on and GPT reads differently (`consensus.same`), in the main
   checkout's git-ignored `runs/compare/b_list.jsonl`: both readings in random order, the
   key to which is GPT's in `b_list_key.jsonl`. 4 of them are typed ceiling lines, the 4
-  GPT errors above; they stay in, blind, as a check on the checking. With 3.1 Pro in the Gemini slot instead, the list would be 193
-  lines (130 shared); if C hands the slot to 3.1 Pro, the 63 lines not on this list need
-  checking too.
+  GPT errors above; they stay in, blind, as a check on the checking.
 - **C. Done in part 2026-12-02, and stopped there**: 53 of the 183 untyped picks typed
   (45 random, 8 chosen for the veto test). The other 130 stay untyped. More lines tighten
   the bounds only slowly, and the decisions they were for are made (results above).
@@ -1644,11 +1642,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   2026-11-30; 95.0% on 160 before the layout review). `correct.py --prompt v4`.
   **Superseded for the first pass (2026-12-01):** the book-wide run uses a consensus of
   correctors, each + `՚ի` rule, and skips the lines they all agree on ("Corrector
-  comparison: results"). The members are argon `v4` + Opus 5.5 `v4-all`, and GPT 6.2 Sol
-  `v4` unless the pending check drops it. The Gemini slot goes to 3.1 Pro unless the
-  fresh argon run has fewer typed lines wrong (decided on 346 lines; argon is the fallback
-  if 3.1 Pro is withdrawn). Book-wide: about $56 for the trio at list prices, $41 with
-  argon on batch.
+  comparison: results", "Results on 208 lines and the GPT check"). The trio, decided
+  2026-12-02: argon `v4` + Opus 5.5 `v4-all` + GPT 6.2 Sol `v4`. Book-wide: about $56 at
+  list prices, $41 with argon on batch.
 - **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
   `population` and each pick's `stratum` came from the engines' output when it was drawn
   (2026-10-09, mostly baseline lines). `uv run python -m dev.ocr_eval.ceiling restrata`
@@ -1717,18 +1713,16 @@ How the capital's readings and status are recorded is decided in the next sectio
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
      a step of Phase 12's order of work, before the app is deployed.
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
-  - **Trio by the rule:** argon (provisional) + Opus 5.5 `v4-all` + GPT 6.2 Sol. It skips 93.3% of the
-    book's lines, against the baseline's 62.8%. Its residual is 1.21% of the book (95%
-    upper bound 3.9%), with 1.3% of the skipped lines wrong (upper bound 4.1%). The
-    baseline's are 2.56% (5.9%) and 4.1% (9.1%).
+  - **Trio, decided 2026-12-02:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed
+    lines it skips 94.1% of the book's lines (baseline 62.3%), with a residual of 0.95% of
+    the book (95% upper bound 3.2%).
   - **What's established:** the coverage gain. The residual gain isn't. The trio still skips
     two lines every corrector reads wrong, so it fails the 99.9% screen.
   - **`image-only`** is not usable as a vote (68.1%, 17 broken).
-  - **Done 2026-12-02:** the fresh argon run (A: 5 typed lines wrong vs 3.1 Pro's 6, argon
-    provisionally) and the Opus `v4` control (D: 9 wrong vs `v4-all`'s 6; `v4-all` stays).
-  - **Pending:** typing the 157-line GPT list (B, `runs/compare/b_list.jsonl`), which
-    decides trio vs pair; 183 more ceiling lines typed (C), which settles the Gemini slot
-    on 346 lines. Carbon, hydrogen and neon not run.
+  - **Done 2026-12-02:** the fresh argon run (A), the Opus `v4` control (D: `v4-all`
+    stays), the GPT check (B: GPT right, the pair wrong, on 17 of 157, so the trio), and
+    53 more ceiling lines typed (C: argon 5 wrong against 3.1 Pro's 10, so argon). Carbon,
+    hydrogen and neon not run. Next: the book-wide run.
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 
