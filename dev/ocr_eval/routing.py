@@ -364,7 +364,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     from dev.line_review import transcribe as tr
 
     from . import common
-    from .ceiling import reference
+    from .ceiling import random_picks, reference
     from .score import edits
 
     order = reading_order()
@@ -378,7 +378,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
     typed = {}
-    for p in smp["picks"]:
+    for p in random_picks(smp):
         ref = reference(p["id"])
         if ref is not None and all(p["id"] in d for d in (paddle, tess, v4, v4r)):
             typed[p["id"]] = (p["stratum"], ref)

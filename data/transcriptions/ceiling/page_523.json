@@ -1,4 +1,12 @@
 {
+ "p523.002": {
+  "text": "ՎԵՐԱՓՈԽՄԱՆ ՍՈՒՐԲ ԱՍՏՈՒԱԾԱԾՆԻՆ",
+  "status": "done",
+  "at": "2026-12-02T19:29:39+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "b52d21835053dab1"
+ },
  "p523.017": {
   "text": "դձ. Այսօր ժողովեալ։ Զկնի՝ սաղ. ՃԼԱ.",
   "status": "done",
@@ -6,6 +14,14 @@
   "by": "maintainer",
   "prefill": null,
   "geometry": "706ccdd1b513a501"
+ },
+ "p523.026": {
+  "text": "սուրբ եկեսցէ։ Աւետարան Ղուկ. Ա. 26.",
+  "status": "done",
+  "at": "2026-12-02T19:06:07+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "aa0f99fe4214be2b"
  },
  "p523.034": {
   "text": "Աւետարան Յովհ. ԺԱ. 1. Եւ էր ոմն",

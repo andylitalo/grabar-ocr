@@ -1,0 +1,38 @@
+{
+ "p485.003": {
+  "text": "մի՛ ասեր, այլ զՆորաստեղծեալն ասա ՚ի կի-",
+  "status": "done",
+  "at": "2026-12-02T20:35:48+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "a2cd63a1469f5713",
+  "choice": "1"
+ },
+ "p485.019": {
+  "text": "Երեքշաբաթի. ահ. բձ. Ի գերեզման",
+  "status": "done",
+  "at": "2026-12-02T20:35:53+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "b9fcdc24bba07435",
+  "choice": "1"
+ },
+ "p485.048": {
+  "text": "Յայսմ վայրի սկսանիցին ընթեռնուլ զկաթուղի-",
+  "status": "done",
+  "at": "2026-12-02T20:36:03+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "42a88b50d8883a2a",
+  "choice": "2"
+ },
+ "p485.086": {
+  "text": "աձ. Լոյսդ որ ՚ի հրեղէն։ Առաւօտու սաղ.",
+  "status": "done",
+  "at": "2026-12-02T20:36:05+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "d5ae541997006edb",
+  "choice": "2"
+ }
+}

@@ -1,0 +1,47 @@
+{
+ "p478.030": {
+  "text": "ղագս խաչելութեանն Քրիստոսի։ Այսօր",
+  "status": "done",
+  "at": "2026-12-02T20:35:28+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "124d4e1e486f7b13",
+  "choice": "1"
+ },
+ "p478.045": {
+  "text": "վերայ իմ վկայք. փոխ, Դատեա տէր։",
+  "status": "done",
+  "at": "2026-12-02T20:35:31+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "a62280f7ed808602",
+  "choice": "2"
+ },
+ "p478.046": {
+  "text": "Մարգարէ Զաքար. ԺԱ. 11. Եւ ծա-",
+  "status": "done",
+  "at": "2026-12-02T20:35:34+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "34a10e4e35938f7b",
+  "choice": "1"
+ },
+ "p478.063": {
+  "text": "սանել զնան. փոխ, Երանի որ խորհի։",
+  "status": "done",
+  "at": "2026-12-02T20:35:36+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "acc85ee6de5eef8a",
+  "choice": "1"
+ },
+ "p478.092": {
+  "text": "Ետուն ըմպել։ Աւետարան Մարկ. ԺԵ. 1.",
+  "status": "done",
+  "at": "2026-12-02T20:35:41+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "8674df13108f6866",
+  "choice": "1"
+ }
+}

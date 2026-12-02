@@ -11,8 +11,9 @@ Everything runs locally on a Mac; LLM correction and translation are paid API ca
 first corpus (`corpus/`) was made by `pipeline/`: projection line slicing → Tesseract
 (`hye-calfa-n`) → Gemini correction → Gemini translation. The rebuild starts from
 human-verified line boxes (`dev/line_review/`, `data/verified_lines/`), reads them with
-the Calfa engines (`hye-calfa-n`, `paddle-calfa-tiny`) and corrects them with Gemini 3.1
-Pro v4 (`dev/ocr_eval/`). The book-wide run's outputs will live in GCS, and contributors
+the Calfa engines (`hye-calfa-n`, `paddle-calfa-tiny`) and corrects them with a consensus
+of LLM correctors (one per maker; `dev/ocr_eval/`): the first human pass skips the lines
+they all agree on. The book-wide run's outputs will live in GCS, and contributors
 will correct them in a hosted labeler (`docs/phase_12_hosted_labeler.md`).
 
 ## Gated-Phase Development Model
@@ -22,7 +23,7 @@ This matters because early phases test assumptions (e.g., "does off-the-shelf Tr
 
 **Current phase docs** (all phases: `docs/phase_*.md`; the staged order: `docs/backlog/README.md`):
 - `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); region-keyed migration steps 1–4 built and checked 2026-12-01 (`docs/backlog/region_keyed_data.md`, "Where the migration stands")
-- `docs/phase_11_ocr_comparison.md` — **decided, paused**: Calfa engines + Gemini 3.1 Pro v4 correction chosen (96.3% error-free on 163 typed lines, re-scored on the recomputed strata 2026-11-30); next is the book-wide OCR run after the layout review ("Where this stands"). One Gemini 4 check (`gemini-4-argon`, 2026-10-14) wasn't adopted; a corrector comparison (the other Gemini 4 models; Opus 5.5 also with images of every line and from images alone; GPT 6.2 Sol) is planned, to pick one model per maker for a consensus first pass
+- `docs/phase_11_ocr_comparison.md` — **decided 2026-12-02**: the first pass skips lines a consensus of correctors agrees on (one per maker, `՚ի` rule): the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed ceiling lines it skips 94.1% (baseline 62.3%), residual 0.95% of the book (95% upper 3.2%); the 99.9% screen fails. The GPT check (B) kept the trio over the pair (GPT right, pair wrong on 17 of 157); argon beat 3.1 Pro 5 to 10 wrong; the image-only veto isn't adopted; a word-initial `ըղ` rule is a candidate. Next: the book-wide OCR run (~$56 for the trio)
 - `docs/phase_10_ocr_test_set.md` — built 2026-10-04 (12 lines typed), not scheduled: Phase 11 chose on the ceiling sample instead. The layout review it waited for is done; the 300-line set would check that choice on the display and drop-cap strata, which the ceiling sample under-covers
 - `docs/phase_8_line_segmentation_survey.md` — done: the `paddle-filled` line baseline
 - `docs/phase_12_hosted_labeler.md` — **planned, not built**: contributors correct the book-wide OCR at `ocr.andylitalo.com`, uncertain lines first with a random audit of the rest ("Progressive review"); starts after the region-keyed migration and the book-wide run

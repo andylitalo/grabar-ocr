@@ -19,7 +19,12 @@ const $ = (id) => document.getElementById(id);
 const PARAMS = new URLSearchParams(location.search);
 const SET = PARAMS.get("set") || "testset";
 const SET_NAMES = { testset: "test set", ceiling: "ceiling (where the Calfa engines disagree)" };
-const q = (url) => `${url}${url.includes("?") ? "&" : "?"}set=${SET}`;
+// ?pages=typed serves only picks on pages where some pick is already typed; ?ids=a,b only
+// those picks.
+const PAGES = PARAMS.get("pages");
+const IDS = PARAMS.get("ids");
+const q = (url) => `${url}${url.includes("?") ? "&" : "?"}set=${SET}`
+  + `${PAGES ? `&pages=${PAGES}` : ""}${IDS ? `&ids=${encodeURIComponent(IDS)}` : ""}`;
 
 const state = {
   picks: [], strata: {}, mode: "first", queue: [], index: 0, current: null,

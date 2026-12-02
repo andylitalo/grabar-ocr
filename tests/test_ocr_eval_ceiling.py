@@ -447,3 +447,10 @@ def test_an_engine_missing_from_a_resampled_stratum_is_noted_or_has_no_interval(
     skipped = int(note.split(": ")[1].split(" of ")[0])
     assert 0 < skipped <= ceiling.MAX_SKIPPED * ceiling.BOOTSTRAP and "leaves them out" in note
     assert "- `corr-a" not in report and "- `tess" not in report  # full coverage: no note
+
+
+def test_selected_picks_are_left_out_of_the_random_sample():
+    smp = {"picks": [{"id": "p457.001"}, {"id": "p457.002"}, {"id": "p458.003"}],
+           "selected": [{"id": "p457.002", "reason": "a rule chose it", "at": "2026-12-02"}]}
+    assert [p["id"] for p in ceiling.random_picks(smp)] == ["p457.001", "p458.003"]
+    assert len(ceiling.random_picks({"picks": smp["picks"]})) == 3

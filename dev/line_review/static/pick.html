@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Pick the printed reading</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 1rem 2rem; }
+    .reading { font-size: 1.6rem; padding: .4rem .8rem; margin: .4rem 0; border: 1px solid #ccc; border-radius: 6px; cursor: pointer; }
+    .reading.chosen { border-color: #2a7; background: #eafaf0; }
+    .reading b { color: #888; margin-right: .8rem; font-family: monospace; }
+    .diff { background: #1a3e8c; color: #fff; font-weight: 700; padding: 0 .12em; border-radius: 3px; }
+    #crop { max-width: 100%; border: 1px solid #ddd; }
+    #context { max-width: 100%; margin-top: 1rem; opacity: .9; }
+    #typed { width: 100%; font-size: 1.4rem; }
+    #meta { color: #666; margin-bottom: .5rem; }
+    #msg { color: #a33; min-height: 1.2em; }
+  </style>
+</head>
+<body>
+  <h1>Which reading is printed? <small id="progress"></small></h1>
+  <div id="meta"></div>
+  <img id="crop" alt="line" />
+  <div class="reading" id="r1"><b>1</b><span></span></div>
+  <div class="reading" id="r2"><b>2</b><span></span></div>
+  <p><input id="typed" lang="hy" spellcheck="false" placeholder="Neither? Type the line as printed, then Enter" /></p>
+  <p><button id="back">&#9664; Back (←)</button> <button id="next">Next (→)</button>
+     &middot; keys: <b>1</b> / <b>2</b> pick and move on; type + <b>Enter</b> if neither</p>
+  <div id="msg"></div>
+  <img id="context" alt="page around the line" />
+<script>
+const $ = (id) => document.getElementById(id);
+const st = { lines: [], i: 0 };
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+// Highlight where the two readings differ (common prefix/suffix left plain).
+function marked(a, b) {
+  let p = 0; while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0; while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  return esc(a.slice(0, p)) + `<span class="diff">${esc(a.slice(p, a.length - s)) || "&nbsp;"}</span>` + esc(a.slice(a.length - s));
+}
+function show(i) {
+  st.i = Math.max(0, Math.min(i, st.lines.length - 1));
+  const l = st.lines[st.i];
+  $("meta").textContent = `${st.i + 1} / ${st.lines.length} · ${l.key}` + (l.choice ? ` · answered: ${l.choice === "typed" ? "typed" : l.choice}` : "");
+  $("crop").src = `/api/lines/${l.key}/crop.png`;
+  $("context").src = `/api/lines/${l.key}/context.png`;
+  $("r1").querySelector("span").innerHTML = marked(l.reading_1, l.reading_2);
+  $("r2").querySelector("span").innerHTML = marked(l.reading_2, l.reading_1);
+  $("r1").classList.toggle("chosen", l.choice === "1");
+  $("r2").classList.toggle("chosen", l.choice === "2");
+  $("typed").value = l.choice === "typed" ? l.text : "";
+  const done = st.lines.filter((x) => x.choice).length;
+  $("progress").textContent = `(${done}/${st.lines.length} answered)`;
+  $("msg").textContent = "";
+}
+async function answer(choice, text) {
+  const l = st.lines[st.i];
+  const r = await fetch(`/api/pick/${l.key}?task=gpt-check`, { method: "PUT",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ choice, text: text || "" }) });
+  if (!r.ok) { $("msg").textContent = `not saved: ${(await r.json()).detail}`; return; }
+  const rec = await r.json(); l.choice = rec.choice; l.text = rec.text;
+  const next = st.lines.findIndex((x, j) => j > st.i && !x.choice);
+  show(next >= 0 ? next : st.i + 1);
+}
+document.addEventListener("keydown", (ev) => {
+  if (ev.target === $("typed")) {
+    if (ev.key === "Enter") { ev.preventDefault(); if ($("typed").value.trim()) answer("typed", $("typed").value); }
+    return;
+  }
+  if (ev.key === "1" || ev.key === "2") answer(ev.key);
+  else if (ev.key === "ArrowLeft") show(st.i - 1);
+  else if (ev.key === "ArrowRight") show(st.i + 1);
+});
+$("r1").onclick = () => answer("1");
+$("r2").onclick = () => answer("2");
+$("back").onclick = () => show(st.i - 1);
+$("next").onclick = () => show(st.i + 1);
+fetch("/api/pick/state?task=gpt-check").then((r) => r.json()).then((s) => {
+  st.lines = s.lines;
+  const first = st.lines.findIndex((x) => !x.choice);
+  show(first >= 0 ? first : 0);
+});
+</script>
+</body>
+</html>
