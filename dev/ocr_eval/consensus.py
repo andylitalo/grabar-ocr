@@ -42,14 +42,15 @@ RULES = "+rules"
 # Candidates per maker: predictions files before the `՚ի` rule (the rule's files are scored).
 MAKERS = {
     "Google": ("corr-gemini-3.1-pro-v4", "corr-gemini-4-v4"),
-    "Anthropic": ("corr-opus-5.5-v4-all", "corr-opus-5.5-image-only"),
+    "Anthropic": ("corr-opus-5.5-v4", "corr-opus-5.5-v4-all", "corr-opus-5.5-image-only"),
     "OpenAI": ("corr-gpt-6.2-v4",),
 }
 # Listed price per MTok (in, out) for the tie-break on cost. `corr-gemini-4-v4` is Gemini 4
 # argon (served as `gemini-4-argon`, stable): its standard price on Google's pricing page
 # (2026-12-02), after the introductory $2 / $10 that ended 2026-11-30.
 PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (4, 20),
-         "corr-opus-5.5-v4-all": (4, 20), "corr-opus-5.5-image-only": (4, 20),
+         "corr-opus-5.5-v4": (4, 20), "corr-opus-5.5-v4-all": (4, 20),
+         "corr-opus-5.5-image-only": (4, 20),
          "corr-gpt-6.2-v4": (2, 10)}
 
 
