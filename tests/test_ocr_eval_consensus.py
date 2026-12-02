@@ -61,3 +61,16 @@ def test_baseline_needs_engines_agreeing_and_the_corrector_unchanged():
     corrected = {"k1": "Ա", "k2": "Բբ", "k3": "Գ"}
     scored = {"k1": "՚Ա", "k2": "Բբ", "k3": "Գ"}
     assert c.baseline(["k1", "k2", "k3"], tess, paddle, corrected, scored) == {"k1": "՚Ա"}
+
+
+def test_a_missing_line_must_be_a_recorded_no_reading(typed):
+    preds = {"a1": "Ա", "a2": "Բ"}
+    assert c.unexplained_gaps(typed, preds, {"d1": {"reason": "too_far"}}) == ["d2"]
+    assert c.unexplained_gaps(typed, preds, {"d1": {}, "d2": {}}) == []
+
+
+def test_run_cost_is_dollars_per_page_over_every_logged_run():
+    runs = [{"in": 1_000_000, "out": 100_000, "pages": 10}, {"in": 0, "out": 0, "pages": 0},
+            {"in": 1_000_000, "out": 100_000, "pages": 10}]
+    assert c.run_cost(runs, (2, 10)) == pytest.approx((2 * 2 + 0.2 * 10) / 20)
+    assert c.run_cost([], (2, 10)) == float("inf")

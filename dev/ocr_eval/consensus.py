@@ -9,7 +9,7 @@ against a period is a disagreement. A corrector with no reading for a line (``im
 The trio is picked by the rule fixed in advance: the best corrector from each maker, "best"
 = most error-free typed lines with the ``՚ի`` rule (a line without a reading is not
 error-free), ties to fewer broken lines (agreed and right in Tesseract, wrong after
-correction), then to the cheaper run (``PRICE``). It is never picked by the consensus
+correction), then to the cheaper run (``PRICE`` on the logged tokens per page). It is never picked by the consensus
 numbers below, which on ~160 lines would fit the noise.
 
 Measured on the typed ceiling lines, weighted back to the book by the sample's strata:
@@ -26,17 +26,16 @@ No engine or API calls.
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from itertools import combinations
 
-from .routing import _page, clopper_pearson_upper
+from .routing import BASELINE, PADDLE, SET, TESS, clopper_pearson_upper, page_of
 from .score import edits, normalize
 
-SET = "ceiling"
-ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 RULES = "+rules"
 # Candidates per maker: predictions files before the `՚ի` rule (the rule's files are scored).
 MAKERS = {
@@ -44,12 +43,12 @@ MAKERS = {
     "Anthropic": ("corr-opus-5.5-v4-all", "corr-opus-5.5-image-only"),
     "OpenAI": ("corr-gpt-6.2-v4",),
 }
-# Listed price per MTok (in, out) for the tie-break on cost; argon's is the low end of
-# Google's range on 2026-11-23 (Phase 11, "Planned: corrector comparison").
+# Listed price per MTok (in, out) for the tie-break on cost. `corr-gemini-4-v4` is Gemini 4
+# argon (served as `gemini-4-argon`); its price is the low end of Google's range on
+# 2026-11-23 (Phase 11, "Planned: corrector comparison").
 PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (2, 10),
          "corr-opus-5.5-v4-all": (4, 20), "corr-opus-5.5-image-only": (4, 20),
          "corr-gpt-6.2-v4": (2, 10)}
-BASELINE = "corr-gemini-3.1-pro-v4"  # "likely correct": engines agree, this left it unchanged
 
 
 def same(a: str, b: str) -> bool:
@@ -102,6 +101,21 @@ def score(typed: Typed, preds: Mapping[str, str], tess: Mapping[str, str]) -> Sc
                 and not typed.wrong(k, tess[k]) and typed.wrong(k, preds[k]))
     return Score(1 - sum(typed.weight[k] for k in bad), len(bad),
                  sum(k not in preds for k in keys), broke)
+
+
+def unexplained_gaps(typed: Typed, preds: Mapping[str, str],
+                     no_reading: Mapping[str, object]) -> list[str]:
+    """Typed lines missing from ``preds`` that the run didn't record as ``no_reading``: a gap
+    in the run's coverage, not a line the corrector declined to read."""
+    return [k for k in typed.ref if k not in preds and k not in no_reading]
+
+
+def run_cost(runs: Sequence[Mapping], price: tuple[float, float]) -> float:
+    """Dollars per page over every logged run of one predictions file (``inf`` if none)."""
+    pages = sum(r["pages"] for r in runs)
+    if not pages:
+        return math.inf
+    return sum(r["in"] * price[0] + r["out"] * price[1] for r in runs) / 1e6 / pages
 
 
 def pick(scores: Mapping[str, Score], cost: Mapping[str, float]) -> tuple[str, bool]:
@@ -160,7 +174,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     def load(name: str) -> dict:
         return json.loads((common.PREDICTIONS_DIR / f"{name}.json").read_text(encoding="utf-8"))
 
-    tess, paddle = (load(e)["lines"] for e in ENGINES)
+    tess, paddle = load(TESS)["lines"], load(PADDLE)["lines"]
     names = [e for es in MAKERS.values() for e in es]
     raw = {e: load(e) for e in names}
     ruled = {e: load(e + RULES)["lines"] for e in names}
@@ -168,17 +182,23 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     refs = {p["id"]: (p["stratum"], reference(p["id"])) for p in smp["picks"]}
     refs = {k: v for k, v in refs.items() if v[1] is not None and k in tess and k in paddle}
     typed = Typed.from_sample(refs, smp["population"])
-    usage = json.loads((common.REPO_ROOT / "reports" / "phase11_correction_usage.json")
-                       .read_text(encoding="utf-8"))
+    gaps = {e: g for e in names if (g := unexplained_gaps(typed, ruled[e], raw[e].get("no_reading", {})))}
+    if gaps:
+        raise SystemExit(f"typed lines missing from a run without a no_reading record: {gaps}")
+    # The token log is local only (git-ignored, written by correct.py): without it the report
+    # shows no tokens or cost, and a tie that reaches the cost step is left unresolved.
+    usage_log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
+    usage = json.loads(usage_log.read_text(encoding="utf-8")) if usage_log.exists() else []
 
     scores = {e: score(typed, ruled[e], tess) for e in names}
-    cost = {e: PRICE[e][0] for e in names}  # equal token use assumed; ties are reported
+    runs = {e: [r for r in usage if r["engine"] == e] for e in names}
+    cost = {e: run_cost(runs[e], PRICE[e]) for e in names}
     picks = {m: pick({e: scores[e] for e in es}, cost) for m, es in MAKERS.items()}
     trio = [picks[m][0] for m in MAKERS]
 
     # The lines on the 103 corrected pages: every line any typed page holds.
-    pages = {_page(k) for k in typed.ref}
-    page_keys = [k for k in paddle if _page(k) in pages]
+    pages = {page_of(k) for k in typed.ref}
+    page_keys = [k for k in paddle if page_of(k) in pages]
 
     def row(label: str, skipped: Mapping[str, str]) -> str:
         m = measure(typed, skipped)
@@ -188,16 +208,21 @@ def main() -> None:  # pragma: no cover - a report over the committed data
                 + (", ".join(f"`{k}`" for k in m.wrong) or "–") + " |")
 
     order = reading_order()
-    paddle_r = load(ENGINES[1] + RULES)["lines"]
-    standin = {**paddle_r, **ruled[BASELINE]}
-    routed = {**route_hymn_tones(paddle), **route_day_rows(standin, order),
-              **route_near_duplicates(standin)}
+    paddle_r = load(PADDLE + RULES)["lines"]
+    hymn_tones = route_hymn_tones(paddle)  # the tone codes read Paddle, as the v6 patterns do
 
-    def unrouted(skipped: Mapping[str, str]) -> dict[str, str]:
+    def unrouted(skipped: Mapping[str, str], text: Mapping[str, str]) -> dict[str, str]:
+        """``skipped`` less the lines the adopted rules route, reading ``text`` (the text the
+        first pass would publish: the corrector's on the corrected pages, Paddle's elsewhere)."""
+        text = {**paddle_r, **text}
+        routed = {**hymn_tones, **route_day_rows(text, order), **route_near_duplicates(text)}
         return {k: v for k, v in skipped.items() if k not in routed}
 
     base = baseline(page_keys, tess, paddle, raw[BASELINE]["lines"], ruled[BASELINE])
     trio_skip = consensus(page_keys, [ruled[e] for e in trio])
+    # The Google pick's reading: the shared one where all three agree (``agreed`` keeps the
+    # first member's), and where they disagree the line is reviewed anyway.
+    trio_text = ruled[trio[0]]
 
     n_agree = sum(s == "agree" for s in typed.stratum.values())
     out = ["# Phase 11: corrector comparison and consensus", "",
@@ -210,19 +235,24 @@ def main() -> None:  # pragma: no cover - a report over the committed data
            "strata. Every corrector is scored with the `՚ի` rule. A line a corrector gave no "
            "reading for counts as not error-free and never agrees.", "",
            "## Correctors, and the trio by the rule fixed in advance", "",
-           "| maker | corrector + rule | error-free | wrong | no reading | broke | run (in / out tokens) | picked |",
-           "|---|---|--:|--:|--:|--:|--:|---|"]
+           "| maker | corrector + rule | error-free | wrong | no reading | broke | run (in / out tokens) | cost per page | picked |",
+           "|---|---|--:|--:|--:|--:|--:|--:|---|"]
     for m, es in MAKERS.items():
         for e in es:
             s = scores[e]
-            runs = [r for r in usage if r["engine"] == e]
-            tok = (f"{sum(r['in'] for r in runs) / 1e6:.2f}M / {sum(r['out'] for r in runs) / 1e6:.2f}M"
-                   if runs else "–")
+            rs = runs[e]
+            tok = (f"{sum(r['in'] for r in rs) / 1e6:.2f}M / {sum(r['out'] for r in rs) / 1e6:.2f}M"
+                   if rs else "–")
+            per_page = f"${cost[e]:.3f}" if rs else "–"
             chosen = "**yes**" + (" (tie-break)" if picks[m][1] else "") if picks[m][0] == e else ""
             out.append(f"| {m} | `{e}{RULES}` | {100 * s.error_free:.1f}% | {s.wrong} | "
-                       f"{s.no_reading} | {s.broke} | {tok} | {chosen} |")
-    out += ["", "Token totals sum every logged run of that predictions file (fills and "
-            "smoke tests included).", "",
+                       f"{s.no_reading} | {s.broke} | {tok} | {per_page} | {chosen} |")
+    out += ["", ("Token totals sum every logged run of that predictions file (fills and "
+                 "smoke tests included); cost per page is those tokens at the listed price "
+                 "(`PRICE`) over the pages those runs corrected, the tie-break's cost."
+                 if usage else "No token log (`reports/phase11_correction_usage.json` is "
+                 "local only): no tokens or cost, and a tie on error-free share and broken "
+                 "lines is left to the order in `MAKERS`."), "",
             "## Coverage and residual", "",
             "**Coverage** is the book's share of lines skipped (weighted typed lines); *on "
             f"pages* is the share of all {len(page_keys):,} lines on the {len(pages)} corrected "
@@ -235,8 +265,12 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             row("**trio**: " + " + ".join(f"`{e}`" for e in trio), trio_skip)]
     for a, b in combinations(trio, 2):
         out.append(row(f"pair: `{a}` + `{b}`", consensus(page_keys, [ruled[a], ruled[b]])))
-    out += [row("baseline + adopted routing rules", unrouted(base)),
-            row("**trio + adopted routing rules**", unrouted(trio_skip))]
+    out += [row("baseline + adopted routing rules", unrouted(base, ruled[BASELINE])),
+            row("**trio + adopted routing rules**", unrouted(trio_skip, trio_text)),
+            "", "The routing rules read the text each first pass would publish: 3.1 Pro v4 + "
+            "the rule for the baseline; for the trio, its shared reading where all three "
+            f"agree and `{trio[0]}`'s elsewhere; Paddle + the rule off the corrected pages. "
+            "Hymn tone codes read Paddle."]
     others = [e for e in MAKERS["Anthropic"] if e not in trio]
     out += ["", "For information only (not a pick: the rule above chose the trio):", "",
             "| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | wrong lines |",
