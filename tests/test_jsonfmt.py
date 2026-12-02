@@ -102,3 +102,8 @@ def test_committed_samples_are_canonical(path):
 def test_committed_confidence_is_canonical(path):
     text = path.read_text(encoding="utf-8")
     assert text == jsonfmt.jsonl(_load(path))
+
+
+@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/lines.jsonl"), ids=str)
+def test_committed_pick_lists_are_canonical(path):
+    assert path.read_text(encoding="utf-8") == jsonfmt.jsonl(_load(path))

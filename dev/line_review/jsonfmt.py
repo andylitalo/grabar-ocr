@@ -15,7 +15,7 @@ import json
 
 # The fields written one entry per line, by kind of file.
 PREDICTIONS = ("lines", "stale", "stale_settings", "no_reading")
-SAMPLE = ("picks",)
+SAMPLE = ("picks", "dropped", "selected")
 VERIFIED = ("lines",)
 REGIONS = ("regions",)
 
