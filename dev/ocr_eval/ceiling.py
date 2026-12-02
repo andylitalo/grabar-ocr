@@ -25,6 +25,7 @@ a box that clips the text is marked Bad crop and left out.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import random
 from datetime import datetime, timezone
@@ -43,6 +44,7 @@ DISAGREE_SAMPLE = 300
 AGREE_SAMPLE = 200
 EXCLUDED_PAGES = {641}  # the Paschal table
 BOOTSTRAP, SEED = 2000, 11
+MAX_SKIPPED = 0.05  # share of resamples an engine may have no rate on and still show an interval
 
 
 def export() -> None:
@@ -134,12 +136,28 @@ def reference(key: str) -> str | None:
     return rec["text"] if rec and rec["status"] == "done" else None
 
 
+def _resamples(typed: dict[str, tuple[str, str]], n: int) -> list[dict[str, list[str]]]:
+    """``n`` paired-bootstrap resamples of the typed lines: each draws every stratum's
+    typed lines again with replacement. Every engine is scored on the same resamples, so
+    the intervals of two engines differ only by their readings, and they don't move when
+    a predictions file is added or removed (the draw never sees the engines)."""
+    rng = random.Random(SEED)
+    by = {s: [k for k, (st, _) in typed.items() if st == s] for s in ("disagree", "agree")}
+    return [{s: [rng.choice(ks) for _ in ks] if ks else [] for s, ks in by.items()}
+            for _ in range(n)]
+
+
 def score() -> None:
     preds = _predictions()
+    no_reading: dict[str, dict[str, dict]] = {e: {} for e in preds}
     for path in sorted(common.PREDICTIONS_DIR.glob("*.json")):  # correctors etc. too
         name = path.stem
         if name not in preds:
-            preds[name] = json.loads(path.read_text(encoding="utf-8"))["lines"]
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            preds[name] = rec["lines"]
+            # Lines asked for and given no reading (image-only correctors): kept apart
+            # from ``lines``, scored as wrong. A line not run at all is left out.
+            no_reading[name] = rec.get("no_reading", {})
     smp = tr.load_sample(SET)
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
@@ -151,7 +169,13 @@ def score() -> None:
     unpredicted = sorted(k for k in typed if not all(k in preds[e] for e in ENGINES))
     typed = {k: v for k, v in typed.items() if k not in unpredicted}
 
+    def covers(engine: str, key: str) -> bool:
+        return key in preds[engine] or key in no_reading[engine]
+
+    @functools.cache
     def wrong(engine: str, key: str) -> bool:
+        if key in no_reading[engine]:
+            return True
         return edits(normalize(typed[key][1], spaces=False),
                      normalize(preds[engine][key], spaces=False)) > 0
 
@@ -175,32 +199,49 @@ def score() -> None:
     out = ["# Phase 11: ceiling of the Calfa engines, and LLM correction (provisional)", "",
            f"Generated {datetime.now(timezone.utc).isoformat(timespec='seconds')} by "
            "`dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after "
-           "normalization (look-alike punctuation folded, spaces ignored). Rates are weighted "
-           "back to the whole book from the two strata.", "",
+           "normalization (look-alike punctuation folded, spaces ignored), or if a corrector "
+           "was asked for it and gave no reading. Rates are weighted back to the whole book "
+           "from the two strata, each engine's on the typed lines it covers (a line it wasn't "
+           "run on is left out: see coverage). The 95% intervals are a paired bootstrap: every "
+           "engine is scored on the same resamples of the typed lines.", "",
            f"Book: {total} lines; the OCR engines disagree on {pop['disagree']} "
            f"({100 * pop['disagree'] / total:.1f}%). Typed so far: {sum(v[0] == 'disagree' for v in typed.values())} "
            f"of {picked['disagree']} sampled disagreements, "
            f"{sum(v[0] == 'agree' for v in typed.values())} of {picked['agree']} agreements"
            + (f"; {len(unpredicted)} more typed lines wait for the OCR engines to be re-run "
               f"(their shape changed on verify)" if unpredicted else "") + ".", "",
-           "| engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
+           "| engine | coverage (answered / typed) | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
            "|---|--:|--:|--:|--:|--:|--:|--:|"]
-    rows = []
+    resamples = _resamples(typed, BOOTSTRAP)
+    rows, notes = [], []
     for e in preds:
-        # Each engine gets its own generator, so its interval doesn't move when another
-        # predictions file is added or removed.
-        rng = random.Random(f"{SEED}:{e}")
-        keys = [k for k in typed if k in preds[e]]
+        keys = [k for k in typed if covers(e, k)]
         by = {s: [k for k in keys if typed[k][0] == s] for s in ("disagree", "agree")}
         r = rate(e, by)
-        boots = sorted(rate(e, {s: [rng.choice(ks) for _ in ks] for s, ks in by.items()})
-                       for _ in range(BOOTSTRAP)) if r == r else []
-        lo, hi = (boots[int(0.025 * BOOTSTRAP)], boots[int(0.975 * BOOTSTRAP) - 1]) if boots else (r, r)
+        boots = [rate(e, {s: [k for k in ks if covers(e, k)] for s, ks in rs.items()})
+                 for rs in resamples] if r == r else []
+        # A resample with none of an engine's lines in a populated stratum gives no rate.
+        # Leaving those out narrows the interval, so past MAX_SKIPPED it isn't shown.
+        skipped = sum(b != b for b in boots)
+        boots = sorted(b for b in boots if b == b)
+        if skipped:
+            notes.append(f"- `{e}`: {skipped} of {len(resamples)} resamples had none of its "
+                         "lines in a stratum; " + ("its interval leaves them out."
+                                                   if skipped <= MAX_SKIPPED * len(resamples)
+                                                   else "too many to show an interval."))
+        if skipped > MAX_SKIPPED * len(resamples):
+            boots = []
+        lo, hi = (boots[int(0.025 * len(boots))], boots[int(0.975 * len(boots)) - 1]) if boots else (r, r)
+        interval = f"{pct(1 - hi)}–{pct(1 - lo)}" if boots else "–"
         broke = sum(1 for k in by["agree"] if not wrong(ENGINES[0], k) and wrong(e, k))
-        rows.append((r if r == r else 9, f"| `{e}` | {len(keys)} | {sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])} | "
+        silent = sum(k in no_reading[e] for k in keys)
+        coverage = f"{len(keys) - silent}/{len(typed)}" + (f" + {silent} no reading" if silent else "")
+        rows.append((r if r == r else 9, f"| `{e}` | {coverage} | {sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])} | "
                     f"{sum(wrong(e, k) for k in by['agree'])}/{len(by['agree'])} | **{pct(1 - r)}** | "
-                    f"{'–' if r != r else f'{pct(1 - hi)}–{pct(1 - lo)}'} | {per(r)} | {broke if e not in ENGINES else '–'} |"))
+                    f"{interval} | {per(r)} | {broke if e not in ENGINES else '–'} |"))
     out += [row for _, row in sorted(rows)]
+    if notes:
+        out += ["", *notes]
     out += ["", "## Agreed but wrong (both OCR engines made the same mistake)", ""]
     agreed = [k for k, (st, _) in typed.items() if st == "agree"]
     both = [k for k in agreed if wrong(ENGINES[0], k)]

@@ -175,3 +175,21 @@ def test_an_aligned_retry_with_more_fallbacks_does_not_win():
     corrected, reasons, _ = correct_page(lambda: (next(answers), {"in": 1, "out": 1}), keys, preds)
     assert reasons == {"k10": "missing"}
     assert all(corrected[k] == texts[k] for k in keys[:-1])
+
+
+def test_the_rules_copy_keeps_the_no_reading_lines(tmp_path, monkeypatch):
+    """``+rules`` is scored as its own row: a line its source gave no reading must stay
+    no reading there, or the scorer drops it instead of counting it wrong."""
+    import json
+    import sys
+
+    from dev.ocr_eval import common, rules
+    monkeypatch.setattr(common, "use_set", lambda s: None)
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    gone = {"p520.002": {"reason": "drift", "text": "Ս"}}
+    (tmp_path / "corr-img.json").write_text(json.dumps(
+        {"lines": {"p520.001": "ի վերդ"}, "no_reading": gone}))
+    monkeypatch.setattr(sys, "argv", ["rules", "corr-img"])
+    rules.main()
+    rec = json.loads((tmp_path / "corr-img+rules.json").read_text())
+    assert rec["lines"] == {"p520.001": "՚ի վերդ"} and rec["no_reading"] == gone

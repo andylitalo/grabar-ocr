@@ -300,9 +300,12 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
 - **Usage log:** count every billed call as it returns (including one that bills, then
   raises, such as a refusal), so a failed page still counts; write the log in a `finally`;
   count timed-out calls as `unmetered_calls`.
-- **`ceiling.score`:** a paired bootstrap (one resample of the typed lines per iteration,
-  every engine scored on it) instead of one shared random stream across engines; score the
-  table on lines every engine covers and report coverage apart.
+- **`ceiling.score`:** ~~a paired bootstrap (one resample of the typed lines per
+  iteration, every engine scored on it); report coverage apart~~ done (#54): a corrector's
+  `no_reading` lines count as wrong, lines it never ran on are left out and shown in a
+  coverage column. Still open: also score the table on the lines every engine covers
+  (maintainer, 2026-12-02: after the corrector comparison data lands, over the engines
+  that cover all 163 typed lines; the 41-line v1/v3/v5 files are left out of it).
 - **Empty replies** (`run_gemini.py`): raise instead of storing `""`, so the next run
   retries; record repeat failures as `failures: {key: reason}`, and count a missing line
   as wrong (or report coverage) in the score.

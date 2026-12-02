@@ -448,6 +448,8 @@ of them, so these arms test whether images fix that:
   question: is it accurate enough to be a useful independent vote in the trio? The drift
   guard still catches row shifts, but a drifted line is recorded as **no reading** rather
   than falling back to the OCR, which would make the vote depend on the engines again.
+  `ceiling score` counts a no-reading line as wrong (a line the arm never ran on is left
+  out), and its coverage column shows answered and no-reading lines apart.
 
 Both are new prompt versions in `correct.py` (code PR first). `v4-all` is not v6: v6
 images only the agreed lines matching the patterns fixed in advance, and is scored against

@@ -1,27 +1,27 @@
 # Phase 11: ceiling of the Calfa engines, and LLM correction (provisional)
 
-Generated 2026-11-30T23:08:45+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored). Rates are weighted back to the whole book from the two strata.
+Generated 2026-12-01T19:02:38+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored), or if a corrector was asked for it and gave no reading. Rates are weighted back to the whole book from the two strata, each engine's on the typed lines it covers (a line it wasn't run on is left out: see coverage). The 95% intervals are a paired bootstrap: every engine is scored on the same resamples of the typed lines.
 
 Book: 14127 lines; the OCR engines disagree on 5079 (36.0%). Typed so far: 63 of 274 sampled disagreements, 100 of 218 agreements.
 
-| engine | lines | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |
+| engine | coverage (answered / typed) | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| `corr-gemini-3.1-pro-v4+rules` | 163 | 2/63 | 4/100 | **96.3%** | 93.1%–98.8% | 27 | 0 |
-| `corr-gemini-3.1-pro-v4-json+rules` | 163 | 3/63 | 4/100 | **95.7%** | 92.5%–98.3% | 23 | 1 |
-| `corr-gemini-3.1-pro-v3+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
-| `corr-gemini-3.1-pro-v5+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.1%–100.0% | 20 | 1 |
-| `corr-gemini-4-v4+rules` | 41 | 1/13 | 1/28 | **94.9%** | 87.6%–100.0% | 20 | 1 |
-| `corr-gemini-3.1-pro+rules` | 41 | 2/13 | 1/28 | **92.2%** | 82.1%–100.0% | 13 | 1 |
-| `corr-gemini-3.1-pro-v4-json` | 163 | 4/63 | 16/100 | **87.5%** | 82.3%–92.4% | 8 | 1 |
-| `corr-gemini-3.1-pro-v4` | 163 | 4/63 | 16/100 | **87.5%** | 81.8%–92.5% | 8 | 0 |
-| `corr-gemini-3.1-pro-v3` | 41 | 1/13 | 5/28 | **85.8%** | 74.4%–95.4% | 7 | 1 |
-| `corr-gemini-3.1-pro-v5` | 41 | 1/13 | 5/28 | **85.8%** | 74.8%–95.4% | 7 | 1 |
-| `corr-gemini-4-v4` | 41 | 1/13 | 5/28 | **85.8%** | 75.7%–95.4% | 7 | 1 |
-| `corr-gemini-3.1-pro` | 41 | 2/13 | 5/28 | **83.0%** | 70.6%–93.1% | 6 | 1 |
-| `paddle-calfa-tiny+rules` | 163 | 27/63 | 6/100 | **80.7%** | 75.4%–86.0% | 5 | 0 |
-| `paddle-calfa-tiny` | 163 | 29/63 | 18/100 | **71.9%** | 65.2%–78.5% | 4 | – |
-| `tess-calfa-n+rules` | 163 | 48/63 | 6/100 | **68.8%** | 63.9%–73.5% | 3 | 0 |
-| `tess-calfa-n` | 163 | 52/63 | 18/100 | **58.8%** | 52.6%–64.6% | 2 | – |
+| `corr-gemini-3.1-pro-v4+rules` | 163/163 | 2/63 | 4/100 | **96.3%** | 93.2%–98.8% | 27 | 0 |
+| `corr-gemini-3.1-pro-v4-json+rules` | 163/163 | 3/63 | 4/100 | **95.7%** | 92.5%–98.7% | 23 | 1 |
+| `corr-gemini-3.1-pro-v3+rules` | 41/163 | 1/13 | 1/28 | **94.9%** | 87.2%–100.0% | 20 | 1 |
+| `corr-gemini-3.1-pro-v5+rules` | 41/163 | 1/13 | 1/28 | **94.9%** | 87.2%–100.0% | 20 | 1 |
+| `corr-gemini-4-v4+rules` | 41/163 | 1/13 | 1/28 | **94.9%** | 87.3%–100.0% | 20 | 1 |
+| `corr-gemini-3.1-pro+rules` | 41/163 | 2/13 | 1/28 | **92.2%** | 83.0%–100.0% | 13 | 1 |
+| `corr-gemini-3.1-pro-v4-json` | 163/163 | 4/63 | 16/100 | **87.5%** | 82.3%–92.1% | 8 | 1 |
+| `corr-gemini-3.1-pro-v4` | 163/163 | 4/63 | 16/100 | **87.5%** | 82.0%–92.0% | 8 | 0 |
+| `corr-gemini-3.1-pro-v3` | 41/163 | 1/13 | 5/28 | **85.8%** | 75.0%–95.6% | 7 | 1 |
+| `corr-gemini-3.1-pro-v5` | 41/163 | 1/13 | 5/28 | **85.8%** | 75.0%–95.6% | 7 | 1 |
+| `corr-gemini-4-v4` | 41/163 | 1/13 | 5/28 | **85.8%** | 75.1%–95.7% | 7 | 1 |
+| `corr-gemini-3.1-pro` | 41/163 | 2/13 | 5/28 | **83.0%** | 71.2%–93.9% | 6 | 1 |
+| `paddle-calfa-tiny+rules` | 163/163 | 27/63 | 6/100 | **80.7%** | 75.4%–85.7% | 5 | 0 |
+| `paddle-calfa-tiny` | 163/163 | 29/63 | 18/100 | **71.9%** | 65.1%–78.1% | 4 | – |
+| `tess-calfa-n+rules` | 163/163 | 48/63 | 6/100 | **68.8%** | 64.1%–73.5% | 3 | 0 |
+| `tess-calfa-n` | 163/163 | 52/63 | 18/100 | **58.8%** | 52.8%–64.6% | 2 | – |
 
 ## Agreed but wrong (both OCR engines made the same mistake)
 
