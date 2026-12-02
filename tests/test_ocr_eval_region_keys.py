@@ -281,3 +281,26 @@ def test_check_regions(tree, tmp_path):
     assert rk.check_regions(tree["pred_root"], tree["tr_root"], tree["layout_dir"]) == []
     problems = rk.check_regions(tree["pred_root"], tree["tr_root"], tree["layout_dir"], tmp_path / "empty")
     assert any(f"{R_OLD} is not in the region store" in p for p in problems)
+
+
+def test_check_score_counts_no_reading_through_the_layout(tree, tmp_path):
+    """A corrector's ``no_reading`` lines score wrong by id and, after the conversion,
+    through the layout; losing one changes the report."""
+    path = tree["pred_root"] / "ceiling" / "corr-img.json"
+    _dump(path, {"engine": "corr-img", "no_reading": {"p520.002": {"reason": "empty", "text": ""}},
+                 "lines": {"p520.001": "Ա"}})
+    files = {p.stem: json.loads(p.read_text()) for p in sorted((tree["pred_root"] / "ceiling").glob("*.json"))}
+    preds = {e: files[e]["lines"] for e in ceiling.ENGINES} | {n: r["lines"] for n, r in files.items()}
+    no_reading = {n: r.get("no_reading", {}) for n, r in files.items()}
+    typed = json.loads((tree["tr_root"] / "ceiling" / "page_520.json").read_text())
+    smp = json.loads((tree["tr_root"] / "ceiling" / "sample.json").read_text())
+    out, _ = ceiling.report(preds, smp, lambda k: typed[k]["text"], no_reading)
+    assert any("`corr-img` | 1/2 + 1 no reading" in line for line in out)
+    ref = tmp_path / "ref.md"
+    ref.write_text("\n".join(out) + "\n")
+    rk.convert(**tree)
+    assert rk.check_score(**tree, reference=ref) == []
+    rec = json.loads(path.read_text())
+    rec["no_reading"] = {}
+    _dump(path, rec)
+    assert rk.check_score(**tree, reference=ref)

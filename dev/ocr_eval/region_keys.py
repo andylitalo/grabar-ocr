@@ -353,8 +353,9 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
 # --- step 4: check ---------------------------------------------------------------
 
 
-def by_id(lines: dict[str, str], ids: list[tuple[str, str]]) -> dict[str, str]:
-    """A region-keyed ``lines`` read through the layout: {line id: text}."""
+def by_id(lines: dict, ids: list[tuple[str, str]]) -> dict:
+    """A region-keyed section (``lines``, ``no_reading``) read through the layout:
+    {line id: value}."""
     return {i: lines[r] for i, r in ids if r in lines}
 
 
@@ -370,6 +371,7 @@ def check_score(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIO
     files = {p.stem: _read(p) for p in sorted(set_dir.glob("*.json"))}
     preds = {e: by_id(files[e]["lines"], ids) for e in ceiling.ENGINES}
     preds |= {name: by_id(rec["lines"], ids) for name, rec in files.items() if name not in preds}
+    no_reading = {name: by_id(rec.get("no_reading", {}), ids) for name, rec in files.items()}
 
     def records(task: str) -> dict[str, dict]:
         out: dict[str, dict] = {}
@@ -386,7 +388,7 @@ def check_score(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIO
         return rec["text"] if rec and rec["status"] == "done" else None
 
     smp = _read(tr_root / ceiling.SET / "sample.json")
-    out, _ = ceiling.report(preds, smp, reference_text)
+    out, _ = ceiling.report(preds, smp, reference_text, no_reading)
     want = reference.read_text(encoding="utf-8").splitlines()
     got = out
     diffs = [f"line {n + 1}:\n  reference: {a}\n  now:       {b}"

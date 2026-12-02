@@ -221,14 +221,15 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   comparison's runs on the id-keyed data), and `main` is never left with files its tools
   can't read.
 - **Rebuilding the data PR (don't rebase it).** `inventory` refuses region-keyed files,
-  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead:
-  merge or rebase the code branch, reset the data branch onto it (dropping the old data
-  commit), run `inventory`, `regions`, `convert` and `check` (exit 0), commit, and put the new code
-  SHA in the data PR's "How to rebuild". If `reports/phase11_ceiling.md` changed on `main`
-  (e.g. PR #54's scorer fix), that new report is the reference: it must have been made by
-  `ceiling score` from the id-keyed data on `main`, and `check` scores with the same
-  scorer. A predictions section `convert` doesn't know (PR #54's `no_reading`) must be
-  converted, inventoried and checked like `lines` first.
+  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead
+  (merge order, 2026-12-02: #54, #51, #55, #56, then #52): reset the data branch onto
+  `main` (dropping the old data commit), then run `ceiling score` first (step 1: the
+  reference must be today's scorer on today's id-keyed data, including any predictions
+  files merged since; commit `reports/phase11_ceiling.md` if it changed beyond its
+  `Generated` line), then `inventory`, `regions`, `convert` and `check` (exit 0), commit,
+  and put the code SHA in the data PR's "How to rebuild". `check` takes about a second
+  since #54 cached `wrong()`. `no_reading` (#50, scored since #54) is converted,
+  inventoried, checked and scored through the layout like `lines`.
 - **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
   fixes, then step 6.
 
