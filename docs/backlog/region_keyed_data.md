@@ -32,7 +32,8 @@ transcriptions/<task>/page_520.json {region: {text, status, by, at, typed_as: "p
 
 - **Region id** = `p<page>/` + `layout.geometry(boundary)`: the sha256 of the boundary
   with every coordinate exactly as stored (nothing rounded; maintainer, 2026-12-01:
-  14% of the coordinates have fractions, many at `.5`), first 16 hex characters. A
+  14% of the coordinates have fractions, many at `.5`; only `-0.0` is read as `0.0`, so
+  one shape never gets two ids), first 16 hex characters. A
   region never changes and is never renamed. It is computed in Python only, when a line
   is materialized; the stored `region` is authoritative and is never recomputed
   elsewhere. Transcriptions store a coarser fingerprint (`geometry`, rounded to whole

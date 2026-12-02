@@ -130,13 +130,14 @@ def _git(*args: str) -> str:
 
 def page_shapes(page: int) -> list[list]:
     """Every boundary the page's lines have had: the paddle-filled baseline's and every
-    committed version of its verified file on this branch's history."""
+    committed version of its verified file on this branch's history (``--full-history``:
+    no merge hides a side branch's versions)."""
     from dev.line_review import materialize as mz
     from dev.line_review import storage
 
     shapes = [l["boundary"] for l in mz.baseline_lines(storage.load_baseline(page))]
     rel = f"data/verified_lines/page_{page}.json"
-    for sha in _git("log", "--format=%H", "HEAD", "--", rel).split():
+    for sha in _git("log", "--full-history", "--format=%H", "HEAD", "--", rel).split():
         try:
             shapes += [l["boundary"] for l in json.loads(_git("show", f"{sha}:{rel}"))["lines"]]
         except (subprocess.CalledProcessError, json.JSONDecodeError, KeyError):

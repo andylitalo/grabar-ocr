@@ -304,3 +304,26 @@ def test_check_score_counts_no_reading_through_the_layout(tree, tmp_path):
     rec["no_reading"] = {}
     _dump(path, rec)
     assert rk.check_score(**tree, reference=ref)
+
+
+def test_region_ids_ignore_the_sign_of_zero():
+    assert layout.geometry([[-0.0, 10.0], [200.0, -0.0]]) == layout.geometry([[0, 10], [200, 0.0]])
+
+
+def test_the_store_takes_a_boundary_again_in_any_form(tmp_path):
+    store = tmp_path / "regions"
+    assert layout.add_regions(520, RENDER, [B1], store) == 1
+    as_tuples = tuple(tuple(int(c) if c == int(c) else c for c in pt) for pt in B1)
+    assert layout.add_regions(520, RENDER, [as_tuples], store) == 0
+    assert layout.regions(520, store) == {R1: B1}
+
+
+def test_the_store_refuses_another_boundary_under_a_stored_id(tmp_path):
+    store = tmp_path / "regions"
+    layout.add_regions(520, RENDER, [B1], store)
+    path = store / "page_520.json"
+    rec = json.loads(path.read_text())
+    rec["regions"][R1] = B2  # a store edited by hand
+    path.write_text(json.dumps(rec))
+    with pytest.raises(layout.RegionError, match="another boundary"):
+        layout.add_regions(520, RENDER, [B1], store)

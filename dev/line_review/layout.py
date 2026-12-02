@@ -44,9 +44,16 @@ def geometry(boundary: list) -> str:
     stored in the layout and the region store is authoritative, and nothing else (the
     transcribe page's JavaScript, a GCS tool) may recompute it. Another language prints
     floats differently, and a coordinate that drifts in its last bit after a shapely
-    upgrade would change the id of a line that didn't move."""
-    pts = [[float(x), float(y)] for x, y in boundary]
-    return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
+    upgrade would change the id of a line that didn't move.
+
+    ``-0.0`` counts as ``0.0`` (``round(-0.003, 2)`` is ``-0.0``): the same shape must not
+    get two ids."""
+    return hashlib.sha256(json.dumps(_coords(boundary)).encode()).hexdigest()[:16]
+
+
+def _coords(boundary: list) -> list[list[float]]:
+    """The boundary as the region id hashes it: float pairs, ``-0.0`` as ``0.0``."""
+    return [[float(x) + 0.0, float(y) + 0.0] for x, y in boundary]
 
 
 def region_id(page: int, boundary: list) -> str:
@@ -83,10 +90,10 @@ def add_regions(page: int, render: dict, boundaries: list[list],
     for b in boundaries:
         r = region_id(page, b)
         if r in rec["regions"]:
-            if rec["regions"][r] != b:
+            if _coords(rec["regions"][r]) != _coords(b):
                 raise RegionError(f"{r}: another boundary with the same id")
             continue
-        rec["regions"][r] = b
+        rec["regions"][r] = [[x, y] for x, y in b]
         added += 1
     if added:
         rec["regions"] = dict(sorted(rec["regions"].items()))
