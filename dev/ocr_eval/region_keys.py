@@ -281,13 +281,16 @@ def convert_sample(smp: dict, regions: dict[str, str], where: str) -> dict:
             for k, v in smp.items()}
 
 
+def _key_to_region(row: dict, region: str) -> dict:
+    """``row`` with ``key`` replaced by ``region``, in the same place."""
+    return {("region" if f == "key" else f): (region if f == "key" else v) for f, v in row.items()}
+
+
 def convert_pick_list(rows: list[dict], regions: dict[str, str], where: str) -> list[dict]:
     """A pick task's lines (``{key, page, reading_1, reading_2, …}``): ``key`` -> ``region``."""
     out, seen = [], set()
     for r in rows:
-        new = r if "region" in r else {("region" if f == "key" else f):
-                                       (_region_of(v, regions, where) if f == "key" else v)
-                                       for f, v in r.items()}
+        new = r if "region" in r else _key_to_region(r, _region_of(r["key"], regions, where))
         if new["region"] in seen:
             raise Refused(f"{where}: two lines map to {new['region']}")
         seen.add(new["region"])
@@ -350,7 +353,7 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
         writes[path] = dumps(new, expand=jsonfmt.PREDICTIONS)
         stats["predictions files"] += 1
     for path in confidence_files(pred_root):
-        rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+        rows = _read_jsonl(path)
         preds = converted.get(path.parent.parent / f"{path.stem}.json", {})
         out, dropped = convert_confidence(rows, preds.get("lines", {}), regions,
                                           str(path.relative_to(pred_root)))
@@ -480,7 +483,7 @@ def referenced_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANS
         rec, rel = _read(path), str(path.relative_to(pred_root))
         refs |= {k: rel for section in LIVE for k in rec.get(section, {}) if _is_region(k)}
     for path in confidence_files(pred_root):
-        rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+        rows = _read_jsonl(path)
         refs |= {r["region"]: str(path.relative_to(pred_root)) for r in rows[1:] if "region" in r}
     for task in _tasks(tr_root):
         for path in sorted(task.glob("page_*.json")):
