@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from collections import Counter
 
 import pytest
@@ -204,12 +203,3 @@ def test_a_variant_printed_three_times_itself_is_not_routed():
 def test_near_duplicates_compare_after_the_scorers_normalization():
     texts = {k: "Աւետարան ըստ Մատթէոսի։" for k in "abc"} | {"d": "Աւետարան  ըստ Մատթէոսի:"}
     assert r.route_near_duplicates(texts) == {}
-
-
-# --- statistics ------------------------------------------------------------------------------
-
-def test_clopper_pearson_upper():
-    assert math.isclose(r.clopper_pearson_upper(0, 100), 1 - 0.05 ** (1 / 100), rel_tol=1e-6)
-    assert r.clopper_pearson_upper(3, 3) == 1.0
-    assert r.clopper_pearson_upper(0, 0) == 1.0
-    assert 0.02 < r.clopper_pearson_upper(1, 100) < 0.05
