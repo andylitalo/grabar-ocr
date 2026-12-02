@@ -96,11 +96,15 @@ made it and it's big or will be remade, it goes outside git with a manifest.
   - **Format changes only.** Rounding coordinates or dropping fields that can be
     recomputed changes the data itself. Do that only when designing a new format, after
     checking that nothing downstream reads those fields.
-- **Planned: the book-wide OCR run (after the Phase 9 layout review).** Its outputs, the full
-  book times every engine and prompt version, go in GCS and are tracked with DVC (or GCS
-  plus a committed manifest of path, sha256, settings and date), **not** committed to git.
-  Rewriting large files on every iteration is what bloats history, and removing them later
-  means rewriting history. Set this up before that run starts.
+- **The book-wide OCR run (after the Phase 9 layout review).** Its outputs, the full book
+  times every engine and prompt version, go in the GCS bucket `grabar-ocr-outputs`, tracked
+  by a committed manifest (`data/ocr_outputs/`, written by `dev/ocr_eval/outputs.py`: path,
+  sha256, layout, settings id, date, code commit), **not** committed to git. Rewriting
+  large files on every iteration is what bloats history, and removing them later means
+  rewriting history. Objects are never overwritten or deleted; a re-run supersedes.
+  Publish from the main checkout only, never from a worktree, and commit the manifest in a
+  data PR. Design: `docs/backlog/region_keyed_data.md`, "Book-wide outputs: GCS and a
+  manifest".
 - **Planned: answers move to a private repo (at the region-keyed migration).** This repo is
   public, and the hosted labeler (`docs/phase_12_hosted_labeler.md`) reuses typed lines as
   hidden gold. The ceiling and test-set transcriptions, and later the gold lines and practice

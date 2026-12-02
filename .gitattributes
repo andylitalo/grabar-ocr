@@ -7,6 +7,9 @@
 # OCR engine/correction outputs (Phase 10-11 comparison and ceiling runs)
 data/ocr_predictions/** linguist-generated=true
 
+# Book-wide outputs: the manifest and settings table of the GCS bucket (dev/ocr_eval/outputs.py)
+data/ocr_outputs/** linguist-generated=true
+
 # Line-segmentation survey: per-engine page outputs (reviews/ are human, left visible)
 data/lineseg_survey/*/pages/** linguist-generated=true
 data/lineseg_survey/paddle-filled/baseline_sha256.json linguist-generated=true

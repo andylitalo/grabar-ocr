@@ -20,6 +20,9 @@ dependencies = [
     "google-genai>=1.0",
     "python-dotenv>=1.0",
     "shapely>=2.1.2",
+    # dev/ocr_eval/outputs.py: the GCS bucket of book-wide outputs (already pulled in by
+    # google-genai; listed because outputs.py imports it directly)
+    "google-auth[requests]>=2.0",
 ]
 
 [project.optional-dependencies]
