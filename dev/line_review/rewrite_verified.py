@@ -8,6 +8,10 @@ reading-order or geometry code, is refused: the page is listed and left alone, s
 nobody has looked at the new result. ``--reopen`` sends those pages back to fixing
 (their files are marked ``resumed_at``) so they get re-verified in the review UI.
 
+A rewritten page's regions are added to the region store (``storage.write_verified``);
+a page whose file is already current is skipped and adds nothing, so this doesn't refill
+a missing store: ``python -m dev.ocr_eval.region_keys regions`` does.
+
     uv run python -m dev.line_review.rewrite_verified            # rewrite format-only changes
     uv run python -m dev.line_review.rewrite_verified --reopen   # and reopen changed pages
 """

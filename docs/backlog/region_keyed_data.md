@@ -163,9 +163,9 @@ line id.
 Steps 1–4 are built and pass; 4b, 5 and 6 are next. The commands, from the repo root:
 
 ```
-uv run python -m dev.line_review.rewrite_verified   # step 2 (format-only: adds region, fills the store)
+uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
 uv run python -m dev.ocr_eval.region_keys inventory # step 1: runs/region_keys/inventory.jsonl
-uv run python -m dev.ocr_eval.region_keys regions   # step 2b: typed-on shapes into the store
+uv run python -m dev.ocr_eval.region_keys regions   # step 2b: layout + typed-on shapes into the store
 uv run python -m dev.ocr_eval.region_keys convert   # step 3 (idempotent)
 uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all three checks pass
 ```
@@ -179,8 +179,12 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   in). `rewrite_verified` rewrote all 191 pages, format only (ids, order and geometry
   unchanged), and `test_verified_lines_reproduce` passes. The rewrite ships with the code
   PR, since the reproduce test needs the two together, and so does the region store of
-  the layout's lines (`data/regions/`, filled by the same rewrite), which
-  `tests/test_region_store.py` checks against the layout. `dev/line_review/layout.py`
+  the layout's lines (`data/regions/`), which `tests/test_region_store.py` checks
+  against the layout. That rewrite filled the store because it rewrote every page:
+  `rewrite_verified` adds a page's regions only when it rewrites the page's file, and
+  skips a file that is already current. Since every page is current now, it adds
+  nothing; to refill a missing or partial store, run `region_keys regions`, which adds
+  every line of the layout and every typed-on shape and is safe to repeat. `dev/line_review/layout.py`
   holds the region id, the store, `layout.lines(page) -> [(id, region)]` and the
   `review-2026` layout.
 - **File format (maintainer, 2026-12-01).** JSON, one record per line, the same as
