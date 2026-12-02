@@ -368,7 +368,7 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     for e in others:
         alt = [e if x in MAKERS["Anthropic"] else x for x in trio]
         out.append(row("trio with " + f"`{e}`", consensus(page_keys, [ruled[x] for x in alt])))
-    out.append(row("all five correctors", consensus(page_keys, [ruled[e] for e in names])))
+    out.append(row(f"all {len(names)} correctors", consensus(page_keys, [ruled[e] for e in names])))
     image_only = "corr-opus-5.5-image-only"
     vetoed = veto(trio_skip, ruled[image_only])
     out.append(row(f"trio, `{image_only}` vetoing on punctuation or case only", vetoed))
