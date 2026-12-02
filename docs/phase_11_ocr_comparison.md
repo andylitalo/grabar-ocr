@@ -613,9 +613,8 @@ can't be told apart. Two findings:
   its 30% limit (50 wrong of 160 typed, 17 of them agreed lines both engines read right).
 
 **The trio by the rule fixed in advance** (`reports/phase11_consensus.md`): Google →
-**argon, provisionally** (A: 5 typed lines wrong against 3.1 Pro's 6, so fewer, as the
-2026-12-02 rule requires; paired, 2 lines only argon gets wrong and 3 only 3.1 Pro, p = 1;
-decided on 346 lines, "Decisions"), Anthropic → **Opus `v4-all`** (6 wrong; `v4` 9,
+**argon** (A: 5 typed lines wrong against 3.1 Pro's 6 here; decided on 208 lines, 5
+against 10, "Results on 208 lines" below), Anthropic → **Opus `v4-all`** (6 wrong; `v4` 9,
 `image-only` 68.1% counting its no readings), OpenAI → **GPT 6.2 Sol**.
 
 **Run to run.** Argon's fresh run (A) against its earlier answers, compared as consensus
@@ -664,8 +663,9 @@ skipped typed lines, with a one-sided 95% Clopper–Pearson bound.
   - GPT's value could only show on a line both others read wrong in the same way. The two
     such typed lines GPT reads wrong too.
 
-  163 lines can't tell the trio from the pair. On the 103 pages, 157 lines are skipped by the
-  pair and sent to review by GPT (155 before A); checking them answers it ("Pending runs and checks").
+  163 lines can't tell the trio from the pair. **The GPT check (B) settled it the other
+  way**: of the 157 lines the pair skips and GPT routes, GPT reads 17 right that the pair
+  has wrong ("Results on 208 lines and the GPT check" below).
 - **The screen fails.** The trio still skips 2 wrong lines that every corrector reads the
   same:
   - `p543.047`: comma printed, period read; both engines agree;
@@ -723,21 +723,81 @@ on the 103 pages = ×1.65), at the listed prices on 2026-12-02:
 Argon's fill sent whole pages, so its tokens stand for a full run. Re-asks of fallback
 lines (a handful a page at most) aren't included.
 
+#### Results on 208 lines and the GPT check (2026-12-02)
+
+**C, typed in part.** Of the 183 untyped ceiling picks on the 103 pages, 53 were typed
+blind (2026-12-02), and the rest stay untyped:
+- 45 in the sample's rank order, so a random subset. With the 163 they make **208 typed
+  lines** (111 agree, 97 disagree) for every estimate below.
+- 8 more because the image-only veto routes them. They're recorded under `selected` in
+  `data/transcriptions/ceiling/sample.json` and left out of every estimate
+  (`ceiling.random_picks`), since a rule, not the sample's order, chose them.
+
+**Scores on 208 lines** (`reports/phase11_ceiling.md`, with the `՚ի` rule):
+
+| corrector + rule | error-free | 95% interval | wrong (disagree / agree) | broke |
+|---|--:|--:|--:|--:|
+| argon `v4` (A) | **97.3%** | 94.8–99.4% | 1/97 · 4/111 | 1 (`p617.002`) |
+| Opus 5.5 `v4-all` | 96.6% | 93.9–98.9% | 3/97 · 4/111 | 0 |
+| GPT 6.2 Sol `v4` | 95.6% | 92.6–98.3% | 4/97 · 5/111 | 1 |
+| Opus 5.5 `v4` (D) | 95.3% | 92.0–97.9% | 5/97 · 5/111 | 0 |
+| Gemini 3.1 Pro `v4` | 95.1% | 91.8–97.9% | 4/97 · 6/111 | 0 |
+| Opus 5.5 `image-only` | 66.4% | 60.2–72.7% | 44/97 · 30/111 | 22 |
+
+**Gemini slot: argon.** By the rule, 3.1 Pro unless argon has fewer typed lines wrong: argon
+has 5, 3.1 Pro 10. Paired, 2 lines only argon gets wrong (`p505.015`, `p617.002`) and 7
+only 3.1 Pro (`p461.062`, `p464.075`, `p515.059`, `p516.089`, `p560.051`, `p632.057`,
+`p638.027`). That's not significant (exact sign test p ≈ 0.18), but the rule asks only for
+fewer. 3.1 Pro's 4 extra misses all came from the 45 new lines, where argon has none wrong.
+
+**The trio on 208 lines** (`reports/phase11_consensus.md`): coverage 94.1%, 196 skipped
+typed lines, the same 2 wrong (`p543.047`, `p593.055`); residual **0.95% of the book (95%
+upper 3.2%)**, error rate in skipped **1.02% (upper 3.2%)**. The trio skips 44 of the 45
+new lines and reads all 44 right.
+
+**The image-only veto on new lines.** It routes 10 trio-skipped typed lines from C, and the
+trio has none wrong (95% upper bound 26%). Its routes are `image-only`'s own misreads:
+mostly case (`ժողովոյն` for `Ժողովոյն`), marks (`՛` for `՜`, `՟`), and twice `եւ` for a
+printed `և`, which the veto counts as case because `և` case-folds to `եւ`.
+
+**The GPT check (B).** The 157 lines on the 103 pages that argon (A) + Opus `v4-all` agree
+on and GPT reads differently. Each was shown as its image with the two readings in random
+order (which was GPT's kept apart), and the printed one picked or the line typed. Answers
+are in `data/transcriptions/gpt-check/`, apart from the ceiling sample.
+- **GPT is right and the pair wrong on 17 of 157 lines (10.8%; one-sided 95% bounds 7.0%
+  and 15.8%).** On the other 140 the pair is right. None has both wrong.
+- The 17 are look-alike letters and marks the pair shares:
+  - `ղ` for `զ` (6 lines: word-initial `ըղ` for `ըզ` in 5, and `սկիղբն`);
+  - `ՑԻՈՑ` for `ՑՒՈՑ` (2) and `դ` for `գ` (2: `Երդ`, `դերագոյն`);
+  - one each of `Դշ.` for the weekday `Գշ.` (p566.049), a dropped `՚ի`, `ժ` for `Ժ`, `ր`
+    for `բ` and `չ` for `շ`;
+  - and 2 punctuation slips.
+- The 4 typed ceiling lines on the list were picked as typed: the check agrees with typing.
+- **So GPT's routes are worth reviewing.** About 1 in 9 is a real error that the pair
+  would publish, about 17 lines per 8,556 (0.2% of the book). Its 95% lower bound is 1 in
+  14, well over the 1 in 20 set for the veto. The 4 typed lines it routed on the ceiling
+  sample were false alarms; that was too few lines to judge.
+
+**Errors that Grabar spelling would catch** (maintainer, 2026-12-02). Several of the
+pair's errors break regular Grabar spelling (`ըղքեզ` for `ըզքեզ`; `զայլսն` for `զայլն`
+was also seen in the check). One is countable now. **No typed line has a word starting
+`ըղ`** (0 of 375 typed lines in all tasks), but both engines have 20 such lines on the
+103 pages. The correctors keep some of them: argon 7, Opus `v4-all` 13, GPT 4. The prefix
+`զ` written `ըզ` before a consonant is regular, and `ըղ` isn't. So a rule like `՚ի`'s (a
+word-initial `ըղ` → `ըզ`, or a route to review) is a candidate. It is **not adopted**: it
+would first be measured on the typed lines, like the `՚ի` rule.
+
 **Decisions (maintainer, 2026-12-01; revised 2026-12-02):**
-- **Trio or best pair: open until the GPT check** ("Pending runs and checks", B).
-  On the typed lines the pair is better supported: the same residual, 2.3 points more
-  coverage (about 325 fewer lines for people to review across the book), and GPT's 4 extra
-  routes are all false alarms. The pending check covers the 157 lines on the 103 pages that
-  the pair skips and GPT sends back to review, on the fresh argon readings (A; 155
-  before).
-- **Gemini slot: 3.1 Pro, unless the fresh argon run (A) has fewer typed lines wrong**
-  (with the `՚ի` rule); a tie goes to 3.1 Pro. Decided on all typed lines once the 183
-  more ceiling lines (C) are typed, 346 lines in all; any result before that is
-  provisional. This replaces (maintainer, 2026-12-02) the earlier "argon keeps the slot
+- **Trio, not the pair** (maintainer, 2026-12-02, on the GPT check). GPT catches about 1 in
+  9 of the lines it routes, for about $4 book-wide and about 1.8% more lines to review.
+- **Gemini slot: argon** (decided 2026-12-02 on 208 lines, 5 wrong against 3.1 Pro's 10).
+  The rule: 3.1 Pro unless argon has fewer typed lines wrong (with the `՚ի` rule); a tie
+  goes to 3.1 Pro. This replaced (maintainer, 2026-12-02) the earlier "argon keeps the slot
   if A gets no more lines wrong than 3.1 Pro (6)", a deliberate change to the rule's cost
-  tie-break. Argon now costs about twice as much at standard prices (~$0.18 vs ~$0.10 a
-  page): its introductory $2 / $10 ended 2026-11-30. **Argon is the fallback** if Google
-  withdraws 3.1 Pro, which is still a preview model (argon is stable). Either way, a line
+  tie-break. The decision was planned on 346 lines; the maintainer chose to decide on the
+  208 typed (C stopped at 53 lines) rather than type the rest. Argon costs about twice as
+  much at standard prices (~$0.18 vs ~$0.10 a page): its introductory $2 / $10 ended
+  2026-11-30. Argon is also stable, while 3.1 Pro is still a preview model. A line
   one member breaks goes to review when the others don't make the same break (argon's
   `p617.002`: neither Opus nor GPT broke it). If `correct.py` ever supports Gemini batch,
   argon on batch ($2 / $10) would cost about what 3.1 Pro does at standard; batch isn't
@@ -748,10 +808,11 @@ lines (a handful a page at most) aren't included.
   - hymn-tone lines the trio agrees on are not all routed. A random sample of them is
     audited instead, its rate set with the consensus audit's draw ("Planned: certainty
     score and the consensus audit").
-- **The image-only veto: optional, not adopted.** Rule set down in advance (2026-12-02):
-  adopt it only if, on lines typed after 2026-12-02 (C, then the audit), at least 1 in 20
-  of the trio-skipped lines it routes is a trio error. That is about the yield that makes
-  its review worth it.
+- **The image-only veto: not adopted** (maintainer, 2026-12-02). The rule set down in
+  advance: adopt it only if, on lines typed after 2026-12-02, at least 1 in 20 of the
+  trio-skipped lines it routes is a trio error. On C's lines it routes 10, and the trio has
+  none wrong (95% upper bound 26%). That doesn't rule out a 1-in-20 yield, but nothing
+  points to one, and a larger test would delay the book-wide run, so none is planned.
 
 **Pending runs and checks (2026-12-02):**
 - **A. Done 2026-12-02** ($18.80): argon `v4`, fresh over the 103 pages, one run per page
@@ -761,16 +822,17 @@ lines (a handful a page at most) aren't included.
 - **D. Done 2026-12-02** ($10.80): Opus 5.5 `v4`, the control for `v4-all`. 9 typed lines
   wrong against `v4-all`'s 6, not an established difference; `v4-all` keeps the Anthropic
   slot. What gain there is points to the images, not the loosened rule (results above).
-- **B. List ready, to type** (2026-12-02): the 157 lines on the 103 pages that argon +
+- **B. Done 2026-12-02**: GPT right and the pair wrong on 17 of 157 (results above). The
+  157 lines on the 103 pages that argon +
   Opus `v4-all` agree on and GPT reads differently (`consensus.same`), in the main
   checkout's git-ignored `runs/compare/b_list.jsonl`: both readings in random order, the
   key to which is GPT's in `b_list_key.jsonl`. 4 of them are typed ceiling lines, the 4
   GPT errors above; they stay in, blind, as a check on the checking. With 3.1 Pro in the Gemini slot instead, the list would be 193
   lines (130 shared); if C hands the slot to 3.1 Pro, the 63 lines not on this list need
   checking too.
-- **C.** The 183 untyped ceiling picks on these 103 pages (63 agree, 120 disagree), typed
-  blind. Every corrector has already read them, so they take the typed sample from 163 to
-  346 lines at no API cost, and they are the first test of the image-only veto.
+- **C. Done in part 2026-12-02, and stopped there**: 53 of the 183 untyped picks typed
+  (45 random, 8 chosen for the veto test). The other 130 stay untyped. More lines tighten
+  the bounds only slowly, and the decisions they were for are made (results above).
 
 #### Routing rules beyond consensus (planned 2026-11-23; measured 2026-11-30; decided 2026-12-01)
 
