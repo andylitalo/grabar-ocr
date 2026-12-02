@@ -489,8 +489,8 @@ images from the loosened rule ("Pending runs and checks" below). Step 3 wasn't r
 
 Every model then reads the same engine output on the same lines. One difference stays:
 3.1 Pro's and argon's v4 files were built over several runs and only fill missing lines,
-while each new model corrects every page in one run. For argon this matters: 126 of its
-163 typed answers are from 2026-10-14 (results below).
+while each new model corrects every page in one run. For argon, 41 of its 163 typed
+answers were from 2026-10-14; run A re-read every page fresh (results below).
 
 **Choosing the three, by a rule fixed now** (maintainer). Picking the best of 35 triples
 on ~160 lines would fit the noise (each triple misses 0–4 lines), the same risk that made
@@ -697,7 +697,7 @@ skipped typed lines, with a one-sided 95% Clopper–Pearson bound.
 hydrogen and neon weren't run. Three cautions:
 - the win is inside the noise: paired, argon alone misses `p523.017` and `p617.002`, and
   3.1 Pro alone misses `p464.075`, `p632.057` and `p638.027`;
-- 126 of argon's typed answers, and its broken `p617.002`, are from the 2026-10-14 run;
+- argon's fresh run (A) breaks `p617.002` again, the same way;
 - argon now costs about twice as much: ~$0.18 a page at $4 / $20, against 3.1 Pro's
   ~$0.10.
 
