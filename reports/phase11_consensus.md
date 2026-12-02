@@ -1,41 +1,46 @@
 # Phase 11: corrector comparison and consensus
 
-Generated 2026-12-01T19:21:24+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
+Generated 2026-12-02T16:26:42+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
 
 Typed ceiling lines: 163 (100 agree, 63 disagree stratum), weighted back to the book by the strata. Every corrector is scored with the `՚ի` rule. A line a corrector gave no reading for counts as not error-free and never agrees.
 
 ## Correctors, and the trio by the rule fixed in advance
 
-| maker | corrector + rule | error-free | wrong | no reading | broke | run (in / out tokens) | picked |
-|---|---|--:|--:|--:|--:|--:|---|
-| Google | `corr-gemini-3.1-pro-v4+rules` | 96.3% | 6 | 0 | 0 | 13.30M / 0.75M |  |
-| Google | `corr-gemini-4-v4+rules` | 96.9% | 5 | 0 | 1 | 7.41M / 0.41M | **yes** |
-| Anthropic | `corr-opus-5.5-v4-all+rules` | 96.4% | 6 | 0 | 0 | 1.27M / 0.38M | **yes** |
-| Anthropic | `corr-opus-5.5-image-only+rules` | 68.1% | 53 | 3 | 17 | 0.90M / 0.48M |  |
-| OpenAI | `corr-gpt-6.2-v4+rules` | 95.2% | 8 | 0 | 1 | 0.57M / 0.16M | **yes** |
+| maker | corrector + rule | error-free | wrong | no reading | broke | run (in / out tokens) | cost per page | picked |
+|---|---|--:|--:|--:|--:|--:|--:|---|
+| Google | `corr-gemini-3.1-pro-v4+rules` | 96.3% | 6 | 0 | 0 | 13.30M / 0.75M | $0.099 |  |
+| Google | `corr-gemini-4-v4+rules` | 96.9% | 5 | 0 | 1 | 7.41M / 0.41M | $0.184 | **yes** |
+| Anthropic | `corr-opus-5.5-v4-all+rules` | 96.4% | 6 | 0 | 0 | 1.27M / 0.38M | $0.123 | **yes** |
+| Anthropic | `corr-opus-5.5-image-only+rules` | 68.1% | 53 | 3 | 17 | 0.90M / 0.48M | $0.127 |  |
+| OpenAI | `corr-gpt-6.2-v4+rules` | 95.2% | 8 | 0 | 1 | 0.57M / 0.16M | $0.026 | **yes** |
 
-Token totals sum every logged run of that predictions file (fills and smoke tests included).
+Token totals sum every logged run of that predictions file (fills and smoke tests included); cost per page is those tokens at the listed price (`PRICE`) over the pages those runs corrected, the tie-break's cost.
 
 ## Coverage and residual
 
-**Coverage** is the book's share of lines skipped (weighted typed lines); *on pages* is the share of all 8,556 lines on the 103 corrected pages skipped (unweighted, every line). **Residual** is the book's share skipped *and* wrong; the upper bound is one-sided 95% Clopper–Pearson on the error rate among the skipped typed lines.
+**Coverage** is the book's share of lines skipped (weighted typed lines); *on pages* is the share of all 8,556 lines on the 103 corrected pages skipped (unweighted, every line). **Residual** is the book's share skipped *and* wrong, with a one-sided 95% upper bound on that share (Fay–Feuer gamma method over the two strata). **Error rate in skipped** is the share of the skipped typed lines that are wrong (unweighted: a typed line's book weight differs by ~12% between the strata), with a one-sided 95% Clopper–Pearson upper bound.
 
-| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | wrong lines |
-|---|--:|--:|--:|--:|--:|--:|---|
-| baseline: engines agree, 3.1 Pro v4 unchanged | 62.8% | 63.0% | 98 | 4 | 2.56% | 9.1% | `p632.057`, `p543.047`, `p638.027`, `p457.006` |
-| **trio**: `corr-gemini-4-v4` + `corr-opus-5.5-v4-all` + `corr-gpt-6.2-v4` | 93.4% | 94.2% | 152 | 2 | 1.21% | 4.1% | `p593.055`, `p543.047` |
-| pair: `corr-gemini-4-v4` + `corr-opus-5.5-v4-all` | 95.7% | 96.0% | 156 | 2 | 1.21% | 4.0% | `p593.055`, `p543.047` |
-| pair: `corr-gemini-4-v4` + `corr-gpt-6.2-v4` | 95.8% | 96.4% | 156 | 3 | 1.85% | 4.9% | `p593.055`, `p543.047`, `p457.006` |
-| pair: `corr-opus-5.5-v4-all` + `corr-gpt-6.2-v4` | 95.2% | 95.6% | 155 | 3 | 1.85% | 4.9% | `p593.055`, `p543.047`, `p638.027` |
-| baseline + adopted routing rules | 56.4% | 56.6% | 88 | 1 | 0.64% | 5.3% | `p543.047` |
-| **trio + adopted routing rules** | 82.0% | 79.7% | 133 | 2 | 1.21% | 4.7% | `p593.055`, `p543.047` |
+| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (residual) | error rate in skipped | 95% upper (rate) | wrong lines |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|---|
+| baseline: engines agree, 3.1 Pro v4 unchanged | 62.8% | 63.0% | 98 | 4 | 2.56% | 5.9% | 4.08% | 9.1% | `p632.057`, `p543.047`, `p638.027`, `p457.006` |
+| **trio**: `corr-gemini-4-v4` + `corr-opus-5.5-v4-all` + `corr-gpt-6.2-v4` | 93.4% | 94.2% | 152 | 2 | 1.21% | 3.9% | 1.32% | 4.1% | `p593.055`, `p543.047` |
+| pair: `corr-gemini-4-v4` + `corr-opus-5.5-v4-all` | 95.7% | 96.0% | 156 | 2 | 1.21% | 3.9% | 1.28% | 4.0% | `p593.055`, `p543.047` |
+| pair: `corr-gemini-4-v4` + `corr-gpt-6.2-v4` | 95.8% | 96.4% | 156 | 3 | 1.85% | 4.8% | 1.92% | 4.9% | `p593.055`, `p543.047`, `p457.006` |
+| pair: `corr-opus-5.5-v4-all` + `corr-gpt-6.2-v4` | 95.2% | 95.6% | 155 | 3 | 1.85% | 4.8% | 1.94% | 4.9% | `p593.055`, `p543.047`, `p638.027` |
+| baseline + adopted routing rules | 56.4% | 56.6% | 88 | 1 | 0.64% | 3.0% | 1.14% | 5.3% | `p543.047` |
+| **trio + adopted routing rules** | 82.0% | 79.8% | 133 | 2 | 1.21% | 3.9% | 1.50% | 4.7% | `p593.055`, `p543.047` |
+
+The routing rules read the text each first pass would publish: 3.1 Pro v4 + the rule for the baseline; for the trio, its shared reading where all three agree and `corr-gemini-4-v4`'s elsewhere; Paddle + the rule off the corrected pages. Hymn tone codes read Paddle.
 
 For information only (not a pick: the rule above chose the trio):
 
-| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | wrong lines |
-|---|--:|--:|--:|--:|--:|--:|---|
-| trio with `corr-opus-5.5-image-only` | 65.0% | 63.9% | 105 | 0 | 0.00% | 2.8% | – |
-| all five correctors | 64.4% | 62.4% | 104 | 0 | 0.00% | 2.8% | – |
+| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (residual) | error rate in skipped | 95% upper (rate) | wrong lines |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|---|
+| trio with `corr-opus-5.5-image-only` | 65.0% | 63.9% | 105 | 0 | 0.00% | 1.9% | 0.00% | 2.8% | – |
+| all five correctors | 64.4% | 62.4% | 104 | 0 | 0.00% | 1.9% | 0.00% | 2.8% | – |
+| trio, `corr-opus-5.5-image-only` vetoing on punctuation or case only | 87.8% | 89.4% | 143 | 1 | 0.57% | 2.9% | 0.70% | 3.3% | `p593.055` |
+
+The veto (set down 2026-12-02, after `p543.047` suggested it) sends to review a skipped line where `corr-opus-5.5-image-only` reads it differently only in punctuation or case. It routes 413 of the 8,061 lines the trio skips on the corrected pages, 9 of them typed: 1 the trio has wrong (`p543.047`), 8 it has right. Lines typed after 2026-12-02 test it.
 
 ## The trio's wrong lines
 
