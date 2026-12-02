@@ -1,6 +1,6 @@
 # Phase 11: corrector comparison and consensus
 
-Generated 2026-12-02T18:45:24+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
+Generated 2026-12-02T19:02:22+00:00 by `uv run python -m dev.ocr_eval.consensus`. Plan and findings: `docs/phase_11_ocr_comparison.md`, "Planned: corrector comparison for a consensus first pass".
 
 Typed ceiling lines: 163 (100 agree, 63 disagree stratum), weighted back to the book by the strata. Every corrector is scored with the `՚ի` rule. A line a corrector gave no reading for counts as not error-free and never agrees.
 

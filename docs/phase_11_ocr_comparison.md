@@ -569,15 +569,17 @@ the book by the strata):
 
 | corrector + rule | error-free | 95% interval | wrong (disagree / agree) | broke |
 |---|--:|--:|--:|--:|
-| argon `v4` (A, fresh) | **96.9%** | 93.7–99.4% | 1/63 · 4/100 | 1 (`p617.002` `Ե-` → `Եւ`, again) |
-| Opus 5.5 `v4-all` | **96.4%** | 93.3–98.8% | 3/63 · 3/100 | 0 |
-| Gemini 3.1 Pro `v4` | 96.3% | 93.1–98.8% | 2/63 · 4/100 | 0 |
-| GPT 6.2 Sol `v4` | 95.2% | 91.5–98.1% | 4/63 · 4/100 | 1 |
-| Opus 5.5 `v4` (D, control) | 94.6% | 90.9–97.6% | 5/63 · 4/100 | 0 |
-| Opus 5.5 `image-only` | 69.2% (160 lines) | 62.3–76.2% | 27/61 · 23/99 | **17** |
+| argon `v4` (A, fresh) | **96.9%** | 94.2–99.4% | 1/63 · 4/100 | 1 (`p617.002` `Ե-` → `Եւ`, again) |
+| Opus 5.5 `v4-all` | **96.4%** | 93.3–98.9% | 3/63 · 3/100 | 0 |
+| Gemini 3.1 Pro `v4` | 96.3% | 93.2–98.8% | 2/63 · 4/100 | 0 |
+| GPT 6.2 Sol `v4` | 95.2% | 91.5–98.2% | 4/63 · 4/100 | 1 |
+| Opus 5.5 `v4` (D, control) | 94.6% | 91.0–97.6% | 5/63 · 4/100 | 0 |
+| Opus 5.5 `image-only` | 68.1% | 61.2–74.6% | 29/63 · 24/100 | **18** |
 
-`image-only`'s row leaves out its 3 typed lines with no reading. Counting them as wrong, as
-`reports/phase11_consensus.md` does and as the scorer will once #54 merges, it is 68.1%.
+Scored with #54's scorer: a typed line a corrector gave no reading for counts as wrong,
+and as broken if both engines read it right (`image-only`: 3 such lines, one of them
+agreed and right, so 18 broken against 17 among the lines it answered). The intervals are
+#54's bootstrap.
 
 The intervals of the four text-corrector rows overlap almost entirely: on 163 lines they
 can't be told apart. Two findings:
