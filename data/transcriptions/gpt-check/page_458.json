@@ -1,0 +1,29 @@
+{
+ "p458.006": {
+  "text": "ցուն զգիրսն։ Մարգարէ Եսայ. ԺԲ. 3.",
+  "status": "done",
+  "at": "2026-12-02T20:31:26+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "1ef001526dcd4f10",
+  "choice": "1"
+ },
+ "p458.010": {
+  "text": "ցամաք։ Գիրք Ելից, ԺԵ. 22. Եւ խա-",
+  "status": "done",
+  "at": "2026-12-02T20:31:30+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "b35d0a17ff6a1469",
+  "choice": "2"
+ },
+ "p458.091": {
+  "text": "գաբրիէլ. իւր սարօքն։ Աւետարան Յովհ.",
+  "status": "done",
+  "at": "2026-12-02T20:31:36+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "771c0276306d7407",
+  "choice": "2"
+ }
+}

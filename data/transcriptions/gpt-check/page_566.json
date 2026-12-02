@@ -1,0 +1,38 @@
+{
+ "p566.010": {
+  "text": "25. Կիր. ԳԿ. Առաջին։ Հարց բձ. Որ",
+  "status": "done",
+  "at": "2026-12-02T20:40:58+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "09ec60281f180642",
+  "choice": "1"
+ },
+ "p566.049": {
+  "text": "1. Գշ. ԲՁ. Պահոց. Հարց աղց. աձ.",
+  "status": "done",
+  "at": "2026-12-02T20:41:01+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "9f9957020d4d3538",
+  "choice": "2"
+ },
+ "p566.053": {
+  "text": "ԵՕԹՆԵՐԵԱԿ ՀՌՈՎՄԱՅԵՑՒՈՑ 7.",
+  "status": "done",
+  "at": "2026-12-02T20:41:25+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "8d478c15663f28c1",
+  "choice": "2"
+ },
+ "p566.064": {
+  "text": "ռաւորելով։ Եւ զայլսն տես յԱռաջին",
+  "status": "done",
+  "at": "2026-12-02T20:41:30+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "94066e711726cf76",
+  "choice": "1"
+ }
+}

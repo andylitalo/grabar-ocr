@@ -1,0 +1,38 @@
+{
+ "p543.001": {
+  "text": "Մետասաներորդ Կիւրակէ։ Հարց Յա-",
+  "status": "done",
+  "at": "2026-12-02T20:39:20+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "ad9e45dbcf60e7fe",
+  "choice": "2"
+ },
+ "p543.008": {
+  "text": "ԺԱ. 1. Եւ եղեւ ՚ի տեղւոջ. վ. 13.",
+  "status": "done",
+  "at": "2026-12-02T20:39:22+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "e7555f1fe4946c2c",
+  "choice": "2"
+ },
+ "p543.010": {
+  "text": "Իսկ Տօն Ընծայման՝ երից ամաց սուրբ",
+  "status": "done",
+  "at": "2026-12-02T20:39:25+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "edfc73ee3afd4e47",
+  "choice": "1"
+ },
+ "p543.086": {
+  "text": "ԺԲ. 1. Որովք ՚ի կուտիլ. վ. 12. պարտ",
+  "status": "done",
+  "at": "2026-12-02T20:39:26+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "4fc24b1834b8cb38",
+  "choice": "2"
+ }
+}

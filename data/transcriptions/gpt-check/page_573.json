@@ -1,0 +1,29 @@
+{
+ "p573.020": {
+  "text": "26. Կիր. ԱԿ. Հինգերորդ։ Հարց գկ. Նա-",
+  "status": "done",
+  "at": "2026-12-02T20:41:34+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "e06fe33773d21184",
+  "choice": "2"
+ },
+ "p573.023": {
+  "text": "29. Դշ. ԳՁ. Հարց դկ. Օրհնեալ ես տէր",
+  "status": "done",
+  "at": "2026-12-02T20:41:35+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "fdc08a162608e432",
+  "choice": "1"
+ },
+ "p573.058": {
+  "text": "զայլսն տես ըստ կարգին յԱռաջին",
+  "status": "done",
+  "at": "2026-12-02T20:41:37+00:00",
+  "by": "maintainer",
+  "prefill": null,
+  "geometry": "97b1d2981029b467",
+  "choice": "1"
+ }
+}
