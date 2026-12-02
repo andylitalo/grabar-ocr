@@ -247,7 +247,9 @@ def _png(img: Image.Image) -> Response:
     return Response(buf.getvalue(), media_type="image/png")
 
 
-def _transcribe_state(task: str) -> dict:
+def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | None = None) -> dict:
+    """``typed_pages``: serve only picks on pages where some pick is already typed.
+    ``only``: serve only these pick ids."""
     sample = tr.load_sample(task)
     testset = task == tr.TESTSET
     pool = tr.candidates(_verified_pages()) if testset else []
@@ -260,6 +262,11 @@ def _transcribe_state(task: str) -> dict:
         picks.append({**p, "status": rec["status"] if rec else "pending",
                       "recheck": p["id"] in recheck,
                       "rechecked": bool(rec and "recheck" in rec)})
+    if typed_pages:
+        keep = {p["page"] for p in picks if p["status"] != "pending"}
+        picks = [p for p in picks if p["page"] in keep]
+    if only is not None:
+        picks = [p for p in picks if p["id"] in only]
     population = sample.get("population", {})
     strata = {name: {"quota": q, "picked": sum(p["stratum"] == name for p in picks),
                      "done": sum(p["stratum"] == name and p["status"] != "pending" for p in picks),
@@ -276,8 +283,12 @@ def transcribe_page() -> FileResponse:
 
 
 @app.get("/api/transcribe/state")
-def transcribe_state(set: str = tr.TESTSET) -> dict:  # noqa: A002 (query parameter name)
-    return _transcribe_state(_set(set))
+def transcribe_state(set: str = tr.TESTSET, pages: str | None = None,  # noqa: A002 (query parameter name)
+                     ids: str | None = None) -> dict:
+    if pages not in (None, "typed"):
+        raise HTTPException(status_code=400, detail=f"unknown pages filter {pages!r}; expected 'typed'")
+    only = {i for i in ids.split(",") if i} if ids else None  # `set` is the parameter here
+    return _transcribe_state(_set(set), typed_pages=pages == "typed", only=only)
 
 
 @app.post("/api/transcribe/sample")
