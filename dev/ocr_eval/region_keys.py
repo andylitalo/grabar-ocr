@@ -28,7 +28,10 @@ one record per line, AGENTS.md "Data storage"):
   of the shape each was typed on (its ``geometry``, looked up in the region store), which
   the key now holds, so ``geometry`` is dropped; the line id becomes ``typed_as``. Stale
   records (``stale/``) get ``region`` and ``typed_as`` the same way and stay a list.
-- **sample picks**: ``{"region": …, "id": …, …}``.
+- **sample picks** and **selected** (picks a rule chose, ``ceiling.random_picks``):
+  ``{"region": …, "id": …, …}``. ``dropped`` keeps its ids: those lines were removed.
+- **pick lists** (``data/transcriptions/<task>/lines.jsonl``, the ``/pick`` page): ``key``
+  -> ``region``, the line's region in the layout.
 - **confidence records** (``<set>/confidence/*.jsonl``): ``key`` -> ``region``, only for
   records whose text matches the predictions file (``confidence.mismatches``); the rest
   are dropped (deterministic, local engines: re-read them for free).
@@ -268,10 +271,35 @@ def convert_stale_transcriptions(entries: list[dict], index: Callable[[int], dic
     return out
 
 
+# Sample sections that list live lines (``dropped`` lists removed ones: it keeps its ids).
+SAMPLE_LINES = ("picks", "selected")
+
+
 def convert_sample(smp: dict, regions: dict[str, str], where: str) -> dict:
-    picks = [p if "region" in p else {"region": _region_of(p["id"], regions, where), **p}
-             for p in smp.get("picks", [])]
-    return {**smp, "picks": picks}
+    return {k: ([p if "region" in p else {"region": _region_of(p["id"], regions, f"{where} {k}"), **p}
+                 for p in v] if k in SAMPLE_LINES else v)
+            for k, v in smp.items()}
+
+
+def _key_to_region(row: dict, region: str) -> dict:
+    """``row`` with ``key`` replaced by ``region``, in the same place."""
+    return {("region" if f == "key" else f): (region if f == "key" else v) for f, v in row.items()}
+
+
+def convert_pick_list(rows: list[dict], regions: dict[str, str], where: str) -> list[dict]:
+    """A pick task's lines (``{key, page, reading_1, reading_2, …}``): ``key`` -> ``region``."""
+    out, seen = [], set()
+    for r in rows:
+        new = r if "region" in r else _key_to_region(r, _region_of(r["key"], regions, where))
+        if new["region"] in seen:
+            raise Refused(f"{where}: two lines map to {new['region']}")
+        seen.add(new["region"])
+        out.append(new)
+    return out
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
 
 
 def convert_confidence(rows: list[dict], lines: dict[str, str], regions: dict[str, str],
@@ -315,7 +343,7 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
         raise Refused(f"layout {layout.LAYOUT_ID} has two lines with one region")
     writes: dict[Path, str] = {}
     stats = {"predictions files": 0, "transcriptions": 0, "stale transcriptions": 0,
-             "picks": 0, "confidence kept": 0, "confidence dropped": 0}
+             "picks": 0, "selected": 0, "pick-list lines": 0, "confidence kept": 0, "confidence dropped": 0}
     for path in prediction_files(pred_root):  # no runner may write one while it is renamed
         common.hold(path)
     converted: dict[Path, dict] = {}
@@ -325,7 +353,7 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
         writes[path] = dumps(new, expand=jsonfmt.PREDICTIONS)
         stats["predictions files"] += 1
     for path in confidence_files(pred_root):
-        rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+        rows = _read_jsonl(path)
         preds = converted.get(path.parent.parent / f"{path.stem}.json", {})
         out, dropped = convert_confidence(rows, preds.get("lines", {}), regions,
                                           str(path.relative_to(pred_root)))
@@ -345,6 +373,11 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
             new = convert_sample(_read(task / "sample.json"), regions, f"{task.name}/sample.json")
             writes[task / "sample.json"] = dumps(new, expand=jsonfmt.SAMPLE)
             stats["picks"] += len(new["picks"])
+            stats["selected"] += len(new.get("selected", []))
+        if (task / "lines.jsonl").exists():
+            new = convert_pick_list(_read_jsonl(task / "lines.jsonl"), regions, f"{task.name}/lines.jsonl")
+            writes[task / "lines.jsonl"] = jsonfmt.jsonl(new)
+            stats["pick-list lines"] += len(new)
     for path, text in writes.items():
         if path.read_text(encoding="utf-8") != text:
             _write(path, text)
@@ -450,7 +483,7 @@ def referenced_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANS
         rec, rel = _read(path), str(path.relative_to(pred_root))
         refs |= {k: rel for section in LIVE for k in rec.get(section, {}) if _is_region(k)}
     for path in confidence_files(pred_root):
-        rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+        rows = _read_jsonl(path)
         refs |= {r["region"]: str(path.relative_to(pred_root)) for r in rows[1:] if "region" in r}
     for task in _tasks(tr_root):
         for path in sorted(task.glob("page_*.json")):
@@ -458,8 +491,12 @@ def referenced_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANS
         for path in sorted((task / "stale").glob("page_*.json")):
             refs |= {e["region"]: str(path.relative_to(tr_root)) for e in _read(path) if "region" in e}
         if (task / "sample.json").exists():
-            refs |= {p["region"]: f"{task.name}/sample.json"
-                     for p in _read(task / "sample.json")["picks"] if "region" in p}
+            smp = _read(task / "sample.json")
+            refs |= {p["region"]: f"{task.name}/sample.json {k}"
+                     for k in SAMPLE_LINES for p in smp.get(k, []) if "region" in p}
+        if (task / "lines.jsonl").exists():
+            refs |= {r["region"]: f"{task.name}/lines.jsonl"
+                     for r in _read_jsonl(task / "lines.jsonl") if "region" in r}
     return refs
 
 

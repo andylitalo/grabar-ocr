@@ -327,3 +327,48 @@ def test_the_store_refuses_another_boundary_under_a_stored_id(tmp_path):
     path.write_text(json.dumps(rec))
     with pytest.raises(layout.RegionError, match="another boundary"):
         layout.add_regions(520, RENDER, [B1], store)
+
+
+def test_sample_selected_and_pick_lists_are_keyed_by_region(tree):
+    """``selected`` (picks a rule chose) gets regions like ``picks``; ``dropped`` keeps its
+    ids (removed lines); a pick task's ``lines.jsonl`` moves ``key`` to ``region``."""
+    trs = tree["tr_root"]
+    smp = json.loads((trs / "ceiling" / "sample.json").read_text())
+    smp["dropped"] = [{"id": "p520.009", "reason": "line removed", "at": "t"}]
+    smp["selected"] = [{"id": "p520.002", "reason": "veto", "at": "t"}]
+    _dump(trs / "ceiling" / "sample.json", smp)
+    pick = trs / "gpt-check" / "lines.jsonl"
+    pick.parent.mkdir()
+    pick.write_text(json.dumps({"key": "p520.002", "page": 520, "reading_1": "Բ", "reading_2": "Գ",
+                                "typed_in_ceiling": False}, ensure_ascii=False) + "\n")
+    stats = rk.convert(**tree)
+    assert stats["selected"] == 1 and stats["pick-list lines"] == 1
+    smp = json.loads((trs / "ceiling" / "sample.json").read_text())
+    assert smp["selected"] == [{"region": R2, "id": "p520.002", "reason": "veto", "at": "t"}]
+    assert smp["dropped"] == [{"id": "p520.009", "reason": "line removed", "at": "t"}]
+    assert [p["id"] for p in ceiling.random_picks(smp)] == ["p520.001"]  # still by id
+    assert [json.loads(s) for s in pick.read_text().splitlines()] == [
+        {"region": R2, "page": 520, "reading_1": "Բ", "reading_2": "Գ", "typed_in_ceiling": False}]
+    before = {p: p.read_bytes() for p in trs.rglob("*") if p.is_file()}
+    rk.convert(**tree)
+    assert before == {p: p.read_bytes() for p in trs.rglob("*") if p.is_file()}
+
+
+def test_check_regions_covers_selected_and_pick_lists(tmp_path):
+    trs, lay = tmp_path / "transcriptions", tmp_path / "verified_lines"
+    _dump(lay / "page_520.json", {"page": 520, "render": RENDER, "lines": []})
+    _dump(trs / "ceiling" / "sample.json", {"picks": [], "selected": [{"region": R1, "id": "p520.001"}]})
+    (trs / "gpt-check").mkdir()
+    (trs / "gpt-check" / "lines.jsonl").write_text(json.dumps({"region": R2, "page": 520}) + "\n")
+    problems = rk.check_regions(tmp_path / "ocr_predictions", trs, lay, tmp_path / "empty")
+    assert any(f"ceiling/sample.json selected: {R1} is not in the region store" in p for p in problems)
+    assert any(f"gpt-check/lines.jsonl: {R2} is not in the region store" in p for p in problems)
+
+
+def test_refuses_a_pick_list_line_with_no_region(tree):
+    pick = tree["tr_root"] / "gpt-check" / "lines.jsonl"
+    pick.parent.mkdir()
+    pick.write_text(json.dumps({"key": "p520.009", "page": 520}) + "\n")
+    with pytest.raises(rk.Refused, match="gpt-check/lines.jsonl: p520.009"):
+        rk.convert(**tree)
+    assert "p520.001" in (tree["pred_root"] / "ceiling" / "corr-x.json").read_text()

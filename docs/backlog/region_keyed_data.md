@@ -113,7 +113,11 @@ line id.
      current one, and keeps the id as `typed_as`. A record typed on a shape edited since
      keeps its true region, so the current layout doesn't find it; it becomes a prefill
      candidate instead of a silent mismatch. Stale records (`stale/`) convert the same way.
-   - **sample picks**: `{"region": …, "id": …}`.
+   - **sample picks**: `{"region": …, "id": …}`, and the same for `selected` (picks a
+     rule chose, left out of estimates by `ceiling.random_picks`). `dropped` keeps its
+     ids: those lines were removed.
+   - **pick lists** (`data/transcriptions/<task>/lines.jsonl`, the `/pick` page, e.g.
+     `gpt-check`): `key` → `region`, the line's region in the layout.
    - **confidence records** (`data/ocr_predictions/<set>/confidence/*.jsonl`, since
      2026-11-30): id → region, like the predictions. They sit in a subfolder, so
      `migrate repair` and the `*.json` readers don't see them. Each record carries the
@@ -150,7 +154,9 @@ line id.
    during the review, `migrate repair` rewrites these files in place. Not much after it: the
    labeler's seed script refuses to run while answers are still in the public tree.
 5. **Switch the readers and writers.** Runners (`run_*.py`, `common.py`), `score.py`,
-   `ceiling.py`, `correct.py` and the transcription endpoints look lines up through
+   `ceiling.py`, `correct.py`, `consensus.py`, `routing.py`, `rules.py`, `confidence.py`,
+   `export_crops.py` (crops named by region), the transcription endpoints and the `/pick`
+   page with its pick lists look lines up through
    `layout.lines(page)` and read and write by region. The book-wide outputs go to GCS
    with a manifest of path, sha256, layout id, engine settings and date
    (AGENTS.md, "Data storage"); set that up first ("Book-wide outputs: GCS and a
@@ -220,8 +226,11 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   region keys.
 - **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
   (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
-  `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
-  Once the data PR is merged, none of them runs on `main` until step 5 switches them.
+  `confidence.py`, `routing.py`, `rules.py`, `consensus.py`, `export_crops.py`,
+  `migrate repair`, the transcribe page and the `/pick` page. Once the data PR is merged,
+  none of them runs on `main` until step 5 switches them; `consensus` would silently
+  match nothing. So from the merge until step 5 lands, nothing writes these files: no
+  `correct`, `run_*`, `rules`, `ceiling score`, `consensus` or typing.
   So the data PR waits until step 5 is merged (and, before that, the corrector
   comparison's runs on the id-keyed data), and `main` is never left with files its tools
   can't read.
@@ -235,6 +244,14 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   and put the code SHA in the data PR's "How to rebuild". `check` takes about a second
   since #54 cached `wrong()`. `no_reading` (#50, scored since #54) is converted,
   inventoried, checked and scored through the layout like `lines`.
+  Also compare `reports/phase11_consensus.md` (#55) by hand, since `check` doesn't cover
+  it: regenerate it with `consensus` on the id-keyed data before converting, then once
+  more on the converted data read back to line ids through the layout (predictions via
+  `layout.lines`, transcriptions via `typed_as`); the two must match apart from
+  `Generated`. Both runs need the same local token log (`reports/phase11_correction_usage.json`),
+  or neither, since its columns come from it; for that reason it isn't part of `check`.
+  Done on the dry run after #56 (`main` 64f1ed4): the reports match. #52 is merged with
+  step 5 (maintainer, 2026-12-02), not before it.
 - **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
   fixes, then step 6.
 
