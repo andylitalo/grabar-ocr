@@ -74,3 +74,25 @@ def test_run_cost_is_dollars_per_page_over_every_logged_run():
             {"in": 1_000_000, "out": 100_000, "pages": 10}]
     assert c.run_cost(runs, (2, 10)) == pytest.approx((2 * 2 + 0.2 * 10) / 20)
     assert c.run_cost([], (2, 10)) == float("inf")
+
+
+def test_residual_bound_is_the_exact_poisson_limit_with_equal_weights():
+    # Garwood one-sided 95% upper limits for 0 and 2 events: 2.9957, 6.2958
+    assert c.fay_feuer_upper([(0, .01), (0, .01)]) == pytest.approx(.029957, rel=1e-4)
+    assert c.fay_feuer_upper([(2, .01), (0, .01)]) == pytest.approx(.062958, rel=1e-4)
+    # unequal weights: at least the bound with every weight at the smaller one
+    assert c.fay_feuer_upper([(1, .01), (1, .02)]) > c.fay_feuer_upper([(2, .01), (0, .01)])
+
+
+def test_measure_reports_the_rate_and_both_bounds(typed):
+    m = c.measure(typed, {"a1": "Ա", "a2": "wrong", "d1": "Գ"})
+    assert m.rate == pytest.approx(1 / 3)
+    assert m.residual_upper == pytest.approx(c.fay_feuer_upper([(1, .3), (0, .2)]))
+    assert m.residual_upper > m.residual
+
+
+def test_veto_routes_only_punctuation_or_case_differences():
+    skipped = {"k1": "ասա, Եւ", "k2": "ասա", "k3": "Ասա", "k4": "ասա"}
+    other = {"k1": "ասա. Եւ", "k2": "ասէ", "k3": "ասա"}  # k4: no reading
+    assert c.punct_case_only("ասա, Եւ", "ասա. եւ") and not c.punct_case_only("ասա", "ասա")
+    assert c.veto(skipped, other) == {"k2": "ասա", "k4": "ասա"}

@@ -13,10 +13,11 @@ correction), then to the cheaper run (``PRICE`` on the logged tokens per page). 
 numbers below, which on ~160 lines would fit the noise.
 
 Measured on the typed ceiling lines, weighted back to the book by the sample's strata:
-**coverage** (the book's share of lines skipped), **residual** (the book's share skipped
-*and* wrong, judged on the consensus text), with a one-sided 95% Clopper–Pearson upper bound
-on the error rate among the skipped typed lines; against the existing "likely correct"
-bucket (engines agree and 3.1 Pro v4 left the line unchanged) and the trio's pairs.
+**coverage** (the book's share of lines skipped) and **residual** (the book's share skipped
+*and* wrong, judged on the consensus text) with a one-sided 95% upper bound on that share
+(Fay–Feuer, for a weighted sum of counts); and the **error rate among the skipped** typed
+lines with a one-sided 95% Clopper–Pearson upper bound. Against the existing "likely
+correct" bucket (engines agree and 3.1 Pro v4 left the line unchanged) and the trio's pairs.
 
     uv run python -m dev.ocr_eval.consensus     # writes reports/phase11_consensus.md
 
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import json
 import math
+import unicodedata
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -44,9 +46,9 @@ MAKERS = {
     "OpenAI": ("corr-gpt-6.2-v4",),
 }
 # Listed price per MTok (in, out) for the tie-break on cost. `corr-gemini-4-v4` is Gemini 4
-# argon (served as `gemini-4-argon`); its price is the low end of Google's range on
-# 2026-11-23 (Phase 11, "Planned: corrector comparison").
-PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (2, 10),
+# argon (served as `gemini-4-argon`, stable): its standard price on Google's pricing page
+# (2026-12-02), after the introductory $2 / $10 that ended 2026-11-30.
+PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (4, 20),
          "corr-opus-5.5-v4-all": (4, 20), "corr-opus-5.5-image-only": (4, 20),
          "corr-gpt-6.2-v4": (2, 10)}
 
@@ -54,6 +56,23 @@ PRICE = {"corr-gemini-3.1-pro-v4": (2, 12), "corr-gemini-4-v4": (2, 10),
 def same(a: str, b: str) -> bool:
     """The consensus comparison: the scorer's normalization and nothing more."""
     return normalize(a, spaces=False) == normalize(b, spaces=False)
+
+
+def _letters(s: str) -> str:
+    s = normalize(s, spaces=False)
+    return "".join(c for c in s if not unicodedata.category(c).startswith("P")).casefold()
+
+
+def punct_case_only(a: str, b: str) -> bool:
+    """``a`` and ``b`` differ, but only in punctuation or case."""
+    return not same(a, b) and _letters(a) == _letters(b)
+
+
+def veto(skipped: Mapping[str, str], other: Mapping[str, str]) -> dict[str, str]:
+    """``skipped`` less the lines where ``other`` reads differently only in punctuation or
+    case (the image-only veto, set down 2026-12-02 to be tested on lines typed after it)."""
+    return {k: v for k, v in skipped.items()
+            if not (k in other and punct_case_only(other[k], v))}
 
 
 def agreed(key: str, members: Sequence[Mapping[str, str]]) -> str | None:
@@ -135,14 +154,77 @@ class Skip:
     skipped: int         # typed lines skipped
     wrong: list[str]     # typed lines skipped and wrong
     upper: float         # 95% upper bound on the error rate among skipped lines
+    residual_upper: float  # 95% upper bound on the residual (the book's share)
+
+    @property
+    def rate(self) -> float:
+        """Error rate among the skipped typed lines (unweighted, the bound's estimate)."""
+        return len(self.wrong) / self.skipped if self.skipped else 0.0
+
+
+def _gamma_p(a: float, x: float) -> float:
+    """Regularized lower incomplete gamma P(a, x) (series, or continued fraction past a+1)."""
+    if x <= 0:
+        return 0.0
+    log_front = a * math.log(x) - x - math.lgamma(a)
+    if x < a + 1:
+        term = total = 1 / a
+        n = a
+        while abs(term) > abs(total) * 1e-15:
+            n += 1
+            term *= x / n
+            total += term
+        return total * math.exp(log_front)
+    b, c, d = x + 1 - a, 1e300, 1 / (x + 1 - a)
+    h = d
+    for i in range(1, 1000):
+        an = -i * (i - a)
+        b += 2
+        d = an * d + b
+        d = 1e-300 if abs(d) < 1e-300 else d
+        c = b + an / c
+        c = 1e-300 if abs(c) < 1e-300 else c
+        d = 1 / d
+        h *= d * c
+        if abs(d * c - 1) < 1e-15:
+            break
+    return 1 - math.exp(log_front) * h
+
+
+def _gamma_quantile(q: float, a: float) -> float:
+    lo, hi = 0.0, max(1.0, a)
+    while _gamma_p(a, hi) < q:
+        hi *= 2
+    for _ in range(100):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if _gamma_p(a, mid) < q else (lo, mid)
+    return hi
+
+
+def fay_feuer_upper(counts: Sequence[tuple[int, float]], alpha: float = 0.05) -> float:
+    """One-sided upper limit of a weighted sum of counts ``sum(w * x)``, by the gamma method
+    (Fay & Feuer 1997, Statistics in Medicine 16:791–801). ``counts``: (x, w) per stratum,
+    with every stratum's weight, events or not. With equal weights it is the exact Poisson
+    limit times the weight; for binomial counts it is conservative."""
+    y = sum(w * x for x, w in counts)
+    v = sum(w * w * x for x, w in counts)
+    wm = max(w for _, w in counts)
+    shape = (y + wm) ** 2 / (v + wm ** 2)
+    return (v + wm ** 2) / (y + wm) * _gamma_quantile(1 - alpha, shape)
 
 
 def measure(typed: Typed, skipped: Mapping[str, str]) -> Skip:
     """``skipped``: key -> the text the first pass would publish without review."""
     keys = [k for k in typed.ref if k in skipped]
     bad = [k for k in keys if typed.wrong(k, skipped[k])]
+    # The residual sums, per stratum, (wrong and skipped lines) x (book weight per typed line).
+    per_stratum = {s: (0, typed.weight[k]) for k, s in typed.stratum.items()}
+    for k in bad:
+        x, w = per_stratum[typed.stratum[k]]
+        per_stratum[typed.stratum[k]] = (x + 1, w)
     return Skip(sum(typed.weight[k] for k in keys), sum(typed.weight[k] for k in bad),
-                len(keys), bad, clopper_pearson_upper(len(bad), len(keys)))
+                len(keys), bad, clopper_pearson_upper(len(bad), len(keys)),
+                fay_feuer_upper(list(per_stratum.values())))
 
 
 def consensus(keys, members: Sequence[Mapping[str, str]]) -> dict[str, str]:
@@ -160,6 +242,12 @@ def baseline(keys, tess: Mapping[str, str], paddle: Mapping[str, str],
     (judged on its raw output; the published text is its ``՚ի``-rule version)."""
     return {k: scored[k] for k in keys if k in corrected and k in scored
             and same(tess[k], paddle[k]) and same(corrected[k], paddle[k])}
+
+
+HEADER = ("| first pass skips | coverage | on pages | skipped typed | wrong among them | "
+          "residual | 95% upper (residual) | error rate in skipped | 95% upper (rate) | "
+          "wrong lines |")
+RULE = "|---|--:|--:|--:|--:|--:|--:|--:|--:|---|"
 
 
 def main() -> None:  # pragma: no cover - a report over the committed data
@@ -204,7 +292,8 @@ def main() -> None:  # pragma: no cover - a report over the committed data
         m = measure(typed, skipped)
         on_pages = sum(k in skipped for k in page_keys) / len(page_keys)
         return (f"| {label} | {100 * m.coverage:.1f}% | {100 * on_pages:.1f}% | {m.skipped} | "
-                f"{len(m.wrong)} | {100 * m.residual:.2f}% | {100 * m.upper:.1f}% | "
+                f"{len(m.wrong)} | {100 * m.residual:.2f}% | {100 * m.residual_upper:.1f}% | "
+                f"{100 * m.rate:.2f}% | {100 * m.upper:.1f}% | "
                 + (", ".join(f"`{k}`" for k in m.wrong) or "–") + " |")
 
     order = reading_order()
@@ -257,10 +346,11 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             "**Coverage** is the book's share of lines skipped (weighted typed lines); *on "
             f"pages* is the share of all {len(page_keys):,} lines on the {len(pages)} corrected "
             "pages skipped (unweighted, every line). **Residual** is the book's share skipped "
-            "*and* wrong; the upper bound is one-sided 95% Clopper–Pearson on the error rate "
-            "among the skipped typed lines.", "",
-            "| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | wrong lines |",
-            "|---|--:|--:|--:|--:|--:|--:|---|",
+            "*and* wrong, with a one-sided 95% upper bound on that share (Fay–Feuer gamma "
+            "method over the two strata). **Error rate in skipped** is the share of the "
+            "skipped typed lines that are wrong (unweighted: a typed line's book weight differs "
+            "by ~12% between the strata), with a one-sided 95% Clopper–Pearson upper bound.", "",
+            HEADER, RULE,
             row("baseline: engines agree, 3.1 Pro v4 unchanged", base),
             row("**trio**: " + " + ".join(f"`{e}`" for e in trio), trio_skip)]
     for a, b in combinations(trio, 2):
@@ -273,12 +363,23 @@ def main() -> None:  # pragma: no cover - a report over the committed data
             "Hymn tone codes read Paddle."]
     others = [e for e in MAKERS["Anthropic"] if e not in trio]
     out += ["", "For information only (not a pick: the rule above chose the trio):", "",
-            "| first pass skips | coverage | on pages | skipped typed | wrong among them | residual | 95% upper (rate in skipped) | wrong lines |",
-            "|---|--:|--:|--:|--:|--:|--:|---|"]
+            HEADER, RULE]
     for e in others:
         alt = [e if x in MAKERS["Anthropic"] else x for x in trio]
         out.append(row("trio with " + f"`{e}`", consensus(page_keys, [ruled[x] for x in alt])))
     out.append(row("all five correctors", consensus(page_keys, [ruled[e] for e in names])))
+    image_only = "corr-opus-5.5-image-only"
+    vetoed = veto(trio_skip, ruled[image_only])
+    out.append(row(f"trio, `{image_only}` vetoing on punctuation or case only", vetoed))
+    gone = [k for k in typed.ref if k in trio_skip and k not in vetoed]
+    caught = [k for k in gone if typed.wrong(k, trio_skip[k])]
+    out += ["", f"The veto (set down 2026-12-02, after `p543.047` suggested it) sends to review "
+            f"a skipped line where `{image_only}` reads it differently only in punctuation or "
+            f"case. It routes {sum(k not in vetoed for k in trio_skip):,} of the "
+            f"{len(trio_skip):,} lines the trio skips on the corrected pages, {len(gone)} of them "
+            f"typed: {len(caught)} the trio has wrong ("
+            + (", ".join(f"`{k}`" for k in caught) or "–")
+            + f"), {len(gone) - len(caught)} it has right. Lines typed after 2026-12-02 test it."]
 
     wrong_any = sorted({k for e in trio for k in typed.ref if typed.wrong(k, ruled[e].get(k))})
     out += ["", "## The trio's wrong lines", "",
