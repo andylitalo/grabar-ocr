@@ -44,6 +44,8 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
+from dev.line_review import jsonfmt
+
 from . import common
 
 FORMAT = 1
@@ -74,8 +76,7 @@ def write(engine: str, settings: dict, records: dict[str, dict]) -> None:
               "generated_at": datetime.now(UTC).isoformat(timespec="seconds")}
     rows = [header] + [records[k] for k in sorted(records)]
     tmp = p.with_name(f".{p.name}.tmp")
-    tmp.write_text("".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n"
-                           for r in rows), encoding="utf-8")
+    tmp.write_text(jsonfmt.jsonl(rows), encoding="utf-8")
     os.replace(tmp, p)
 
 

@@ -1,8 +1,8 @@
 # Region-keyed data: plan for the book-wide OCR run
 
-**Status:** planned, not built (maintainer, 2026-11-13) · **Blocked by:** the Phase 9 layout
-review and the one-time `migrate repair` after it · **Do before:** the book-wide OCR run
-(`docs/phase_11_ocr_comparison.md`, "Where this stands")
+**Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
+(code PR #51, data PR #52, not merged; "Where the migration stands" below); steps 4b, 5 and 6 to do
+· **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
 
@@ -23,17 +23,29 @@ was read**, the exact area of the page image, instead of by a name.
 ```
 layouts/<layout_id>/page_520.json   the lines of one segmentation, in reading order:
                                     [{"id": "p520.013", "region": "p520/5ca6df5c851878ef", ...}]
-regions                             region id -> {page, boundary}   (the boundary is in the
-                                    layout files; a region is only an index over them)
+regions/page_520.json               region id -> boundary, every region ever made, append-only
+                                    (data on a reshaped line's old region keeps its shape)
 crops/<region>.png                  one crop per region
 predictions/<engine>.json           {"lines": {region: text}, "settings": ...}
 transcriptions/<task>/page_520.json {region: {text, status, by, at, typed_as: "p520.013", prefill}}
 ```
 
-- **Region id** = `p<page>/` + `transcribe.geometry(line)`: the sha256 of the boundary
-  rounded to whole pixels, first 16 hex characters. Transcriptions already store this
-  fingerprint as `geometry` (the shape they were typed against), so they convert with no
-  loss. A region never changes and is never renamed.
+- **Region id** = `p<page>/` + `layout.geometry(boundary)`: the sha256 of the boundary
+  with every coordinate exactly as stored (nothing rounded; maintainer, 2026-12-01:
+  14% of the coordinates have fractions, many at `.5`; only `-0.0` is read as `0.0`, so
+  one shape never gets two ids), first 16 hex characters. A
+  region never changes and is never renamed. It is computed in Python only, when a line
+  is materialized; the stored `region` is authoritative and is never recomputed
+  elsewhere. Transcriptions store a coarser fingerprint (`geometry`, rounded to whole
+  pixels), so the migration finds each one's exact shape before keying it.
+- **Region store** (`data/regions/page_<N>.json`, maintainer, 2026-12-01): the boundary
+  of every region ever made, append-only, written when a page is verified
+  (`storage.write_verified`) and by the migration. A layout file is rewritten when its
+  page is re-verified, so a reshaped line's old boundary would otherwise survive only in
+  git history; the store keeps it, so data on an old region can still be cropped and
+  matched by overlap. It duplicates the current layout's boundaries (about 4 MB) so that
+  "every region named anywhere is in the store" is one lookup and one test
+  (`tests/test_region_store.py`).
 - **Layout** = one complete segmentation of the book: the reviewed one (`review-2026`,
   today's `data/verified_lines/`), or a later model's. It owns reading order and line
   numbers, so `p520.013` is an attribute of a line in a layout, not a key of the data.
@@ -54,7 +66,8 @@ transcriptions/<task>/page_520.json {region: {text, status, by, at, typed_as: "p
 Settle before building:
 
 - **Hash input.** Hash the boundary in the coordinates the verified lines use (render
-  pixels) and record the render's resolution in the layout file; if the renders are ever
+  pixels, exactly as stored) and record the render's resolution in the layout file and
+  the region store; if the renders are ever
   remade at another resolution, scale to the recorded one before hashing, or every region
   changes. The hash depends on the polygon's vertex order, which the materializer fixes;
   if that ever changes, version the id (`p520/g2:…`).
@@ -80,6 +93,11 @@ line id.
    `data/verified_lines/page_*.json` (computed from the boundary; no review), and
    `materialize.verified_record` writes it from then on. These files become layout
    `review-2026`.
+
+   **2b. Fill the region store** with every line of the layout and the shape every
+   transcription was typed on (found among the page's baseline and every committed
+   version of its verified file, by its rounded `geometry`; refuse if one is found
+   nowhere or twice).
 3. **Convert the data, offline, rename only** (one script, one data commit):
    - **predictions** (`data/ocr_predictions/`, test set and ceiling): id → its line's region.
      `repair` already set aside predictions of lines whose shape changed (each file's
@@ -139,6 +157,86 @@ line id.
    manifest", below).
 6. **Retire the renaming in `migrate.py`.** Keep only the pick follow-up from step 3's
    design and the stale prefill below.
+
+### Where the migration stands (pick-up note, 2026-12-01)
+
+Steps 1–4 are built and pass; 4b, 5 and 6 are next. The commands, from the repo root:
+
+```
+uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
+uv run python -m dev.ocr_eval.region_keys inventory # step 1: runs/region_keys/inventory.jsonl
+uv run python -m dev.ocr_eval.region_keys regions   # step 2b: layout + typed-on shapes into the store
+uv run python -m dev.ocr_eval.region_keys convert   # step 3 (idempotent)
+uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all three checks pass
+```
+
+- **Step 1.** `ceiling score` reproduced `reports/phase11_ceiling.md` exactly (only the
+  `Generated` line differs). The inventory holds 212,038 readings (`lines` and `stale`)
+  from 24 predictions files; it is scratch (`runs/`, ignored), remade before each
+  conversion.
+- **Step 2.** `materialize.verified_record` writes each line's `region` and the page's
+  `render` size (`{"width", "height"}` from the baseline: the pixels regions are hashed
+  in). `rewrite_verified` rewrote all 191 pages, format only (ids, order and geometry
+  unchanged), and `test_verified_lines_reproduce` passes. The rewrite ships with the code
+  PR, since the reproduce test needs the two together, and so does the region store of
+  the layout's lines (`data/regions/`), which `tests/test_region_store.py` checks
+  against the layout. That rewrite filled the store because it rewrote every page:
+  `rewrite_verified` adds a page's regions only when it rewrites the page's file, and
+  skips a file that is already current. Since every page is current now, it adds
+  nothing; to refill a missing or partial store, run `region_keys regions`, which adds
+  every line of the layout and every typed-on shape and is safe to repeat. `dev/line_review/layout.py`
+  holds the region id, the store, `layout.lines(page) -> [(id, region)]` and the
+  `review-2026` layout.
+- **File format (maintainer, 2026-12-01).** JSON, one record per line, the same as
+  `data/verified_lines/`: every file stays one JSON document, so readers keep `json.loads`
+  and values and nesting are unchanged (not JSONL; the GCS outputs needn't match).
+  Transcription records drop `geometry`, which the region key holds after the slash.
+  Every writer of these files (the runners, `confidence.write`, the transcribe page,
+  `migrate`, `materialize` and `region_keys`) goes through `dev/line_review/jsonfmt.py`,
+  so the next write of a converted file changes only the records that changed
+  (`tests/test_jsonfmt.py` checks the writers and every converted committed file).
+- **Step 2b.** `region_keys regions` stored the 14,709 lines of the layout and found the
+  exact shape of all 127 stale transcriptions outside it, each exactly once (122 on the
+  paddle-filled baseline, 5 in an earlier version of the page's verified file); every
+  live transcription's shape is its line's current one.
+- **Step 3.** `region_keys convert` works over every predictions file it finds, so new
+  `corr-*` files convert the same way. Converted: 24 predictions files, 165
+  transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
+  confidence records (none dropped: all match their predictions file). No key lacked a
+  region and no two keys shared one: `migrate repair` had already set aside every reading
+  and transcription of a reshaped line, so each live transcription's `geometry` was its
+  line's current shape. Some stale transcriptions are on baseline keys
+  (`p467~line_061`); their shapes are in the same render pixels, so their regions are
+  real ones. Stale predictions keep their old keys, as planned. `no_reading` (image-only
+  correctors) is renamed, inventoried and checked like `lines`.
+- **Step 4.** `region_keys check` scores the converted ceiling data through the layout
+  with today's scorer (`ceiling.report`, split out of `ceiling.score`): every line of the
+  reference report matches (v4 + `՚ի` rule 96.3% on 163). Every reading of the inventory
+  is present, live or in `stale`, with the same text, every stale entry with all its
+  fields, and no reading was added. Every region named anywhere (the layout, predictions,
+  confidence records, transcriptions, stale transcriptions and picks) is in the region
+  store under its own boundary's id. An independent comparison found the transcriptions,
+  stale transcriptions, picks and readings equal to the earlier conversion apart from the
+  region keys.
+- **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
+  (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
+  `confidence.py`, `routing.py`, `rules.py`, `migrate repair` and the transcribe page.
+  Once the data PR is merged, none of them runs on `main` until step 5 switches them.
+  So the data PR waits until step 5 is merged (and, before that, the corrector
+  comparison's runs on the id-keyed data), and `main` is never left with files its tools
+  can't read.
+- **Rebuilding the data PR (don't rebase it).** `inventory` refuses region-keyed files,
+  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead
+  (merge order, 2026-12-02: #54, #51, #55, #56, then #52): reset the data branch onto
+  `main` (dropping the old data commit), then run `ceiling score` first (step 1: the
+  reference must be today's scorer on today's id-keyed data, including any predictions
+  files merged since; commit `reports/phase11_ceiling.md` if it changed beyond its
+  `Generated` line), then `inventory`, `regions`, `convert` and `check` (exit 0), commit,
+  and put the code SHA in the data PR's "How to rebuild". `check` takes about a second
+  since #54 cached `wrong()`. `no_reading` (#50, scored since #54) is converted,
+  inventoried, checked and scored through the layout like `lines`.
+- **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
+  fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
@@ -280,7 +378,7 @@ with no data. To carry transcriptions over:
   before switching.
 
 What this needs from today's data, and has: transcriptions keyed by region, each region's
-boundary kept (in its layout file), and the `prefill` field.
+boundary kept (in the region store, `data/regions/`), and the `prefill` field.
 
 ## Fixes deferred from the PR #2 review (make them with step 5)
 

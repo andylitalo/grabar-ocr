@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dev.line_review import app as app_mod
+from dev.line_review import layout
 from dev.line_review import baseline_manifest as bm
 from dev.line_review import materialize as mz
 from dev.line_review import migrate, rewrite_verified, storage
@@ -223,6 +224,22 @@ def test_resume_marks_the_verified_file_and_reverify_rewrites_it(store):
     assert "resumed_at" not in json.loads(rewritten)
     assert rewritten == mz.dumps(mz.verified_record(
         storage.load_baseline(PAGE), review, baseline_sha256=storage.baseline_sha256(PAGE)))
+
+
+def test_verify_stores_the_regions_and_resume_leaves_the_store(store):
+    verify()
+    record = json.loads(storage.verified_path(PAGE).read_text())
+    stored = layout.regions(PAGE)
+    assert stored == {l["region"]: l["boundary"] for l in record["lines"]}
+    assert record["render"] == json.loads(layout._store_path(PAGE, None).read_text())["render"]
+    storage.set_status(PAGE, "fixing")
+    assert layout.regions(PAGE) == stored
+    storage.save_ops(PAGE, [{"op": "reshape", "line": "line_001",
+                             "boundary": rect(100, 100, 850, 150)}], [])
+    verify()
+    now = layout.regions(PAGE)
+    assert set(stored) < set(now)  # the reshaped line's old region is kept
+    assert {l["region"] for l in json.loads(storage.verified_path(PAGE).read_text())["lines"]} <= set(now)
 
 
 def test_resume_from_fixed_leaves_no_marker(store):

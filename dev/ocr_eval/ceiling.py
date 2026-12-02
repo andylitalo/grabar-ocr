@@ -158,7 +158,21 @@ def score() -> None:
             # Lines asked for and given no reading (image-only correctors): kept apart
             # from ``lines``, scored as wrong. A line not run at all is left out.
             no_reading[name] = rec.get("no_reading", {})
-    smp = tr.load_sample(SET)
+    out, n_rows = report(preds, tr.load_sample(SET), reference, no_reading)
+    path = common.REPO_ROOT / "reports" / "phase11_ceiling.md"
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    print("\n".join(out[4:8 + n_rows]))
+    print(f"\nreport: {path.relative_to(common.REPO_ROOT)}")
+
+
+def report(preds: dict[str, dict[str, str]], smp: dict, reference,
+           no_reading: dict[str, dict[str, dict]] | None = None) -> tuple[list[str], int]:
+    """The report's lines and its number of engine rows. ``preds``: engine -> {line id:
+    text}, the two OCR engines first; ``smp``: the sample; ``reference(line id)``: the
+    typed text or None; ``no_reading``: engine -> its ``no_reading`` section (lines asked
+    for and given no reading). Inputs are passed in so the region conversion can score the
+    same data read through the layout (dev/ocr_eval/region_keys.py, ``check``)."""
+    no_reading = {e: (no_reading or {}).get(e, {}) for e in preds}
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
     picked = {s: sum(p["stratum"] == s for p in smp["picks"]) for s in ("disagree", "agree")}
@@ -246,10 +260,7 @@ def score() -> None:
     agreed = [k for k, (st, _) in typed.items() if st == "agree"]
     both = [k for k in agreed if wrong(ENGINES[0], k)]
     out += [f"- `{k}`: ref `{typed[k][1]}`, both `{preds[ENGINES[0]][k]}`" for k in both] or ["- none yet"]
-    path = common.REPO_ROOT / "reports" / "phase11_ceiling.md"
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
-    print("\n".join(out[4:8 + len(rows)]))
-    print(f"\nreport: {path.relative_to(common.REPO_ROOT)}")
+    return out, len(rows)
 
 
 def main() -> None:

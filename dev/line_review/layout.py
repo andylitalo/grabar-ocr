@@ -1,0 +1,138 @@
+"""Regions and layouts (docs/backlog/region_keyed_data.md, "The design").
+
+- A **region** is the exact area of a page image a line was read from:
+  ``p<page>/`` + the first 16 hex characters of the sha256 of the line's boundary, every
+  coordinate as stored, in render pixels (``p520/5ca6df5c851878ef``). A region never
+  changes and is never renamed; the same line in another shape is another region.
+- The **region store** (``data/regions/page_<N>.json``) keeps the boundary of every
+  region ever made, append-only, so data on a region that no layout uses any more (a
+  transcription typed before a line was reshaped) can still be cropped or matched by
+  overlap. Every region that data is keyed by is in it.
+- A **layout** is one complete segmentation of the book. ``review-2026`` is the reviewed
+  one, ``data/verified_lines/``: it owns reading order and line ids, so ``p520.013`` is
+  an attribute of a line in the layout, and data is keyed by region.
+
+Stdlib only: the OCR engine venvs import it too.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+
+from . import jsonfmt
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+LAYOUT_ID = "review-2026"
+LAYOUT_DIR = REPO_ROOT / "data" / "verified_lines"
+REGIONS_DIR = REPO_ROOT / "data" / "regions"
+
+
+class RegionError(ValueError):
+    """The region store would change a region it already holds."""
+
+
+def geometry(boundary: list) -> str:
+    """Fingerprint of a line's shape: the sha256 of its boundary, every coordinate as a
+    float exactly as stored (nothing rounded away), first 16 hex characters. Depends on
+    the vertex order, which the materializer fixes; if that order ever changes, version
+    the region id (``p520/g2:…``).
+
+    Computed here only, in Python, and only when a line is materialized: the ``region``
+    stored in the layout and the region store is authoritative, and nothing else (the
+    transcribe page's JavaScript, a GCS tool) may recompute it. Another language prints
+    floats differently, and a coordinate that drifts in its last bit after a shapely
+    upgrade would change the id of a line that didn't move.
+
+    ``-0.0`` counts as ``0.0`` (``round(-0.003, 2)`` is ``-0.0``): the same shape must not
+    get two ids."""
+    return hashlib.sha256(json.dumps(_coords(boundary)).encode()).hexdigest()[:16]
+
+
+def _coords(boundary: list) -> list[list[float]]:
+    """The boundary as the region id hashes it: float pairs, ``-0.0`` as ``0.0``."""
+    return [[float(x) + 0.0, float(y) + 0.0] for x, y in boundary]
+
+
+def region_id(page: int, boundary: list) -> str:
+    return f"p{page}/{geometry(boundary)}"
+
+
+# --- the region store --------------------------------------------------------------
+
+
+def _store_path(page: int, regions_dir: Path | None) -> Path:
+    return (regions_dir or REGIONS_DIR) / f"page_{page}.json"
+
+
+def _load_store(page: int, regions_dir: Path | None) -> dict | None:
+    path = _store_path(page, regions_dir)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def regions(page: int, regions_dir: Path | None = None) -> dict[str, list]:
+    """Every region of the page ever stored -> its boundary."""
+    rec = _load_store(page, regions_dir)
+    return rec["regions"] if rec else {}
+
+
+def add_regions(page: int, render: dict, boundaries: list[list],
+                regions_dir: Path | None = None) -> int:
+    """Add the regions of ``boundaries`` (in ``render`` pixels) to the store; the number
+    added. Append-only: a region already stored is left as it is, and a page's render
+    size never changes (regions hashed in other pixels would be other regions)."""
+    rec = _load_store(page, regions_dir) or {"page": page, "render": render, "regions": {}}
+    if rec["render"] != render:
+        raise RegionError(f"page {page}: render {render} differs from the stored {rec['render']}")
+    added = 0
+    for b in boundaries:
+        r = region_id(page, b)
+        if r in rec["regions"]:
+            if _coords(rec["regions"][r]) != _coords(b):
+                raise RegionError(f"{r}: another boundary with the same id")
+            continue
+        rec["regions"][r] = [[x, y] for x, y in b]
+        added += 1
+    if added:
+        rec["regions"] = dict(sorted(rec["regions"].items()))
+        path = _store_path(page, regions_dir)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.tmp")
+        tmp.write_text(jsonfmt.dumps(rec, expand=jsonfmt.REGIONS), encoding="utf-8")
+        os.replace(tmp, path)
+    return added
+
+
+def add_layout_page(record: dict, regions_dir: Path | None = None) -> int:
+    """Store the regions of one layout page record (``data/verified_lines/page_<N>.json``)."""
+    return add_regions(record["page"], record["render"], [l["boundary"] for l in record["lines"]],
+                       regions_dir)
+
+
+# --- layouts -----------------------------------------------------------------------
+
+
+def page_record(page: int, layout_dir: Path = LAYOUT_DIR) -> dict | None:
+    """One page of the layout as stored (None if the page isn't in it)."""
+    path = layout_dir / f"page_{page}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def lines(page: int, layout_dir: Path = LAYOUT_DIR) -> list[tuple[str, str]]:
+    """``[(line id, region)]`` of one page of the layout, in reading order (empty if the
+    page isn't in it). The stored ``region`` is used, never recomputed."""
+    rec = page_record(page, layout_dir)
+    if rec is None:
+        return []
+    return [(l["id"], l["region"]) for l in rec["lines"]]
+
+
+def pages(layout_dir: Path = LAYOUT_DIR) -> list[int]:
+    return sorted(int(p.stem.split("_")[1]) for p in layout_dir.glob("page_*.json"))
+
+
+def regions_by_id(layout_dir: Path = LAYOUT_DIR) -> dict[str, str]:
+    """Every line id of the layout -> its region."""
+    return {i: r for page in pages(layout_dir) for i, r in lines(page, layout_dir)}
