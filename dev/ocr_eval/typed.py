@@ -19,7 +19,7 @@ from .score import edits, normalize
 
 
 def same(a: str, b: str) -> bool:
-    """The consensus comparison: the scorer's normalization and nothing more."""
+    """The one comparison of two readings: the scorer's normalization, spaces dropped."""
     return normalize(a, spaces=False) == normalize(b, spaces=False)
 
 
@@ -51,7 +51,6 @@ def baseline(keys, tess: Mapping[str, str], paddle: Mapping[str, str],
     (judged on its raw output; the published text is its ``՚ի``-rule version)."""
     return {k: scored[k] for k in keys if k in corrected and k in scored
             and same(tess[k], paddle[k]) and same(corrected[k], paddle[k])}
-
 
 
 # --- statistics ------------------------------------------------------------------------------

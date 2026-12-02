@@ -14,14 +14,6 @@ def test_a_member_without_a_reading_never_agrees():
     assert c.consensus(["k1", "k2"], [a, b]) == {"k1": "Ա"}
 
 
-@pytest.fixture
-def typed() -> c.Typed:
-    # 2 agree lines (book: 60 lines), 2 disagree (book: 40): weights .3 and .2 each
-    refs = {"a1": ("agree", "Ա"), "a2": ("agree", "Բ"), "d1": ("disagree", "Գ"),
-            "d2": ("disagree", "Դ")}
-    return c.Typed.from_sample(refs, {"agree": 60, "disagree": 40})
-
-
 def test_no_reading_is_not_error_free_and_broke_counts_agreed_right_lines(typed):
     tess = {"a1": "Ա", "a2": "Բ", "d1": "x", "d2": "Դ"}
     s = c.score(typed, {"a1": "Ա", "a2": "Բբ", "d1": "Գ"}, tess)  # d2 no reading

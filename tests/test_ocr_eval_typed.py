@@ -9,14 +9,6 @@ import pytest
 from dev.ocr_eval import typed as t
 
 
-@pytest.fixture
-def typed() -> t.Typed:
-    # 2 agree lines (book: 60 lines), 2 disagree (book: 40): weights .3 and .2 each
-    refs = {"a1": ("agree", "Ա"), "a2": ("agree", "Բ"), "d1": ("disagree", "Գ"),
-            "d2": ("disagree", "Դ")}
-    return t.Typed.from_sample(refs, {"agree": 60, "disagree": 40})
-
-
 def test_readings_compare_after_only_the_scorers_normalization():
     assert t.same("Բ. 11. Քանզի", "Բ . 11 . Քանզի")      # spaces
     assert t.same("ասա։", "ասա:") and t.same("'ի", "՚ի")  # look-alike punctuation
