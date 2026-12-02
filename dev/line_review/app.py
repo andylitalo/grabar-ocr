@@ -337,6 +337,66 @@ def put_recheck(line_id: str, req: RecheckRequest) -> dict:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# --- the pick task: a line image and two readings; the person picks one or types it ---
+# data/transcriptions/<task>/lines.jsonl lists {key, page, reading_1, reading_2} in the
+# order to serve (the readings already shuffled; which model wrote which is kept apart).
+# Answers go to the task's own page files, never to the ceiling sample.
+PICK_TASKS = ("gpt-check",)
+
+
+class PickRequest(BaseModel):
+    choice: str  # "1", "2" or "typed"
+    text: str = ""
+
+
+def _pick_task(task: str) -> str:
+    if task not in PICK_TASKS:
+        raise HTTPException(status_code=400, detail=f"unknown pick task {task!r}; expected one of {PICK_TASKS}")
+    return task
+
+
+def _pick_lines(task: str) -> list[dict]:
+    path = tr.TRANSCRIPTIONS_DIR / task / "lines.jsonl"
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+@app.get("/pick")
+def pick_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "pick.html")
+
+
+@app.get("/api/pick/state")
+def pick_state(task: str = "gpt-check") -> dict:
+    task = _pick_task(task)
+    cache: dict = {}
+    out = []
+    for l in _pick_lines(task):
+        rec = tr.load_line(l["key"], task, cache)
+        out.append({"key": l["key"], "reading_1": l["reading_1"], "reading_2": l["reading_2"],
+                    "choice": rec.get("choice") if rec else None, "text": rec["text"] if rec else None})
+    return {"task": task, "lines": out}
+
+
+@app.put("/api/pick/{key}")
+def put_pick(key: str, req: PickRequest, task: str = "gpt-check") -> dict:
+    task = _pick_task(task)
+    entry = next((l for l in _pick_lines(task) if l["key"] == key), None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"{key} is not in {task}")
+    if req.choice in ("1", "2"):
+        text = entry[f"reading_{req.choice}"]
+    elif req.choice == "typed" and req.text.strip():
+        text = req.text.strip()
+    else:
+        raise HTTPException(status_code=400, detail="choice must be 1, 2, or typed with text")
+    line, _ = _line(key)
+    tr.save_line(key, text=text, status="done", task=task, by=CONTRIBUTOR, geometry=tr.geometry(line))
+    records = tr.load_page(tr.page_of(key), task)  # add the choice to the stored record
+    records[key]["choice"] = req.choice
+    tr._write_page(tr.page_of(key), task, records)
+    return records[key]
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
