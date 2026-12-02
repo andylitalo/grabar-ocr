@@ -702,14 +702,18 @@ lines (a handful a page at most) aren't included.
   routes are all false alarms. The pending check covers the 155 lines on the 103 pages that
   the pair skips and GPT sends back to review. It runs on the fresh argon readings (A),
   since those change the set.
-- **Argon in the Gemini slot**, as the rule picks, **if the fresh whole-page argon run (A)
-  gets no more typed lines wrong than 3.1 Pro (6)**; otherwise 3.1 Pro. Reasons:
-  - 3.1 Pro is still a preview model, while argon is stable (Google's model pages,
-    2026-12-02);
-  - argon's broken line (`p617.002`) is one neither Opus nor GPT broke, so the trio
-    disagrees there and the line goes to review. That is the general answer to a member
-    that breaks lines: consensus routes a break by one member, unless the others make the
-    same break.
+- **Gemini slot: 3.1 Pro, unless the fresh argon run (A) has fewer typed lines wrong**
+  (with the `՚ի` rule); a tie goes to 3.1 Pro. Decided on all typed lines once the 183
+  more ceiling lines (C) are typed, 346 lines in all; any result before that is
+  provisional. This replaces (maintainer, 2026-12-02) the earlier "argon keeps the slot
+  if A gets no more lines wrong than 3.1 Pro (6)", a deliberate change to the rule's cost
+  tie-break. Argon now costs about twice as much at standard prices (~$0.18 vs ~$0.10 a
+  page): its introductory $2 / $10 ended 2026-11-30. **Argon is the fallback** if Google
+  withdraws 3.1 Pro, which is still a preview model (argon is stable). Either way, a line
+  one member breaks goes to review when the others don't make the same break (argon's
+  `p617.002`: neither Opus nor GPT broke it). If `correct.py` ever supports Gemini batch,
+  argon on batch ($2 / $10) would cost about what 3.1 Pro does at standard; batch isn't
+  built for this.
 - **Routing rules on top of the trio:**
   - keep the day-row and near-duplicate rules (about 100 of the trio's skipped lines on the
     pages);
@@ -724,7 +728,8 @@ lines (a handful a page at most) aren't included.
 **Pending runs and checks (2026-12-02):**
 - **A.** Argon `v4`, fresh over the 103 pages in one run per page (~$19 at $4 / $20).
   Kept apart from the 2026-10-14 answers, so the two can be compared line by line (a
-  run-to-run flip rate). Decides the Gemini slot.
+  run-to-run flip rate). With C, decides the Gemini slot (argon only if fewer typed lines
+  wrong than 3.1 Pro).
 - **D.** Opus 5.5 `v4`, the control for `v4-all` (~$11). It was dropped before any
   `v4-all` result was seen. It answers whether `v4-all`'s gain comes from the images or
   from the loosened rule. It is also one of the Anthropic candidates the rule named, so it
@@ -1546,8 +1551,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   **Superseded for the first pass (2026-12-01):** the book-wide run uses a consensus of
   correctors, each + `՚ի` rule, and skips the lines they all agree on ("Corrector
   comparison: results"). The members are argon `v4` + Opus 5.5 `v4-all`, and GPT 6.2 Sol
-  `v4` unless the pending check drops it. Argon keeps its slot if its fresh run holds up;
-  otherwise 3.1 Pro takes it. Book-wide: about $56 for the trio at list prices, $41 with
+  `v4` unless the pending check drops it. The Gemini slot goes to 3.1 Pro unless the
+  fresh argon run has fewer typed lines wrong (decided on 346 lines; argon is the fallback
+  if 3.1 Pro is withdrawn). Book-wide: about $56 for the trio at list prices, $41 with
   argon on batch.
 - **Strata recomputed (2026-11-30, Phase 9 "After the gate" step 4).** The sample's
   `population` and each pick's `stratum` came from the engines' output when it was drawn
