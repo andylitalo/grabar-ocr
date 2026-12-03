@@ -238,3 +238,53 @@ def test_a_run_writes_corrections_by_region_and_saves_the_raw_answer(tmp_path, m
     # done: a second run sends nothing
     R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: answer)
     assert calls == []
+
+
+# --- the drift guard: patterns of look-alike rows ------------------------------------------
+
+CODES = {"k1": "ԱՁ. Տէր ողորմեա", "k2": "ԲՁ. Տէր ողորմեա", "k3": "ԳՁ. Տէր ողորմեա",
+         "k4": "ԴՁ. Տէր ողորմեա", "k5": "Փառք Հօր"}
+
+
+def _codes(**rows):
+    preds = {e: dict(CODES) for e in ENGINES}
+    order = [rows.get(k, CODES[k]) for k in CODES]
+    return "\n".join(f"{n}\t{t}" for n, t in enumerate(order, 1)), list(CODES), preds
+
+
+def test_two_look_alike_rows_swapped_fall_back():
+    answer, keys, preds = _codes(k2=CODES["k3"], k3=CODES["k2"])
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k2": "swapped", "k3": "swapped"}
+    assert out["k2"] == CODES["k2"]  # the OCR, not the other line's text
+
+
+def test_a_run_of_look_alike_rows_shifted_by_one_falls_back():
+    # rows 1-3 each hold the next line's text: a row dropped, the rest renumbered, and the
+    # last code line repeated so the count still matches
+    answer, keys, preds = _codes(k1=CODES["k2"], k2=CODES["k3"], k3=CODES["k4"])
+    _, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k1": "shifted", "k2": "shifted", "k3": "shifted"}
+
+
+def test_one_row_like_its_neighbour_is_a_correction_and_passes():
+    answer, keys, preds = _codes(k2=CODES["k3"])  # ԲՁ. read as ԳՁ.: a fix, or a slip, not a pattern
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {} and out["k2"] == CODES["k3"]
+
+
+def test_identical_refrains_are_not_a_pattern():
+    preds = {e: {"k1": "Տէր ողորմեա", "k2": "Տէր ողորմեա", "k3": "Տէր ողորմեա"} for e in ENGINES}
+    answer = "1\tՏէր ողորմեա\n2\tՏէր ողորմեա\n3\tՏէր ողորմեա"
+    assert correct.parse_reasons(answer, ["k1", "k2", "k3"], preds)[1] == {}
+
+
+def test_misnumbered_rows_are_aligned_by_edit_distance():
+    preds = {e: dict(CODES) for e in ENGINES}
+    keys = list(CODES)
+    # k3's row dropped and the rest renumbered 1..4; a stray number repeated
+    answer = "\n".join(f"{n}\t{CODES[k]}" for n, k in enumerate(["k1", "k2", "k4", "k5"], 1))
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k3": "missing"} and out["k4"] == CODES["k4"] and out["k5"] == CODES["k5"]
+    answer = "1\tԱՁ. Տէր ողորմեա\n2\tԲՁ. Տէր ողորմեա\n2\tԳՁ. Տէր ողորմեա\n4\tԴՁ. Տէր ողորմեա\n5\tՓառք Հօր"
+    assert correct.parse_reasons(answer, keys, preds)[1] == {}

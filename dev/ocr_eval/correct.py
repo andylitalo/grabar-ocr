@@ -53,10 +53,12 @@ request parameters that shape an answer (``CALL_SETTINGS``). An Anthropic answer
 server-side fallback model is rejected (the page fails; a resumed run asks again), so an
 arm's answers are all its own model's.
 
-**Fallback lines.** An answer is matched to the page's lines by number. A line falls back to
-the OCR reading when the answer is *misaligned* there (it misses the line, echoes both
-readings, or holds a nearby line's text: a row was dropped and the rest renumbered) or is
-*too far* from both readings to trust (``parse_reasons``). Only misalignment is worth
+**Fallback lines.** An answer is matched to the page's lines by number when its rows are
+numbered exactly 1..N, else by edit distance (``align_rows``: a dropped row and the rest
+renumbered). A line falls back to the OCR reading when the answer is *misaligned* there (it
+misses the line, echoes both readings, holds a nearby line's text, or is one of a pattern of
+rows that each read more like another line: two rows swapped, or a run shifted by one;
+``patterns``) or is *too far* from both readings to trust (``parse_reasons``). Only misalignment is worth
 asking about again: the page is asked once more, keeping the better attempt, and lines
 still misaligned are then re-asked on their own, each with ``REASK_CONTEXT`` neighbours
 either side (``reask``; ``--no-reask`` turns this off). A too-far line is in practice a
@@ -397,20 +399,105 @@ def drifted(text: str, k: str, preds: dict[str, dict[str, str]]) -> bool:
 # engines misread and Gemini rewrites: pp.483, 508, 510, 520, 2026-11-25; the capital's
 # height in the crop is the cause, see experiments/drop_caps/). Asking again doesn't fix
 # that; a person reviews it.
-MISALIGNED = ("missing", "echoed", "shifted")
+MISALIGNED = ("missing", "echoed", "shifted", "swapped")
 SHIFT_REACH = 3  # rows a shifted answer may be off by: its text is a line this near's
+GAP = 0.5  # ``align_rows``: the cost of a line with no row, or a row with no line
 
 
-def _answer_rows(text: str) -> dict[int, str]:
-    got = {}
+def _numbered_rows(text: str) -> list[tuple[int, str]]:
+    """The answer's ``<number>\t<text>`` rows, in the order given."""
+    rows = []
     for row in text.splitlines():
         m = LINE.match(row)
         if m:
             row_text = m.group(2).strip()
             if "‖" not in row_text:  # one reading chosen but its label kept: `B: …`
                 row_text = re.sub(r"^[AB]:\s*", "", row_text)
-            got[int(m.group(1))] = row_text
+            rows.append((int(m.group(1)), row_text))
+    return rows
+
+
+def distance(text: str, k: str, preds: dict[str, dict[str, str]]) -> float:
+    """How far ``text`` is from line ``k``'s nearer OCR reading, as a share of the longer
+    reading's length (``drifted``'s measure, unthresholded)."""
+    readings = [normalize(preds[e].get(k, "")) for e in ENGINES]
+    nearest = min(edits(r, normalize(text)) for r in readings)
+    return nearest / max(1, max(len(r) for r in readings))
+
+
+def align_rows(rows: list[str], keys: list[str], preds: dict[str, dict[str, str]]) -> dict[int, str]:
+    """Rows matched to lines in order by least total ``distance`` (a line left without a
+    row, or a row without a line, costs ``GAP``): ``{line number: row text}``. For an answer
+    whose numbering can't be trusted (a row dropped and the rest renumbered, a number
+    repeated)."""
+    m, n = len(rows), len(keys)
+    cost = [[distance(r, k, preds) for k in keys] for r in rows]
+    d = [[0.0] * (n + 1) for _ in range(m + 1)]
+    for i in range(m + 1):
+        for j in range(n + 1):
+            if i or j:
+                d[i][j] = min(d[i - 1][j - 1] + cost[i - 1][j - 1] if i and j else float("inf"),
+                              d[i - 1][j] + GAP if i else float("inf"),
+                              d[i][j - 1] + GAP if j else float("inf"))
+    got, i, j = {}, m, n
+    while i and j:
+        if d[i][j] == d[i - 1][j - 1] + cost[i - 1][j - 1]:
+            got[j] = rows[i - 1]
+            i, j = i - 1, j - 1
+        elif d[i][j] == d[i - 1][j] + GAP:
+            i -= 1
+        else:
+            j -= 1
     return got
+
+
+def _answer_rows(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> dict[int, str]:
+    """``{line number: row text}``: by the answer's numbers if they are exactly 1..N in
+    order, else aligned by edit distance (``align_rows``)."""
+    rows = _numbered_rows(text)
+    if [n for n, _ in rows] == list(range(1, len(keys) + 1)):
+        return dict(rows)
+    return align_rows([t for _, t in rows], keys, preds)
+
+
+def patterns(got: dict[int, str], keys: list[str], preds: dict[str, dict[str, str]],
+             accepted: set[str]) -> dict[str, str]:
+    """Accepted lines whose rows form a misalignment pattern, ``{key: reason}``. One row that
+    reads a little more like a neighbour is a correction (a tone code ``ԲՁ.`` fixed to the
+    next line's ``ԳՁ.``) and passes; these don't:
+
+    - ``swapped``: two rows within ``SHIFT_REACH`` each strictly closer to the other's line
+      than to its own;
+    - ``shifted``: a run of two or more consecutive rows each strictly closer to the next
+      line than to its own (a row dropped and the rest renumbered), or each to the previous
+      one (a row repeated)."""
+    idx = {k: n for n, k in enumerate(keys, 1) if k in accepted and got.get(n)}
+
+    def closer(n: int, other: int) -> bool:
+        if not 1 <= other <= len(keys):
+            return False
+        t = got[n]
+        return distance(t, keys[other - 1], preds) < distance(t, keys[n - 1], preds)
+
+    out: dict[str, str] = {}
+    nums = sorted(idx.values())
+    for a, n in enumerate(nums):
+        for m in nums[a + 1:]:
+            if m - n > SHIFT_REACH:
+                break
+            if closer(n, m) and closer(m, n):
+                out[keys[n - 1]] = out[keys[m - 1]] = "swapped"
+    for step in (1, -1):
+        run: list[int] = []
+        for n in nums + [None]:
+            if n is not None and closer(n, n + step) and (not run or run[-1] == n - 1):
+                run.append(n)
+                continue
+            if len(run) >= 2:
+                for r in run:
+                    out.setdefault(keys[r - 1], "shifted")
+            run = [n] if n is not None and closer(n, n + step) else []
+    return out
 
 
 def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], *,
@@ -423,9 +510,13 @@ def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], 
     - ``missing``: no answer for the line;
     - ``echoed``: the answer still carries the two readings (`A: … ‖ B: …`);
     - ``shifted``: the answer is too far from this line's readings but close to a line's
-      within ``SHIFT_REACH`` rows (a row was dropped or merged and the rest renumbered);
-    - ``too_far``: too far from this line's readings and from its neighbours'."""
-    got = _answer_rows(text)
+      within ``SHIFT_REACH`` rows (a row was dropped or merged and the rest renumbered), or
+      one of a run of rows shifted by one (``patterns``);
+    - ``swapped``: one of two rows that each read like the other's line (``patterns``);
+    - ``too_far``: too far from this line's readings and from its neighbours'.
+
+    Rows are matched to lines by ``_answer_rows``."""
+    got = _answer_rows(text, keys, preds)
     out, reasons = {}, {}
     for n, k in enumerate(keys, 1):
         t = got.get(n, "")
@@ -441,7 +532,11 @@ def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], 
             reason = "shifted" if any(not drifted(t, j, preds) for j in near) else "too_far"
         out[k] = t if keep_answer else preds[ENGINES[1]].get(k, "")
         reasons[k] = reason
-    return out, reasons
+    accepted = {k for k in keys if k not in reasons}
+    for k, reason in patterns(got, keys, preds, accepted).items():
+        out[k] = out[k] if keep_answer else preds[ENGINES[1]].get(k, "")
+        reasons[k] = reason
+    return out, {k: reasons[k] for k in keys if k in reasons}
 
 
 def parse(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> tuple[dict[str, str], int]:
@@ -578,9 +673,68 @@ def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict,
         json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def _accepted_before(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The lines the guard before ``patterns`` and ``align_rows`` (until 2026-12-03) took from
+    an answer: rows by number (the last of a repeated number), kept unless missing, echoed or
+    ``drifted``."""
+    got = dict(_numbered_rows(text))
+    return {k: t for n, k in enumerate(keys, 1)
+            if (t := got.get(n, "")) and "‖" not in t and not re.match(r"^[AB]:", t)
+            and not drifted(t, k, preds)}
+
+
+def replay(runs_dir) -> tuple[list[dict], dict]:
+    """Replay today's guard (``parse_reasons``) over every saved raw answer under ``runs_dir``
+    (``runs/correct/<engine>/<run>/*.json``) whose engine has a predictions file in the
+    ceiling set. Returns the lines it would reject, ``[{engine, id, region, reason, kept,
+    readings, reply}]``, one per (engine, line), and counts. Only lines the file holds as this
+    answer's text, as the earlier guard accepted it, are listed: a line that fell back then
+    holds the OCR and was never accepted. Answers saved before the migration name lines by
+    id; they are read through the layout, and an answer naming a line the layout no longer
+    has is counted and skipped. No model is called."""
+    from pathlib import Path
+
+    common.use_set(SET)
+    preds = {e: common.load_predictions(e)["lines"] for e in ENGINES}
+    cache: dict = {}
+    rejected: dict[tuple[str, str], dict] = {}
+    counts = Counter()
+    for engine_dir in sorted(p for p in Path(runs_dir).iterdir() if p.is_dir()):
+        file = common.load_predictions(engine_dir.name)
+        if not file:
+            counts["engines without a predictions file"] += 1
+            continue
+        lines = file["lines"]
+        for f in sorted(engine_dir.glob("*/*.json")):
+            rec = json.loads(f.read_text(encoding="utf-8"))
+            regions = [layout.region_of(k, cache=cache) for k in rec["keys"]]
+            if None in regions:
+                counts["answers naming a line no longer in the layout"] += 1
+                continue
+            counts["answers"] += 1
+            before = _accepted_before(rec["text"], regions, preds)
+            _, reasons = parse_reasons(rec["text"], regions, preds, keep_answer=True)
+            for r, t in before.items():
+                if lines.get(r) != t:
+                    continue  # this answer's text isn't what the file kept for the line
+                counts["accepted lines replayed"] += 1
+                if r in reasons and (engine_dir.name, r) not in rejected:
+                    rejected[(engine_dir.name, r)] = {
+                        "engine": engine_dir.name, "id": layout.id_of(r, cache=cache), "region": r,
+                        "reason": reasons[r], "kept": t,
+                        "readings": [preds[e].get(r, "") for e in ENGINES],
+                        "reply": f.relative_to(runs_dir).as_posix()}
+    return sorted(rejected.values(), key=lambda x: (x["engine"], x["region"])), dict(counts)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", choices=list(MODELS), required=True)
+    ap.add_argument("--model", choices=list(MODELS))
+    ap.add_argument("--replay", nargs="?", const=str(common.REPO_ROOT / "runs" / "correct"),
+                    metavar="RUNS_DIR",
+                    help="call no model: replay the drift guard over the raw answers saved under "
+                         "RUNS_DIR (default runs/correct) and list each accepted line it would "
+                         "now reject")
     ap.add_argument("--all", action="store_true", help="every sampled page, not only pages with typed lines")
     ap.add_argument("--prompt", choices=list(PROMPTS), default="v2",
                     help="v2: Phase 5 rules; v3: + this book's common errors with examples; "
@@ -594,6 +748,16 @@ def main() -> None:
                     help="don't re-ask misaligned lines one at a time after the page's retry "
                          "(the page retry itself still runs only for misaligned answers)")
     a = ap.parse_args()
+    if a.replay:
+        rejected, counts = replay(a.replay)
+        for x in rejected:
+            print(f"{x['engine']}  {x['id'] or x['region']}  {x['reason']}\n"
+                  f"    kept:     {x['kept']}\n    readings: {' ‖ '.join(x['readings'])}\n"
+                  f"    answer:   {x['reply']}")
+        print(f"{len(rejected)} accepted lines would be rejected; {counts}")
+        return
+    if not a.model:
+        ap.error("--model is required (or --replay)")
     _load_env()
     provider, model = MODELS[a.model]
     context = 0 if a.no_reask else REASK_CONTEXT

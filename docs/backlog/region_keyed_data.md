@@ -438,13 +438,18 @@ boundary kept (in the region store, `data/regions/`), and the `prefill` field.
 
 Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
 
-- **`correct.py` drift guard** accepts swapped or shifted lines that look alike (refrains,
-  short codes such as `ԲՁ.`/`ԳՁ.`), and a reply with dropped and renumbered rows. Check the
-  row numbers are exactly 1..N first (else align rows to lines by edit distance); flag
-  only patterns (two rows each closer to the other's line, or a run of rows each matching
-  the next line), not one near-match. Before adopting it, replay it over the accepted lines
-  of every committed `corr-*` file and read each line it would reject. Save raw replies
-  under `runs/` so later checks can replay them.
+- ~~**`correct.py` drift guard** accepts swapped or shifted lines that look alike (refrains,
+  short codes such as `ԲՁ.`/`ԳՁ.`), and a reply with dropped and renumbered rows.~~ done
+  (step 5b, `feat/region-writers`): rows are taken by number only when numbered exactly
+  1..N, else aligned to lines by edit distance (`align_rows`); among accepted rows, two
+  rows each closer to the other's line fall back as `swapped`, and a run of two or more
+  each closer to the next (or previous) line as `shifted`; one near-match passes.
+  `correct --replay` replays the guard over the raw answers under `runs/correct/` (no
+  model called) and lists each accepted line it would now reject. Replayed 2026-12-03 over
+  the 618 saved answers (argon, GPT 6.2 and the three Opus arms; the Gemini 3.1 Pro runs
+  predate raw answers): 51,074 accepted lines, **none rejected**. Every answer was numbered
+  exactly 1..N, no accepted row read more like a neighbour than its own line, and both
+  guards reject the same 184 lines, so the committed files and scores don't change.
 - **`correct.py` fallback pages:** a reply that is empty, truncated or in the wrong format
   is saved as all-Paddle "corrector output" and never retried. Keep the attempt with fewer
   fallbacks, record `fallback: [keys]` in the predictions file, leave a page with
