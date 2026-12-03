@@ -103,8 +103,8 @@ def page_box(line: dict, box: list[int]) -> list[int]:
     """``box``, in ``line``'s crop (``crops.line_crop``) pixels, in page (render) pixels."""
     from dev.line_review import crops
 
-    x0 = max(0, int(round(line["bbox"][0])) - crops.PAD)
-    y0 = max(0, int(round(line["bbox"][1])) - crops.PAD)
+    x0 = max(0, round(line["bbox"][0]) - crops.PAD)
+    y0 = max(0, round(line["bbox"][1]) - crops.PAD)
     return [box[0] + x0, box[1] + y0, box[2] + x0, box[3] + y0]
 
 
@@ -153,9 +153,8 @@ def cmd_features() -> None:
 def cmd_detect() -> None:
     """Apply ``rule`` to every line; write the list; print counts and the engines'
     disagreement (committed book-wide readings of today's crop) on the lines found."""
-    from dev.ocr_eval.score import edits, normalize
-
     from dev.line_review import layout
+    from dev.ocr_eval.score import edits, normalize
 
     feats = [json.loads(x) for x in (OUT / "features.jsonl").read_text().splitlines()]
     found = [(r, rule(r)) for r in feats if rule(r)]
