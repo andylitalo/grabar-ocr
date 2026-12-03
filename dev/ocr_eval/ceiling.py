@@ -174,6 +174,7 @@ def _resamples(typed: dict[str, tuple[str, str]], n: int) -> list[dict[str, list
 def score() -> None:
     preds = _predictions()
     no_reading: dict[str, dict[str, dict]] = {e: {} for e in preds}
+    fallback: dict[str, dict[str, dict]] = {e: {} for e in preds}
     cache: dict = {}
     for path in sorted(common.PREDICTIONS_DIR.glob("*.json")):  # correctors etc. too
         name = path.stem
@@ -183,7 +184,10 @@ def score() -> None:
             # Lines asked for and given no reading (image-only correctors): kept apart
             # from ``lines``, scored as wrong. A line not run at all is left out.
             no_reading[name] = common.by_id(rec.get("no_reading", {}), cache)
-    out, n_rows = report(preds, tr.load_sample(SET), reference, no_reading)
+            # Lines of ``lines`` that hold the OCR in place of an answer (``correct.py``):
+            # scored on the text they hold, and reported apart.
+            fallback[name] = common.by_id(rec.get("fallback", {}), cache)
+    out, n_rows = report(preds, tr.load_sample(SET), reference, no_reading, fallback)
     path = common.REPO_ROOT / "reports" / "phase11_ceiling.md"
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
     print("\n".join(out[4:8 + n_rows]))
@@ -191,14 +195,20 @@ def score() -> None:
 
 
 def report(preds: dict[str, dict[str, str]], smp: dict, reference,
-           no_reading: dict[str, dict[str, dict]] | None = None) -> tuple[list[str], int]:
+           no_reading: dict[str, dict[str, dict]] | None = None,
+           fallback: dict[str, dict[str, dict]] | None = None) -> tuple[list[str], int]:
     """The report's lines and its number of engine rows. ``preds``: engine -> {line id:
     text}, the two OCR engines first; ``smp``: the sample; ``reference(line id)``: the
     typed text or None; ``no_reading``: engine -> its ``no_reading`` section (lines asked
-    for and given no reading), by line id. ``score`` reads the region-keyed files through
+    for and given no reading), by line id; ``fallback``: engine -> its ``fallback`` section
+    (lines of ``lines`` that hold the OCR in place of an answer, ``{"reason", "asked"}``),
+    by line id. A fallback line is scored on the text it holds; coverage counts it apart
+    from the answered lines, and a section lists the typed ones (written only when an
+    engine has a fallback line). ``score`` reads the region-keyed files through
     the layout; the inputs are passed in so the region conversion's check
     (dev/ocr_eval/region_keys.py, ``check``) scores the same way."""
     no_reading = {e: (no_reading or {}).get(e, {}) for e in preds}
+    fallback = {e: (fallback or {}).get(e, {}) for e in preds}
     pop = smp["population"]
     total = pop["agree"] + pop["disagree"]
     picked = {s: sum(p["stratum"] == s for p in smp["picks"]) for s in ("disagree", "agree")}
@@ -276,7 +286,10 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
         interval = f"{pct(1 - hi)}–{pct(1 - lo)}" if boots else "–"
         broke = sum(1 for k in by["agree"] if not wrong(ENGINES[0], k) and wrong(e, k))
         silent = sum(k in no_reading[e] for k in keys)
-        coverage = f"{len(keys) - silent}/{len(typed)}" + (f" + {silent} no reading" if silent else "")
+        kept = sum(k in fallback[e] for k in keys)
+        coverage = (f"{len(keys) - silent - kept}/{len(typed)}"
+                    + (f" + {kept} fallback" if kept else "")
+                    + (f" + {silent} no reading" if silent else ""))
         cells = [f"{sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])}",
                  f"{sum(wrong(e, k) for k in by['agree'])}/{len(by['agree'])}", f"**{pct(1 - r)}**",
                  interval, per(r), f"{broke if e not in ENGINES else '–'}"]
@@ -298,11 +311,38 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
             "| engine | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
             "|---|--:|--:|--:|--:|--:|--:|"]
     out += [row for _, row in sorted(common_rows)]
+    out += _fallback_section(preds, fallback, typed, wrong)
     out += ["", "## Agreed but wrong (both OCR engines made the same mistake)", ""]
     agreed = [k for k, (st, _) in typed.items() if st == "agree"]
     both = [k for k in agreed if wrong(ENGINES[0], k)]
     out += [f"- `{k}`: ref `{typed[k][1]}`, both `{preds[ENGINES[0]][k]}`" for k in both] or ["- none yet"]
     return out, len(rows)
+
+
+def _fallback_section(preds: dict[str, dict[str, str]], fallback: dict[str, dict[str, dict]],
+                      typed: dict[str, tuple[str, str]], wrong) -> list[str]:
+    """The report's section on fallback lines (OCR kept in place of a corrector's answer),
+    or nothing when no engine has one."""
+    engines = [e for e in preds if fallback[e]]
+    if not engines:
+        return []
+    out = ["", "## Fallback lines (the OCR kept in place of a corrector's answer)", "",
+           "A corrector's answer that fails its checks (missing, echoed, shifted, swapped, or "
+           "too far from the line's readings) leaves the line's OCR in its place "
+           "(`dev/ocr_eval/correct.py`). Such a line is scored on the text it holds and counted "
+           "apart from the answered lines in coverage.", "",
+           "| engine | fallback lines | typed | wrong (typed) |", "|---|--:|--:|--:|"]
+    for e in engines:
+        ks = [k for k in typed if k in fallback[e]]
+        out.append(f"| `{e}` | {len(fallback[e])} | {len(ks)} | {sum(wrong(e, k) for k in ks)} |")
+    out.append("")
+    for e in engines:
+        for k in (k for k in typed if k in fallback[e]):
+            entry = fallback[e][k]
+            out.append(f"- `{e}` `{k}` ({entry.get('reason', '?')}, asked "
+                       f"{entry.get('asked', 1)}): {'wrong' if wrong(e, k) else 'right'}, "
+                       f"ref `{typed[k][1]}`, holds `{preds[e][k]}`")
+    return out
 
 
 def main() -> None:
