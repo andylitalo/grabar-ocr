@@ -279,8 +279,9 @@ Code and the data it writes go in separate PRs when the data is large (AGENTS.md
 storage").
 
 The Vol I season headings were then marked (Title tool, Shift-click a line; #44,
-2026-11-30). Next, the book-wide run starts by moving the data to region keys
-(`docs/backlog/region_keyed_data.md`). Sections, entries and dates:
+2026-11-30). The region-keyed migration's steps 1–5 are on `main` (#52, 2026-12-03);
+step 6 and the rest before the book-wide run: `docs/backlog/region_keyed_data.md`,
+"Where the migration stands", **Next**. Sections, entries and dates:
 `docs/backlog/book_structure.md`.
 
 ## Out of scope

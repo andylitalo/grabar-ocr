@@ -1694,16 +1694,17 @@ How the capital's readings and status are recorded is decided in the next sectio
   page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
   strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
 - **Next (maintainer's order; the layout review and `migrate repair` are done, and region
-  migration steps 1–4 merged as code, with the data held in #52 until step 5):** move the
-  data to region keys (`docs/backlog/region_keyed_data.md`) → the
+  migration steps 1–5 are on `main` (#52, 2026-12-03)):** the rest of the migration
+  (`docs/backlog/region_keyed_data.md`, "Where the migration stands", **Next**: step 6, the
+  fallback lines in the score, crops re-exported by region) → the
   drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
   from the `scaled` crop) + the consensus correctors + rule over the book (~$56 for the
   trio, "Corrector comparison: results"), logging the bucket
   signals, and the capital check → human review of the output → v6 vs v4. The steps up
   to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
   all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes;
-  steps 1–4 built and checked 2026-12-01, the score through the layout matching
-  `reports/phase11_ceiling.md` exactly: "Where the migration stands"); then the same
+  steps 1–5 on `main` (#52, 2026-12-03), the score through the layout matching
+  `reports/phase11_ceiling.md` exactly; step 6 to do: "Where the migration stands"); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
