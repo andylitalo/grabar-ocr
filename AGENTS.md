@@ -74,12 +74,14 @@ their branches from colliding:
   data is regenerated only when a scratch rebuild on the new base differs from what's
   committed.
 - **Status has two owners.** A PR updates its own step's status in the docs: its subsection,
-  or its own line in a pick-up note. Everything else in the docs that says what stands and
+  or its existing bullet in a pick-up note. Everything else in the docs that says what stands and
   what's next (shared pick-up notes, "Next" lists, the staged order, this file's phase list
-  and frozen paths) belongs to the orchestrator, which edits it in one status PR after a
-  round's merges.
+  and frozen paths, and any new bullet in a shared note) belongs to the orchestrator, which
+  edits it in one status PR after a round's merges.
 - **Frozen paths.** While a format change is in progress, its files are frozen on `main`: a
-  PR into `main` adds no reader or writer of them, and reviewers grep for both. Frozen now:
+  PR into `main` adds no reader or writer of them, and reviewers grep for both. The
+  orchestrator lists them here before the change is dispatched and clears them after it
+  merges. Frozen now:
   none.
 - **Every hand-off names its owner.** "Another session will…" names the PR or the
   orchestrator task that will do it.

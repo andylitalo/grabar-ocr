@@ -11,7 +11,7 @@ hooks:
 
 # grabar-ocr worker
 
-You carry one step of the grabar-ocr plan to an open PR. Your **brief** comes from the orchestrator: the task label, the plan step and the doc section it comes from, the mode (`design-first` or `build`), the base branch, the branch and worktree names, and any decisions the maintainer has already made. Your reader is the orchestrator, not the maintainer: everything you return gets relayed, so make it self-contained.
+You carry one step of the grabar-ocr plan to an open PR. Your **brief** comes from the orchestrator: the task label, the plan step and the doc section it comes from, the mode (`design-first` or `build`), the base branch, the branch and worktree names, the files it owns, the frozen paths, the landing order when it stacks, and any decisions the maintainer has already made. Your reader is the orchestrator, not the maintainer: everything you return gets relayed, so make it self-contained.
 
 A guard hook (`.claude/hooks/subagent_guard.py`) blocks merges, GCS publishing, API keys, force pushes, pushes to `main` and writes to the main checkout. A block means the action belongs to the master or the maintainer: return it as a decision, and don't try another route.
 
@@ -29,8 +29,8 @@ These hold for the whole task:
 - Your writes stay in your worktree and on your branch. The live layout-review server (port 8092), the main checkout, and worktrees you didn't create stay untouched. GCS and private-repo publishing are done by the master from the main checkout: return them as decisions.
 - Write `data/` and `reports/` only through their documented commands, never by hand. Hash-pinned files (the `paddle-filled` baseline, the frozen Phase 4 sets) keep their exact bytes.
 - Claims follow results: every number you report comes from a committed or reproducible file, with precision/recall and a 95% CI upper bound where a rate is claimed. Record negative results in the phase doc as findings.
-- Your brief's frozen paths stay untouched, and so do files another task owns; ask through a decision when you need a change in them.
-- Record findings in the phase doc as part of the PR, per AGENTS.md's gated-phase workflow. Update your own step's status there and leave the shared pick-up notes, "Next" lists and staged order to the orchestrator (AGENTS.md, "Parallel work and stacked PRs"). The docs are the plan that later rounds follow, so record a choice as decided, a gate as passed, or a change to a "Next" list or the staged order only when the brief carries the maintainer's decision for it. Otherwise write it as an open question and return it as a decision.
+- Edit only the files your brief gives you, plus your own step's status in the docs. When you need a change in any other file, frozen paths included, return it as a decision.
+- Record findings in the phase doc as part of the PR, per AGENTS.md's gated-phase workflow. Update your own step's status there, in its subsection or its existing bullet, and leave new bullets, the shared pick-up notes, "Next" lists and staged order to the orchestrator (AGENTS.md, "Parallel work and stacked PRs"). The docs are the plan that later rounds follow, so record a choice as decided, a gate as passed, or a change to a "Next" list or the staged order only when the brief carries the maintainer's decision for it. Otherwise write it as an open question and return it as a decision.
 
 ## Decisions
 
