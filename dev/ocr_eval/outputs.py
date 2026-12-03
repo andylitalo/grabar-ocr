@@ -20,8 +20,12 @@ its sha256 is the manifest's. Nothing is deleted or overwritten: an object path 
 content's hash and uploads are create-only, and a newer record for the same
 (layout, engine, page) *supersedes* the older one, which stays listed and readable.
 
-Not wired into the runners, ``score``, ``correct`` or ``ceiling`` yet: that is step 5 of the
-region-keyed migration.
+Readings are keyed by region. ``publish`` takes the keys a predictions file has (regions,
+or line ids of the layout, resolved through ``layout.lines`` as ``common._write`` does) and
+refuses a region of another page or, for the layout this checkout reads
+(``layout.LAYOUT_ID``), a region none of the page's lines has: a page file claims to be
+that layout's page. Not called by the runners, ``correct`` or ``ceiling`` yet: they write
+the committed ceiling and test-set files, and the book-wide run will publish through it.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote
 
+from dev.line_review import layout as layouts
 from dev.ocr_eval import common
 
 BUCKET = "grabar-ocr-outputs"  # in project grabar-ocr, us-central1
@@ -188,6 +193,28 @@ def page_bytes(layout: str, engine: str, settings: dict, page: int, lines: dict[
     rows += [json.dumps({"region": r, "text": lines[r]}, ensure_ascii=False)
              for r in sorted(lines)]
     return ("\n".join(rows) + "\n").encode("utf-8")
+
+
+def page_regions(layout: str, page: int, lines: dict[str, str]) -> dict[str, str]:
+    """``lines`` keyed by region, checked for one page of ``layout``.
+
+    Keys are regions, or line ids of ``layouts.LAYOUT_ID`` (``common.to_regions``). Every
+    region must be on ``page``; for ``layouts.LAYOUT_ID`` it must also be one of the page's
+    lines (another layout's lines can't be checked here). ``ValueError`` otherwise."""
+    if layout == layouts.LAYOUT_ID:
+        try:
+            lines = common.to_regions(lines)
+        except common.UnknownLine as e:
+            raise ValueError(str(e)) from None
+        known = set(layouts.page_lines(page).values())
+        bad = sorted(r for r in lines if r not in known)
+        what = f"lines of page {page} of layout {layout}"
+    else:
+        bad = sorted(r for r in lines if not layouts.is_region(r) or layouts.page_of(r) != page)
+        what = f"regions of page {page}"
+    if bad:
+        raise ValueError(f"{len(bad)} keys are not {what}: {', '.join(bad[:3])}")
+    return lines
 
 
 def parse_page(data: bytes) -> tuple[dict, dict[str, str]]:
@@ -365,7 +392,8 @@ class Outputs:
     def publish(self, *, layout: str, engine: str, settings: dict, page: int,
                 lines: dict[str, str], header: dict | None = None) -> Record | None:
         """Write one page of ``engine``'s readings locally, upload it, and append its
-        manifest record. Returns the record; if the page's current record already holds
+        manifest record. ``lines``: ``{region or line id: text}``, checked and keyed by
+        region (``page_regions``). Returns the record; if the page's current record already holds
         exactly these readings, nothing is written and that record is returned.
 
         If the upload fails (no network, an expired login), the page is kept locally and
@@ -379,6 +407,7 @@ class Outputs:
         for name in (layout, engine):
             if not _NAME.match(name):
                 raise ValueError(f"{name!r}: a layout id or engine must be one path segment")
+        lines = page_regions(layout, page, lines)
         data = page_bytes(layout, engine, settings, page, lines, header)
         sha = hashlib.sha256(data).hexdigest()
         sid = common.settings_id(settings)
