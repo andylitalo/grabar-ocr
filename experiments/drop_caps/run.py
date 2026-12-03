@@ -15,6 +15,18 @@ writes four crops of each: ``orig`` (``crops.line_crop``, what the engines read 
 with the capital shrunk to the body's capital height and set in front). ``tess`` and
 ``paddle`` read all four with the Phase 11 settings. ``score`` prints the tables in the
 README. Tesseract and Paddle are deterministic, so a rerun reproduces them.
+
+``--list`` (every step) works instead on the lines of the drop-cap list the OCR step uses
+(``data/drop_caps/<layout>.jsonl``, from ``sweep.py``; the 443 of its 444 lines read from
+the ``scaled`` crop, ``common.drop_cap_entries``), each cut through
+``dev/ocr_eval/drop_caps.capital`` exactly as ``export_crops --drop-caps`` cuts it, into
+``runs/drop_caps/list/``. Its ``score`` compares ``orig`` and ``scaled`` by kind of line,
+the heading capitals among them (Phase 11, "Drop-cap work before the book-wide run", step 2):
+
+    uv run python experiments/drop_caps/run.py crops --list
+    .venv_ml/bin/python experiments/drop_caps/run.py tess --list
+    dev/lineseg_survey/.venv-hyocr/bin/python experiments/drop_caps/run.py paddle --list
+    uv run python experiments/drop_caps/run.py score --list
 """
 
 from __future__ import annotations
@@ -31,16 +43,10 @@ OUT = REPO / "runs" / "drop_caps"
 VARIANTS = ("orig", "blank", "body", "scaled")
 NO_CAP = ("blank", "body")  # the crops whose readings lack the capital
 
-# Detection. A drop cap is the tallest blob in the left LEFT share of the crop, at least
-# CAP_RATIO times the text band (median blob top to median blob bottom, about the
-# x-height). A letter with an ascender and a descender is about 2.6 bands; the shortest
-# real drop caps found are 3.2.
-CAP_RATIO = 3.0
-LEFT = 0.25
-MIN_AREA = 30  # px; smaller blobs are dust
-INK = 140      # grey level below which a pixel is ink
-PAD = 6        # px kept around the body text
-GAP = 8        # px left where the capital's empty columns are closed up
+# The detector and the cut live in dev/ocr_eval/drop_caps.py, which the OCR step uses; the
+# names stay importable from here (sweep.py and the capital scripts use them).
+from dev.ocr_eval.drop_caps import (  # noqa: E402,F401
+    CAP_RATIO, GAP, INK, LEFT, MIN_AREA, PAD, blobs_of, find_cap, grow_cap, variants)
 
 
 # --- crops (repo venv) -------------------------------------------------------------
@@ -76,131 +82,6 @@ def line_op(page_ops: dict[str, dict], line: dict) -> dict | None:
 def too_short(line: dict, op: dict | None, median_h: float) -> bool:
     """Whether the crops step skips ``line``: no op, and a box under 1.5 page lines."""
     return op is None and line["bbox"][3] - line["bbox"][1] < 1.5 * median_h
-
-
-def blobs_of(img):
-    """The crop's ink blobs (label image, ``{label: (x, y, w, h)}``) and its text band's
-    top and bottom (median blob top and bottom), or None if it has too little ink."""
-    import cv2
-    import numpy as np
-
-    a = np.asarray(img)
-    n, lab, st, _ = cv2.connectedComponentsWithStats((a < INK).astype(np.uint8), connectivity=8)
-    blobs = {i: tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] >= MIN_AREA}
-    if len(blobs) < 3:
-        return None
-    mt = statistics.median(y for _, y, _, _ in blobs.values())
-    mb = statistics.median(y + h for _, y, _, h in blobs.values())
-    if mb - mt <= 0:
-        return None
-    return lab, blobs, mt, mb
-
-
-def find_cap(img):
-    """The drop cap in a line crop, or None: its pixel mask and box, the body's pixel mask,
-    rows and ink columns, and the text band."""
-    got = blobs_of(img)
-    if got is None:
-        return None
-    lab, blobs, mt, mb = got
-    band = mb - mt
-    left = [i for i, b in blobs.items() if b[0] + b[2] / 2 < LEFT * img.width]
-    if not left:
-        return None
-    top = max(left, key=lambda i: blobs[i][3])
-    if blobs[top][3] < CAP_RATIO * band:
-        return None
-    return grow_cap(img, lab, blobs, mt, mb, top)
-
-
-def grow_cap(img, lab, blobs: dict, mt: float, mb: float, top: int):
-    """The capital grown from blob ``top`` (see ``find_cap``), or None."""
-    import numpy as np
-
-    a = np.asarray(img)
-    W = a.shape[1]
-    band = mb - mt
-    # The capital's other pieces (a Շ's hook and foot, a decorated swash, Ա's second
-    # stroke), grown until nothing more joins: the window follows the capital as it grows,
-    # but never reaches far into the text (accents above it would chain).
-    caps, cw = {top}, blobs[top][2]
-    limit = blobs[top][0] + 3.5 * cw
-    changed = True
-    while changed:
-        changed = False
-        cx1 = min(blobs[k][0] for k in caps)
-        cx2 = max(blobs[k][0] + blobs[k][2] for k in caps)
-        for i, (x, y, w, h) in blobs.items():
-            if i in caps:
-                continue
-            off_band = not (mt - 0.3 * band <= y + h / 2 <= mb + 0.3 * band)
-            near = cx1 - 0.3 * cw <= x + w / 2 <= min(cx2 + cw, limit)
-            stroke = h >= max(0.5 * blobs[top][3], 2.8 * band) and x + w / 2 <= cx2 + 1.2 * cw
-            if (off_band and near) or stroke:
-                caps.add(i)
-                changed = True
-    cap_mask = np.isin(lab, list(caps))
-    # A capital touching the first letters is one blob with them: it is capital only up to
-    # its last column that reaches outside the text band (with room for ascenders and
-    # descenders); the rest of that blob is body text.
-    outside = cap_mask.copy()
-    outside[max(0, int(mt - 0.6 * band)):max(0, int(mb + 0.6 * band))] = False
-    reach = outside.any(axis=0)
-    end = int(np.nonzero(reach)[0].max()) + 1 if reach.any() else W
-    spill = cap_mask.copy()
-    spill[:, :end] = False
-    cap_mask[:, end:] = False
-    body_mask = np.isin(lab, [i for i in blobs if i not in caps]) | spill
-    if not body_mask.any() or not cap_mask.any():
-        return None
-    rows = np.nonzero(body_mask.any(axis=1))[0]
-    ys, xs = np.nonzero(cap_mask)
-    return {"cap_mask": cap_mask, "body_mask": body_mask, "band": float(band), "baseline": float(mb),
-            "cap_box": (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1),
-            "body_rows": (int(rows.min()), int(rows.max()) + 1)}
-
-
-def variants(img, cap: dict):
-    """(blank, body, scaled) crops: the capital whitened in place, crop otherwise unchanged;
-    the capital whitened, its empty columns closed up to GAP px and the crop cut to the body
-    text's rows; and the same with the capital scaled to the body's capital height (top of the body's
-    ink to its baseline) set in the gap."""
-    import cv2
-    import numpy as np
-    from PIL import Image
-
-    a = np.asarray(img).copy()
-    halo = cv2.dilate(cap["cap_mask"].astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2)
-    a[halo.astype(bool) & ~cap["body_mask"]] = 255  # the capital and its grey edge
-    blank = Image.fromarray(a.copy())
-    W, H = img.size
-    y1, y2 = cap["body_rows"]
-    r1, r2 = max(0, y1 - PAD), min(H, y2 + PAD)
-    cx1, cy1, cx2, cy2 = cap["cap_box"]
-    cols = cap["body_mask"].any(axis=0)
-    # close up only empty columns: the run around the capital's left edge with no body ink
-    g1, g2 = cx1, cx1
-    while g1 > 0 and not cols[g1 - 1]:
-        g1 -= 1
-    while g2 < W and not cols[g2]:
-        g2 += 1
-    left, right = a[r1:r2, :g1], a[r1:r2, g2:]
-    gap = np.full((r2 - r1, GAP), 255, np.uint8)
-
-    glyph = np.asarray(img)[cy1:cy2, cx1:cx2].copy()
-    glyph[~cap["cap_mask"][cy1:cy2, cx1:cx2]] = 255
-    th = max(1, round(cap["baseline"] - y1))
-    small = Image.fromarray(glyph).resize((max(1, round(glyph.shape[1] * th / glyph.shape[0])), th),
-                                          Image.LANCZOS)
-    cap_col = np.full((r2 - r1, small.width), 255, np.uint8)
-    cap_col[y1 - r1:y1 - r1 + th] = np.asarray(small)[:(r2 - r1) - (y1 - r1)]
-
-    def trim(parts):
-        x = np.hstack([p for p in parts if p.shape[1]])
-        ink = np.nonzero((x < INK).any(axis=0))[0]
-        return Image.fromarray(x[:, max(0, ink.min() - PAD):ink.max() + 1 + PAD] if len(ink) else x)
-
-    return blank, trim([left, gap, right]), trim([left, gap, cap_col, gap, right])
 
 
 def cmd_crops() -> None:
@@ -242,6 +123,35 @@ def cmd_crops() -> None:
                                                ensure_ascii=False, indent=1))
     print(f"{scanned} lines; {len(found)} drop caps found ({sum(f['op'] for f in found)} with an "
           f"initial op, {sum(not f['op'] for f in found)} without); initial ops not found: {missed}")
+
+
+def cmd_list_crops() -> None:
+    """The four crops of every line of the drop-cap list, the capital grown as the list
+    records it (``drop_caps.capital``, which refuses a stale entry)."""
+    from PIL import Image
+
+    from dev.line_review import crops, layout, storage
+    from dev.ocr_eval import common, drop_caps
+
+    for v in VARIANTS:
+        (OUT / v).mkdir(parents=True, exist_ok=True)
+    entries = common.drop_cap_entries()
+    rows = []
+    for page in sorted({layout.page_of(r) for r in entries}):
+        render = Image.open(storage.render_path(page)).convert("L")
+        for line in layout.page_record(page)["lines"]:
+            e = entries.get(line["region"])
+            if e is None:
+                continue
+            img = crops.line_crop(render, line)
+            cap = drop_caps.capital(img, e)
+            blank, body, scaled = variants(img, cap)
+            for v, im in zip(VARIANTS, (img, blank, body, scaled)):
+                im.save(OUT / v / f"{line['id']}.png")
+            rows.append({"id": line["id"], "kind": e["kind"], "rule": e["rule"],
+                         "initial": e["initial"], "crop_h": img.height, "body_h": body.height})
+    (OUT / "lines.json").write_text(json.dumps({"found": rows}, ensure_ascii=False, indent=1))
+    print(f"{len(rows)} of {len(entries)} listed lines cut into {OUT}")
 
 
 # --- engines (their own venvs) -----------------------------------------------------
@@ -375,10 +285,94 @@ def cmd_score() -> None:
                                           for v in VARIANTS))
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval of the share ``k`` of ``n``."""
+    if not n:
+        return (0.0, 1.0)
+    p = k / n
+    c = (p + z * z / (2 * n)) / (1 + z * z / n)
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / (1 + z * z / n)
+    return (max(0.0, c - h), min(1.0, c + h))
+
+
+def cmd_list_score() -> None:
+    """``orig`` against ``scaled`` on the listed lines, by kind: the engines' disagreement
+    (all of the line, and with the capital left out), each engine against v4 + rule where it
+    corrected the line, the typed ceiling lines, and the first letter against the typed
+    initial."""
+    from dev.ocr_eval import ceiling, common
+    from dev.ocr_eval.score import edits, normalize
+
+    common.use_set("ceiling")
+    rows = {f["id"]: f for f in json.loads((OUT / "lines.json").read_text())["found"]}
+    t = json.loads((OUT / "tess-calfa-n.json").read_text())
+    p = json.loads((OUT / "paddle-calfa-tiny.json").read_text())
+    n = lambda s: normalize(s, spaces=False)  # noqa: E731  (the scorer's normalization)
+    cache: dict = {}
+    T, P = (common.by_id(common.load_predictions(e)["lines"], cache)
+            for e in ("tess-calfa-n", "paddle-calfa-tiny"))
+    v4 = common.by_id(common.load_predictions("corr-gemini-3.1-pro-v4+rules")["lines"], cache)
+    same = [k for k in rows if k in T and n(T[k]) == n(t["orig"][k]) and n(P[k]) == n(p["orig"][k])]
+    print(f"orig re-run = committed ceiling readings, both engines: {len(same)} of {len(rows)}")
+
+    def disagree(keys, v, cut=0):
+        a = {k: n(t[v][k])[cut:] for k in keys}
+        b = {k: n(p[v][k])[cut:] for k in keys}
+        lines = sum(a[k] != b[k] for k in keys)
+        lo, hi = wilson(lines, len(keys))
+        chars = sum(edits(a[k], b[k]) for k in keys) / max(1, sum(max(len(a[k]), 1) for k in keys))
+        return (f"{lines}/{len(keys)} = {100 * lines / len(keys):5.1f}% "
+                f"({100 * lo:.1f}-{100 * hi:.1f}) | {100 * chars:4.1f}%")
+
+    groups = {kd: [k for k in rows if rows[k]["kind"] == kd]
+              for kd in ("heading_capital", "day_heading", "drop_cap")}
+    groups["all"] = list(rows)
+    for g, keys in groups.items():
+        print(f"\n{g} (n={len(keys)}): engines disagree | lines (95% CI) | characters")
+        for v in ("orig", "scaled"):
+            print(f"  {v:6s} | {disagree(keys, v)}")
+        if g != "day_heading":  # a day heading's capital isn't its first character
+            for v in ("orig", "scaled"):
+                print(f"  {v:6s}, capital left out | {disagree(keys, v, cut=1)}")
+        ck = [k for k in keys if k in v4]
+        if ck:
+            print(f"  against v4 + rule ({len(ck)} lines corrected) | Tesseract | Paddle")
+            for v in ("orig", "scaled"):
+                r = [100 * sum(edits(n(v4[k]), n(R[v][k])) for k in ck) / sum(len(n(v4[k])) for k in ck)
+                     for R in (t, p)]
+                print(f"    {v:6s} | {r[0]:4.1f}% | {r[1]:4.1f}%")
+        typed = [k for k in keys if rows[k]["initial"]]
+        if typed and g != "day_heading":
+            print(f"  first letter = the typed initial ({len(typed)} lines) | Tesseract | Paddle")
+            for v in ("orig", "scaled"):
+                print(f"    {v:6s} | {sum(n(t[v][k])[:1] == n(rows[k]['initial']) for k in typed)} "
+                      f"| {sum(n(p[v][k])[:1] == n(rows[k]['initial']) for k in typed)}")
+        refs = {k: r for k in keys if (r := ceiling.reference(k)) is not None}
+        if refs:
+            print(f"  typed ceiling lines ({len(refs)}): edits from the typed line | Tesseract | Paddle")
+            for v in ("orig", "scaled"):
+                print(f"    {v:6s} | {sum(edits(n(refs[k]), n(t[v][k])) for k in refs)} "
+                      f"| {sum(edits(n(refs[k]), n(p[v][k])) for k in refs)} "
+                      f"(of {sum(len(n(r)) for r in refs.values())} characters)")
+    print("\nheading capitals, line by line (Tesseract ‖ Paddle):")
+    for k in groups["heading_capital"]:
+        print(f"  {k} orig:   {t['orig'][k]} ‖ {p['orig'][k]}\n  {' ' * len(k)} scaled: "
+              f"{t['scaled'][k]} ‖ {p['scaled'][k]}")
+
+
 def main() -> None:
+    global OUT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["crops", "tess", "paddle", "score"])
-    {"crops": cmd_crops, "tess": cmd_tess, "paddle": cmd_paddle, "score": cmd_score}[ap.parse_args().step]()
+    ap.add_argument("--list", action="store_true",
+                    help="the drop-cap list's lines (runs/drop_caps/list/), cut as the OCR step cuts them")
+    a = ap.parse_args()
+    if a.list:
+        OUT = OUT / "list"
+        {"crops": cmd_list_crops, "tess": cmd_tess, "paddle": cmd_paddle,
+         "score": cmd_list_score}[a.step]()
+    else:
+        {"crops": cmd_crops, "tess": cmd_tess, "paddle": cmd_paddle, "score": cmd_score}[a.step]()
 
 
 if __name__ == "__main__":

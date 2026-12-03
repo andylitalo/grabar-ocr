@@ -22,13 +22,13 @@ def test_picks_are_exported_by_region_and_kept(tmp_path, monkeypatch, test_layou
     monkeypatch.setattr(crops, "line_crop",
                         lambda render, line: cropped.append(line["id"]) or Image.new("L", (4, 2)))
 
-    export_crops.main()
+    export_crops.main([])
     assert sorted(p.relative_to(tmp_path / "crops").as_posix()
                   for p in (tmp_path / "crops").rglob("*.png")) == sorted(
         f"{r}.png" for r in region.values())
     assert [common.crop_region(p) for p in common.crop_paths()] == sorted(region.values())
     assert "1 picks not in layout" in capsys.readouterr().out
 
-    export_crops.main()  # a region never changes shape: nothing is cropped again
+    export_crops.main([])  # a region never changes shape: nothing is cropped again
     assert cropped == ["p500.001", "p500.002"]
     assert "0 crops written" in capsys.readouterr().out

@@ -7,9 +7,19 @@ the line's current shape, the one the runners key their readings by. The crop is
 exported is kept (a region never changes shape).
 
     uv run python -m dev.ocr_eval.export_crops
+
+``--drop-caps`` writes instead the ``scaled`` crop (``drop_caps.scaled_crop``) of every
+line of the drop-cap list (``common.drop_cap_entries``: all but ``common.PLAIN_RULES``),
+every one in the book whatever the set, beside the plain crops: ``p520/<geometry>.scaled.png`` (``common.crop_path(region,
+"scaled")``). A runner given ``--drop-caps`` reads those lines from it. The book-wide run
+reads the ceiling set (every line of the book; ``ceiling export`` writes the plain crops):
+
+    uv run python -m dev.ocr_eval.export_crops --set ceiling --drop-caps
 """
 
 from __future__ import annotations
+
+import argparse
 
 from PIL import Image
 
@@ -19,7 +29,7 @@ from dev.line_review import transcribe as tr
 from . import common
 
 
-def main() -> None:
+def export_picks() -> None:
     picks = tr.load_sample()["picks"]
     by_page: dict[int, list[str]] = {}
     for p in picks:
@@ -46,6 +56,54 @@ def main() -> None:
     print(f"{written} crops written to {common.CROPS_DIR}, {kept} already there"
           + (f"; {len(missing)} picks not in layout {layout.LAYOUT_ID}: {', '.join(missing[:5])}"
              if missing else ""))
+
+
+def export_drop_caps() -> None:
+    """The ``scaled`` crop of every line of the drop-cap list. Stops on a line the layout no
+    longer has, or whose capital no longer grows to the list's box (``StaleCapital``): the
+    list is stale, so rerun the sweep rather than read a wrong crop."""
+    from . import drop_caps
+
+    by_page: dict[int, list[dict]] = {}
+    for e in common.drop_cap_entries().values():
+        by_page.setdefault(layout.page_of(e["region"]), []).append(e)
+    written = kept = 0
+    for page, es in sorted(by_page.items()):
+        rec = layout.page_record(page)
+        lines = {ln["region"]: ln for ln in rec["lines"]} if rec else {}
+        gone = [e["id"] for e in es if e["region"] not in lines]
+        if gone:
+            raise SystemExit(f"drop-cap lines not in layout {layout.LAYOUT_ID}: {gone}; "
+                             "rerun the sweep (experiments/drop_caps/sweep.py)")
+        render = None
+        for e in es:
+            path = common.crop_path(e["region"], "scaled")
+            if path.exists():
+                kept += 1
+                continue
+            render = render or Image.open(storage.render_path(page)).convert("L")
+            img = crops.line_crop(render, lines[e["region"]])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            drop_caps.scaled_crop(img, e).save(path)
+            written += 1
+    print(f"{written} scaled drop-cap crops written to {common.CROPS_DIR}, {kept} already there")
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    common.add_set_arg(ap)
+    ap.add_argument("--drop-caps", action="store_true",
+                    help="write the scaled crop of every drop-cap line of the book instead")
+    a = ap.parse_args(argv)
+    if a.set != "testset" and not a.drop_caps:
+        ap.error("the plain crops of another set are exported by its own command "
+                 "(`python -m dev.ocr_eval.ceiling export`)")
+    common.use_set(a.set)
+    if a.drop_caps:
+        export_drop_caps()
+    else:
+        export_picks()
 
 
 if __name__ == "__main__":

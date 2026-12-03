@@ -424,17 +424,22 @@ def layout_prompt(page_lines: list[dict]) -> str:
 
 
 def page_images(page: int, page_lines: list[dict], preds: dict[str, dict[str, str]],
-                kind: str = "line", every: bool = False) -> Images:
+                kind: str = "line", every: bool = False, scaled: dict | None = None) -> Images:
     """For every line with two readings (``every``: every line): its crop as the engines
-    read it (``line``), or the line outlined between its neighbours (``context``)."""
+    read it (``line``), or the line outlined between its neighbours (``context``).
+    ``scaled``: ``{region: path}`` of drop-cap lines' ``scaled`` crops
+    (``common.drop_cap_crops``), sent for those lines as their ``line`` image (a line's
+    ``key`` is its region, ``layout_lines``)."""
     from PIL import Image
 
     render = Image.open(storage.render_path(page)).convert("L")
+    scaled = scaled or {}
     out = []
     for n, line in enumerate(page_lines, 1):
         if every or disagrees(line["key"], preds):
             buf = io.BytesIO()
-            img = (crops.line_crop(render, line) if kind == "line"
+            img = (Image.open(scaled[line["key"]]) if kind == "line" and line["key"] in scaled
+                   else crops.line_crop(render, line) if kind == "line"
                    else crops.context_crop(render, line, page_lines, margin=CONTEXT_MARGIN))
             img.save(buf, format="PNG")
             out.append((n, buf.getvalue()))
@@ -873,6 +878,7 @@ def main() -> None:
     ap.add_argument("--no-reask", action="store_true",
                     help="don't re-ask misaligned lines one at a time after the page's retry "
                          "(the page retry itself still runs only for misaligned answers)")
+    common.add_drop_caps_arg(ap)
     a = ap.parse_args()
     if a.replay:
         rejected, counts = replay(a.replay)
@@ -901,6 +907,11 @@ def main() -> None:
     settings = {"model": model, "provider": provider, "prompt_version": a.prompt,
                 "prompt": system, "inputs": list(ENGINES), "reask_context": context,
                 "call": CALL_SETTINGS[provider]}
+    scaled: dict = {}
+    if a.drop_caps:
+        settings["drop_caps"] = common.drop_caps_settings()
+        if WITH_IMAGES.get(a.prompt, ("",))[0] == "line":
+            scaled = common.drop_cap_crops({line["region"] for p in pages for line in layout_lines(p)})
     old = common.load_predictions(engine)
     out = dict(old.get("lines", {})) if not a.redo else {}
     no_reading = dict(old.get("no_reading", {})) if not a.redo else {}
@@ -927,7 +938,7 @@ def main() -> None:
 
     def ask(page: int, page_lines: list[dict]):
         """One request for these lines (a page, or a re-ask window), formatted as a page."""
-        images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt])
+        images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt], scaled=scaled)
                   if a.prompt in WITH_IMAGES else [])
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))

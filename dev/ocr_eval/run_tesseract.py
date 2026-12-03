@@ -6,6 +6,11 @@ Settings are Phase 2's (``predict_lines_tesseract.recognize``): raw-line --psm 1
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-grabar
 
+``--drop-caps`` reads the drop-cap list's lines from their ``scaled`` crop
+(``common.drop_cap_crops``; export them first with ``export_crops --drop-caps``):
+
+    .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set ceiling --drop-caps
+
 ``--confidence`` reads the same settings as hOCR with character boxes and LSTM choices,
 and records word and character confidences and each character's runner-up instead
 (``confidence.py``), leaving the predictions file as it is; ``--sample`` limits it to the
@@ -25,7 +30,7 @@ import pytesseract
 from PIL import Image
 
 from . import confidence
-from .common import REPO_ROOT, add_set_arg, run, use_set
+from .common import REPO_ROOT, add_drop_caps_arg, add_set_arg, run, use_set
 
 sys.path.insert(0, str(REPO_ROOT / "ml_vision" / "scripts"))
 from predict_lines_tesseract import CHAR_WHITELIST, TESSDATA, recognize
@@ -56,7 +61,10 @@ def main() -> None:
     ap.add_argument("--sample", action="store_true",
                     help="with --confidence: only the set's sample picks")
     add_set_arg(ap)
+    add_drop_caps_arg(ap)
     a = ap.parse_args()
+    if a.drop_caps and a.confidence:
+        ap.error("--drop-caps reads predictions, not --confidence")
     if a.sample and not a.confidence:
         ap.error("--sample needs --confidence")
     if a.workers is not None and a.confidence:
@@ -72,7 +80,7 @@ def main() -> None:
         return
     run(ENGINES[a.model], settings,
         lambda png: recognize(Image.open(png), PSM, a.model, whitelist=True),
-        only_missing=not a.redo, workers=a.workers or 8)
+        only_missing=not a.redo, workers=a.workers or 8, drop_caps=a.drop_caps)
 
 
 if __name__ == "__main__":

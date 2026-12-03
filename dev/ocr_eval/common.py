@@ -15,6 +15,12 @@ shape its id has now, so the runners refuse it and ask for a re-export.
 
 Pass ``--set ceiling`` to any runner to work on the ceiling set instead
 (``runs/ocr_eval/ceiling_crops/`` -> ``data/ocr_predictions/ceiling/``; see ceiling.py).
+
+Drop-cap lines (Phase 11, "Drop-cap lines"): the lines of the drop-cap list (``DROP_CAPS``)
+also have a ``scaled`` crop beside their plain one, ``p520/<geometry>.scaled.png``
+(``crop_path(region, "scaled")``, cut by ``export_crops --drop-caps``). A runner given
+``--drop-caps`` reads a listed line from it, and records the list it used in its settings
+(``drop_caps_settings``); without the flag every line is read from its plain crop.
 """
 
 from __future__ import annotations
@@ -37,6 +43,12 @@ from dev.line_review import jsonfmt, layout
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / "crops"
 PREDICTIONS_DIR = REPO_ROOT / "data" / "ocr_predictions"
+# The drop-cap lines of the layout and their capitals' boxes (experiments/drop_caps/sweep.py)
+DROP_CAPS = REPO_ROOT / "data" / "drop_caps" / f"{layout.LAYOUT_ID}.jsonl"
+# Listed lines read from their plain crop all the same: rule D's capital is found only in
+# part (p547.045's broken Հ), so its scaled crop keeps the capital's other pieces in place
+# and adds a stray stroke (checked by eye, 2026-12-03).
+PLAIN_RULES = ("D",)
 
 
 def use_set(name: str) -> None:
@@ -84,9 +96,38 @@ def by_id(section: dict, cache: dict | None = None) -> dict:
     return out
 
 
-def crop_path(region: str) -> Path:
-    """Where the crop of ``region`` is exported: ``CROPS_DIR/p520/5ca6df5c851878ef.png``."""
-    return CROPS_DIR / f"{region}.png"
+def crop_path(region: str, variant: str | None = None) -> Path:
+    """Where the crop of ``region`` is exported: ``CROPS_DIR/p520/5ca6df5c851878ef.png``,
+    or with ``variant`` (``"scaled"``, a drop-cap line's) ``…/5ca6df5c851878ef.scaled.png``."""
+    return CROPS_DIR / (f"{region}.{variant}.png" if variant else f"{region}.png")
+
+
+def drop_cap_entries() -> dict[str, dict]:
+    """The lines of the drop-cap list (``DROP_CAPS``) read from a ``scaled`` crop,
+    ``{region: record}``: every one but those of ``PLAIN_RULES``."""
+    rows = DROP_CAPS.read_text(encoding="utf-8").splitlines()[1:]  # after the header
+    return {r["region"]: r for r in (json.loads(x) for x in rows if x.strip())
+            if r["rule"] not in PLAIN_RULES}
+
+
+def drop_caps_settings() -> dict:
+    """What a run that reads drop-cap lines from their ``scaled`` crop adds to its settings:
+    the crop, and the list it took the lines from (its sha256, first 12 hex characters)."""
+    return {"crop": "scaled",
+            "list_sha256": hashlib.sha256(DROP_CAPS.read_bytes()).hexdigest()[:12]}
+
+
+def drop_cap_crops(regions) -> dict[str, Path]:
+    """``{region: scaled crop}`` for each of ``regions`` on the drop-cap list. Exits if one
+    of them has no ``scaled`` crop: export them first (``export_crops --drop-caps``)."""
+    listed = drop_cap_entries()
+    out = {r: crop_path(r, "scaled") for r in regions if r in listed}
+    missing = sorted(r for r, p in out.items() if not p.exists())
+    if missing:
+        sys.exit(f"{len(missing)} drop-cap lines have no scaled crop in {CROPS_DIR} "
+                 f"(e.g. {', '.join(missing[:3])}): run `uv run python -m dev.ocr_eval.export_crops "
+                 "--set <set> --drop-caps` first")
+    return out
 
 
 def crop_region(png: Path) -> str | None:
@@ -122,7 +163,7 @@ def load_predictions(engine: str) -> dict:
 
 
 def run(engine: str, settings: dict, recognize, *, only_missing: bool = True,
-        workers: int = 1) -> None:
+        workers: int = 1, drop_caps: bool = False) -> None:
     """Call ``recognize(png_path) -> str`` on every crop and write the predictions file,
     each reading under the crop's region (``crop_region``).
 
@@ -133,15 +174,22 @@ def run(engine: str, settings: dict, recognize, *, only_missing: bool = True,
     A line whose ``recognize`` raises gets no reading (the next run asks again) and is
     recorded in the file's ``failures`` (``{region: reason}``, the last error), until a run
     reads it.
+
+    ``drop_caps``: read the drop-cap list's lines (``drop_cap_entries``) from their ``scaled`` crop
+    (``drop_cap_crops``), and add ``drop_caps_settings`` to ``settings`` under
+    ``drop_caps``.
     """
+    if drop_caps:
+        settings = {**settings, "drop_caps": drop_caps_settings()}
     try:
         with lock(PREDICTIONS_DIR / f"{engine}.json"):
-            _run(engine, settings, recognize, only_missing, workers)
+            _run(engine, settings, recognize, only_missing, workers, drop_caps)
     except Busy as e:
         sys.exit(str(e))
 
 
-def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: int) -> None:
+def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: int,
+         drop_caps: bool = False) -> None:
     old = load_predictions(engine)
     keep = old.get("lines", {}) if only_missing and old.get("settings") == settings else {}
     # kept lines come from a run with these same settings; whether *all* of the file's
@@ -149,6 +197,10 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     uniform = not keep or bool(old.get("uniform_settings"))
     lines = dict(keep)
     crops = {crop_region(p): p for p in crop_paths()}
+    if drop_caps:
+        scaled = drop_cap_crops(crops)
+        crops.update(scaled)
+        print(f"{engine}: {len(scaled)} drop-cap lines read from their scaled crop")
     # a failure is kept while its line still has a crop to ask about, with the same settings
     same = only_missing and old.get("settings") == settings
     failures = {r: why for r, why in old.get("failures", {}).items()
@@ -412,6 +464,12 @@ def set_aside(old: dict, lines: dict) -> tuple[dict, dict]:
 
 def add_set_arg(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--set", default="testset", help="line set: testset (default) or ceiling")
+
+
+def add_drop_caps_arg(ap: argparse.ArgumentParser) -> None:
+    ap.add_argument("--drop-caps", action="store_true",
+                    help="read the drop-cap list's lines from their scaled crop "
+                         "(export_crops --drop-caps), recorded in the settings")
 
 
 def args(description: str) -> argparse.Namespace:

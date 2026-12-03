@@ -19,6 +19,19 @@ PYTHONPATH=. dev/ocr_eval/.venv-mlx/bin/python -m dev.ocr_eval.run_dots         
 uv run python -m dev.ocr_eval.score                                 # writes the report
 ```
 
+**Drop-cap lines** (Phase 11, "Drop-cap lines") are read from their `scaled` crop: the
+capital shrunk to the body text's size (`drop_caps.py`). The lines and their capitals' boxes
+are listed in `data/drop_caps/review-2026.jsonl` (`experiments/drop_caps/sweep.py`). Export
+their `scaled` crops beside the plain ones (`p520/<geometry>.scaled.png`), then give the
+runners and the corrector `--drop-caps`, which records the list's sha256 in their settings:
+
+```bash
+uv run python -m dev.ocr_eval.ceiling export                       # every line's plain crop
+uv run python -m dev.ocr_eval.export_crops --set ceiling --drop-caps
+.venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set ceiling --drop-caps
+PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set ceiling --drop-caps
+```
+
 | file | engine | venv |
 |---|---|---|
 | `run_tesseract.py` | `tess-calfa-n`, `tess-grabar` | `.venv_ml` |

@@ -1723,11 +1723,28 @@ How the capital's readings and status are recorded is decided in the next sectio
      too, like v4's 4 fallback lines, which are of their kind: every line in the list does.
      The step-2 PR adds a `linguist-generated` entry for the list. A drop cap still missed
      is read from the whole crop, as today.
-  2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
-     (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
-     outputs. Score the 34 heading capitals on the `scaled` crop against today's crop
-     with the local engines, and record it with the decision in step 1: that decision
-     rests on today's crop costing them 3.4%, not on a measured gain from `scaled`.
+  2. **Build the `scaled` crop** into the OCR step. **Built 2026-12-03** (design decided by
+     the maintainer the same day). The cut moved from `run.py` to `dev/ocr_eval/drop_caps.py`
+     and reproduces its 371 `scaled` crops pixel for pixel. `export_crops --set ceiling
+     --drop-caps` writes `p520/<geometry>.scaled.png` beside the plain crop for every listed
+     line in the book. It grows each capital again and refuses one that doesn't come out at
+     the list's box. `run_tesseract`, `run_paddle` and `correct.py` take `--drop-caps` (off
+     by default), which reads those lines from the scaled crop and records
+     `drop_caps: {crop, list_sha256}` in their settings. The list moved to
+     `data/drop_caps/review-2026.jsonl` and is the record of the capitals' boxes, which the
+     run's settings pin by hash. Each line gives its box in the crop (`cap_box`) and on the
+     page (`cap_box_page`). `cap_from` says whether that box is the `initial` op's (215
+     lines) or the detector's (229). `p547.045` (rule D, a broken Հ found only in part) is
+     read from today's crop: its scaled crop kept the capital's pieces in place.
+     **Heading capitals (34), local engines** (`run.py --list`, `experiments/drop_caps/README.md`):
+     on the `scaled` crop the engines disagree on 1.6% of characters, against 3.6% on today's
+     crop. Lines read differently: 13 against 19 (38.2%, 95% CI 23.9–55.0, against 55.9%,
+     39.5–71.1). Against v4 + rule on 16 lines: Tesseract 1.9% against 3.7%, Paddle 0.7%
+     against 1.6%. So `scaled` also measurably helps the heading capitals, which step 1's
+     decision had taken on today's cost alone. Day headings (36): 3.4% against 9.6%. The
+     cost: by eye, about 22 of the 36 day headings and 4 of the 34 heading capitals keep a
+     piece of the capital beside the shrunk one, which an engine can read as a stray letter
+     (`p467.041` `Շրաբաթ`).
   3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
      113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
      Little cost, one small image per capital. Also score it as a confirmer: on the
