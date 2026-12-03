@@ -389,3 +389,18 @@ def test_a_rewritten_heading_in_a_misnumbered_answer_is_too_far_not_missing():
     for first in (0, 1):
         answer = "\n".join(f"{first + n}\t{t}" for n, t in enumerate([heading, CODES["k1"], CODES["k2"]]))
         assert correct.parse_reasons(answer, keys, preds)[1] == {"k0": "too_far"}, first
+
+
+def test_the_log_counts_only_fallbacks_of_lines_the_run_asked_for(tmp_path, monkeypatch, test_layout):
+    t = list(PAGE_520.values())
+    log = tmp_path / "reports" / "phase11_correction_usage.json"
+    R, _ = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: f"1\t{t[0]}\n2\t{t[2]}")
+    first = json.loads(log.read_text())[-1]
+    assert first["fallback_keys"] == {R["p520.002"]: "missing"} and first["needs_review"] == []
+    # resent for line 2 only: line 1, settled, now comes back rewritten too far: not logged
+    heading = "Շաբաթ, տօն է սրբոյն Գրիգորի Լուսաւորչին մեծի"
+    _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: f"1\t{heading}\n2\t{t[1]}\n3\t{t[2]}")
+    second = json.loads(log.read_text())[-1]
+    assert second["fallback_lines"] == 0 and second["fallback_keys"] == {} and second["needs_review"] == []
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert rec["lines"][R["p520.001"]] == t[0] and "fallback" not in rec

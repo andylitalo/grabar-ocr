@@ -961,12 +961,17 @@ def main() -> None:
             return
         merge_page(corrected, page_no_reading, fallbacks["after"], out, no_reading, fallback,
                    keep_answer)
-        per_page[page] = fallbacks
-        before, after = fallbacks["before"], fallbacks["after"]
-        review = [layout.id_of(k) or k for k, r in after.items() if r == "too_far"]
-        print(f"  p{page}: {len(corrected)} lines, {len(after)} fallback"
+        # Only the lines this run asked for are written (new ones, and retried fallbacks): a
+        # line the file already settled that falls back in the resent page isn't recorded,
+        # so it isn't logged either.
+        asked = set(missing[page])
+        before = {k: r for k, r in fallbacks["before"].items() if k in asked}
+        after = {k: r for k, r in fallbacks["after"].items() if k in asked}
+        review = sorted(k for k in after if needs_review(fallback.get(k) or no_reading[k]))
+        per_page[page] = {"before": before, "after": after, "review": review}
+        print(f"  p{page}: {len(asked)} lines asked, {len(after)} fallback"
               + (f" ({len(before)} before the re-ask)" if before != after else "")
-              + (f", needs review: {', '.join(review)}" if review else "")
+              + (f", needs review: {', '.join(layout.id_of(k) or k for k in review)}" if review else "")
               + f" ({finished}/{len(todo)}, {(time.time() - start) / finished:.0f} s/page)", flush=True)
         common._write(engine, settings, out, uniform=uniform, no_reading=no_reading,
                       fallback=fallback)
@@ -986,7 +991,8 @@ def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter:
                failed: list[int] = ()) -> None:
     """Append the run's entry to ``reports/phase11_correction_usage.json``: tokens of every
     call (``meter``: failed pages' too), ``pages`` saved (``consensus.run_cost`` divides by
-    them), ``pages_failed``, and the lines that fell back."""
+    them), ``pages_failed``, and the lines this run asked for that fell back
+    (``needs_review``: those left to a person, ``needs_review()``)."""
     # Which lines fell back is logged by key: a fallback is saved as the OCR reading, and the
     # predictions file can't tell it from a correction that kept that reading.
     final = {k: r for f in per_page.values() for k, r in f["after"].items()}
@@ -996,7 +1002,7 @@ def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter:
              "fallback_lines": len(final),
              "fallback_lines_before_reask": sum(len(f["before"]) for f in per_page.values()),
              "fallback_keys": dict(sorted(final.items())),   # key -> reason
-             "needs_review": sorted(k for k, r in final.items() if r == "too_far"),
+             "needs_review": sorted(k for f in per_page.values() for k in f.get("review", [])),
              "pages": len(per_page),
              "pages_failed": len(set(failed) - set(per_page)),
              "served_by": sorted(meter.served_by)}
