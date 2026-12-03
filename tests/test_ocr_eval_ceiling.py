@@ -448,10 +448,13 @@ def _ceiling_set(tmp_path, monkeypatch, test_layout, ref: dict[str, str], strata
         return {line.split("`")[1]: [c.strip() for c in line.split("|")[2:-1]]
                 for line in report.splitlines() if line.startswith("| `")}
 
-    def write(name: str, lines: dict, no_reading: dict | None = None) -> None:
+    def write(name: str, lines: dict, no_reading: dict | None = None,
+              fallback: dict | None = None) -> None:
         rec = {"lines": by_region(R, lines)}
         if no_reading is not None:
             rec["no_reading"] = by_region(R, no_reading)
+        if fallback is not None:
+            rec["fallback"] = by_region(R, fallback)
         (pred_dir / f"{name}.json").write_text(json.dumps(rec))
 
     return write, rows
@@ -484,6 +487,37 @@ def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path,
     assert set(table) == {"corr-full", *ceiling.ENGINES}
     assert got["corr-full"][0] == "7/8 + 1 no reading" and table["corr-full"] == got["corr-full"][1:]
     assert "Left out: `corr-img`, `corr-partial`" in common_part
+
+
+def test_fallback_lines_are_scored_on_the_ocr_they_hold_and_reported_apart(tmp_path, monkeypatch,
+                                                                            test_layout):
+    """A corrector's ``fallback`` lines hold the OCR in place of its answer: scored on that
+    text, counted apart from the answered lines in coverage, and listed in their own
+    section. Without any ``fallback`` section the report has no such section."""
+    ids = [f"p520.{i:03d}" for i in range(1, 7)]
+    ref = dict(zip(ids, "ԱԲԳԴԵԶ"))
+    write, rows = _ceiling_set(tmp_path, monkeypatch, test_layout, ref, {k: "agree" for k in ids},
+                               {"agree": 100, "disagree": 0})
+    write("corr", {k: ref[k] for k in ids})
+    got = rows()
+    report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+    assert got["corr"][:4] == ["6/6", "0/0", "0/6", "**100.0%**"]
+    assert "## Fallback lines" not in report
+
+    lines = {**{k: ref[k] for k in ids}, ids[4]: "Ս"}  # ids[4] kept a wrong OCR, ids[5] a right one
+    write("corr", lines, fallback={ids[4]: {"reason": "too_far", "asked": 1},
+                                   ids[5]: {"reason": "missing", "asked": 2}})
+    write("corr-other", {k: ref[k] for k in ids})
+    got = rows()
+    # coverage, wrong on disagree, wrong on agree, error-free, interval, per error, broke
+    assert got["corr"][:4] == ["4/6 + 2 fallback", "0/0", "1/6", "**83.3%**"]
+    assert got["corr-other"][0] == "6/6"
+    report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+    section = report.split("## Fallback lines")[1].split("\n## ")[0]
+    assert "| `corr` | 2 | 2 | 1 |" in section
+    assert "corr-other" not in section
+    assert f"- `corr` `{ids[4]}` (too_far, asked 1): wrong, ref `Ե`, holds `Ս`" in section
+    assert f"- `corr` `{ids[5]}` (missing, asked 2): right" in section
 
 
 def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch, test_layout):

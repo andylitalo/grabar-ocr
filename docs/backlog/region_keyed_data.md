@@ -317,6 +317,11 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
      Done when `ceiling score` regenerates `reports/phase11_ceiling.md` with every
      existing number unchanged (no committed file has a `fallback` section yet), and a
      test shows fallback lines reported apart.
+     **Built** (branch `fix/ceiling-fallback-lines`, 2026-12-03): a fallback line is
+     scored on the OCR it holds, counted apart in coverage (`answered/typed + N fallback`),
+     and listed in a "Fallback lines" section written only when a file has a `fallback`
+     section. `ceiling score` on the committed data changes only the `Generated` line;
+     `test_fallback_lines_are_scored_on_the_ocr_they_hold_and_reported_apart` covers it.
   3. **Before any runner or corrector runs again:** re-export the crops under region
      names (`common.crop_path`): `uv run python -m dev.ocr_eval.ceiling export` (every line
      of the book) and `uv run python -m dev.ocr_eval.export_crops` (the test set). The
@@ -493,7 +498,7 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   since each time sends its whole page; then, like a `too_far` line (which comes back the
   same and isn't asked again), it is left to a person (`needs_review`). The committed files have no `fallback` section (their fallbacks are only in the
   local token log), and their 160 `no_reading` lines are all `too_far`, so no committed
-  page is sent again. Still to do: report fallback lines apart in the score (`ceiling`).
+  page is sent again. Reporting fallback lines apart in the score (`ceiling`): built, see **Next** item 2 above.
 - ~~**Usage log:** count every billed call as it returns (including one that bills, then
   raises, such as a refusal), so a failed page still counts; write the log in a `finally`;
   count timed-out calls as `unmetered_calls`.~~ done (step 5b): `correct.Meter` counts each
