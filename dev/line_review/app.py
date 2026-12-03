@@ -338,7 +338,7 @@ def put_recheck(line_id: str, req: RecheckRequest) -> dict:
 
 
 # --- the pick task: a line image and two readings; the person picks one or types it ---
-# data/transcriptions/<task>/lines.jsonl lists {key, page, reading_1, reading_2} in the
+# tr.TRANSCRIPTIONS_DIR/<task>/lines.jsonl (in the private repo) lists {key, page, reading_1, reading_2} in the
 # order to serve (the readings already shuffled; which model wrote which is kept apart).
 # Answers go to the task's own page files, never to the ceiling sample.
 PICK_TASKS = ("gpt-check",)
@@ -356,7 +356,7 @@ def _pick_task(task: str) -> str:
 
 
 def _pick_lines(task: str) -> list[dict]:
-    path = tr.TRANSCRIPTIONS_DIR / task / "lines.jsonl"
+    path = tr.transcriptions_dir() / task / "lines.jsonl"
     return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 

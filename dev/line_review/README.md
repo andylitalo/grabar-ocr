@@ -114,4 +114,5 @@ from newly verified pages; **Enter** submits and moves on; **Alt+I** illegible; 
 bad crop (the box is wrong). The palette inserts characters a standard Armenian
 keyboard makes awkward (՟ ֊ ։ ՝ ՛ ․ « » և). **Blind recheck** retypes about 1 line in 10
 without showing the first pass. Pass `--contributor NAME` to record who typed. Output:
-`data/transcriptions/testset/` (committed).
+`transcriptions/testset/` in the private repo `grabar-ocr-private` (`tr.TRANSCRIPTIONS_DIR`;
+AGENTS.md, "Data storage").

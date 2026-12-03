@@ -517,7 +517,7 @@ The repo is public on GitHub, so anything exported to it is world-readable.
   - The export writes public and private parts to different destinations. A test checks
     that the public export contains no private fields, and `.gitignore` excludes the
     private paths.
-- **The answers committed so far** (ceiling, test set) left this repo at the region
+- **The answers committed so far** (ceiling, test set, GPT check) left this repo at the region
   migration (step 4b) for `grabar-ocr-private`. Older commits still contain them; that
   risk is accepted, since contributors are people the maintainer knows.
 
@@ -547,8 +547,13 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   report.
   - It refuses to run while answer files are still in the public tree (the guard that
     the move in step 4b has happened).
+  - Gold excludes every line whose answer was published beside its id: the lists of wrong
+    lines in `reports/` written before step 5 (`phase11_ceiling.md`, `phase11_consensus.md`,
+    `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), and test
+    fixtures.
 - **Export:**
-  - Public: `data/transcriptions/corrections/page_<N>.json`, one record per region:
+  - Public: `data/corrections/page_<N>.json`, one record per region (not under
+    `data/transcriptions/`, which `.gitignore` excludes so that no answer file is committed):
     `typed_as`, `geometry`, `prefill {engine, text}`, `final {text, status}`, and every
     submission `{contributor, pass, text, raw_text, status, at, seconds}` under an opaque
     contributor id. Unreviewed lines carry the status `machine`. Also `certainty.json` (the

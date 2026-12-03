@@ -112,7 +112,7 @@ on **every line of the book** (14,388 lines; verified lines where they exist, ot
   wrong, so **their line error rates sum to at least 36.6%** and their CERs to at least
   about 2.2%: roughly 1–2% CER each, i.e. an error every few lines, not a near-perfect
   read.
-- **Sample** (`data/transcriptions/ceiling/sample.json`, served at `/transcribe?set=ceiling`):
+- **Sample** (`ceiling/sample.json` in the private repo's `transcriptions/`, served at `/transcribe?set=ceiling`):
   300 random disagreements + 200 random agreements, 164 pages, half Vol I, half Vol II.
   Each engine's line error rate = the two groups' rates weighted by their share of the
   book; lines-per-error is its inverse, with a bootstrap interval
@@ -730,7 +730,7 @@ blind (2026-12-02), and the rest stay untyped:
 - 45 in the sample's rank order, so a random subset. With the 163 they make **208 typed
   lines** (111 agree, 97 disagree) for every estimate below.
 - 8 more because the image-only veto routes them. They're recorded under `selected` in
-  `data/transcriptions/ceiling/sample.json` and left out of every estimate
+  the private repo's `transcriptions/ceiling/sample.json` and left out of every estimate
   (`ceiling.random_picks`), since a rule, not the sample's order, chose them.
 
 **Scores on 208 lines** (`reports/phase11_ceiling.md`, with the `՚ի` rule):
@@ -763,7 +763,8 @@ printed `և`, which the veto counts as case because `և` case-folds to `եւ`.
 **The GPT check (B).** The 157 lines on the 103 pages that argon (A) + Opus `v4-all` agree
 on and GPT reads differently. Each was shown as its image with the two readings in random
 order (which was GPT's kept apart), and the printed one picked or the line typed. Answers
-are in `data/transcriptions/gpt-check/`, apart from the ceiling sample.
+are in `transcriptions/gpt-check/` of the private repo `grabar-ocr-private`, apart from the
+ceiling sample.
 - **GPT is right and the pair wrong on 17 of 157 lines (10.8%; one-sided 95% bounds 7.0%
   and 15.8%).** On the other 140 the pair is right. None has both wrong.
 - The 17 are look-alike letters and marks the pair shares:

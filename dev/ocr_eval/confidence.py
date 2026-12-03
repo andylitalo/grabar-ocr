@@ -212,8 +212,8 @@ def hocr_record(hocr: str) -> dict:
 
 
 def sample_keys(set_name: str) -> list[str]:
-    """The picks of a set's sample (``data/transcriptions/<set>/sample.json``)."""
-    f = tr.TRANSCRIPTIONS_DIR / set_name / "sample.json"
+    """The picks of a set's sample (``tr.TRANSCRIPTIONS_DIR / <set> / sample.json``)."""
+    f = tr.transcriptions_dir() / set_name / "sample.json"
     return [p["id"] for p in json.loads(f.read_text(encoding="utf-8"))["picks"]]
 
 

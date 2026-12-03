@@ -90,6 +90,11 @@ Some engines have their own environments: `dev/lineseg_survey/.venv-hyocr` (Padd
 READMEs in `dev/lineseg_survey/` and `dev/ocr_eval/`. API keys (`GEMINI_API_KEY`,
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) go in a gitignored `.env`.
 
+The answers (typed transcriptions) are in the private repo `grabar-ocr-private`: clone it
+beside this one (`../grabar-ocr-private`), or set `GRABAR_OCR_PRIVATE` to a checkout of it.
+Without it the tools that read answers refuse to run, and the tests on the answer files
+skip.
+
 Source PDFs, page renders and crops are not in git. Tests that need them are skipped
 when they're missing.
 

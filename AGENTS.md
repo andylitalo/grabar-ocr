@@ -111,5 +111,6 @@ made it and it's big or will be remade, it goes outside git with a manifest.
   (ceiling, test set, `stale/`, sample picks, pick lists), and later the gold lines and
   practice keys, are in `grabar-ocr-private`, cloned beside this repo
   (`../grabar-ocr-private`, or set `GRABAR_OCR_PRIVATE`); `tr.TRANSCRIPTIONS_DIR` is its
-  `transcriptions/`. Tests that read them skip when it is absent. Never commit answer files
+  `transcriptions/`; tools that read it go through `tr.transcriptions_dir()`, which refuses
+  when the checkout is missing. Tests that read the answers skip when it is absent. Never commit answer files
   to this repo (`.gitignore` excludes `data/transcriptions/`).

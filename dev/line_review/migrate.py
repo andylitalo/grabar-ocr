@@ -18,7 +18,7 @@ against (``transcribe.geometry``). For each task's records on the page:
 - **same shape**: a baseline-keyed record moves to the line's new id (``migrated_from``
   records the old key); a record already keyed by id stays.
 - **shape changed, or the line is gone** (reshaped, split, merged, deleted): the record
-  moves to ``data/transcriptions/<task>/stale/page_<N>.json`` with the reason, and the line
+  moves to ``tr.TRANSCRIPTIONS_DIR/<task>/stale/page_<N>.json`` with the reason, and the line
   shows as untyped so it can be retyped (the stale text can serve as a prefill).
 
 Everything else keyed to the page's old keys follows, typed or not, judged against the
@@ -84,12 +84,12 @@ def _now() -> str:
 
 
 def _tasks() -> list[str]:
-    root = tr.TRANSCRIPTIONS_DIR
+    root = tr.transcriptions_dir()
     return sorted(p.name for p in root.iterdir() if p.is_dir()) if root.exists() else []
 
 
 def _stale_path(page: int, task: str):
-    return tr.TRANSCRIPTIONS_DIR / task / "stale" / f"page_{page}.json"
+    return tr.transcriptions_dir() / task / "stale" / f"page_{page}.json"
 
 
 def _write_json(path, obj, expand: tuple[str, ...] = ()) -> None:
