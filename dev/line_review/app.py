@@ -282,6 +282,10 @@ def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | Non
         picks.append({**p, "status": rec["status"] if rec else "pending",
                       "recheck": p["id"] in recheck,
                       "rechecked": bool(rec and "recheck" in rec)})
+    # A pick reshaped on re-verification is served by id, on its new shape: once typed
+    # again there it is no longer missing (its first text stays on the old region).
+    pending = {p["id"] for p in picks if p["status"] == "pending"}
+    missing = [i for i in tr.missing_picks(sample, pool) if i in pending] if testset else []
     if typed_pages:
         keep = {p["page"] for p in picks if p["status"] != "pending"}
         picks = [p for p in picks if p["page"] in keep]
@@ -293,7 +297,7 @@ def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | Non
                      "pool": sum(c["stratum"] == name for c in available) if testset else population.get(name, 0)}
               for name, q in sample["quotas"].items()}
     return {"set": task, "picks": picks, "strata": strata,
-            "missing": tr.missing_picks(sample, pool) if testset else [],
+            "missing": missing,
             "per_page": sample.get("per_page"), "contributor": CONTRIBUTOR}
 
 
@@ -399,7 +403,7 @@ def pick_state(task: str = "gpt-check") -> dict:
     out = []
     for l in _pick_lines(task):
         rec = tr.load_line(l["region"], task, cache)
-        out.append({"region": l["region"], "id": layout.id_of(l["region"], cache=cache.setdefault("ids", {})),
+        out.append({"region": l["region"], "id": layout.id_of(l["region"], cache=cache.setdefault("layout", {})),
                     "reading_1": l["reading_1"], "reading_2": l["reading_2"],
                     "choice": rec.get("choice") if rec else None, "text": rec["text"] if rec else None})
     return {"task": task, "lines": out}
