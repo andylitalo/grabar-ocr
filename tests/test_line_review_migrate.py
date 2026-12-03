@@ -211,3 +211,56 @@ def test_repair_waits_for_the_task_lock(dirs):
     assert done.is_set()
     assert set(tr.load_page(PAGE, "ceiling")) == {region(205)}
     assert [e["region"] for e in stale(dirs)] == [region(200)]
+
+
+def test_a_retired_id_whose_successors_are_all_gone_is_removed(dirs):
+    """``superseded_by`` names only lines retired again since: no live successor."""
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": ["p520.009"]},
+                                      "p520.009": {"superseded_by": []}})
+    migrate.repair()
+    sample = tr.load_sample("ceiling")
+    assert sample["picks"] == [] and [(d["id"], d["reason"]) for d in sample["dropped"]] == [
+        ("p520.002", "line removed")]
+
+
+def test_a_pick_on_a_page_missing_from_the_layout_stays(dirs):
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    lay([("p521.001", 100)], page=521)  # p520 has no layout page
+    before = snapshot(dirs)
+    assert migrate.repair() == {}
+    assert snapshot(dirs) == before
+
+
+def test_a_selected_entry_follows_its_pick_through_a_split(dirs):
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(100), "id": "p520.001", "reason": "rule"},
+                                 {"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    lay([("p520.001", 100), ("p520.003", 190), ("p520.004", 230)],
+        retired={"p520.002": {"superseded_by": ["p520.003", "p520.004"]}})
+    migrate.repair()
+    assert tr.load_sample("ceiling")["selected"] == [
+        {"region": region(100), "id": "p520.001", "reason": "rule"},
+        {"region": region(190), "id": "p520.003", "reason": "rule"}]
+
+
+def test_each_task_reads_the_layout_under_its_own_lock(dirs, monkeypatch):
+    """A page re-verified while an earlier task's pass runs is seen as it is now by the
+    next task, not as the earlier pass read it."""
+    tr.save_sample({"picks": [pick("p520.001", 100)]}, "ceiling")
+    typed("p520.002", 200, "Բ", task="testset")
+    lay([("p520.001", 100), ("p520.002", 200)])
+    real = migrate.follow_picks
+
+    def follow_then_reverify(task, pages):
+        out = real(task, pages)
+        if task == "ceiling":  # p520.002 reshaped while ceiling's pass holds its lock
+            lay([("p520.001", 100), ("p520.002", 205)])
+        return out
+
+    monkeypatch.setattr(migrate, "follow_picks", follow_then_reverify)
+    assert migrate.repair() == {"testset": {"set aside": {PAGE: 1}}}
+    assert tr.load_page(PAGE, "testset") == {}
+    assert [e["region"] for e in stale(dirs, "testset")] == [region(200)]

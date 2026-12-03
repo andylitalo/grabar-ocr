@@ -260,8 +260,8 @@ def effective_line(key: str, task: str, cache: dict | None = None) -> dict | Non
 def geometry(line: dict) -> str:
     """Fingerprint of the line shape a transcription was typed against, rounded to whole
     pixels (unlike a region id, ``layout.geometry``). The id-keyed transcriptions stored
-    it; the migration matched each to its exact shape with it (``region_keys``), and
-    the id-keyed review tools (``migrate``) still compare shapes with it."""
+    it, and the migration matched each to its exact shape with it (``region_keys``).
+    Region-keyed records don't store it: their region holds the shape."""
     pts = [[round(x), round(y)] for x, y in line["boundary"]]
     return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
 

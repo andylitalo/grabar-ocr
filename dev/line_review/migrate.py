@@ -23,8 +23,8 @@ Readings and crops never move: they are of their region, which never changes.
 
 Only pages whose layout record is current are followed: a page back under review
 (``resumed_at``) still lists its earlier lines and is left until it is verified again.
-Each task's pass holds the task's lock (``transcribe.locked``) from reading its sample and
-page files to writing them, so it waits for the transcribe page and ``ceiling`` instead of
+Each task's pass holds the task's lock (``transcribe.locked``) from reading the layout, its
+sample and page files to writing them, so it waits for the transcribe page and ``ceiling`` instead of
 saving over them. Every step is idempotent (an entry already set aside isn't added
 again), so a repair that fails partway is run again; a second run prints nothing.
 
@@ -179,10 +179,12 @@ def repair(layout_dir: Path | None = None) -> dict[str, dict]:
     """Follow every task's picks and set aside typed text of lines the layout no longer
     has; returns (and prints) what changed, per task. Idempotent: run it after
     re-verifying pages, and again after a failure, until it prints nothing."""
-    pages = Pages(layout_dir)
     summary = {}
     for task in _tasks():
         with tr.locked(task):
+            # Read the layout under the lock, once per task: a page re-verified while an
+            # earlier task's pass held its lock is seen as it is now.
+            pages = Pages(layout_dir)
             picks = follow_picks(task, pages)
             pick_task = (tr.transcriptions_dir() / task / PICK_LIST).exists()
             stale = {} if pick_task else {
