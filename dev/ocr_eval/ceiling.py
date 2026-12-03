@@ -246,7 +246,8 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
            "| engine | coverage (answered / typed) | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
            "|---|--:|--:|--:|--:|--:|--:|--:|"]
     resamples = _resamples(typed, BOOTSTRAP)
-    rows, notes = [], []
+    rows, common_rows, notes = [], [], []
+    full = [e for e in preds if all(covers(e, k) for k in typed)]
     for e in preds:
         keys = [k for k in typed if covers(e, k)]
         by = {s: [k for k in keys if typed[k][0] == s] for s in ("disagree", "agree")}
@@ -269,12 +270,25 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
         broke = sum(1 for k in by["agree"] if not wrong(ENGINES[0], k) and wrong(e, k))
         silent = sum(k in no_reading[e] for k in keys)
         coverage = f"{len(keys) - silent}/{len(typed)}" + (f" + {silent} no reading" if silent else "")
-        rows.append((r if r == r else 9, f"| `{e}` | {coverage} | {sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])} | "
-                    f"{sum(wrong(e, k) for k in by['agree'])}/{len(by['agree'])} | **{pct(1 - r)}** | "
-                    f"{interval} | {per(r)} | {broke if e not in ENGINES else '–'} |"))
+        cells = [f"{sum(wrong(e, k) for k in by['disagree'])}/{len(by['disagree'])}",
+                 f"{sum(wrong(e, k) for k in by['agree'])}/{len(by['agree'])}", f"**{pct(1 - r)}**",
+                 interval, per(r), f"{broke if e not in ENGINES else '–'}"]
+        key = r if r == r else 9
+        rows.append((key, f"| `{e}` | {coverage} | " + " | ".join(cells) + " |"))
+        if e in full:  # every typed line: the same lines and resamples as every other row here
+            common_rows.append((key, f"| `{e}` | " + " | ".join(cells) + " |"))
     out += [row for _, row in sorted(rows)]
     if notes:
         out += ["", *notes]
+    partial = [e for e in preds if e not in full]
+    out += ["", "## On the lines every engine covers", "",
+            f"The {len(full)} engines that cover all {len(typed)} typed lines (answered, or asked "
+            "and given no reading), each scored on those same lines, so the rows compare like "
+            "with like. Left out: " + (", ".join(f"`{e}`" for e in partial) or "none") +
+            " (run on part of the sample).", "",
+            "| engine | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
+            "|---|--:|--:|--:|--:|--:|--:|"]
+    out += [row for _, row in sorted(common_rows)]
     out += ["", "## Agreed but wrong (both OCR engines made the same mistake)", ""]
     agreed = [k for k, (st, _) in typed.items() if st == "agree"]
     both = [k for k in agreed if wrong(ENGINES[0], k)]

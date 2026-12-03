@@ -284,7 +284,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   report, so the layout review moved it, not the conversion; it isn't regenerated here.
   Still id-keyed: `app.py` (the `/pick` test is a strict xfail until it reads by region),
   `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` and
-  `export_crops.py`, which other sessions switch from this seam.
+  `export_crops.py`, which other sessions switch from this seam. Then, as its own commit,
+  the deferred common-lines table in `ceiling.score` (below, "Fixes deferred"); the main
+  table is unchanged.
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
@@ -450,9 +452,10 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
 - **`ceiling.score`:** ~~a paired bootstrap (one resample of the typed lines per
   iteration, every engine scored on it); report coverage apart~~ done (#54): a corrector's
   `no_reading` lines count as wrong, lines it never ran on are left out and shown in a
-  coverage column. Still open: also score the table on the lines every engine covers
-  (maintainer, 2026-12-02: after the corrector comparison data lands, over the engines
-  that cover all 163 typed lines; the 41-line v1/v3/v5 files are left out of it).
+  coverage column. ~~Also score the table on the lines every engine covers~~ done
+  (step 5a): "On the lines every engine covers" lists the engines that cover every typed
+  line (208 now; a no-reading line counts as covered), on the same lines and resamples;
+  the files run on part of the sample (51 lines: base, v3, v5) are left out.
 - **Empty replies** (`run_gemini.py`): raise instead of storing `""`, so the next run
   retries; record repeat failures as `failures: {key: reason}`, and count a missing line
   as wrong (or report coverage) in the score.

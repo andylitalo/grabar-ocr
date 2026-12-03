@@ -370,7 +370,7 @@ def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, 
 
     def rows() -> dict[str, str]:
         ceiling.score()
-        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text().split("\n## ")[0]
         return {line.split("`")[1]: line for line in report.splitlines() if line.startswith("| `")}
 
     (pred_dir / "corr-b.json").write_text(json.dumps({"lines": tess}))
@@ -404,7 +404,7 @@ def _ceiling_set(tmp_path, monkeypatch, test_layout, ref: dict[str, str], strata
 
     def rows() -> dict[str, list[str]]:
         ceiling.score()
-        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+        report = (tmp_path / "reports" / "phase11_ceiling.md").read_text().split("\n## ")[0]  # main table
         return {line.split("`")[1]: [c.strip() for c in line.split("|")[2:-1]]
                 for line in report.splitlines() if line.startswith("| `")}
 
@@ -427,12 +427,23 @@ def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path,
     answered = {k: ref[k] for k in ids[:5]}  # all right
     write("corr-img", answered, {ids[5]: {"reason": "drift", "text": "Ս"}})  # ids[6:] never run
     write("corr-partial", answered)
+    write("corr-full", {k: ref[k] for k in ids[:7]}, {ids[7]: {"reason": "drift", "text": "Ս"}})
     got = rows()
     # coverage, wrong on disagree, wrong on agree, error-free, interval, per error, broke
     assert got["corr-img"][:4] == ["5/8 + 1 no reading", "0/0", "1/6", "**83.3%**"]
     assert got["corr-img"][6] == "1"  # the engines agreed and were right: broken
     assert got["corr-partial"][:4] == ["5/8", "0/0", "0/5", "**100.0%**"]
     assert got["tess-calfa-n"][0] == "8/8"
+
+    # The common-lines table: only engines that cover every typed line (a no-reading
+    # line counts as covered), with the same cells less coverage.
+    report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
+    common_part = report.split("## On the lines every engine covers")[1].split("\n## ")[0]
+    table = {line.split("`")[1]: [c.strip() for c in line.split("|")[2:-1]]
+             for line in common_part.splitlines() if line.startswith("| `")}
+    assert set(table) == {"corr-full", *ceiling.ENGINES}
+    assert got["corr-full"][0] == "7/8 + 1 no reading" and table["corr-full"] == got["corr-full"][1:]
+    assert "Left out: `corr-img`, `corr-partial`" in common_part
 
 
 def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch, test_layout):
