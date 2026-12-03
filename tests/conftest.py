@@ -41,9 +41,9 @@ def test_layout(tmp_path, monkeypatch):
             page = layout.page_of(lid)
             y = 100 + 50 * int(lid.split(".")[1]) + shift
             b = [[100.0, float(y)], [900.0, float(y)], [900.0, y + 40.0], [100.0, y + 40.0]]
-            lines = [l for l in pages.setdefault(page, []) if l["id"] != lid]
+            lines = [ln for ln in pages.setdefault(page, []) if ln["id"] != lid]
             pages[page] = lines + [{"id": lid, "region": layout.region_id(page, b), "boundary": b}]
             (root / f"page_{page}.json").write_text(json.dumps({"page": page, "lines": pages[page]}))
-        return {l["id"]: l["region"] for ls in pages.values() for l in ls}
+        return {ln["id"]: ln["region"] for ls in pages.values() for ln in ls}
 
     return make
