@@ -1,7 +1,7 @@
 # Drop-cap lines: the capital shrinks the text the engines read (2026-11-26)
 
-**Question.** On the 372 lines found to open with a drop capital, the two OCR engines
-disagree on 13.9% of characters (20.7% on the 206 of them marked with an `initial` op),
+**Question.** On the 371 lines found to open with a drop capital, the two OCR engines
+disagree on 13.9% of characters (20.8% on the 205 of them marked with an `initial` op),
 against 2.0% on other lines. v4 fell back on 4 such lines in the ceiling run (`p483.003`,
 `p508.011`, `p510.054`, `p520.023`, each a heading that opens with a drop capital),
 keeping Paddle's reading, because its answer was too far from both readings to accept. Is
@@ -21,7 +21,10 @@ letter-numeral.
 
 ## What was run
 
-`run.py` here, on the 14,709 verified lines (pp.453–643) as of `main` 1914080:
+`run.py` here, on the 14,709 verified lines (pp.453–643). The engines read the crops as of
+`main` 1914080 (2026-11-26); the tables were rescored on 2026-12-03, after `line_op`
+stopped counting one ordinary line (`p460.069`) as a drop cap. The 371 remaining crops are
+the same, pixel for pixel, as the ones read then.
 
 1. **Finding drop caps from the ink**, not from review ops. A line's drop cap is the
    tallest blob in the left quarter of its crop, at least 3 times the text band (median
@@ -41,10 +44,10 @@ letter-numeral.
 3. **Both engines on all four**, with the Phase 11 settings: Tesseract `hye-calfa-n`
    (`--psm 13`, whitelist) and `paddle-calfa-tiny` (recognition only).
 
-The `orig` readings match the committed ceiling predictions on 362 (Tesseract) and 364
-(Paddle) of the 372 lines. Every mismatch is on one of 23 lines (pp.457–462) whose crop
-has changed since the committed predictions were read from it (its box was edited
-afterwards); on the other 349 lines both engines read the crop exactly as committed. The
+The `orig` readings match the committed ceiling predictions on 361 (Tesseract) and 363
+(Paddle) of the 371 lines. Every mismatch is on one of 15 lines, all on pp.457–462, where
+boxes were edited after the committed predictions were read from them; on the other 356
+lines both engines read the crop exactly as committed. The
 comparison row, "other lines", comes from the committed predictions, not a re-run.
 
 Nothing is typed for this: the measure is how far the two engines' readings are apart
@@ -61,34 +64,38 @@ on that line.
 
 ## Results
 
-**Drop caps found: 372.** 206 of the 217 lines with an `initial` op, and 166 lines without
+**Drop caps found: 371.** 205 of the 215 lines with an `initial` op, and 166 lines without
 one. All 166 were checked by eye on contact sheets: 163 are real drop caps that the line
 boxes took in by themselves (the 2026-11-17 rule that grows a box over the letters it cuts,
 `unclip.py`, takes in a capital the box already touches, so review didn't need the Initial
 tool for it), and 3 are headings with an enlarged capital (`p486.056`, and Vol II's day
-headings `p595.003` and `p599.028`). The 206 with an op weren't checked by eye: review had
-already marked each as a drop cap. Most day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`) have a capital
-under 3 bands, among small capitals, and aren't found: a different layout. The 11
-`initial`-op lines not found are mostly Հ, whose slanting stroke is shorter than 3 bands.
+headings `p595.003` and `p599.028`). The 205 with an op weren't checked by eye: review had
+already marked each as a drop cap. (The first run counted 206 of 217: a layout split had
+handed one line's op to every part, so `p460.069`, an ordinary line, was taken. `line_op`
+now takes an op through a split only where its box overlaps the line, which also takes the
+op off `p460.084`, a line too short to read that had counted as a miss.) Most day headings
+(`6. ԵՐԿՈՒՇԱԲԱԹ.`) have a capital under 3 bands, among small capitals, and aren't found: a
+different layout. Of the 10 `initial`-op lines not found, 7 are Հ, whose slanting stroke
+is shorter than 3 bands.
 
 **The engines' disagreement** (share of lines where the readings differ; edits as a share
 of characters):
 
 | lines | crop | lines | characters |
 |---|---|--:|--:|
-| all 372 | `orig` | 85.8% | 13.9% |
-| | `blank` | 83.1% | 12.9% |
-| | `body` | 49.2% | **2.9%** |
-| | `scaled` | 54.6% | 3.4% |
-| 206 with an `initial` op | `orig` | 90.8% | 20.7% |
-| | `blank` | 90.3% | 18.9% |
-| | `body` | 56.8% | 3.6% |
-| | `scaled` | 65.0% | 4.2% |
+| all 371 | `orig` | 85.7% | 13.9% |
+| | `blank` | 83.0% | 12.9% |
+| | `body` | 49.3% | **2.9%** |
+| | `scaled` | 54.7% | 3.4% |
+| 205 with an `initial` op | `orig` | 90.7% | 20.8% |
+| | `blank` | 90.2% | 19.0% |
+| | `body` | 57.1% | 3.6% |
+| | `scaled` | 65.4% | 4.3% |
 | 166 without | `orig` | 79.5% | 6.1% |
 | | `blank` | 74.1% | 6.0% |
 | | `body` | 39.8% | 2.0% |
 | | `scaled` | 41.6% | 2.3% |
-| other lines (13,755) | `orig` | 34.1% | 2.0% |
+| other lines (13,756) | `orig` | 34.1% | 2.0% |
 
 Three checks on this:
 
@@ -97,42 +104,42 @@ Three checks on this:
 
   | `orig` | `blank` | `body` | `scaled` |
   |--:|--:|--:|--:|
-  | 13.1% (80.1%) | 12.9% (83.1%) | 2.9% (49.2%) | 3.1% (52.2%) |
+  | 13.1% (80.1%) | 12.9% (83.0%) | 2.9% (49.3%) | 3.1% (52.3%) |
 
   So disagreeing on the capital adds under a point to `orig`, and the drop to `body` is in
   the body text.
 - **It isn't lost text.** The `body` readings are as long as the `orig` ones (26.8 against
-  26.6 characters, Tesseract) though they lack the capital.
+  26.5 characters, Tesseract) though they lack the capital.
 - **It grows with the crop's height.** By how much taller the `orig` crop is than the
-  `body` crop, in quarters of the 372 lines (characters):
+  `body` crop, in quarters of the 371 lines (characters):
 
   | `orig` height / `body` height | `orig` | `blank` | `body` |
   |---|--:|--:|--:|
-  | 1.10–1.61 | 8.4% | 8.4% | 3.6% |
+  | 1.10–1.61 | 8.5% | 8.4% | 3.6% |
   | 1.61–1.70 | 6.9% | 6.9% | 2.4% |
   | 1.70–1.86 | 6.9% | 6.5% | 2.5% |
   | 1.86–3.93 | 37.1% | 32.8% | 3.1% |
 
   Every quarter reads better from `body`, but the tallest quarter holds most of the
   disagreement: it is a threshold more than a slope. This is also why the marked lines
-  read so much worse than the unmarked ones (20.7% against 6.1%): their capitals are
+  read so much worse than the unmarked ones (20.8% against 6.1%): their capitals are
   larger (median 5.27 bands against 4.87) and their crops taller (1.78 against 1.67 times
   the body).
 
-**Against v4's corrected text** (the 233 drop-cap lines on the 103 corrected pages). As
+**Against v4's corrected text** (the 232 drop-cap lines on the 103 corrected pages). As
 read: `blank` and `body` against v4's text without its first letter, `orig` and `scaled`
 against all of it. Like for like: the capital left out of every reading and of v4.
 
 | crop | Tesseract, as read | Paddle, as read | Tesseract, like for like | Paddle, like for like |
 |---|--:|--:|--:|--:|
-| `orig` | 11.6% | 4.9% | 11.8% | 4.1% |
+| `orig` | 11.7% | 4.9% | 11.8% | 4.1% |
 | `blank` | 11.3% | 4.9% | 11.3% | 4.9% |
-| `body` | 3.9% | 2.5% | 3.9% | 2.5% |
+| `body` | 3.9% | 2.4% | 3.9% | 2.4% |
 | `scaled` | 4.2% | 2.7% | **3.8%** | **2.4%** |
 
 This favours `orig`: v4 was made from the `orig` readings, and on the 4 fallback lines its
 text *is* Paddle's `orig` reading. It also counts some differences no crop could remove:
-of the 29 lines where both engines agree on `body` but differ from v4, the 8 looked at
+of the 28 lines where both engines agree on `body` but differ from v4, the ones looked at
 include v4's punctuation and the `՚` its `՚ի` rule adds, along with real misreadings (դ for
 գ) and one letter lost with the capital (`p458.063`, `րրորդ` for `րկրորդ`).
 
@@ -157,17 +164,26 @@ letter is the typed capital:
 Shrinking the capital helps Paddle read it and hurts Tesseract. `scaled` also picks up an
 extra letter now and then from a decorated capital's leftover piece (`Ենրկրորդ`).
 
-**The 5 typed drop-cap lines** (edits from the typed line; `blank` and `body` lack the
-capital, so they start 1 behind): `scaled` Tesseract is exact on 3 and 1 edit off on 2;
-`body` Tesseract, less the missing capital, is exact on 2 and 1 off on 3; `orig`
-Tesseract was 6 edits off on `p467.061`.
+**The 12 typed drop-cap lines** (the ceiling lines typed as of 2026-12-03; edits from the
+typed line; `blank` and `body` lack the capital, so they start 1 behind): `scaled`
+Tesseract is exact on 8 and 1 edit off on 4; `body` Tesseract, less the missing capital, is
+exact on 5, 1 off on 6 and 2 off on 1; `orig` Tesseract was 9 edits off on `p460.031`.
+Paddle, less the missing capital, does better from `body` (4 edits in all) than from
+`scaled` (8).
 
 | line | `orig` T / P | `blank` T / P | `body` T / P | `scaled` T / P |
 |---|---|---|---|---|
 | `p457.006` | 1 / 1 | 3 / 2 | 2 / 2 | 1 / 1 |
+| `p458.051` | 0 / 0 | 1 / 1 | 1 / 1 | 0 / 0 |
 | `p460.020` | 0 / 1 | 1 / 1 | 2 / 1 | 0 / 1 |
+| `p460.031` | 9 / 3 | 6 / 3 | 1 / 1 | 1 / 1 |
+| `p460.040` | 1 / 0 | 2 / 1 | 2 / 1 | 1 / 0 |
+| `p460.075` | 1 / 0 | 1 / 1 | 1 / 1 | 0 / 0 |
+| `p462.038` | 0 / 0 | 1 / 1 | 1 / 1 | 0 / 0 |
+| `p467.028` | 4 / 1 | 5 / 2 | 2 / 2 | 0 / 1 |
 | `p467.061` | 6 / 1 | 3 / 3 | 1 / 1 | 1 / 1 |
 | `p489.078` | 2 / 2 | 2 / 3 | 2 / 2 | 0 / 1 |
+| `p505.075` | 3 / 1 | 4 / 2 | 3 / 1 | 0 / 0 |
 | `p516.072` | 1 / 2 | 2 / 3 | 2 / 2 | 0 / 2 |
 
 ## What it means
@@ -176,8 +192,8 @@ Tesseract was 6 edits off on `p467.061`.
   it still costs nearly as much (`blank`), and with the crop cut to the body these lines
   are about as easy as any other.
 - For the body text, `body` and `scaled` are about equal. Like for like, `scaled` is a
-  shade closer to v4 (3.8% against 3.9% Tesseract, 2.4% against 2.5% Paddle) and a little
-  better on the 5 typed lines, while the engines agree a shade more on `body` (2.9% against
+  shade closer to v4 by Tesseract (3.8% against 3.9%; Paddle 2.4% on both) and better by
+  Tesseract on the 12 typed lines (worse by Paddle), while the engines agree a shade more on `body` (2.9% against
   3.1%). Neither is separated from the other; either crop fixes the body text. (Read as is,
   `scaled` looked worse than `body` against v4, 4.2% against 3.9%, only because it was
   also scored on the capital.)
@@ -187,23 +203,23 @@ Tesseract was 6 edits off on `p467.061`.
 - Drop-cap lines still disagree a little more than other lines (2.9% against 2.0% of
   characters, 49% against 34% of lines). Leftover pieces of decorated capitals account for
   some of it.
-- Marked drop caps undercount them: 166 of the 372 have no `initial` op.
+- Marked drop caps undercount them: 166 of the 371 have no `initial` op.
 
 ## Limits
 
-- The measure is mostly the engines' agreement, not accuracy: only 5 drop-cap lines are
+- The measure is mostly the engines' agreement, not accuracy: only 12 drop-cap lines are
   typed. Agreement tracks accuracy here (the comparison with v4 and the typed lines move
   the same way), but a drop-cap stratum of typed lines is what will score it.
-- The detector was tuned by eye on contact sheets of these lines, so its 372 aren't an
-  independent count. Drop caps under 3 bands (most Հ) are missed, and 3 of the 372 are
+- The detector was tuned by eye on contact sheets of these lines, so its 371 aren't an
+  independent count. Drop caps under 3 bands (most Հ) are missed, and 3 of the 371 are
   headings, not drop caps; they stay in the tables. Where the capital touches the next
   letter, the cut can take a letter of body text with it (`p458.063`).
 - **Swept since (2026-12-02, `SWEEP.md`):** over the whole book on the final boxes, the
   detector widened in `sweep.py` finds 444 drop-cap lines, 73 more than here (31 Vol II day
   headings, 33 heading capitals, 9 drop caps, 6 of them Հ), and every typed capital. It
-  also found one false line among the 372 here, `p460.069`: an ordinary line that a layout
-  split gave another line's `initial` op. `crops` now finds 371 (205 with an op); the
-  tables above are from the run with it, one line in 372.
+  also found one false line among the 372 of the first run, `p460.069`: an ordinary line
+  that a layout split gave another line's `initial` op. It is left out of the tables above
+  (rescored 2026-12-03 on the 371).
 
 ## Reproducing it
 
@@ -213,6 +229,9 @@ uv run python experiments/drop_caps/run.py crops                       # needs t
 dev/lineseg_survey/.venv-hyocr/bin/python experiments/drop_caps/run.py paddle
 uv run python experiments/drop_caps/run.py score
 ```
+
+The tables were rescored from the 2026-11-26 readings after `p460.069` was dropped: `crops`
+on the current boxes makes the same 371 crops, so the engine steps needn't be rerun.
 
 Outputs go to `runs/drop_caps/` (git-ignored): the crops, `lines.json` (each line found,
 its capital's box and whether it has an `initial` op) and each engine's readings. Both
