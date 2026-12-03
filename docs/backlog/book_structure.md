@@ -134,6 +134,28 @@ last page, and its opening line) is committed as a small CSV that can be checked
   with `second_volume_index.csv`, and the maintainer has read the Vol I list against the
   `STRUCTURE.md` table.
 
+**Built 2026-12-02** (branch `feat/line-sections`): `python -m dev.line_review.sections`
+walks `data/verified_lines/` and checks `data/sections/sections.csv` (one row per section:
+id, volume, key, how it opens, first and last page and line, line count; `--write`
+rewrites it). A line's section is the row whose first line is the last one at or before it
+in reading order; `sections.line_sections` gives it per line. No layout record changes.
+14,709 lines fall in 47 sections: the Vol I front matter and 7 seasons, the Vol II preface
+and 36 taregir sections, the Paschal table and the colophon. The Vol II letters agree with
+the index (letter, order, page), Ք ends on p.639, and the raw OCR of each section's
+«ԵՕԹՆԵՐԵԱԿ ՀՌՈՎՄԱՅԵՑՒՈՑ N.» line gives the index's cycle for all 36. How it decides:
+
+- **Volumes:** pp.453–551 `I`, pp.553–639 `II`, pp.640–643 `back_matter` (the Paschal table
+  and the colophon belong to neither volume).
+- **Named sections** open at their page's first line: `vol1_front_matter` p.453,
+  `vol2_preface` p.553 (the Vol II title page included), `paschal_table` p.640,
+  `colophon` p.642.
+- **A taregir section** opens at the first line below its mark; the walk refuses a mark
+  that a line straddles in reading order. **Ա** opens at p.557's first line instead:
+  «ԳԻՐ ՏԱՐՒՈՅՆ» ("Letter of the year") sits above the mark and heads the laydown, and the
+  preface ends on p.556.
+- **A season** opens at its verse page's first line; the walk refuses a verse page that
+  `section_heads` flags and a heading that isn't its page's first line.
+
 ## Entries, months and days (after the book-wide engine run)
 
 **Entries** are the citation unit. In Vol II an entry opens with a day numeral (`24.`); in
