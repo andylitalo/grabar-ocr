@@ -10,8 +10,9 @@ file in the ceiling set, `data/ocr_predictions/ceiling/corr-<model>.json`, score
 
 Only pages holding typed ceiling lines are corrected (the rest can't be scored); pass
 ``--all`` for every sampled page. A page is sent again only if some of its lines have no
-correction yet (e.g. lines the layout review reshaped), and then only those lines are
-written: existing corrections are never replaced, so earlier scores don't move. Lines are
+correction yet (e.g. lines the layout review reshaped) or fell back misaligned, and then
+only those lines are written: existing corrections are never replaced, so earlier scores
+don't move. Lines are
 the layout's (``layout.lines``), keyed by region like every predictions file: a reshaped line
 is a new region with no correction, so its page is sent again. ``--redo``
 corrects every page afresh; the corrections it drops, or replaces with a different
@@ -63,7 +64,10 @@ asking about again: the page is asked once more, keeping the better attempt, and
 still misaligned are then re-asked on their own, each with ``REASK_CONTEXT`` neighbours
 either side (``reask``; ``--no-reask`` turns this off). A too-far line is in practice a
 heading opening with a drop capital, which both engines misread because the capital makes
-the crop tall (``experiments/drop_caps/``); it isn't asked again but flagged for review. Which lines fell back, and why, is logged in
+the crop tall (``experiments/drop_caps/``); it isn't asked again but flagged for review. The
+predictions file records every line that holds the OCR in place of an answer, and why, in
+``fallback`` (``{region: reason}``; for ``image-only``, in ``no_reading``), and the next run
+asks again for the misaligned ones (``merge_page``). Which lines fell back is also logged in
 ``reports/phase11_correction_usage.json`` (git-ignored, so local only), the too-far ones
 under ``needs_review``.
 """
@@ -676,10 +680,20 @@ def reask(ask, keys: list[str], preds: dict[str, dict[str, str]], corrected: dic
     return corrected, still, total
 
 
-def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, str] | None = None) -> list[str]:
-    """The page's lines with no correction yet (a line recorded as ``no_reading`` was asked
-    and isn't asked again)."""
-    return [k for k in keys if k not in out and k not in (no_reading or {})]
+def retried(k: str, no_reading: dict[str, dict], fallback: dict[str, str]) -> bool:
+    """A line that fell back misaligned (``fallback``, or ``no_reading`` for a version shown no
+    readings) is asked again on the next run; a ``too_far`` one isn't (it comes back the
+    same; a person reviews it)."""
+    return fallback.get(k) in MISALIGNED or no_reading.get(k, {}).get("reason") in MISALIGNED
+
+
+def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, dict] | None = None,
+                  fallback: dict[str, str] | None = None) -> list[str]:
+    """The page's lines to ask for: those with no correction yet, and those that fell back
+    misaligned (``retried``). A line recorded as ``no_reading`` or ``fallback`` too far was
+    asked and isn't asked again."""
+    nr, fb = no_reading or {}, fallback or {}
+    return [k for k in keys if (k not in out and k not in nr) or retried(k, nr, fb)]
 
 
 def split_no_reading(corrected: dict[str, str],
@@ -697,6 +711,36 @@ def new_no_reading(no_reading: dict[str, dict], seen: dict[str, dict],
     """The lines of a page's ``no_reading`` not yet in the file, as a reading or as no
     reading (existing entries are never replaced, as with ``new_lines``)."""
     return {k: v for k, v in no_reading.items() if k not in out and k not in seen}
+
+
+def merge_page(corrected: dict[str, str], page_no_reading: dict[str, dict], reasons: dict[str, str],
+               out: dict[str, str], no_reading: dict[str, dict], fallback: dict[str, str],
+               keep_answer: bool) -> None:
+    """Fold one page's result into the file's ``out``, ``no_reading`` and ``fallback``
+    (in place). ``reasons``: the page's lines that fell back.
+
+    A line asked again because it fell back misaligned (``retried``) takes the new answer if
+    it passes, which replaces the OCR (``set_aside`` keeps the old text in ``stale``); if it
+    falls back again, it keeps its entry under the new reason. Any other line already in
+    the file keeps its entry (``new_lines``, ``new_no_reading``): the scores were measured on
+    it. A new line that fell back holds the OCR and is recorded in ``fallback`` (with
+    ``keep_answer`` it is ``no_reading`` instead)."""
+    again = {k for k in corrected.keys() | page_no_reading.keys() if retried(k, no_reading, fallback)}
+    for k in again:
+        if k not in reasons:
+            out[k] = corrected[k]
+            fallback.pop(k, None)
+            no_reading.pop(k, None)
+        elif keep_answer:
+            no_reading[k] = page_no_reading[k]
+        else:
+            fallback[k] = reasons[k]
+    added = new_no_reading({k: v for k, v in page_no_reading.items() if k not in again}, no_reading, out)
+    new = new_lines({k: v for k, v in corrected.items() if k not in again}, out, no_reading)
+    out.update(new)
+    no_reading.update(added)
+    if not keep_answer:
+        fallback.update({k: reasons[k] for k in new if k in reasons})
 
 
 def new_lines(corrected: dict[str, str], out: dict[str, str],
@@ -833,10 +877,11 @@ def main() -> None:
     old = common.load_predictions(engine)
     out = dict(old.get("lines", {})) if not a.redo else {}
     no_reading = dict(old.get("no_reading", {})) if not a.redo else {}
+    fallback = dict(old.get("fallback", {})) if not a.redo else {}
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
-    missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading)
+    missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading, fallback)
                for p in pages}
     todo = [p for p in pages if missing[p]]
     print(f"{engine}: {len(todo)} pages to correct, {sum(len(missing[p]) for p in todo)} lines "
@@ -894,9 +939,8 @@ def main() -> None:
             print(f"  p{page_asked} failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
             failed.append(page_asked)
             return
-        added = new_no_reading(page_no_reading, no_reading, out)
-        out.update(new_lines(corrected, out, no_reading))
-        no_reading.update(added)
+        merge_page(corrected, page_no_reading, fallbacks["after"], out, no_reading, fallback,
+                   keep_answer)
         per_page[page] = fallbacks
         before, after = fallbacks["before"], fallbacks["after"]
         review = [layout.id_of(k) or k for k, r in after.items() if r == "too_far"]
@@ -904,7 +948,8 @@ def main() -> None:
               + (f" ({len(before)} before the re-ask)" if before != after else "")
               + (f", needs review: {', '.join(review)}" if review else "")
               + f" ({finished}/{len(todo)}, {(time.time() - start) / finished:.0f} s/page)", flush=True)
-        common._write(engine, settings, out, uniform=uniform, no_reading=no_reading)
+        common._write(engine, settings, out, uniform=uniform, no_reading=no_reading,
+                      fallback=fallback)
 
     interrupted = True
     try:

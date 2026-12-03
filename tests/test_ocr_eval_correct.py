@@ -93,7 +93,8 @@ def test_a_reask_keeps_its_own_answer_for_a_line_still_falling_back():
 def test_a_line_with_no_reading_is_not_asked_again():
     out = {"k1": "x"}
     assert correct.missing_lines(["k1", "k2", "k3"], out) == ["k2", "k3"]
-    assert correct.missing_lines(["k1", "k2", "k3"], out, {"k2": "too_far"}) == ["k3"]
+    assert correct.missing_lines(["k1", "k2", "k3"], out,
+                                 {"k2": {"reason": "too_far", "text": "y"}}) == ["k3"]
 
 
 def test_a_line_is_in_lines_or_no_reading_never_both():
@@ -323,3 +324,43 @@ def test_a_failed_page_still_counts_its_billed_calls(tmp_path, monkeypatch, test
               texts={**PAGE_520, "p521.001": "Փառք Հօր"})
     run = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())[-1]
     assert (run["calls"], run["unmetered_calls"], run["pages_failed"]) == (0, 3, 1)
+
+
+# --- fallback lines: recorded, and asked again when misaligned ----------------------------
+
+
+def test_a_fallback_is_recorded_and_a_misaligned_one_asked_again():
+    out, nr, fb = {"k1": "old"}, {}, {}
+    # page 1: k2 misaligned, k3 too far; both hold the OCR
+    correct.merge_page({"k1": "new", "k2": "ocr2", "k3": "ocr3"}, {},
+                       {"k2": "shifted", "k3": "too_far"}, out, nr, fb, keep_answer=False)
+    assert out == {"k1": "old", "k2": "ocr2", "k3": "ocr3"}  # an existing correction stays
+    assert fb == {"k2": "shifted", "k3": "too_far"}
+    assert correct.missing_lines(["k1", "k2", "k3"], out, nr, fb) == ["k2"]
+    # asked again: k2 still misaligned keeps the OCR under its new reason, then is answered
+    correct.merge_page({"k2": "ocr2"}, {}, {"k2": "missing"}, out, nr, fb, keep_answer=False)
+    assert fb["k2"] == "missing" and out["k2"] == "ocr2"
+    correct.merge_page({"k2": "fixed", "k3": "other"}, {}, {}, out, nr, fb, keep_answer=False)
+    assert out["k2"] == "fixed" and fb == {"k3": "too_far"} and out["k3"] == "ocr3"
+
+
+def test_an_image_only_misaligned_no_reading_is_asked_again():
+    out, nr, fb = {}, {"k1": {"reason": "shifted", "text": "x"}, "k2": {"reason": "too_far", "text": "y"}}, {}
+    assert correct.missing_lines(["k1", "k2"], out, nr, fb) == ["k1"]
+    correct.merge_page({"k1": "read"}, {"k2": {"reason": "too_far", "text": "z"}}, {"k2": "too_far"},
+                       out, nr, fb, keep_answer=True)
+    assert out == {"k1": "read"} and nr == {"k2": {"reason": "too_far", "text": "y"}} and fb == {}
+
+
+def test_a_run_records_fallbacks_and_the_next_retries_them(tmp_path, monkeypatch, test_layout):
+    t = list(PAGE_520.values())
+    # every request drops row 2 (renumbered): line 2 falls back misaligned, every time
+    dropped = f"1\t{t[0]}\n2\t{t[2]}"
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: dropped)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    r2 = R["p520.002"]
+    assert rec["fallback"] == {r2: "missing"} and rec["lines"][r2] == t[1]  # the OCR
+    good = "\n".join(f"{n}\t{x}" for n, x in enumerate(t, 1))
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: good)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert len(calls) == 1 and "fallback" not in rec
