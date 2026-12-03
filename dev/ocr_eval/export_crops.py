@@ -1,43 +1,51 @@
-"""Write the crop of every sampled test line to runs/ocr_eval/crops/<line id>.png.
+"""Write the crop of every sampled test line, named by its region:
+runs/ocr_eval/crops/p520/<geometry>.png (``common.crop_path``).
 
-The crop is ``dev/line_review/crops.line_crop``: the same pixels the human transcribed.
+Each pick is looked up through the layout by its line id (``layout.lines``), so the crop is
+the line's current shape, the one the runners key their readings by. The crop is
+``dev/line_review/crops.line_crop``: the same pixels the human transcribed. A crop already
+exported is kept (a region never changes shape).
 
     uv run python -m dev.ocr_eval.export_crops
 """
 
 from __future__ import annotations
 
-import json
-
 from PIL import Image
 
-from dev.line_review import crops, storage
+from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
-from .common import CROPS_DIR
+from . import common
 
 
 def main() -> None:
-    CROPS_DIR.mkdir(parents=True, exist_ok=True)
     picks = tr.load_sample()["picks"]
     by_page: dict[int, list[str]] = {}
     for p in picks:
         by_page.setdefault(p["page"], []).append(p["id"])
-    written = missing = 0
+    written = kept = 0
+    missing: list[str] = []
     for page, ids in sorted(by_page.items()):
-        path = storage.verified_path(page)
-        if not path.exists():
-            missing += len(ids)
-            continue
-        lines = {l["id"]: l for l in json.loads(path.read_text(encoding="utf-8"))["lines"]}
-        render = Image.open(storage.render_path(page)).convert("L")
+        rec = layout.page_record(page)
+        lines = {l["id"]: l for l in rec["lines"]} if rec else {}
+        render = None
         for lid in ids:
-            if lid not in lines:
-                missing += 1
+            line = lines.get(lid)
+            if line is None:
+                missing.append(lid)
                 continue
-            crops.line_crop(render, lines[lid]).save(CROPS_DIR / f"{lid}.png")
+            path = common.crop_path(line["region"])
+            if path.exists():
+                kept += 1
+                continue
+            render = render or Image.open(storage.render_path(page)).convert("L")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            crops.line_crop(render, line).save(path)
             written += 1
-    print(f"{written} crops written to {CROPS_DIR}" + (f"; {missing} picks not found" if missing else ""))
+    print(f"{written} crops written to {common.CROPS_DIR}, {kept} already there"
+          + (f"; {len(missing)} picks not in layout {layout.LAYOUT_ID}: {', '.join(missing[:5])}"
+             if missing else ""))
 
 
 if __name__ == "__main__":
