@@ -2,18 +2,20 @@
 
 Two parts, both general beyond the test set:
 
-- **Transcriptions** live per *task* in ``data/transcriptions/<task>/page_<N>.json``:
+- **Transcriptions** live per *task* in ``<private>/transcriptions/<task>/page_<N>.json``
+  (``<private>``: the ``grabar-ocr-private`` checkout, ``PRIVATE_ROOT`` below):
   ``{line_id: {text, status, at, by, prefill, geometry, recheck?}}``. The test set is task
   ``testset`` and is typed blank (``prefill`` None). A later task where contributors
   correct OCR predictions uses the same records with ``prefill = {engine, text}``.
 - **The test-set sample**: a stratified, append-only pick of verified lines
-  (``data/transcriptions/testset/sample.json``), topped up as more pages are verified.
+  (``<private>/transcriptions/testset/sample.json``), topped up as more pages are verified.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,7 +23,24 @@ from pathlib import Path
 from . import jsonfmt, storage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TRANSCRIPTIONS_DIR = REPO_ROOT / "data" / "transcriptions"
+# Answers (ceiling, test set, stale, sample picks, pick lists) are kept out of this public
+# repo, in the private repo ``grabar-ocr-private`` cloned beside it
+# (docs/phase_12_hosted_labeler.md, "Where the data lives"). ``GRABAR_OCR_PRIVATE`` names
+# another checkout of it; a relative path is taken from this repo's root.
+PRIVATE_ROOT = REPO_ROOT / Path(os.environ.get("GRABAR_OCR_PRIVATE")
+                                or REPO_ROOT.parent / "grabar-ocr-private").expanduser()
+TRANSCRIPTIONS_DIR = PRIVATE_ROOT / "transcriptions"
+
+
+def transcriptions_dir() -> Path:
+    """``TRANSCRIPTIONS_DIR``, refusing when the private checkout isn't there: without it
+    every tool would see no answers, and a write would quietly start a new tree outside
+    this repo (a fresh ceiling sample, an empty score report)."""
+    if not TRANSCRIPTIONS_DIR.parent.is_dir():
+        raise FileNotFoundError(
+            f"no private checkout at {TRANSCRIPTIONS_DIR.parent}: clone grabar-ocr-private "
+            "beside this repo, or set GRABAR_OCR_PRIVATE to a checkout of it")
+    return TRANSCRIPTIONS_DIR
 TESTSET = "testset"
 
 STATUSES = ("done", "illegible", "bad-crop")
@@ -120,7 +139,7 @@ def recheck_ids(sample: dict, every: int = RECHECK_EVERY, cap: int = RECHECK_CAP
 
 
 def sample_path(task: str = TESTSET) -> Path:
-    return TRANSCRIPTIONS_DIR / task / "sample.json"
+    return transcriptions_dir() / task / "sample.json"
 
 
 def load_sample(task: str = TESTSET) -> dict:
@@ -136,7 +155,7 @@ def save_sample(sample: dict, task: str = TESTSET) -> None:
 
 
 def _page_path(page: int, task: str) -> Path:
-    return TRANSCRIPTIONS_DIR / task / f"page_{page}.json"
+    return transcriptions_dir() / task / f"page_{page}.json"
 
 
 def load_page(page: int, task: str = TESTSET) -> dict:

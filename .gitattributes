@@ -1,7 +1,7 @@
 # Machine-written data: GitHub collapses these in PR diffs and leaves them out of
 # language stats (linguist-generated). Git still stores and diffs them normally;
-# `git diff` locally is unaffected. Hand-authored data (data/transcriptions/,
-# lineseg_survey reviews, column boxes, blank markers) stays visible on purpose.
+# `git diff` locally is unaffected. Hand-authored data (lineseg_survey reviews, column
+# boxes, blank markers) stays visible on purpose.
 # See "Data storage" in AGENTS.md.
 
 # OCR engine/correction outputs (Phase 10-11 comparison and ceiling runs)

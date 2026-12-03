@@ -17,7 +17,7 @@ a box that clips the text is marked Bad crop and left out.
     uv run python -m dev.ocr_eval.ceiling export          # crops for every line in the book
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set ceiling
     PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set ceiling
-    uv run python -m dev.ocr_eval.ceiling sample          # writes data/transcriptions/ceiling/sample.json
+    uv run python -m dev.ocr_eval.ceiling sample          # writes <private>/transcriptions/ceiling/sample.json
     uv run python -m dev.ocr_eval.ceiling restrata        # re-sorts the same picks after a re-run
     uv run python -m dev.ocr_eval.ceiling score           # writes reports/phase11_ceiling.md
 """

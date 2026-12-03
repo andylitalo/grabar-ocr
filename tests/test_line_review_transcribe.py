@@ -172,3 +172,22 @@ def test_ceiling_reuses_test_set_transcriptions_of_verified_lines(tmp_dirs):
     tr.save_line("p457.023", text="Աւետարան։", status="done", task="ceiling")
     assert tr.effective_line("p457.023", "ceiling")["text"] == "Աւետարան։"  # its own wins
     assert tr.effective_line("p520~line_013", "ceiling") is None
+
+
+def test_missing_private_checkout_refuses_instead_of_seeing_no_answers(tmp_path, monkeypatch):
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "absent" / "transcriptions")
+    with pytest.raises(FileNotFoundError, match="GRABAR_OCR_PRIVATE"):
+        tr.load_sample("ceiling")
+    with pytest.raises(FileNotFoundError):
+        tr.save_sample(tr.new_sample(), "ceiling")
+    assert not (tmp_path / "absent").exists()  # nothing written outside the checkout
+
+
+def test_private_root_relative_path_is_taken_from_the_repo_root(monkeypatch):
+    import importlib
+    monkeypatch.setenv("GRABAR_OCR_PRIVATE", "some/checkout")
+    try:
+        assert importlib.reload(tr).PRIVATE_ROOT == tr.REPO_ROOT / "some" / "checkout"
+    finally:
+        monkeypatch.delenv("GRABAR_OCR_PRIVATE")
+        importlib.reload(tr)

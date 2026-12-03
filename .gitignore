@@ -90,15 +90,11 @@ runs/
 # by, append-only (dev/line_review/layout.py).
 !/data/regions/
 !/data/regions/*.json
-# Phase 10 transcriptions keyed by verified line id (data/transcriptions/<task>/...).
-!/data/transcriptions/
-/data/transcriptions/*
-!/data/transcriptions/LICENSE
-!/data/transcriptions/*/
-!/data/transcriptions/*/*.json
-# Transcriptions set aside when their line was edited (dev/line_review/migrate.py).
-!/data/transcriptions/*/stale/
-!/data/transcriptions/*/stale/*.json
+# Answers (transcriptions, sample picks, pick lists) live in the private repo
+# grabar-ocr-private, cloned beside this one (dev/line_review/transcribe.py,
+# TRANSCRIPTIONS_DIR); never commit them here, nor a private checkout inside this one.
+/data/transcriptions/
+/grabar-ocr-private/
 # Phase 11 OCR predictions per engine, keyed by verified line id.
 !/data/ocr_predictions/
 !/data/ocr_predictions/*.json

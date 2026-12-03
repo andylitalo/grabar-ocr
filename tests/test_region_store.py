@@ -12,8 +12,10 @@ from dev.ocr_eval import region_keys as rk
 STORE = Path(__file__).resolve().parents[1] / "data" / "regions"
 
 
-def test_every_region_named_is_in_the_store():
-    assert rk.check_regions(regions_dir=STORE) == []
+def test_every_region_named_is_in_the_store(tmp_path):
+    # Without the private checkout, only the regions the public data names are checked.
+    tr_root = rk.TRANSCRIPTIONS_ROOT if rk.TRANSCRIPTIONS_ROOT.is_dir() else tmp_path
+    assert rk.check_regions(tr_root=tr_root, regions_dir=STORE) == []
 
 
 def test_store_files_are_canonical():

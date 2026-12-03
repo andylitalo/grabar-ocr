@@ -1,5 +1,0 @@
-[
- {"region": "p516/a5045886015f86e1", "typed_as": "p516~line_073", "reason": "shape changed", "replaced_by": "p516.072", "at": "2026-11-17T19:51:28+00:00", "record": {"text": "Չորեքշաբաթ. գկ. Հարց ակ. Օրհնեալ", "status": "done", "at": "2026-10-09T04:56:32+00:00", "by": "maintainer", "prefill": null}},
- {"region": "p516/aa9d3ceccc407a48", "typed_as": "p516.002", "reason": "shape changed", "replaced_by": "p516.002", "at": "2026-11-18T21:52:42+00:00", "record": {"text": "ցո եւ Ապրեցո։ Մեսեդի Յարութեան,", "status": "done", "at": "2026-10-09T13:58:11+00:00", "by": "maintainer", "prefill": null, "migrated_from": "p516~line_002"}},
- {"region": "p516/904f358c6e7794e5", "typed_as": "p516.072", "reason": "shape changed", "replaced_by": "p516.072", "at": "2026-11-18T21:52:42+00:00", "record": {"text": "Չորեքշաբաթ. գկ. Հարց ակ. Օրհնեալ", "status": "done", "at": "2026-11-17T20:11:48+00:00", "by": "maintainer", "prefill": null}}
-]

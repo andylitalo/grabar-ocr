@@ -82,18 +82,26 @@ def _converted_files(*patterns: str) -> list[Path]:
     return [p for pat in patterns for p in _committed(pat) if _converted(p)]
 
 
+def _private_files(*patterns: str) -> list:
+    """Converted answer files in the private checkout; one skipped case when it is absent."""
+    root = tr.TRANSCRIPTIONS_DIR
+    if not root.is_dir():
+        return [pytest.param(None, marks=pytest.mark.skip(reason=f"no private answers at {root}"))]
+    return [p for pat in patterns for p in sorted(root.glob(pat))
+            if not p.name.startswith(".") and _converted(p)]
+
+
 @pytest.mark.parametrize("path", _converted_files("data/ocr_predictions/**/*.json"), ids=str)
 def test_committed_predictions_are_canonical(path):
     assert _canonical(path, jsonfmt.PREDICTIONS)
 
 
-@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/page_*.json",
-                                                  "data/transcriptions/*/stale/page_*.json"), ids=str)
+@pytest.mark.parametrize("path", _private_files("*/page_*.json", "*/stale/page_*.json"), ids=str)
 def test_committed_transcriptions_are_canonical(path):
     assert _canonical(path)
 
 
-@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/sample.json"), ids=str)
+@pytest.mark.parametrize("path", _private_files("*/sample.json"), ids=str)
 def test_committed_samples_are_canonical(path):
     assert _canonical(path, jsonfmt.SAMPLE)
 
@@ -104,6 +112,6 @@ def test_committed_confidence_is_canonical(path):
     assert text == jsonfmt.jsonl(_load(path))
 
 
-@pytest.mark.parametrize("path", _converted_files("data/transcriptions/*/lines.jsonl"), ids=str)
+@pytest.mark.parametrize("path", _private_files("*/lines.jsonl"), ids=str)
 def test_committed_pick_lists_are_canonical(path):
     assert path.read_text(encoding="utf-8") == jsonfmt.jsonl(_load(path))
