@@ -1746,14 +1746,16 @@ How the capital's readings and status are recorded is decided in the next sectio
        - none: 83 / 2, both that artefact / 30;
        - flagged only, argon breaks the tie: 96 / 6 / 17;
        - every, all three must agree: 63 / 0 / 50.
-     - **The engines' agreement alone** has accepted no wrong drop cap: 0 of 81, 95% upper
+     - **The engines' agreement alone** has accepted no wrong capital: 0 of 81, 95% upper
        bound 3.6%.
-     - **Many of argon's misses are on boxes that hold part of the capital**: a Շ's hook, an
-       Ե or Ի's stem, a Հ given `?`. Others are on whole glyphs: Չ read as Զ (6 lines), Ա as
-       Ս (4).
-     - **Open (for the maintainer):** whether Gemini confirms every capital, only flagged
-       ones, or none. The result points to none: as a tie-breaker it adds wrong capitals,
-       and confirming every capital sends 20 more right ones to a person.
+     - **Argon misreads whole glyphs.** It reads Շ as Հ (`p508.011`, `p510.054`,
+       `p520.023`, with the whole letter in the box), Չ as Զ (6 lines) and Ա as Ս (4). Only
+       1 of its 45 misses (`p547.045`) is on a rule-D box, which holds part of the capital.
+       A box with only the stem explains some Ե misses (`p535.075`), not all.
+     - **Decided 2026-12-03 (maintainer): argon confirms no capitals.** "Argon doesn't seem
+       to be good enough to review capitals." The capital check uses the engines only, and
+       a capital they disagree on, or can't read, goes to a person. Step 4 must read a day
+       heading's capital at its position (after `6. `), not as the line's first letter.
   4. **Build the capital check**: the per-reader predictions files, the statuses
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is

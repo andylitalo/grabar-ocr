@@ -4,7 +4,8 @@ Phase 11, "Drop-cap work before the book-wide run", step 3. Does argon, the trio
 corrector, read a drop capital from its crop well enough to confirm the engines'
 capitals, and on which ones?
 
-**Answer: no, not as a reader or as a tie-breaker.** Argon reads 74 of the 113 typed
+**Answer: no, not as a reader or as a tie-breaker; decided below that argon confirms no
+capitals.** Argon reads 74 of the 113 typed
 capitals the engines also read (65.5%), against Tesseract's 103 (`orig`) and Paddle's 86
 (`scaled`). Requiring all three readers to agree accepts no wrong capitals, but it sends
 50 of the 113 to a person instead of 30. As a tie-breaker on the capitals the engines
@@ -35,7 +36,9 @@ lines only, so the 9 new lines have no engine readings).
 | Paddle `scaled` | 86 (76.1%) | – |
 
 Argon gets 5 of the 5 day headings and 72 of the 117 drop caps. On the 9 new lines it gets
-3: it can't tell on 4 of the 6 Հ and on the damaged Զ (`p459.077`).
+3. They hold 7 Հ (5 drop caps and the day headings `p614.051` and `p632.048`). It misses 4
+of the 7 Հ (3 `?`, 1 read as Լ), the damaged Զ (`p459.077`, `?`) and one Ե (`p463.010`,
+read as Է).
 
 **As a confirmer**, on the 113. The engines agree on 83 and differ on 30:
 
@@ -55,17 +58,27 @@ Argon gets 5 of the 5 day headings and 72 of the 117 drop caps. On the 9 new lin
 | every + tie-break | 76 | 4 (11.6%) | 37 |
 | argon alone | 103 | 29 (36.3%) | 10 |
 
-Leave out the 2 day headings, and the engines' agreement has accepted no wrong drop cap:
+Leave out the 2 day headings, and the engines' agreement has accepted no wrong capital:
 0 of 81 (95% upper 3.6%, one-sided Clopper–Pearson, as in `dev/ocr_eval/typed.py`).
 
 ## Where argon goes wrong
 
-Judged by eye on a contact sheet of its 45 misses. Some are on whole glyphs: Չ read as Զ (6
-lines) and Ա as Ս (4 lines, all pp.460–461). Many are on crops that hold only part of the
-capital. The detector's box stops short on a Շ (4 read as Հ or Պ), and on Ե and Ի it
-shows little more than the stem (Ե read as Լ, Ի or Է). A Հ's dot and bar get `?`. Argon
-sees only the box that step 4 will use, so this is the cost of that box as it stands, not
-of argon on a whole letter.
+Judged by eye on a contact sheet of its 45 misses. Most are misreadings of whole glyphs:
+- Շ read as Հ (`p508.011`, `p510.054`, `p520.023`). The box holds the whole letter, the
+  C-stroke and the detached tail.
+- Չ read as Զ (6 lines).
+- Ա read as Ս (4 lines, all on pp.460–461).
+
+Only 1 of the 45 misses (`p547.045`) is on a rule-D box, which holds part of the capital.
+Boxes that hold little more than the stem explain some Ե misses (`p535.075`), but not all of
+them (`p509.076` has the bowl too).
+
+## Decided: argon confirms no capitals (maintainer, 2026-12-03)
+
+"Argon doesn't seem to be good enough to review capitals." The capital check (step 4) uses
+the engines only. A capital they disagree on, or can't read, goes to a person. Step 4 must
+read a day heading's capital at its position (after `6. `), not as the line's first letter:
+that is the source of the 2 "wrong" agreements above.
 
 ## Limits
 
