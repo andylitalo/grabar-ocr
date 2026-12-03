@@ -129,6 +129,10 @@ def run(engine: str, settings: dict, recognize, *, only_missing: bool = True,
     With ``only_missing`` (default), lines already predicted with the same settings are
     kept, so new picks can be added without re-running the whole set. ``workers`` > 1
     runs lines concurrently (for API engines, where each call mostly waits).
+
+    A line whose ``recognize`` raises gets no reading (the next run asks again) and is
+    recorded in the file's ``failures`` (``{region: reason}``, the last error), until a run
+    reads it.
     """
     try:
         with lock(PREDICTIONS_DIR / f"{engine}.json"):
@@ -144,6 +148,8 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     # lines did is only known if the old file said so
     uniform = not keep or bool(old.get("uniform_settings"))
     lines = dict(keep)
+    same = only_missing and old.get("settings") == settings
+    failures = {r: why for r, why in old.get("failures", {}).items() if r not in keep} if same else {}
     todo = [(r, p) for p in crop_paths() if (r := crop_region(p)) not in keep]
     print(f"{engine}: {len(todo)} to predict, {len(keep)} kept")
     start = time.time()
@@ -155,18 +161,23 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
         region, png = item
         try:
             lines[region] = fut.result()
+            failures.pop(region, None)
         except Exception as e:  # one bad line shouldn't lose the run
             print(f"  {region} ({png.name}): {type(e).__name__}: {e}", flush=True)
+            failures[region] = f"{type(e).__name__}: {str(e)[:200]}"
         if done % 10 == 0 or done == len(todo):
             print(f"  {done}/{len(todo)} ({(time.time() - start) / done:.1f} s/line)", flush=True)
-            _write(engine, settings, lines, uniform=uniform)
+            _write(engine, settings, lines, uniform=uniform, failures=failures)
 
     interrupted = True  # until drain returns: a second Ctrl-C still saves what was collected
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             interrupted = drain(pool, lambda item: recognize(item[1]), todo, handle)
     finally:
-        _write(engine, settings, lines, uniform=uniform)
+        _write(engine, settings, lines, uniform=uniform, failures=failures)
+        if failures:
+            print(f"{engine}: {len(failures)} lines have no reading (``failures``); "
+                  "run again to ask for them", flush=True)
     if interrupted:
         sys.exit(130)
 
@@ -264,19 +275,25 @@ def hold(path: Path) -> None:
 
 
 def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
-           no_reading: dict[str, dict] | None = None) -> None:
+           no_reading: dict[str, dict] | None = None, fallback: dict[str, str] | None = None,
+           failures: dict[str, str] | None = None) -> None:
     """Save a predictions file. ``uniform``: every one of ``lines`` was predicted with
     ``settings`` (the caller knows; the default, False, claims nothing). Only then do the
     readings later set aside from this file say which settings made them. ``no_reading``:
     ``{key: {"reason", "text"}}`` of lines the engine was asked for and gave no usable
     reading, with the answer it rejected (kept out of ``lines``, so scorers skip them;
-    written only when non-empty).
+    written only when non-empty). ``fallback``: ``{key: reason}`` of lines of ``lines``
+    that hold the OCR reading in place of a corrector's answer (``correct.py``).
+    ``failures``: ``{key: reason}`` of lines whose call failed and that have no reading
+    (``run``). Each is written only when non-empty.
 
-    Keys of ``lines`` and ``no_reading`` are regions or line ids of the layout; both are
-    stored by region (``to_regions``), and any other key is refused (``UnknownLine``)."""
+    Keys of every section are regions or line ids of the layout, stored by region
+    (``to_regions``); any other key is refused (``UnknownLine``)."""
     cache: dict = {}
     lines = to_regions(lines, cache)
     no_reading = to_regions(no_reading or {}, cache)
+    fallback = to_regions(fallback or {}, cache)
+    failures = to_regions(failures or {}, cache)
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     rec = {"engine": engine, "settings": settings}
     if uniform:
@@ -284,6 +301,10 @@ def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
     rec["generated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     if no_reading:
         rec["no_reading"] = dict(sorted(no_reading.items()))
+    if fallback:
+        rec["fallback"] = dict(sorted(fallback.items()))
+    if failures:
+        rec["failures"] = dict(sorted(failures.items()))
     rec["lines"] = dict(sorted(lines.items()))
     # Atomic (temp file + rename): a run killed mid-write must not leave a truncated file,
     # which every later reader (score, migrate) would fail on.

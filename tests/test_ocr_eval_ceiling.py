@@ -516,3 +516,35 @@ def test_selected_picks_are_left_out_of_the_random_sample():
            "selected": [{"id": "p457.002", "reason": "a rule chose it", "at": "2026-12-02"}]}
     assert [p["id"] for p in ceiling.random_picks(smp)] == ["p457.001", "p458.003"]
     assert len(ceiling.random_picks({"picks": smp["picks"]})) == 3
+
+
+def test_a_line_whose_call_fails_is_recorded_and_asked_again(tmp_path, monkeypatch, test_layout):
+    """A failed call stores no reading (never ``""``) and records the line in ``failures``;
+    the next run asks for it again, and a reading clears it."""
+    R = _crops(tmp_path, monkeypatch, test_layout, ["p520.001", "p520.002"])
+    bad = R["p520.002"]
+
+    def flaky(png):
+        if common.crop_region(png) == bad:
+            raise RuntimeError("empty reply")
+        return "Ա"
+
+    common.run("eng", {}, flaky)
+    rec = json.loads((tmp_path / "eng.json").read_text())
+    assert rec["lines"] == {R["p520.001"]: "Ա"}
+    assert rec["failures"] == {bad: "RuntimeError: empty reply"}
+    asked = []
+    common.run("eng", {}, lambda png: asked.append(common.crop_region(png)) or "Բ")
+    rec = json.loads((tmp_path / "eng.json").read_text())
+    assert asked == [bad] and rec["lines"][bad] == "Բ" and "failures" not in rec
+
+
+def test_fallback_and_failures_are_stored_by_region(tmp_path, monkeypatch, test_layout):
+    R = test_layout("p520.001", "p520.002")
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    common._write("corr-x", {}, {"p520.001": "Ա"}, fallback={"p520.001": "shifted"},
+                  failures={"p520.002": "Timeout"})
+    text = (tmp_path / "corr-x.json").read_text()
+    rec = json.loads(text)
+    assert rec["fallback"] == {R["p520.001"]: "shifted"} and rec["failures"] == {R["p520.002"]: "Timeout"}
+    assert f'\n  "{R["p520.001"]}": "shifted"' in text  # one entry per line
