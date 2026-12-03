@@ -170,7 +170,7 @@ applies to the entries after it; the day is printed on each entry.
 
 **A section's order verifies its headers.** Each common-year section has 13 month runs in a
 known order (January from the 6th, February … December, January 1–5: see the rules below;
-Ք has only January and February), so the search never asks "which month is this?", only
+Ք has January, February and a March run that stops at the 7th), so the search never asks "which month is this?", only
 "is this the next one?":
 
 1. **Header text.** Walking the section in reading order, the next header is a short,
@@ -270,10 +270,13 @@ Before relying on it:
   so **every section is laid out as a common year** and the weekday check holds for all of
   it. The inline leap instructions are text, not layout; they may name months in the
   genitive (`փետրուարի`) and must not be taken for headers (the "standalone line" rule).
-- **Ք is leap-only and short.** It serves only Jan 6 → end of February, for the leap year
-  whose Easter is Փ's (Apr 25), so it has only January and February runs, not 13.
-  Its weekdays are those of a common year with Easter on Apr 26 (Jan 6 a Tuesday:
-  `6. ԵՐԵՔՇԱԲԱԹ` on p.638). From Jan 31 it lists saints normally kept after the
+- **Ք is leap-only and short.** It serves Jan 6 → end of February, for the leap year
+  whose Easter is Փ's (Apr 25), so it has January and February runs, not 13, plus a
+  March run that stops at Mar 7 (`Մարտ` / `7. Կիր. ԴԿ. Բուն բարեկենդան`, p.639): it shows
+  the start of Great Barekendan in that leap year (maintainer, 2026-12-02). Its Jan–Feb
+  weekdays are those of a common year with Easter on Apr 26 (Jan 6 a Tuesday:
+  `6. ԵՐԵՔՇԱԲԱԹ` on p.638). Mar 7 a Sunday is Փ's calendar (Apr 25 − 49 days), not
+  that common year's (Apr 26 − 49 = Mar 8), so the March run is checked against Փ. From Jan 31 it lists saints normally kept after the
   Transfiguration («Ի Թադէոս առաքելոյս սկսեալ…»); they're still dated by their Ք entries.
 - **Store `(taregir, month, day)`, a Julian date within a year-type,** never a civil date.
   Converting it to a Gregorian date for a given year goes through the Paschal table when the
