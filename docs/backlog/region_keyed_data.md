@@ -1,9 +1,9 @@
 # Region-keyed data: plan for the book-wide OCR run
 
 **Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
-(code #51 and #59 merged 2026-12-02; data PR #52, which also holds step 4b (#64, answers in
-`grabar-ocr-private`), held open until step 5 merges; "Where the migration stands" below);
-steps 5 and 6 to do
+(code #51 and #59 merged 2026-12-02); steps 1–5 on `main` 2026-12-03 (#52, merge commit
+`da7ca21`: the converted data, step 4b's move of the answers to `grabar-ocr-private` and
+step 5); step 6 to do ("Where the migration stands" below)
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
@@ -166,9 +166,11 @@ line id.
 6. **Retire the renaming in `migrate.py`.** Keep only the pick follow-up from step 3's
    design and the stale prefill below.
 
-### Where the migration stands (pick-up note, 2026-12-01)
+### Where the migration stands (pick-up note, 2026-12-03)
 
-Steps 1–4 and 4b are built and pass; 5 and 6 are next. The commands, from the repo root:
+Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03); what's left is under **Next**, at the
+end of this note. The one-time commands, from the repo root (done: `inventory` now
+refuses the region-keyed files, so they aren't run again):
 
 ```
 uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
@@ -228,43 +230,21 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   store under its own boundary's id. An independent comparison found the transcriptions,
   stale transcriptions, picks and readings equal to the earlier conversion apart from the
   region keys.
-- **Until step 5 the id-keyed tools can't read the converted files**: `ceiling`
-  (`score`, `sample`, `restrata`), `score.py`, the runners and `correct.py`,
-  `confidence.py`, `routing.py`, `rules.py`, `consensus.py`, `export_crops.py`,
-  `migrate repair`, the transcribe page and the `/pick` page. Once the data PR is merged,
-  none of them runs on `main` until step 5 switches them; `consensus` would silently
-  match nothing. So from the merge until step 5 lands, nothing writes these files: no
-  `correct`, `run_*`, `rules`, `ceiling score`, `consensus` or typing.
-  So the data PR waits until step 5 is merged (and, before that, the corrector
-  comparison's runs on the id-keyed data), and `main` is never left with files its tools
-  can't read.
-- **Rebuilding the data PR (don't rebase it).** `inventory` refuses region-keyed files,
-  so a rebased data commit can't be checked. Rebuild it on the latest `main` instead
-  (merge order, 2026-12-02: #54, #51, #55, #56, then #52): reset the data branch onto
-  `main` (dropping the old data commit), then run `ceiling score` first (step 1: the
-  reference must be today's scorer on today's id-keyed data, including any predictions
-  files merged since; commit `reports/phase11_ceiling.md` if it changed beyond its
-  `Generated` line), then `inventory`, `regions`, `convert` and `check` (exit 0), commit,
-  and put the code SHA in the data PR's "How to rebuild". `check` takes about a second
-  since #54 cached `wrong()`. `no_reading` (#50, scored since #54) is converted,
-  inventoried, checked and scored through the layout like `lines`.
-  Also compare `reports/phase11_consensus.md` (#55) by hand, since `check` doesn't cover
-  it: regenerate it with `consensus` on the id-keyed data before converting, then once
-  more on the converted data read back to line ids through the layout (predictions via
-  `layout.lines`, transcriptions via `typed_as`); the two must match apart from
-  `Generated`. Both runs need the same local token log (`reports/phase11_correction_usage.json`),
-  or neither, since its columns come from it; for that reason it isn't part of `check`.
-  Done on the dry run after #56 (`main` 64f1ed4): the reports match. That merge order is
-  done, and #52 was rebuilt on #59 (`3bed653`): `check` exit 0, consensus report
-  matched. #52 is merged with step 5 (maintainer, 2026-12-02), not before it; until
-  then nothing on `main` writes `data/ocr_predictions/` or `data/transcriptions/`, or
-  #52 must be rebuilt again. Step 4b and step 5 branch from `data/region-keys`.
-  2026-12-03: rebuilt from scratch on `main` `c3e1a9e` (after #60–#63, #68, #69), the
-  data came out byte for byte the same as data commit 3a5c417 (predictions,
-  transcriptions, region store, verified lines), so `main` was merged into
-  `data/region-keys` instead of rewriting it: the stacked step 5 PRs and step 4b's move
-  stand. Before merging, check this way that nothing `main` gained since changes the
-  conversion; rebuild (and move the answers again) only if it does.
+- **The id-keyed tools and the data moved together.** `ceiling`, `score.py`, the runners
+  and `correct.py`, `confidence.py`, `routing.py`, `rules.py`, `consensus.py`,
+  `export_crops.py`, the transcribe page and `/pick` read and write by region since #52,
+  which merged the data with step 5, so `main` never held files its tools couldn't read.
+  `migrate repair` is still id-keyed (step 6).
+- **The data PR (#52).** Built by rebuilding, never rebasing (`inventory` refuses
+  region-keyed files): `ceiling score` first (it must reproduce the committed report
+  apart from `Generated`), then `inventory`, `regions`, `convert` and `check` (exit 0).
+  Last built on #59 (`3bed653`): data commit `3a5c417`. `reports/phase11_consensus.md`,
+  which `check` doesn't cover, was compared by hand through the layout and matched (its
+  token columns need the same local token log on both sides). A rebuild on `c3e1a9e`
+  came out byte for byte the same, so `main` was merged into the branch rather than
+  rewriting it under step 4b and the stacked step 5 PRs. On the merged head (`e4d2a31`)
+  with step 5's tools: `check` exit 0, and `phase11_ceiling.md`, `phase11_consensus.md`
+  and `phase11_routing.md` regenerate unchanged apart from `Generated`.
 - **Step 4b.** The answers (ceiling, test set, `gpt-check`, with `stale/`, sample picks and
   pick lists: 281 files) are byte for byte in `grabar-ocr-private/transcriptions/`, and
   `data/transcriptions/` is gone from this repo (its own commit; `.gitignore` now excludes
@@ -277,8 +257,8 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   layout matches the reference), and the id-keyed `ceiling score` writes the same report as
   from the old path (it matches no typed line until step 5). The answer files' format tests
   skip when the private checkout is absent, and the region-store test then checks only the
-  regions the public data names. The move copies the converted files of data
-  commit 3a5c417: if the data PR is rebuilt, its transcriptions must be moved again.
+  regions the public data names. The private answers are the converted files of data
+  commit 3a5c417, byte for byte.
 - **Step 5a, the readers (branch `feat/region-readers`, 2026-12-02).** The seam:
   `layout.region_of` resolves a line id to its region through `layout.lines(page)`;
   `transcribe` looks transcriptions up by region (a line id through the layout; `save_line`
@@ -327,9 +307,14 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   are the same as `main`'s id-keyed app on the id-keyed data. With it, the two deferred
   fixes below (the lock and the banner's pool). `ceiling restrata` holds the lock from
   reading the sample to saving it. `migrate.py`'s writes still take no lock (step 6).
-- **Next:** step 5 (5a–5c) merges into `data/region-keys` (#65), and then #52 can go to
-  `main`, after its own rebase. One deferred fix is still open: showing the fallback lines
-  separately in the score. Then step 6 (retire `migrate.py`).
+- **Next** (none blocks anything today; do them before the book-wide run):
+  1. **Step 6:** retire the renaming in `migrate.py` (keep the pick follow-up and the
+     stale prefill), and take the transcription lock in its writes.
+  2. **The last deferred fix:** show a corrector's fallback lines (OCR kept in place of an
+     answer, the predictions file's `fallback` section) apart in the `ceiling` score.
+  3. **Before any runner or corrector runs again:** re-export the crops under region
+     names (`common.crop_path`); the runners refuse a crops dir of only id-named crops.
+     Local, free.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
