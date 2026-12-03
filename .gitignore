@@ -90,6 +90,10 @@ runs/
 # by, append-only (dev/line_review/layout.py).
 !/data/regions/
 !/data/regions/*.json
+# Page -> section map (data/sections/sections.csv, dev/line_review/sections.py): small,
+# checked by hand against the book.
+!/data/sections/
+!/data/sections/*.csv
 # Phase 10 transcriptions keyed by verified line id (data/transcriptions/<task>/...).
 !/data/transcriptions/
 /data/transcriptions/*

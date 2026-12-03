@@ -134,6 +134,28 @@ last page, and its opening line) is committed as a small CSV that can be checked
   with `second_volume_index.csv`, and the maintainer has read the Vol I list against the
   `STRUCTURE.md` table.
 
+**Built 2026-12-02:** `python -m dev.line_review.sections` walks `data/verified_lines/` and checks `data/sections/sections.csv` (one row per section:
+id, volume, key, how it opens, first and last page and line, line count; `--write`
+rewrites it). A line's section is the row whose first line is the last one at or before it
+in reading order; `sections.line_sections` gives it per line. No layout record changes.
+14,709 lines fall in 47 sections: the Vol I front matter and 7 seasons, the Vol II preface
+and 36 taregir sections, the Paschal table and the colophon. The Vol II letters agree with
+the index (letter, order, page), Ք ends on p.639, and the raw OCR of each section's
+«ԵՕԹՆԵՐԵԱԿ ՀՌՈՎՄԱՅԵՑՒՈՑ N.» line gives the index's cycle for all 36. How it decides:
+
+- **Volumes:** pp.453–551 `I`, pp.553–639 `II`, pp.640–643 `back_matter` (the Paschal table
+  and the colophon belong to neither volume).
+- **Named sections** open at their page's first line: `vol1_front_matter` p.453,
+  `vol2_preface` p.553 (the Vol II title page included), `paschal_table` p.640,
+  `colophon` p.642.
+- **A taregir section** opens at the first line below its mark; the walk refuses a mark
+  that a line straddles in reading order. **Ա** opens at p.557's first line instead:
+  «ԳԻՐ ՏԱՐՒՈՅՆ» ("Letter of the year") sits above the mark and heads the laydown, and the
+  preface ends on p.556. Its mark is still checked, and it must have exactly that one line
+  above it.
+- **A season** opens at its verse page's first line; the walk refuses a verse page that
+  `section_heads` flags and a heading that isn't its page's first line.
+
 ## Entries, months and days (after the book-wide engine run)
 
 **Entries** are the citation unit. In Vol II an entry opens with a day numeral (`24.`); in
@@ -148,8 +170,8 @@ applies to the entries after it; the day is printed on each entry.
 
 **A section's order verifies its headers.** Each common-year section has 13 month runs in a
 known order (January from the 6th, February … December, January 1–5: see the rules below;
-Ք has only January and February), so the search never asks "which month is this?", only
-"is this the next one?":
+Ք has January, February and a March run that stops at the 7th), so the search never asks
+"which month is this?", only "is this the next one?":
 
 1. **Header text.** Walking the section in reading order, the next header is a short,
    standalone line whose raw text, in **either** engine, after stripping punctuation and
@@ -248,11 +270,14 @@ Before relying on it:
   so **every section is laid out as a common year** and the weekday check holds for all of
   it. The inline leap instructions are text, not layout; they may name months in the
   genitive (`փետրուարի`) and must not be taken for headers (the "standalone line" rule).
-- **Ք is leap-only and short.** It serves only Jan 6 → end of February, for the leap year
-  whose Easter is Փ's (Apr 25), so it has only January and February runs, not 13.
-  Its weekdays are those of a common year with Easter on Apr 26 (Jan 6 a Tuesday:
-  `6. ԵՐԵՔՇԱԲԱԹ` on p.638). From Jan 31 it lists saints normally kept after the
-  Transfiguration («Ի Թադէոս առաքելոյս սկսեալ…»); they're still dated by their Ք entries.
+- **Ք is leap-only and short.** It serves Jan 6 → end of February, for the leap year
+  whose Easter is Փ's (Apr 25), so it has January and February runs, not 13, plus a
+  March run that stops at Mar 7 (`Մարտ` / `7. Կիր. ԴԿ. Բուն բարեկենդան`, p.639): it shows
+  the start of Great Barekendan in that leap year (maintainer, 2026-12-02). Its Jan–Feb
+  weekdays are those of a common year with Easter on Apr 26 (Jan 6 a Tuesday:
+  `6. ԵՐԵՔՇԱԲԱԹ` on p.638). Mar 7 a Sunday is Փ's calendar (Apr 25 − 49 days), not
+  that common year's (Apr 26 − 49 = Mar 8), so the March run is checked against Փ. From
+  Jan 31 it lists saints normally kept after the Transfiguration («Ի Թադէոս առաքելոյս սկսեալ…»); they're still dated by their Ք entries.
 - **Store `(taregir, month, day)`, a Julian date within a year-type,** never a civil date.
   Converting it to a Gregorian date for a given year goes through the Paschal table when the
   date is used (`STRUCTURE.md`, gotcha 1).
