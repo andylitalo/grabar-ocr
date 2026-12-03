@@ -180,7 +180,8 @@ def cmd_detect() -> None:
           f"{[(r['id'], r['initial']) for r in typed if not rule(r)]}")
 
     preds = REPO / "data/ocr_predictions/ceiling"
-    T, P = (common.by_id(json.loads((preds / f"{e}.json").read_text())["lines"])
+    cache: dict = {}
+    T, P = (common.by_id(json.loads((preds / f"{e}.json").read_text())["lines"], cache)
             for e in ("tess-calfa-n", "paddle-calfa-tiny"))
     n = lambda x: normalize(x, spaces=False)  # noqa: E731
 

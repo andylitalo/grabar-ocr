@@ -305,7 +305,10 @@ def cmd_score() -> None:
         return f"{100 * lines / len(keys):5.1f}% | {100 * chars / total:5.1f}%"
 
     # The comparison lines are read from the committed ceiling predictions, not re-run.
-    T, P = (common.load_predictions(e)["lines"] for e in ("tess-calfa-n", "paddle-calfa-tiny"))
+    # They're keyed by region: read them by line id, through the layout.
+    cache: dict = {}
+    T, P = (common.by_id(common.load_predictions(e)["lines"], cache)
+            for e in ("tess-calfa-n", "paddle-calfa-tiny"))
     others = [k for k in T if k not in found]
     o_chars = sum(edits(n(T[k]), n(P[k])) for k in others) / sum(max(len(n(T[k])), 1) for k in others)
     print(f"other lines (n={len(others)}): {100 * sum(n(T[k]) != n(P[k]) for k in others) / len(others):.1f}% "
@@ -342,7 +345,7 @@ def cmd_score() -> None:
           f"{statistics.median(found[k]['cap_bands'] for k in groups['with an initial op']):.2f}, "
           f"without {statistics.median(found[k]['cap_bands'] for k in groups['without']):.2f}")
 
-    v4 = common.load_predictions("corr-gemini-3.1-pro-v4+rules")["lines"]
+    v4 = common.by_id(common.load_predictions("corr-gemini-3.1-pro-v4+rules")["lines"], cache)
     keys = [k for k in found if k in v4]
     print(f"\nCER against v4's corrected text ({len(keys)} lines; blank and body against v4 "
           f"without its first letter) | the capital left out of every reading and of v4")
