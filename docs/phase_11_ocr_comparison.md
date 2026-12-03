@@ -1744,7 +1744,10 @@ How the capital's readings and status are recorded is decided in the next sectio
      decision had taken on today's cost alone. Day headings (36): 3.4% against 9.6%. The
      cost: by eye, about 22 of the 36 day headings and 4 of the 34 heading capitals keep a
      piece of the capital beside the shrunk one, which an engine can read as a stray letter
-     (`p467.041` `Շրաբաթ`).
+     (`p467.041` `Շրաբաթ`). Also, where the detector grows only part of the letter, the
+     rest stays at full size or is cut apart: all 6 Ի drop caps (cut to the stem), 4 Ե, 1 Զ
+     and 3 Վ looked at (`experiments/drop_caps/README.md`). **Open:** whether to widen the
+     capital's mask before the run, a change to the box rule.
   3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
      113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
      Little cost, one small image per capital. Also score it as a confirmer: on the

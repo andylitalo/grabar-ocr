@@ -253,6 +253,17 @@ of the 34 heading capitals (`p467.041` `Շրաբաթ`, `p518.061` `Եւր ուշ
 `Շքաբաթ`, `p549.025`). The engines still disagree less on every kind; the capital check
 (step 4) and the corrector have to catch the stray letter.
 
+A second cost comes from the detector's box, not the cut: where the grown capital is only
+part of the letter, the rest stays at full size beside the shrunk part, or is cut apart from
+it. On a contact sheet of 14 such lines (from the capital review of task D): all 6 Ի drop
+caps (`p462.052`, `p463.078`, `p519.065`, `p527.063`, `p541.073`, `p550.003`) are cut to
+the stem, and the bowl stays as a full-height blob after it. 4 Ե (`p463.010`, `p518.050`,
+`p535.075`, `p545.072`) keep their middle and foot strokes in place, the foot below the line.
+`p459.077`'s Զ keeps its right half and its foot. 3 Վ (`p494.004`, `p512.072`, `p538.057`)
+leave the tail below the line. These are rule-A lines, so the `scaled` measurements here and
+above include them. Widening the capital's grown mask would change the box rule, which is
+left open.
+
 ## Reproducing it
 
 ```
