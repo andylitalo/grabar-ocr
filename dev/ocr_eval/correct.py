@@ -488,9 +488,14 @@ def align_rows(rows: list[str], keys: list[str], preds: dict[str, dict[str, str]
     """Rows matched to lines in order by least total ``distance`` (a line left without a
     row, or a row without a line, costs ``GAP``): ``{line number: row text}``. For an answer
     whose numbering can't be trusted (a row dropped and the rest renumbered, a number
-    repeated)."""
+    repeated).
+
+    A match costs at most ``2 * GAP``, the cost of leaving both the row and the line
+    unmatched, and a tie goes to the match: a row rewritten far from its line's readings
+    (a drop-cap heading) stays on its line, where ``parse_reasons`` judges it ``too_far``,
+    instead of being dropped and its line reported ``missing`` (asked again)."""
     m, n = len(rows), len(keys)
-    cost = [[distance(r, k, preds) for k in keys] for r in rows]
+    cost = [[min(distance(r, k, preds), 2 * GAP) for k in keys] for r in rows]
     d = [[0.0] * (n + 1) for _ in range(m + 1)]
     for i in range(m + 1):
         for j in range(n + 1):

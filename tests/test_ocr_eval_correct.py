@@ -364,3 +364,14 @@ def test_a_run_records_fallbacks_and_the_next_retries_them(tmp_path, monkeypatch
     R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: good)
     rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
     assert len(calls) == 1 and "fallback" not in rec
+
+
+def test_a_rewritten_heading_in_a_misnumbered_answer_is_too_far_not_missing():
+    """Rows numbered from 0 go through ``align_rows``; the heading both engines garbled
+    (``Ձ``) and the model rewrote stays on its line, as when numbered 1..N."""
+    preds = {e: {"k0": "Ձ", "k1": CODES["k1"], "k2": CODES["k2"]} for e in ENGINES}
+    keys = ["k0", "k1", "k2"]
+    heading = "Շաբաթ, տօն է սրբոյն Գրիգորի Լուսաւորչին"
+    for first in (0, 1):
+        answer = "\n".join(f"{first + n}\t{t}" for n, t in enumerate([heading, CODES["k1"], CODES["k2"]]))
+        assert correct.parse_reasons(answer, keys, preds)[1] == {"k0": "too_far"}, first
