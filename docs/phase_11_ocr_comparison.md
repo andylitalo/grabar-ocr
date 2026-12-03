@@ -1692,8 +1692,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
   page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
   strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
-- **Next (maintainer's order):** finish the layout review for the whole book → `migrate
-  repair` → move the data to region keys (`docs/backlog/region_keyed_data.md`) → the
+- **Next (maintainer's order; the layout review and `migrate repair` are done, and region
+  migration steps 1–4 merged as code, with the data held in #52 until step 5):** move the
+  data to region keys (`docs/backlog/region_keyed_data.md`) → the
   drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
   from the `scaled` crop) + the consensus correctors + rule over the book (~$56 for the
   trio, "Corrector comparison: results"), logging the bucket

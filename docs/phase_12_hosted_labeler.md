@@ -661,8 +661,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
-  decided 2026-11-30). Depends on Phase 11's trio and certainty score, still to be
-  run.
+  decided 2026-11-30). Depends on Phase 11's trio (decided 2026-12-02: argon + Opus 5.5
+  `v4-all` + GPT 6.2 Sol) and certainty score (planned in Phase 11, not built).
 
 ## Infrastructure smoke test (2026-11-20 → 21, passed)
 
