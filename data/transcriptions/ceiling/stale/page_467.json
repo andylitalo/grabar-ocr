@@ -1,4 +1,0 @@
-[
- {"region": "p467/db801108838dcaf5", "typed_as": "p467~line_061", "reason": "shape changed", "replaced_by": "p467.061", "at": "2026-10-31T07:49:11+00:00", "record": {"text": "", "status": "bad-crop", "at": "2026-10-09T05:35:12+00:00", "by": "maintainer", "prefill": null}},
- {"region": "p467/22dd597e688e7e01", "typed_as": "p467.061", "reason": "shape changed", "replaced_by": "p467.061", "at": "2026-11-18T21:52:26+00:00", "record": {"text": "Երկրորդ կիւրակէ մեծի պահոց. ահ.", "status": "done", "at": "2026-11-13T16:28:23+00:00", "by": "maintainer", "prefill": null}}
-]
