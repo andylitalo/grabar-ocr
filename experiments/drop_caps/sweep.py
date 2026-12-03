@@ -24,10 +24,11 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = REPO / "runs" / "drop_caps" / "sweep"
 
-import run  # noqa: E402  (find_cap, review_ops, INK, MIN_AREA, LEFT)
+import run  # noqa: E402  (blobs_of, find_cap, grow_cap, line_op, review_ops, too_short, LEFT)
 
 SEEDS = 3  # the left quarter's tallest blobs each tried as the capital's seed
 LIST = Path(__file__).resolve().parent / "drop_cap_lines.jsonl"
+KINDS = Path(__file__).resolve().parent / "kinds.txt"  # hand-sorted; every other line is a drop cap
 
 
 def rule(r: dict) -> str | None:
@@ -35,7 +36,8 @@ def rule(r: dict) -> str | None:
     were set on contact sheets of the whole book (SWEEP.md); "bands" are the line's own
     text band, "page bands" the page's median band, "page lines" its median line height.
 
-    - A: ``run.py``'s detector: the tallest left blob >= 3 bands, box >= 1.5 page lines.
+    - A: ``run.py``'s detector: the tallest left blob >= 3 bands, box >= 1.5 page lines
+      (or the line has an ``initial`` op, ``run.line_op``).
     - B: a capital grown from any of the 3 tallest left blobs >= 4 bands, the crop >= 1.6
       times the body text's rows and >= 1.4 page lines (heading capitals; Հ, whose bar
       alone is short).
@@ -66,27 +68,18 @@ def rule(r: dict) -> str | None:
 def measure(img) -> dict:
     """The measurements a missed drop cap would show: the text band, the tallest blob in
     the left quarter (in bands), and the vertical reach of all ink in the left quarter."""
-    import cv2
-    import numpy as np
-
-    a = np.asarray(img)
-    n, _, st, _ = cv2.connectedComponentsWithStats((a < run.INK).astype(np.uint8), connectivity=8)
-    blobs = [tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] >= run.MIN_AREA]
-    if len(blobs) < 3:
+    got = run.blobs_of(img)
+    if got is None:
         return {"band": None}
-    W = a.shape[1]
-    mt = statistics.median(y for _, y, _, _ in blobs)
-    mb = statistics.median(y + h for _, y, _, h in blobs)
+    _, blobs, mt, mb = got
     band = mb - mt
-    left = [b for b in blobs if b[0] + b[2] / 2 < run.LEFT * W]
-    if band <= 0:
-        return {"band": None}
+    left = [b for b in blobs.values() if b[0] + b[2] / 2 < run.LEFT * img.width]
     tall = max((b[3] for b in left), default=0)
     reach = (max(b[1] + b[3] for b in left) - min(b[1] for b in left)) if left else 0
     below = (max(b[1] + b[3] for b in left) - mb) if left else 0
     return {"band": float(band), "top": float(mt), "base": float(mb),
             "left_tall": round(tall / band, 2), "left_reach": round(reach / band, 2),
-            "left_below": round(below / band, 2), "crop_bands": round(a.shape[0] / band, 2)}
+            "left_below": round(below / band, 2), "crop_bands": round(img.height / band, 2)}
 
 
 def candidates(img) -> dict:
@@ -129,17 +122,15 @@ def cmd_features() -> None:
         page_ops = ops.get(page, {})
         median_h = statistics.median(ln["bbox"][3] - ln["bbox"][1] for ln in rec["lines"])
         for line in rec["lines"]:
-            op = next((page_ops[k] for k in [line["key"], *(line.get("derived_from") or [])]
-                       if k in page_ops), None)
+            op = run.line_op(page_ops, line)
             img = crops.line_crop(render, line)
             cap = run.find_cap(img)
             m = measure(img)
             out.append({"id": line["id"], "region": line["region"], "page": page,
                         "op": op is not None, "initial": line.get("initial"),
                         "h": img.height, "w": img.width, "h_page": round(img.height / median_h, 2),
-                        # what run.py's crops step finds (it skips crops under 1.5 page medians)
-                        "found": cap is not None and (op is not None or
-                                                      line["bbox"][3] - line["bbox"][1] >= 1.5 * median_h),
+                        # what run.py's crops step finds
+                        "found": cap is not None and not run.too_short(line, op, median_h),
                         "cap_box": list(cap["cap_box"]) if cap else None, **m, **candidates(img)})
     # The page's text band (median of its lines' bands): a yardstick a heading in small
     # capitals doesn't inflate, as it does its own band.
@@ -165,11 +156,18 @@ def cmd_detect() -> None:
 
     feats = [json.loads(x) for x in (OUT / "features.jsonl").read_text().splitlines()]
     found = [(r, rule(r)) for r in feats if rule(r)]
+    hand = dict(x.split() for x in KINDS.read_text().splitlines() if x.strip() and not x.startswith("#"))
+    kind = {r["id"]: hand.get(r["id"], "drop_cap") for r, _ in found}
+    stale = set(hand) - set(kind)
+    if stale:
+        sys.exit(f"{KINDS.name} names lines not in the list: {sorted(stale)}")
     head = {"about": "Drop-cap lines of the review-2026 layout, found from the ink "
                      "(experiments/drop_caps/sweep.py detect; SWEEP.md). cap_box is in the "
-                     "line's crop (crops.line_crop) pixels; rule D's boxes are partial.",
+                     "line's crop (crops.line_crop) pixels; rule D's boxes are partial. "
+                     "kind: drop_cap, day_heading or heading_capital (kinds.txt).",
             "layout": "review-2026", "lines": len(found)}
     rows = [{"id": r["id"], "region": r["region"], "rule": k,
+             "kind": kind[r["id"]],
              "cap_box": r["cap_box"] if k == "A" else r["v2_box"],
              "initial": r["initial"]} for r, k in found]
     LIST.write_text(json.dumps(head, ensure_ascii=False) + "\n"
@@ -193,9 +191,13 @@ def cmd_detect() -> None:
 
     ids = {r["id"] for r, _ in found}
     print("engines disagree, today's crop:")
-    print("  rule A (run.py's 372)", disagree([r["id"] for r, k in found if k == "A"]))
-    print("  new (B, C, E, D)    ", disagree([r["id"] for r, k in found if k != "A"]))
-    print("  other lines         ", disagree([r["id"] for r in feats if r["id"] not in ids]))
+    print(f"  {'rule A (run.py)':<22}", disagree([r["id"] for r, k in found if k == "A"]))
+    for kd in ("drop_cap", "day_heading", "heading_capital"):
+        print(f"  {'new ' + kd:<22}", disagree([r["id"] for r, k in found
+                                               if k != "A" and kind[r["id"]] == kd]))
+    print(f"  {'other lines':<22}", disagree([r["id"] for r in feats if r["id"] not in ids]))
+    print("  in all:", {kd: sum(1 for k in kind.values() if k == kd)
+                       for kd in ("drop_cap", "day_heading", "heading_capital")})
 
 
 def cmd_sheets(ids_file: Path, name: str, width: int = 700, cols: int = 1) -> None:
@@ -204,7 +206,7 @@ def cmd_sheets(ids_file: Path, name: str, width: int = 700, cols: int = 1) -> No
 
     from dev.line_review import crops, layout, storage
 
-    ids = [x.split()[0] for x in ids_file.read_text().splitlines() if x.strip()]
+    ids = [x.split()[0] for x in ids_file.read_text().splitlines() if x.strip() and not x.startswith("#")]
     by_page: dict[int, list[str]] = {}
     for i in ids:
         by_page.setdefault(int(i[1:].split(".")[0]), []).append(i)

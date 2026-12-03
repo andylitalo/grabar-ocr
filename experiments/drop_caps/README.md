@@ -199,8 +199,11 @@ Tesseract was 6 edits off on `p467.061`.
   headings, not drop caps; they stay in the tables. Where the capital touches the next
   letter, the cut can take a letter of body text with it (`p458.063`).
 - **Swept since (2026-12-02, `SWEEP.md`):** over the whole book on the final boxes, the
-  detector widened in `sweep.py` finds 445 drop-cap lines, 73 more than here (31 Vol II day
-  headings, 33 heading capitals, 9 drop caps, 6 of them Հ), and every typed capital.
+  detector widened in `sweep.py` finds 444 drop-cap lines, 73 more than here (31 Vol II day
+  headings, 33 heading capitals, 9 drop caps, 6 of them Հ), and every typed capital. It
+  also found one false line among the 372 here, `p460.069`: an ordinary line that a layout
+  split gave another line's `initial` op. `crops` now finds 371 (205 with an op); the
+  tables above are from the run with it, one line in 372.
 
 ## Reproducing it
 

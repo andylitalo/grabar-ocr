@@ -1706,9 +1706,9 @@ How the capital's readings and status are recorded is decided in the next sectio
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
-     445 drop-cap lines on the `review-2026` layout, listed by line id and region in
+     444 drop-cap lines on the `review-2026` layout, listed by line id, region and kind in
      `experiments/drop_caps/drop_cap_lines.jsonl` (`sweep.py features`, then `detect`). That
-     is 73 more than the detector's 372: 31 Vol II day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`; mostly
+     is 73 more than the detector's 371: 31 Vol II day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`; mostly
      because their small capitals inflate the text band the capital is measured against), 33
      heading capitals in boxes under 1.5 page lines (`Շաբաթ. Տօն է …`), 6 Հ drop caps
      (a dot and a short bar, no single blob 3 bands tall) and 3 others. Every typed capital
@@ -1722,7 +1722,9 @@ How the capital's readings and status are recorded is decided in the next sectio
      is read from the whole crop, as today.
   2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
      (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
-     outputs.
+     outputs. Score the 34 heading capitals on the `scaled` crop against today's crop
+     with the local engines, and record it with the decision in step 1: that decision
+     rests on today's crop costing them 3.4%, not on a measured gain from `scaled`.
   3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
      113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
      Little cost, one small image per capital. Also score it as a confirmer: on the

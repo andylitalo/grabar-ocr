@@ -4,9 +4,10 @@ Phase 11, "Drop-cap work before the book-wide run", step 1: run the detector ove
 book on the final line boxes (the `review-2026` layout, `data/verified_lines/` at `main`
 b5fb2d9), look for the drop caps it misses, and tune it until a pass turns up no new ones.
 
-**Result: 445 drop-cap lines, 73 more than the 372 `run.py` finds.** The list, by line id
-and region, is `drop_cap_lines.jsonl` here. Every typed capital is now found (122 of 122,
-was 113). No line in the list was found to be a false one by eye, and a last pass with
+**Result: 444 drop-cap lines, 73 more than the 371 `run.py` finds.** The list, by line id,
+region and kind, is `drop_cap_lines.jsonl` here. Every typed capital is now found (122 of 122,
+was 113). No line in the list was found to be a false one by eye (one found in review, `p460.069`, is
+fixed: see "How it was checked"), and a last pass with
 every threshold loosened found no new ones.
 
 ## What was missed
@@ -23,11 +24,11 @@ The engines' readings of today's crop (committed book-wide `tess-calfa-n` and
 
 | lines | n | lines read differently | characters |
 |---|--:|--:|--:|
-| `run.py`'s 372 | 372 | 85.5% | 13.9% |
+| `run.py`'s 371 | 371 | 85.4% | 13.9% |
 | new drop caps | 9 | 77.8% | 26.2% |
 | new day headings | 31 | 74.2% | 6.6% |
 | new heading capitals | 33 | 54.5% | 3.4% |
-| other lines | 13,682 | 33.9% | 2.0% |
+| other lines | 13,683 | 33.9% | 2.0% |
 
 The heading capitals cost the least: the line's box is short (under 1.5 page lines), so
 the text shrinks less. `run.py` already counted 3 lines of these two
@@ -44,7 +45,7 @@ band, about the x-height; page bands the page's median band; page lines its medi
 height):
 
 - **A** — `run.py`'s detector, unchanged: the tallest blob in the left quarter ≥ 3 bands, the
-  box ≥ 1.5 page lines. 372 lines.
+  box ≥ 1.5 page lines (or a line with an `initial` review op). 371 lines.
 - **B** — a capital grown (by `run.py`'s own rule) from any of the left quarter's 3 tallest
   blobs, not only the tallest, ≥ 4 bands, with the crop ≥ 1.6 times the body text's rows
   and ≥ 1.4 page lines. Finds Հ (the bar grows to take in the dot) and heading capitals.
@@ -58,7 +59,8 @@ height):
   pieces (p547.045's broken Հ). 1 line.
 
 `run.py`'s `find_cap` was split into `blobs_of` + `grow_cap` so B–E can grow from another
-seed; `find_cap` is unchanged (it still finds the same 372).
+seed; `find_cap` itself is unchanged. `run.line_op` and `run.too_short` are the crops step's
+op lookup and height gate, shared by both scripts.
 
 ## How it was checked
 
@@ -77,12 +79,17 @@ All by eye on contact sheets (`sweep.py sheets`), in passes:
 4. A last pass: every threshold loosened by 12%, plus every line of pass 1 not yet looked at
    (233 lines). No new drop caps.
 
-The 372 of rule A were not looked at again: `run.py`'s README checked the 166 without an op,
-and none of the 206 with an op is a legacy `grow` op.
+The rule-A lines were not looked at again: `run.py`'s README checked the 166 without an op,
+and none of the 205 with an op is a legacy `grow` op. Review found one false line
+among them: `p460.069`, an ordinary right-column line. A layout split handed old
+`line_069`'s key to both parts, and the op came with it; `run.line_op` now takes an op
+through a split only if the op's box overlaps the line, which drops it (rule A had 372).
+Of the 217 op matches, it and `p460.084` (too short to pass) were the only ones whose op
+box missed the line.
 
 ## Limits
 
-- The thresholds were set on these sheets, so the 445 aren't an independent count. Their
+- The thresholds were set on these sheets, so the 444 aren't an independent count. Their
   margins are thin in places: day headings sit at 1.58–2.4 page lines, the ordinary lines
   closest to them at 1.51–1.55.
 - `cap_box` is in the line crop's pixels: `run.py`'s box for rule A, the grown capital's
@@ -107,5 +114,12 @@ are headings of this kind.
 
 ```
 uv run python experiments/drop_caps/sweep.py features    # ~30 s, needs the page renders
-uv run python experiments/drop_caps/sweep.py detect
+uv run python experiments/drop_caps/sweep.py detect      # the list, and the tables above
 ```
+
+Each line's `kind` comes from `kinds.txt`, sorted by hand on the contact sheets: the day
+headings and heading capitals by id, every other line a drop cap. The 6 Հ lines count as
+drop caps, though 2 of them (`p468.075`, `p547.045`) open a weekday heading: they were missed
+for the Հ's shape, not the box's height. `detect` stops if `kinds.txt` names a line the
+rules no longer find. To look at them again:
+`sweep.py sheets experiments/drop_caps/kinds.txt kinds`.

@@ -58,6 +58,26 @@ def review_ops() -> dict[int, dict[str, dict]]:
     return out
 
 
+def line_op(page_ops: dict[str, dict], line: dict) -> dict | None:
+    """``line``'s op from ``review_ops``: by its own key, or by a key it was derived from if
+    the op's box overlaps it (a split hands its key to every part, and only the part the op
+    was drawn on holds the capital: p460.069 is ``line_069``'s right-column part)."""
+    if line["key"] in page_ops:
+        return page_ops[line["key"]]
+    x1, y1, x2, y2 = line["bbox"]
+    for k in line.get("derived_from") or []:
+        op = page_ops.get(k)
+        b = op and op.get("box")
+        if b and min(x2, b[2]) > max(x1, b[0]) and min(y2, b[3]) > max(y1, b[1]):
+            return op
+    return None
+
+
+def too_short(line: dict, op: dict | None, median_h: float) -> bool:
+    """Whether the crops step skips ``line``: no op, and a box under 1.5 page lines."""
+    return op is None and line["bbox"][3] - line["bbox"][1] < 1.5 * median_h
+
+
 def blobs_of(img):
     """The crop's ink blobs (label image, ``{label: (x, y, w, h)}``) and its text band's
     top and bottom (median blob top and bottom), or None if it has too little ink."""
@@ -198,13 +218,12 @@ def cmd_crops() -> None:
             continue
         render = Image.open(storage.render_path(rec["page"])).convert("L")
         page_ops = ops.get(rec["page"], {})
-        median_h = statistics.median(l["bbox"][3] - l["bbox"][1] for l in rec["lines"])
+        median_h = statistics.median(ln["bbox"][3] - ln["bbox"][1] for ln in rec["lines"])
         for line in rec["lines"]:
             scanned += 1
-            op = next((page_ops[k] for k in [line["key"], *(line.get("derived_from") or [])]
-                       if k in page_ops), None)
-            if op is None and line["bbox"][3] - line["bbox"][1] < 1.5 * median_h:
-                continue  # too short to hold a drop cap
+            op = line_op(page_ops, line)
+            if too_short(line, op, median_h):
+                continue
             img = crops.line_crop(render, line)
             cap = find_cap(img)
             if cap is None:
