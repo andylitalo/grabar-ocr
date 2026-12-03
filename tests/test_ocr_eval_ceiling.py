@@ -542,9 +542,9 @@ def test_a_line_whose_call_fails_is_recorded_and_asked_again(tmp_path, monkeypat
 def test_fallback_and_failures_are_stored_by_region(tmp_path, monkeypatch, test_layout):
     R = test_layout("p520.001", "p520.002")
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
-    common._write("corr-x", {}, {"p520.001": "Ա"}, fallback={"p520.001": "shifted"},
+    common._write("corr-x", {}, {"p520.001": "Ա"}, fallback={"p520.001": {"reason": "shifted", "asked": 1}},
                   failures={"p520.002": "Timeout"})
     text = (tmp_path / "corr-x.json").read_text()
     rec = json.loads(text)
-    assert rec["fallback"] == {R["p520.001"]: "shifted"} and rec["failures"] == {R["p520.002"]: "Timeout"}
-    assert f'\n  "{R["p520.001"]}": "shifted"' in text  # one entry per line
+    assert rec["fallback"] == {R["p520.001"]: {"reason": "shifted", "asked": 1}} and rec["failures"] == {R["p520.002"]: "Timeout"}
+    assert f'\n  "{R["p520.001"]}": {{"reason": "shifted", "asked": 1}}' in text  # one per line

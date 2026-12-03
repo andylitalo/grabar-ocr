@@ -282,7 +282,7 @@ def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
     readings later set aside from this file say which settings made them. ``no_reading``:
     ``{key: {"reason", "text"}}`` of lines the engine was asked for and gave no usable
     reading, with the answer it rejected (kept out of ``lines``, so scorers skip them;
-    written only when non-empty). ``fallback``: ``{key: reason}`` of lines of ``lines``
+    written only when non-empty). ``fallback``: ``{key: {"reason", "asked"}}`` of lines of ``lines``
     that hold the OCR reading in place of a corrector's answer (``correct.py``).
     ``failures``: ``{key: reason}`` of lines whose call failed and that have no reading
     (``run``). Each is written only when non-empty.

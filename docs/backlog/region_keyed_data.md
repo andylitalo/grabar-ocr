@@ -465,12 +465,13 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   is saved as all-Paddle "corrector output" and never retried. Keep the attempt with fewer
   fallbacks, record `fallback: [keys]` in the predictions file, leave a page with
   fallbacks undone so the next run retries it~~ done (step 5b): the predictions file's
-  `fallback` section is `{region: reason}` of the lines that hold the OCR in place of an
-  answer (image-only versions already record theirs in `no_reading`). The next run asks
-  again for a page with a misaligned fallback (`missing`, `echoed`, `shifted`,
-  `swapped`), and an answer that passes then replaces the OCR (the old text goes to
-  `stale`); a `too_far` line isn't asked again (it comes back the same; a person reviews
-  it). The committed files have no `fallback` section (their fallbacks are only in the
+  `fallback` section is `{region: {"reason", "asked"}}` of the lines that hold the OCR in
+  place of an answer (image-only versions already record theirs in `no_reading`, which
+  gains the same `asked`). The next run asks again for a page with a misaligned fallback
+  (`missing`, `echoed`, `shifted`, `swapped`), and an answer that passes then replaces
+  the OCR (the old text goes to `stale`). A line is asked at most `MAX_ASKED` (2) times,
+  since each time sends its whole page; then, like a `too_far` line (which comes back the
+  same and isn't asked again), it is left to a person (`needs_review`). The committed files have no `fallback` section (their fallbacks are only in the
   local token log), and their 160 `no_reading` lines are all `too_far`, so no committed
   page is sent again. Still to do: report fallback lines apart in the score (`ceiling`).
 - ~~**Usage log:** count every billed call as it returns (including one that bills, then

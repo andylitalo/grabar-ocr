@@ -66,8 +66,9 @@ either side (``reask``; ``--no-reask`` turns this off). A too-far line is in pra
 heading opening with a drop capital, which both engines misread because the capital makes
 the crop tall (``experiments/drop_caps/``); it isn't asked again but flagged for review. The
 predictions file records every line that holds the OCR in place of an answer, and why, in
-``fallback`` (``{region: reason}``; for ``image-only``, in ``no_reading``), and the next run
-asks again for the misaligned ones (``merge_page``). Which lines fell back is also logged in
+``fallback`` (``{region: {"reason", "asked"}}``; for ``image-only``, in ``no_reading``), and
+the next run asks again for the misaligned ones, up to ``MAX_ASKED`` times in all, before
+leaving them to a person (``merge_page``). Which lines fell back is also logged in
 ``reports/phase11_correction_usage.json`` (git-ignored, so local only), the too-far ones
 under ``needs_review``.
 """
@@ -685,18 +686,29 @@ def reask(ask, keys: list[str], preds: dict[str, dict[str, str]], corrected: dic
     return corrected, still, total
 
 
-def retried(k: str, no_reading: dict[str, dict], fallback: dict[str, str]) -> bool:
+MAX_ASKED = 2  # times a line that keeps falling back misaligned is asked, then it is reviewed
+
+
+def retried(k: str, no_reading: dict[str, dict], fallback: dict[str, dict]) -> bool:
     """A line that fell back misaligned (``fallback``, or ``no_reading`` for a version shown no
-    readings) is asked again on the next run; a ``too_far`` one isn't (it comes back the
-    same; a person reviews it)."""
-    return fallback.get(k) in MISALIGNED or no_reading.get(k, {}).get("reason") in MISALIGNED
+    readings) is asked again on the next run, up to ``MAX_ASKED`` times in all (its entry's
+    ``asked``, 1 if absent): each time its whole page is sent. A ``too_far`` one isn't asked
+    again (it comes back the same), nor one asked ``MAX_ASKED`` times: a person reviews
+    them (``needs_review``)."""
+    entry = fallback.get(k) or no_reading.get(k) or {}
+    return entry.get("reason") in MISALIGNED and entry.get("asked", 1) < MAX_ASKED
+
+
+def needs_review(entry: dict) -> bool:
+    """A fallback a person must settle: too far, or misaligned every time it was asked."""
+    return entry["reason"] == "too_far" or entry.get("asked", 1) >= MAX_ASKED
 
 
 def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, dict] | None = None,
-                  fallback: dict[str, str] | None = None) -> list[str]:
+                  fallback: dict[str, dict] | None = None) -> list[str]:
     """The page's lines to ask for: those with no correction yet, and those that fell back
-    misaligned (``retried``). A line recorded as ``no_reading`` or ``fallback`` too far was
-    asked and isn't asked again."""
+    misaligned and may be asked again (``retried``). A line recorded as ``no_reading`` or
+    ``fallback`` otherwise was asked and isn't asked again."""
     nr, fb = no_reading or {}, fallback or {}
     return [k for k in keys if (k not in out and k not in nr) or retried(k, nr, fb)]
 
@@ -719,33 +731,36 @@ def new_no_reading(no_reading: dict[str, dict], seen: dict[str, dict],
 
 
 def merge_page(corrected: dict[str, str], page_no_reading: dict[str, dict], reasons: dict[str, str],
-               out: dict[str, str], no_reading: dict[str, dict], fallback: dict[str, str],
+               out: dict[str, str], no_reading: dict[str, dict], fallback: dict[str, dict],
                keep_answer: bool) -> None:
     """Fold one page's result into the file's ``out``, ``no_reading`` and ``fallback``
     (in place). ``reasons``: the page's lines that fell back.
 
     A line asked again because it fell back misaligned (``retried``) takes the new answer if
     it passes, which replaces the OCR (``set_aside`` keeps the old text in ``stale``); if it
-    falls back again, it keeps its entry under the new reason. Any other line already in
-    the file keeps its entry (``new_lines``, ``new_no_reading``): the scores were measured on
-    it. A new line that fell back holds the OCR and is recorded in ``fallback`` (with
-    ``keep_answer`` it is ``no_reading`` instead)."""
+    falls back again, its entry takes the new reason and counts one more ``asked``. Any
+    other line already in the file keeps its entry (``new_lines``, ``new_no_reading``): the
+    scores were measured on it. A new line that fell back holds the OCR and is recorded in
+    ``fallback`` as ``{"reason", "asked": 1}`` (with ``keep_answer`` it is ``no_reading``
+    instead, with the same ``asked``)."""
     again = {k for k in corrected.keys() | page_no_reading.keys() if retried(k, no_reading, fallback)}
     for k in again:
         if k not in reasons:
             out[k] = corrected[k]
             fallback.pop(k, None)
             no_reading.pop(k, None)
-        elif keep_answer:
-            no_reading[k] = page_no_reading[k]
+            continue
+        asked = (fallback.get(k) or no_reading.get(k)).get("asked", 1) + 1
+        if keep_answer:
+            no_reading[k] = {**page_no_reading[k], "asked": asked}
         else:
-            fallback[k] = reasons[k]
+            fallback[k] = {"reason": reasons[k], "asked": asked}
     added = new_no_reading({k: v for k, v in page_no_reading.items() if k not in again}, no_reading, out)
     new = new_lines({k: v for k, v in corrected.items() if k not in again}, out, no_reading)
     out.update(new)
     no_reading.update(added)
     if not keep_answer:
-        fallback.update({k: reasons[k] for k in new if k in reasons})
+        fallback.update({k: {"reason": reasons[k], "asked": 1} for k in new if k in reasons})
 
 
 def new_lines(corrected: dict[str, str], out: dict[str, str],

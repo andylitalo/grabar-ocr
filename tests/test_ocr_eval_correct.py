@@ -335,21 +335,35 @@ def test_a_fallback_is_recorded_and_a_misaligned_one_asked_again():
     correct.merge_page({"k1": "new", "k2": "ocr2", "k3": "ocr3"}, {},
                        {"k2": "shifted", "k3": "too_far"}, out, nr, fb, keep_answer=False)
     assert out == {"k1": "old", "k2": "ocr2", "k3": "ocr3"}  # an existing correction stays
-    assert fb == {"k2": "shifted", "k3": "too_far"}
+    assert fb == {"k2": {"reason": "shifted", "asked": 1}, "k3": {"reason": "too_far", "asked": 1}}
     assert correct.missing_lines(["k1", "k2", "k3"], out, nr, fb) == ["k2"]
-    # asked again: k2 still misaligned keeps the OCR under its new reason, then is answered
-    correct.merge_page({"k2": "ocr2"}, {}, {"k2": "missing"}, out, nr, fb, keep_answer=False)
-    assert fb["k2"] == "missing" and out["k2"] == "ocr2"
+    # asked again and answered: the answer replaces the OCR
     correct.merge_page({"k2": "fixed", "k3": "other"}, {}, {}, out, nr, fb, keep_answer=False)
-    assert out["k2"] == "fixed" and fb == {"k3": "too_far"} and out["k3"] == "ocr3"
+    assert out["k2"] == "fixed" and list(fb) == ["k3"] and out["k3"] == "ocr3"
+
+
+def test_a_line_misaligned_every_time_is_asked_max_asked_times_then_reviewed():
+    out, nr, fb = {}, {}, {}
+    correct.merge_page({"k1": "ocr"}, {}, {"k1": "shifted"}, out, nr, fb, keep_answer=False)
+    for asked in range(2, correct.MAX_ASKED + 1):
+        assert correct.missing_lines(["k1"], out, nr, fb) == ["k1"]
+        correct.merge_page({"k1": "ocr"}, {}, {"k1": "missing"}, out, nr, fb, keep_answer=False)
+        assert fb["k1"] == {"reason": "missing", "asked": asked} and out["k1"] == "ocr"
+    assert correct.missing_lines(["k1"], out, nr, fb) == []
+    assert correct.needs_review(fb["k1"])
 
 
 def test_an_image_only_misaligned_no_reading_is_asked_again():
-    out, nr, fb = {}, {"k1": {"reason": "shifted", "text": "x"}, "k2": {"reason": "too_far", "text": "y"}}, {}
-    assert correct.missing_lines(["k1", "k2"], out, nr, fb) == ["k1"]
-    correct.merge_page({"k1": "read"}, {"k2": {"reason": "too_far", "text": "z"}}, {"k2": "too_far"},
-                       out, nr, fb, keep_answer=True)
-    assert out == {"k1": "read"} and nr == {"k2": {"reason": "too_far", "text": "y"}} and fb == {}
+    out, fb = {}, {}
+    nr = {"k1": {"reason": "shifted", "text": "x"}, "k2": {"reason": "too_far", "text": "y"},
+          "k3": {"reason": "shifted", "text": "w"}}
+    assert correct.missing_lines(["k1", "k2", "k3"], out, nr, fb) == ["k1", "k3"]
+    correct.merge_page({"k1": "read"}, {"k2": {"reason": "too_far", "text": "z"},
+                                        "k3": {"reason": "missing", "text": ""}},
+                       {"k2": "too_far", "k3": "missing"}, out, nr, fb, keep_answer=True)
+    assert out == {"k1": "read"} and fb == {}
+    assert nr == {"k2": {"reason": "too_far", "text": "y"},
+                  "k3": {"reason": "missing", "text": "", "asked": 2}}
 
 
 def test_a_run_records_fallbacks_and_the_next_retries_them(tmp_path, monkeypatch, test_layout):
@@ -359,7 +373,7 @@ def test_a_run_records_fallbacks_and_the_next_retries_them(tmp_path, monkeypatch
     R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: dropped)
     rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
     r2 = R["p520.002"]
-    assert rec["fallback"] == {r2: "missing"} and rec["lines"][r2] == t[1]  # the OCR
+    assert rec["fallback"] == {r2: {"reason": "missing", "asked": 1}} and rec["lines"][r2] == t[1]
     good = "\n".join(f"{n}\t{x}" for n, x in enumerate(t, 1))
     R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: good)
     rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
