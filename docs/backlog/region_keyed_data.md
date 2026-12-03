@@ -309,9 +309,14 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   reading the sample to saving it. `migrate.py`'s writes still take no lock (step 6).
 - **Next** (none blocks anything today; do them before the book-wide run):
   1. **Step 6:** retire the renaming in `migrate.py` (keep the pick follow-up and the
-     stale prefill), and take the transcription lock in its writes.
+     stale prefill), and take the transcription lock in its writes. Done when `migrate
+     repair` on the committed data and the private answers changes no file, and tests
+     cover the kept paths and the lock.
   2. **The last deferred fix:** show a corrector's fallback lines (OCR kept in place of an
      answer, the predictions file's `fallback` section) apart in the `ceiling` score.
+     Done when `ceiling score` regenerates `reports/phase11_ceiling.md` with every
+     existing number unchanged (no committed file has a `fallback` section yet), and a
+     test shows fallback lines reported apart.
   3. **Before any runner or corrector runs again:** re-export the crops under region
      names (`common.crop_path`): `uv run python -m dev.ocr_eval.ceiling export` (every line
      of the book) and `uv run python -m dev.ocr_eval.export_crops` (the test set). The
