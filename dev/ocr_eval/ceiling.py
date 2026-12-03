@@ -285,7 +285,9 @@ def report(preds: dict[str, dict[str, str]], smp: dict, reference,
             f"The {len(full)} engines that cover all {len(typed)} typed lines (answered, or asked "
             "and given no reading), each scored on those same lines, so the rows compare like "
             "with like. Left out: " + (", ".join(f"`{e}`" for e in partial) or "none") +
-            " (run on part of the sample).", "",
+            " (run on part of the sample). The rows repeat those engines' rows above: an "
+            "engine that covers every typed line is scored on the same lines and resamples "
+            "there too.", "",
             "| engine | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |",
             "|---|--:|--:|--:|--:|--:|--:|"]
     out += [row for _, row in sorted(common_rows)]

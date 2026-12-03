@@ -287,10 +287,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   Still id-keyed: `app.py` (the `/pick` test is a strict xfail until it reads by region),
   `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` (its crop tests
   are strict xfails until it names records by region) and `export_crops.py`, which other
-  sessions switch from this seam. #52 and this branch reach `main` only with the `app.py`
-  switch. Then, as its own commit,
-  the deferred common-lines table in `ceiling.score` (below, "Fixes deferred"); the main
-  table is unchanged.
+  sessions switch from this seam. Then, as its own commit, the deferred common-lines table
+  in `ceiling.score` (below, "Fixes deferred"); the main table is unchanged. #52 and this
+  branch reach `main` only with the `app.py` switch.
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)

@@ -1,6 +1,6 @@
 # Phase 11: ceiling of the Calfa engines, and LLM correction (provisional)
 
-Generated 2026-12-03T03:58:04+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored), or if a corrector was asked for it and gave no reading. Rates are weighted back to the whole book from the two strata, each engine's on the typed lines it covers (a line it wasn't run on is left out: see coverage). The 95% intervals are a paired bootstrap: every engine is scored on the same resamples of the typed lines.
+Generated 2026-12-03T16:00:33+00:00 by `dev/ocr_eval/ceiling.py`. A line counts as wrong if any character differs after normalization (look-alike punctuation folded, spaces ignored), or if a corrector was asked for it and gave no reading. Rates are weighted back to the whole book from the two strata, each engine's on the typed lines it covers (a line it wasn't run on is left out: see coverage). The 95% intervals are a paired bootstrap: every engine is scored on the same resamples of the typed lines.
 
 Book: 14127 lines; the OCR engines disagree on 5079 (36.0%). Typed so far: 97 of 274 sampled disagreements, 111 of 218 agreements.
 
@@ -33,7 +33,7 @@ Book: 14127 lines; the OCR engines disagree on 5079 (36.0%). Typed so far: 97 of
 
 ## On the lines every engine covers
 
-The 18 engines that cover all 208 typed lines (answered, or asked and given no reading), each scored on those same lines, so the rows compare like with like. Left out: `corr-gemini-3.1-pro+rules`, `corr-gemini-3.1-pro-v3+rules`, `corr-gemini-3.1-pro-v3`, `corr-gemini-3.1-pro-v5+rules`, `corr-gemini-3.1-pro-v5`, `corr-gemini-3.1-pro` (run on part of the sample).
+The 18 engines that cover all 208 typed lines (answered, or asked and given no reading), each scored on those same lines, so the rows compare like with like. Left out: `corr-gemini-3.1-pro+rules`, `corr-gemini-3.1-pro-v3+rules`, `corr-gemini-3.1-pro-v3`, `corr-gemini-3.1-pro-v5+rules`, `corr-gemini-3.1-pro-v5`, `corr-gemini-3.1-pro` (run on part of the sample). The rows repeat those engines' rows above: an engine that covers every typed line is scored on the same lines and resamples there too.
 
 | engine | wrong on disagree | wrong on agree | **error-free lines** | 95% interval | ≈ lines per error | broke (agreed & right → wrong) |
 |---|--:|--:|--:|--:|--:|--:|
