@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from dev.line_review import app as app_mod
 from dev.line_review import materialize as mz
-from dev.line_review import migrate, overlap, rewrite_verified, section_heads, storage
+from dev.line_review import overlap, rewrite_verified, section_heads, storage
 from dev.line_review import transcribe as tr
 from tests.test_verified_lines_reproduce import check_reproduces
 
@@ -47,8 +47,6 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "VERIFIED_DIR", tmp_path / "verified")
     monkeypatch.setattr(storage, "BLANK_DIR", tmp_path / "blank")
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
-    monkeypatch.setattr(migrate, "PREDICTIONS_DIR", tmp_path / "predictions")
-    monkeypatch.setattr(migrate, "CROPS_DIR", tmp_path / "runs")
     return tmp_path
 
 

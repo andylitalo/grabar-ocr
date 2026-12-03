@@ -35,11 +35,8 @@ def tmp_store(tmp_path, monkeypatch):
     monkeypatch.setattr(storage, "VERIFIED_DIR", tmp_path / "verified")
     monkeypatch.setattr(storage, "BLANK_DIR", tmp_path / "blank")
     # Keep the transcription migration off the real data, should anything run it.
-    from dev.line_review import migrate
     from dev.line_review import transcribe as tr
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
-    monkeypatch.setattr(migrate, "PREDICTIONS_DIR", tmp_path / "predictions")
-    monkeypatch.setattr(migrate, "CROPS_DIR", tmp_path / "runs")
     return tmp_path
 
 
@@ -111,17 +108,3 @@ def test_changed_baseline_blocks_edits(tmp_store):
         storage.save_ops(500, [], [])
     with pytest.raises(storage.StateError):
         storage.set_status(500, "fixed")
-
-
-def test_repair_moves_a_baseline_keyed_transcription_to_the_new_id(tmp_store):
-    """Verify leaves it on its baseline key; `migrate repair`, after the review, moves it."""
-    from dev.line_review import migrate
-    from dev.line_review import transcribe as tr
-    line = storage.materialized(500, storage.load_review(500))[0]
-    tr._write_page(500, "ceiling", {f"p500~{line['key']}": {  # id-keyed, as migrate reads
-        "text": "Ա", "status": "done", "geometry": tr.geometry(line)}})
-    storage.set_status(500, "fixed")
-    storage.set_status(500, "verified")
-    assert set(tr.load_page(500, "ceiling")) == {f"p500~{line['key']}"}
-    migrate.repair()
-    assert tr.load_page(500, "ceiling")["p500.001"]["text"] == "Ա"
