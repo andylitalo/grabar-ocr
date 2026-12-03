@@ -58,9 +58,9 @@ def review_ops() -> dict[int, dict[str, dict]]:
     return out
 
 
-def find_cap(img):
-    """The drop cap in a line crop, or None: its pixel mask and box, the body's pixel mask,
-    rows and ink columns, and the text band."""
+def blobs_of(img):
+    """The crop's ink blobs (label image, ``{label: (x, y, w, h)}``) and its text band's
+    top and bottom (median blob top and bottom), or None if it has too little ink."""
     import cv2
     import numpy as np
 
@@ -69,16 +69,37 @@ def find_cap(img):
     blobs = {i: tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] >= MIN_AREA}
     if len(blobs) < 3:
         return None
-    W = a.shape[1]
     mt = statistics.median(y for _, y, _, _ in blobs.values())
     mb = statistics.median(y + h for _, y, _, h in blobs.values())
+    if mb - mt <= 0:
+        return None
+    return lab, blobs, mt, mb
+
+
+def find_cap(img):
+    """The drop cap in a line crop, or None: its pixel mask and box, the body's pixel mask,
+    rows and ink columns, and the text band."""
+    got = blobs_of(img)
+    if got is None:
+        return None
+    lab, blobs, mt, mb = got
     band = mb - mt
-    left = [i for i, b in blobs.items() if b[0] + b[2] / 2 < LEFT * W]
-    if band <= 0 or not left:
+    left = [i for i, b in blobs.items() if b[0] + b[2] / 2 < LEFT * img.width]
+    if not left:
         return None
     top = max(left, key=lambda i: blobs[i][3])
     if blobs[top][3] < CAP_RATIO * band:
         return None
+    return grow_cap(img, lab, blobs, mt, mb, top)
+
+
+def grow_cap(img, lab, blobs: dict, mt: float, mb: float, top: int):
+    """The capital grown from blob ``top`` (see ``find_cap``), or None."""
+    import numpy as np
+
+    a = np.asarray(img)
+    W = a.shape[1]
+    band = mb - mt
     # The capital's other pieces (a Շ's hook and foot, a decorated swash, Ա's second
     # stroke), grown until nothing more joins: the window follows the capital as it grows,
     # but never reaches far into the text (accents above it would chain).

@@ -1705,10 +1705,20 @@ How the capital's readings and status are recorded is decided in the next sectio
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
-  1. **Find the missed drop caps.** Re-run the detector on the whole book and look for the
-     ones it misses (Հ under 3 bands; lines whose crop is unusually tall for their text),
-     tuning it until a pass turns up no new ones. A drop cap still missed is read from the
-     whole crop, as today.
+  1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
+     445 drop-cap lines on the `review-2026` layout, listed by line id and region in
+     `experiments/drop_caps/drop_cap_lines.jsonl` (`sweep.py features`, then `detect`). That
+     is 73 more than the detector's 372: 31 Vol II day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`; mostly
+     because their small capitals inflate the text band the capital is measured against), 33
+     heading capitals in boxes under 1.5 page lines (`Շաբաթ. Տօն է …`), 6 Հ drop caps
+     (a dot and a short bar, no single blob 3 bands tall) and 3 others. Every typed capital
+     is found (122, was 113). Checked by eye on contact sheets; a last pass with every
+     threshold loosened 12% found no new ones. On today's crop the engines disagree on
+     26.2% of characters on the 9 new drop caps, 6.6% on the day headings and 3.4% on the
+     heading capitals (other lines 2.0%). **Open:** whether the heading capitals (34 with
+     `p486.056`, which the detector had) also take the `scaled` crop, for a smaller gain at the same
+     costs; the list keeps them. A drop cap still missed is read from the whole crop, as
+     today.
   2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
      (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
      outputs.
