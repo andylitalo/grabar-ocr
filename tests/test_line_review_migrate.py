@@ -26,8 +26,19 @@ def dirs(tmp_path, monkeypatch):
     return tmp_path
 
 
+def save_by_id(key: str, *, text: str, status: str, task: str = tr.TESTSET,
+               geometry: str | None = None) -> None:
+    """An id-keyed transcription, as migrate (retired at the migration's step 6) reads
+    them; ``tr.save_line`` stores by region since step 5."""
+    records = tr.load_page(tr.page_of(key), task)
+    records[key] = {"text": text, "status": status, "at": "t", "by": "maintainer", "prefill": None}
+    if geometry is not None:
+        records[key]["geometry"] = geometry
+    tr._write_page(tr.page_of(key), task, records)
+
+
 def typed(key: str, line: dict, text: str) -> None:
-    tr.save_line(key, text=text, status="done", task="ceiling", geometry=tr.geometry(line))
+    save_by_id(key, text=text, status="done", task="ceiling", geometry=tr.geometry(line))
 
 
 def test_verify_moves_same_shape_lines_and_sets_edited_ones_aside(dirs):
@@ -78,14 +89,14 @@ def test_verify_moves_same_shape_lines_and_sets_edited_ones_aside(dirs):
 
 def test_reverify_with_unchanged_lines_changes_nothing(dirs):
     line = mline("line_001", 100)
-    tr.save_line("p520.001", text="Ա", status="done", geometry=tr.geometry(line))
+    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(line))
     before = {"p520.001": tr.geometry(line)}
     assert migrate.after_verify(520, [line], {"line_001": "p520.001"}, before) == {}
     assert tr.load_page(520)["p520.001"]["text"] == "Ա"
 
 
 def test_reverify_after_a_reshape_sets_the_test_set_record_aside(dirs):
-    tr.save_line("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
+    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
     before = {"p520.001": tr.geometry(mline("line_001", 100))}
     summary = migrate.after_verify(520, [mline("line_001", 110)], {"line_001": "p520.001"}, before)
     assert summary["testset"]["stale"] == {"p520.001": "shape changed"}
@@ -174,7 +185,7 @@ def test_a_line_the_ops_made_and_removed_is_not_left_behind(dirs, monkeypatch):
 def test_a_retired_id_with_no_earlier_shape_is_followed_too(dirs):
     """repair has no previous verified output: a test-set record on a retired id still
     goes stale instead of being skipped."""
-    tr.save_line("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
+    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
     merged = mline("line_001+line_002", 120, ["line_001", "line_002"])
     summary = migrate.after_verify(520, [merged], {"line_001+line_002": "p520.003"}, {},
                                    retired={"p520.001": {"superseded_by": ["p520.003"]}})
@@ -254,18 +265,6 @@ def test_two_picks_merged_into_one_line_keep_one_pick(dirs):
     assert [p["id"] for p in sample["picks"]] == ["p520.001"]
     assert [p["id"] for p in sample["dropped"]] == ["p520~line_002"]
     assert "already picked" in sample["dropped"][0]["reason"]
-
-
-def test_effective_line_reads_each_page_file_once_with_a_cache(dirs, monkeypatch):
-    for i in (1, 2, 3):
-        tr.save_line(f"p520.00{i}", text="Ա", status="done")
-    reads = []
-    real = tr.load_page
-    monkeypatch.setattr(tr, "load_page", lambda *a: (reads.append(a), real(*a))[1])
-    cache = {}
-    for i in (1, 2, 3):
-        assert tr.effective_line(f"p520.00{i}", "ceiling", cache)["text"] == "Ա"
-    assert len(reads) == 2  # page 520 for ceiling (empty) and for the test set, once each
 
 
 def test_a_rerun_of_repair_keeps_the_stale_predictions_once(dirs):

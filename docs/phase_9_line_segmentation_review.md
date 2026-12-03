@@ -231,8 +231,9 @@ second run prints nothing) in its own commit, as #13 and #15 did. The PR descrip
 what moved, what went to `stale`, and which typed lines to retype.
 
 Lines set aside to retype can then be retyped right away (`/transcribe?set=ceiling&line=<id>`).
-Don't type in the transcribe page while `repair` runs: transcription files take no lock
-across processes yet. Engine and corrector runs still wait for step 3 below, so the paid
+Don't type in the transcribe page while `repair` runs: the transcribe page's writes take
+a lock across processes (step 5c of `docs/backlog/region_keyed_data.md`), `repair`'s
+don't. Engine and corrector runs still wait for step 3 below, so the paid
 run happens once.
 
 After the whole review, move the rest before any new OCR:

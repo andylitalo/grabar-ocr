@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 
 # The fields written one entry per line, by kind of file.
-PREDICTIONS = ("lines", "stale", "stale_settings", "no_reading")
+PREDICTIONS = ("lines", "stale", "stale_settings", "no_reading", "fallback", "failures")
 SAMPLE = ("picks", "dropped", "selected")
 VERIFIED = ("lines",)
 REGIONS = ("regions",)

@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from . import jsonfmt
@@ -114,13 +115,14 @@ def add_layout_page(record: dict, regions_dir: Path | None = None) -> int:
 # --- layouts -----------------------------------------------------------------------
 
 
-def page_record(page: int, layout_dir: Path = LAYOUT_DIR) -> dict | None:
-    """One page of the layout as stored (None if the page isn't in it)."""
-    path = layout_dir / f"page_{page}.json"
+def page_record(page: int, layout_dir: Path | None = None) -> dict | None:
+    """One page of the layout as stored (None if the page isn't in it). ``layout_dir``
+    defaults to ``LAYOUT_DIR`` as it is when called (tests point it elsewhere)."""
+    path = (layout_dir or LAYOUT_DIR) / f"page_{page}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def lines(page: int, layout_dir: Path = LAYOUT_DIR) -> list[tuple[str, str]]:
+def lines(page: int, layout_dir: Path | None = None) -> list[tuple[str, str]]:
     """``[(line id, region)]`` of one page of the layout, in reading order (empty if the
     page isn't in it). The stored ``region`` is used, never recomputed."""
     rec = page_record(page, layout_dir)
@@ -129,10 +131,54 @@ def lines(page: int, layout_dir: Path = LAYOUT_DIR) -> list[tuple[str, str]]:
     return [(l["id"], l["region"]) for l in rec["lines"]]
 
 
-def pages(layout_dir: Path = LAYOUT_DIR) -> list[int]:
-    return sorted(int(p.stem.split("_")[1]) for p in layout_dir.glob("page_*.json"))
+def pages(layout_dir: Path | None = None) -> list[int]:
+    return sorted(int(p.stem.split("_")[1]) for p in (layout_dir or LAYOUT_DIR).glob("page_*.json"))
 
 
-def regions_by_id(layout_dir: Path = LAYOUT_DIR) -> dict[str, str]:
+def regions_by_id(layout_dir: Path | None = None) -> dict[str, str]:
     """Every line id of the layout -> its region."""
     return {i: r for page in pages(layout_dir) for i, r in lines(page, layout_dir)}
+
+
+# --- keys: regions and line ids ------------------------------------------------------
+
+_REGION = re.compile(r"p\d+/[0-9a-f]{16}")
+
+
+def is_region(key: str) -> bool:
+    """``p520/5ca6df5c851878ef`` (not a line id ``p520.013`` or a baseline key
+    ``p520~line_013``)."""
+    return bool(_REGION.fullmatch(key))
+
+
+def page_of(key: str) -> int:
+    """The page of a region, a line id or a baseline key: ``p520/5ca6…``, ``p520.013``,
+    ``p520~line_013`` -> 520."""
+    return int(key[1:].split("/")[0].split("~")[0].split(".")[0])
+
+
+def page_lines(page: int, layout_dir: Path | None = None, cache: dict | None = None) -> dict[str, str]:
+    """``{line id: region}`` of one page of the layout. ``cache``: page -> that dict, shared
+    across calls to read each layout page once."""
+    if cache is None:
+        return dict(lines(page, layout_dir))
+    if page not in cache:
+        cache[page] = dict(lines(page, layout_dir))
+    return cache[page]
+
+
+def region_of(key: str, layout_dir: Path | None = None, cache: dict | None = None) -> str | None:
+    """The region data on ``key`` is stored under: a region as it is, a line id through
+    the layout (``layout.lines``); None for a key the layout doesn't have (a baseline key,
+    a retired id)."""
+    if is_region(key):
+        return key
+    return page_lines(page_of(key), layout_dir, cache).get(key)
+
+
+def id_of(region: str, layout_dir: Path | None = None, cache: dict | None = None) -> str | None:
+    """The line id of ``region`` in the layout; None if no line of the layout has it."""
+    for i, r in page_lines(page_of(region), layout_dir, cache).items():
+        if r == region:
+            return i
+    return None

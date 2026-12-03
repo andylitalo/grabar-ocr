@@ -5,6 +5,10 @@ GEMINI_API_KEY (read from the repo's .env if not set).
 
     uv run python -m dev.ocr_eval.run_gemini --model pro     # engine gemini-pro
     uv run python -m dev.ocr_eval.run_gemini --model flash   # engine gemini-flash
+
+An empty reply is an error, not a reading: it is retried like any failed call, and a line
+still empty after ``RETRIES`` is left out of the predictions file, so the next run asks for
+it again (``common.run`` keeps only the lines it has).
 """
 
 from __future__ import annotations
@@ -30,6 +34,32 @@ PROMPT = (
 )
 
 
+class EmptyReply(RuntimeError):
+    """The model returned no text for a line (a safety block, an empty candidate)."""
+
+
+def recognize_with(client, model: str, config, png) -> str:
+    """One line's reading: the model's text, stripped. An empty reply, or a call that
+    fails, is tried again up to ``RETRIES`` times in all, then raised."""
+    from google.genai import types
+
+    image = types.Part.from_bytes(data=png.read_bytes(), mime_type="image/png")
+    for attempt in range(RETRIES):
+        try:
+            resp = client.models.generate_content(model=model, contents=[image, PROMPT], config=config)
+            text = (resp.text or "").strip()
+            if not text:
+                reason = getattr((resp.candidates or [None])[0], "finish_reason", None)
+                raise EmptyReply(f"empty reply (finish_reason {reason})")
+            return text
+        except Exception as e:
+            if attempt == RETRIES - 1:
+                raise
+            print(f"  {png.stem}: retry after {type(e).__name__}: {str(e)[:120]}", flush=True)
+            time.sleep(5 * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
 def _api_key() -> None:
     if os.environ.get("GEMINI_API_KEY"):
         return
@@ -49,20 +79,8 @@ def main() -> None:
     client = genai.Client(http_options=types.HttpOptions(timeout=TIMEOUT_MS))
     config = types.GenerateContentConfig(temperature=0)
 
-    def recognize(png) -> str:
-        image = types.Part.from_bytes(data=png.read_bytes(), mime_type="image/png")
-        for attempt in range(RETRIES):
-            try:
-                resp = client.models.generate_content(model=model, contents=[image, PROMPT], config=config)
-                return (resp.text or "").strip()
-            except Exception as e:
-                if attempt == RETRIES - 1:
-                    raise
-                print(f"  {png.stem}: retry after {type(e).__name__}: {str(e)[:120]}", flush=True)
-                time.sleep(5 * (attempt + 1))
-
-    run(f"gemini-{a.model}", {"model": model, "prompt": PROMPT, "temperature": 0}, recognize,
-        only_missing=not a.redo, workers=8)
+    run(f"gemini-{a.model}", {"model": model, "prompt": PROMPT, "temperature": 0},
+        lambda png: recognize_with(client, model, config, png), only_missing=not a.redo, workers=8)
 
 
 if __name__ == "__main__":
