@@ -11,7 +11,9 @@ file in the ceiling set, `data/ocr_predictions/ceiling/corr-<model>.json`, score
 Only pages holding typed ceiling lines are corrected (the rest can't be scored); pass
 ``--all`` for every sampled page. A page is sent again only if some of its lines have no
 correction yet (e.g. lines the layout review reshaped), and then only those lines are
-written: existing corrections are never replaced, so earlier scores don't move. ``--redo``
+written: existing corrections are never replaced, so earlier scores don't move. Lines are
+the layout's (``layout.lines``), keyed by region like every predictions file: a reshaped line
+is a new region with no correction, so its page is sent again. ``--redo``
 corrects every page afresh; the corrections it drops, or replaces with a different
 reading, are kept in the file's ``stale`` section (``common.set_aside``), never deleted.
 Ctrl-C stops sending pages; the ones in flight are still saved (they're billed).
@@ -79,7 +81,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from dev.line_review import crops, lines, storage
+from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
 from . import common
@@ -555,11 +557,22 @@ def new_lines(corrected: dict[str, str], out: dict[str, str],
     return {k: v for k, v in corrected.items() if k not in out and k not in (no_reading or {})}
 
 
-def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict) -> None:
+def layout_lines(page: int) -> list[dict]:
+    """The page's lines in the layout, in reading order, each with ``key`` = its region (the
+    key its readings are stored under); empty if the page isn't in the layout."""
+    rec = layout.page_record(page)
+    return [{**line, "key": line["region"]} for line in rec["lines"]] if rec else []
+
+
+def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict,
+               ids: list[str] | None = None) -> None:
     """Keep a model's raw answer (``runs/``, git-ignored), so a changed parser or drift
-    check can be replayed over a run without paying for it again."""
+    check can be replayed over a run without paying for it again. ``keys``: the asked
+    lines' regions, in the answer's row order; ``ids``: their line ids in the layout. (Raw
+    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)"""
     run_dir.mkdir(parents=True, exist_ok=True)
-    rec = {"page": page, "keys": keys, "usage": usage, "text": text,
+    rec = {"page": page, "keys": keys, **({"layout": layout.LAYOUT_ID, "ids": ids} if ids else {}),
+           "usage": usage, "text": text,
            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (run_dir / f"p{page}-{next(seq):05d}.json").write_text(
         json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -604,7 +617,7 @@ def main() -> None:
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
-    missing = {p: missing_lines([line["key"] for line in lines.page_lines(p)], out, no_reading)
+    missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading)
                for p in pages}
     todo = [p for p in pages if missing[p]]
     print(f"{engine}: {len(todo)} pages to correct, {sum(len(missing[p]) for p in todo)} lines "
@@ -625,14 +638,15 @@ def main() -> None:
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))
         text, u = with_retries(lambda: CALL[provider](model, prompt, system, images))
-        save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u)
+        save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u,
+                   ids=[line["id"] for line in page_lines])
         return text, u
 
     def do_page(page: int):
-        page_lines = lines.page_lines(page)
-        by_key = {line["key"]: line for line in page_lines}
+        lines_ = layout_lines(page)
+        by_key = {line["key"]: line for line in lines_}
         keys = list(by_key)
-        corrected, page_reasons, u = correct_page(lambda: ask(page, page_lines), keys, preds,
+        corrected, page_reasons, u = correct_page(lambda: ask(page, lines_), keys, preds,
                                                   label=f"p{page}", keep_answer=keep_answer)
         reasons = page_reasons
         bad = misaligned(page_reasons)
@@ -663,7 +677,7 @@ def main() -> None:
         no_reading.update(added)
         per_page[page] = (u, fallbacks)
         before, after = fallbacks["before"], fallbacks["after"]
-        review = [k for k, r in after.items() if r == "too_far"]
+        review = [layout.id_of(k) or k for k, r in after.items() if r == "too_far"]
         print(f"  p{page}: {len(corrected)} lines, {len(after)} fallback"
               + (f" ({len(before)} before the re-ask)" if before != after else "")
               + (f", needs review: {', '.join(review)}" if review else "")

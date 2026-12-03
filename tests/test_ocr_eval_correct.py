@@ -191,3 +191,50 @@ def test_usage_log_entries_append(tmp_path, monkeypatch):
     correct._log_usage("corr-b", per_page, False)
     runs = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
     assert [r["engine"] for r in runs] == ["corr-a", "corr-b"]
+
+
+def PRED(root):
+    return root / "data" / "ocr_predictions" / "ceiling"
+
+
+def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus-5.5")):
+    """Run ``correct.main`` on a temp layout of page 520 (three lines) with ``answer(prompt,
+    images) -> text`` standing in for the provider. Returns ``(regions, calls)``."""
+    import sys
+
+    R = test_layout("p520.001", "p520.002", "p520.003")
+    for line in json.loads((correct.layout.LAYOUT_DIR / "page_520.json").read_text())["lines"]:
+        line["bbox"] = [100.0, line["boundary"][0][1], 900.0, line["boundary"][2][1]]
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", PRED(tmp_path))  # where use_set("ceiling") points
+    (tmp_path / "reports").mkdir(exist_ok=True)
+    texts = dict(zip(R.values(), TEXTS.values()))
+    for e in ENGINES:
+        common._write(e, {}, texts)
+    monkeypatch.setattr(correct.tr, "load_sample",
+                        lambda task: {"picks": [{"id": i, "page": 520} for i in R]})
+    monkeypatch.setattr(correct, "reference", lambda key: "typed")
+    calls = []
+
+    def call(model, prompt, system, images):
+        calls.append(prompt)
+        return answer(prompt, images), {"in": 10, "out": 5, "served_by": model}
+
+    monkeypatch.setitem(correct.CALL, "anthropic", call)
+    monkeypatch.setattr(sys, "argv", ["correct", *argv])
+    correct.main()
+    return R, calls
+
+
+def test_a_run_writes_corrections_by_region_and_saves_the_raw_answer(tmp_path, monkeypatch,
+                                                                     test_layout):
+    answer = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: answer)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert rec["lines"] == {R[i]: t for i, t in zip(R, TEXTS.values())}
+    (raw,) = (tmp_path / "runs" / "correct" / "corr-opus-5.5").glob("*/p520-*.json")
+    raw = json.loads(raw.read_text())
+    assert raw["keys"] == list(R.values()) and raw["ids"] == list(R) and raw["text"] == answer
+    # done: a second run sends nothing
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: answer)
+    assert calls == []
