@@ -60,6 +60,35 @@ tests/              pytest suite (`uv run pytest`)
 - GPU device selection via `CUDA_VISIBLE_DEVICES` env var — no hardcoded device indices
 - All training runs log to Weights & Biases; evaluation reports CER via `jiwer`
 
+## Parallel work and stacked PRs
+Several sessions work at once, usually dispatched by `/grabar-orchestrate`. These rules keep
+their branches from colliding:
+
+- **The Stack section is the landing order.** When PRs stack, the bottom PR's description
+  has a `## Stack` section: each PR, its base, the order they land in, and each merge
+  method. Every PR stacked on it links there. Land in that order. To land differently,
+  raise it as a decision for the maintainer, who alone changes the section.
+- **Branches others build on move forward by merge.** Before rewriting a branch, run
+  `gh pr list --base <branch>`. When any PR is stacked on it, merge its base into it and
+  push normally. Rebase and `--force-with-lease` only a branch nothing is built on. Generated
+  data is regenerated only when a scratch rebuild on the new base differs from what's
+  committed.
+- **Status has two owners.** A PR updates its own step's status in the docs: its subsection,
+  or its existing bullet in a pick-up note. Everything else in the docs that says what stands and
+  what's next (shared pick-up notes, "Next" lists, the staged order, this file's phase list
+  and frozen paths, and any new bullet in a shared note) belongs to the orchestrator, which
+  edits it in one status PR after a round's merges.
+- **Frozen paths.** While a format change is in progress, its files are frozen on `main`: a
+  PR into `main` adds no reader or writer of them, and reviewers grep for both. The
+  orchestrator lists them here before the change is dispatched and clears them after it
+  merges. Frozen now:
+  none.
+- **Every hand-off names its owner.** "Another session will…" names the PR or the
+  orchestrator task that will do it.
+- **State comes from git and GitHub.** Before acting on what a memory, another session or a
+  relayed message says about a PR or branch (open, merged, closed, whose), check it with
+  `gh pr view` and `git fetch`.
+
 ## Data storage
 **Rule of thumb:** if a person wrote it, or it's small and stable, it goes in git. If a script
 made it and it's big or will be remade, it goes outside git with a manifest.

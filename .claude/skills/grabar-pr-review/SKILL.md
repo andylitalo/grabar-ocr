@@ -24,6 +24,11 @@ These hold for the whole review:
 
 ## Checklists
 
+**Every PR.** Apply this before the kind-specific checklists.
+- When AGENTS.md lists frozen paths, grep the diff for any new reader or writer of them.
+- A stacked PR's base and place in the order match the bottom PR's `## Stack` section.
+- The diff edits only the files the brief gives this task. Its doc edits update its own step's status only, in its subsection or existing bullet. New bullets in shared notes, shared pick-up notes, "Next" lists and the staged order belong to the orchestrator.
+
 **Code.**
 - Correctness on edge cases.
 - Writes to hash-pinned data go through their guards (the `paddle-filled` baseline sha256, the frozen Phase 4 sets).

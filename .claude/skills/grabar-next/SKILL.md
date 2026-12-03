@@ -17,7 +17,7 @@ The plan lives in the docs. This skill reads the current state and answers from 
 2. **Plan.** Start from `AGENTS.md`: its "Current phase docs" list says which phases are live, and its "Planned:" storage items gate later steps. The maintainer's order is the staged order in `docs/backlog/README.md`. Then read the pick-up note in each live phase doc (a section named "Where this stands", "pick-up note", "Order of work" or "After the gate") and the `docs/backlog/` plan each one points to.
 
    Done when every live phase doc and every backlog item that is no longer blocked has been read.
-3. **Reconcile.** Compare the docs with the state from step 1. List each pick-up note that is out of date: a merged PR it still calls open, a step marked next that is already done, or numbers superseded by a later report. Offer a docs fix for each. Done when every pick-up note has been checked against step 1.
+3. **Reconcile.** Compare the docs with the state from step 1. List each pick-up note that is out of date: a merged PR it still calls open, a step marked next that is already done, or numbers superseded by a later report. Offer a docs fix for each. Also list each plan step that a gate or PR waits on but that no open PR, worktree or orchestrator task owns, and each stacked PR that is behind its base. Done when every pick-up note has been checked against step 1, every open PR's base checked against its base branch's head, and every step a gate waits on has a named owner or is listed.
 4. **Answer.**
    - Name the next step in the staged order and the docs section it comes from.
    - Say what the user must do themselves (marking, typing, retyping, merging) and what an agent can do.
