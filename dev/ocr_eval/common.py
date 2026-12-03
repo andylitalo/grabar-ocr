@@ -1,7 +1,16 @@
 """Shared plumbing for the OCR engine runners. Stdlib only: every engine venv imports it.
 
-    runs/ocr_eval/crops/<line id>.png      written by export_crops.py (repo venv)
-    data/ocr_predictions/<engine>.json     written by each run_*.py, read by score.py
+    runs/ocr_eval/crops/<region>.png       written by export_crops.py (repo venv);
+                                           p520/5ca6df5c851878ef.png (``crop_path``)
+    data/ocr_predictions/<engine>.json     written by each run_*.py, read by score.py:
+                                           {"lines": {region: text}, ...}
+
+Predictions are keyed by region (docs/backlog/region_keyed_data.md): ``_write`` stores
+every line under its region, resolving a line id through the layout
+(``layout.lines(page)``), and ``by_id`` reads a section back as ``{line id: value}``
+through the layout. ``stale`` keeps the keys it was set aside under (old ids among them).
+A crop named by line id (``p520.013.png``, as exported before regions) is read as its
+line's region in the layout.
 
 Pass ``--set ceiling`` to any runner to work on the ceiling set instead
 (``runs/ocr_eval/ceiling_crops/`` -> ``data/ocr_predictions/ceiling/``; see ceiling.py).
@@ -22,7 +31,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from dev.line_review import jsonfmt
+from dev.line_review import jsonfmt, layout
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / "crops"
@@ -37,22 +46,80 @@ def use_set(name: str) -> None:
         PREDICTIONS_DIR = REPO_ROOT / "data" / "ocr_predictions" / name
 
 
-def crop_paths(ids: list[str] | None = None) -> list[Path]:
-    """Exported crops, optionally limited to ``ids``, in id order."""
-    paths = sorted(CROPS_DIR.glob("p*.png"))  # p457.023 (verified) or p520~line_013 (baseline)
+class UnknownLine(ValueError):
+    """A key that is neither a region nor a line id of the layout."""
+
+
+def to_region(key: str, cache: dict | None = None) -> str:
+    """The region data on ``key`` (a region, or a line id of the layout) is stored under."""
+    region = layout.region_of(key, cache=cache)
+    if region is None:
+        raise UnknownLine(f"{key} is neither a region nor a line of layout {layout.LAYOUT_ID}")
+    return region
+
+
+def to_regions(section: dict, cache: dict | None = None) -> dict:
+    """``section`` re-keyed by region (``to_region``); refuses two keys on one region."""
+    cache = {} if cache is None else cache
+    out: dict = {}
+    for k, v in section.items():
+        r = to_region(k, cache)
+        if r in out and out[r] != v:
+            raise UnknownLine(f"{k}: its region {r} is already keyed with another value")
+        out[r] = v
+    return out
+
+
+def by_id(section: dict, cache: dict | None = None) -> dict:
+    """A region-keyed section (``lines``, ``no_reading``) read through the layout:
+    ``{line id: value}`` of every line of the layout whose region it has, in reading
+    order. Regions no line of the layout has (an older shape) are left out."""
+    cache = {} if cache is None else cache
+    out = {}
+    for page in sorted({layout.page_of(r) for r in section if layout.is_region(r)}):
+        for i, r in layout.page_lines(page, cache=cache).items():
+            if r in section:
+                out[i] = section[r]
+    return out
+
+
+def crop_path(region: str) -> Path:
+    """Where the crop of ``region`` is exported: ``CROPS_DIR/p520/5ca6df5c851878ef.png``."""
+    return CROPS_DIR / f"{region}.png"
+
+
+def crop_region(png: Path, cache: dict | None = None) -> str | None:
+    """The region a crop shows: from its path (``p520/<geometry>.png``), or, for a crop
+    named by line id (``p520.013.png``), the line's region in the layout; None for a
+    crop the layout has no line for (a baseline key, a retired id)."""
+    named = f"{png.parent.name}/{png.stem}"
+    return named if layout.is_region(named) else layout.region_of(png.stem, cache=cache)
+
+
+def crop_paths(keys: list[str] | None = None) -> list[Path]:
+    """Exported crops, optionally limited to the lines ``keys`` (regions or line ids),
+    in path order."""
+    paths = sorted([*CROPS_DIR.glob("p*/*.png"), *CROPS_DIR.glob("p*.png")])
     if not paths:
         sys.exit(f"No crops in {CROPS_DIR}: run `uv run python -m dev.ocr_eval.export_crops` first")
-    return [p for p in paths if ids is None or p.stem in ids]
+    if keys is None:
+        return paths
+    cache: dict = {}
+    want = {layout.region_of(k, cache=cache) for k in keys} - {None}
+    return [p for p in paths if crop_region(p, cache) in want]
 
 
 def load_predictions(engine: str) -> dict:
+    """The predictions file of ``engine`` as stored: ``lines`` and ``no_reading`` keyed by
+    region (``by_id`` reads them by line id)."""
     path = PREDICTIONS_DIR / f"{engine}.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def run(engine: str, settings: dict, recognize, *, only_missing: bool = True,
         workers: int = 1) -> None:
-    """Call ``recognize(png_path) -> str`` on every crop and write the predictions file.
+    """Call ``recognize(png_path) -> str`` on every crop and write the predictions file,
+    each reading under the crop's region (``crop_region``).
 
     With ``only_missing`` (default), lines already predicted with the same settings are
     kept, so new picks can be added without re-running the whole set. ``workers`` > 1
@@ -72,18 +139,27 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     # lines did is only known if the old file said so
     uniform = not keep or bool(old.get("uniform_settings"))
     lines = dict(keep)
-    todo = [p for p in crop_paths() if p.stem not in keep]
+    cache: dict = {}
+    crops = {}
+    for p in crop_paths():
+        region = crop_region(p, cache)
+        if region is None:
+            print(f"  {p.name}: no line of layout {layout.LAYOUT_ID}, skipped", flush=True)
+        else:
+            crops.setdefault(region, p)
+    todo = [(r, p) for r, p in crops.items() if r not in keep]
     print(f"{engine}: {len(todo)} to predict, {len(keep)} kept")
     start = time.time()
     done = 0
 
-    def handle(png: Path, fut) -> None:
+    def handle(item: tuple[str, Path], fut) -> None:
         nonlocal done
         done += 1
+        region, png = item
         try:
-            lines[png.stem] = fut.result()
+            lines[region] = fut.result()
         except Exception as e:  # one bad line shouldn't lose the run
-            print(f"  {png.stem}: {type(e).__name__}: {e}", flush=True)
+            print(f"  {region} ({png.name}): {type(e).__name__}: {e}", flush=True)
         if done % 10 == 0 or done == len(todo):
             print(f"  {done}/{len(todo)} ({(time.time() - start) / done:.1f} s/line)", flush=True)
             _write(engine, settings, lines, uniform=uniform)
@@ -91,7 +167,7 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     interrupted = True  # until drain returns: a second Ctrl-C still saves what was collected
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            interrupted = drain(pool, recognize, todo, handle)
+            interrupted = drain(pool, lambda item: recognize(item[1]), todo, handle)
     finally:
         _write(engine, settings, lines, uniform=uniform)
     if interrupted:
@@ -197,7 +273,13 @@ def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
     readings later set aside from this file say which settings made them. ``no_reading``:
     ``{key: {"reason", "text"}}`` of lines the engine was asked for and gave no usable
     reading, with the answer it rejected (kept out of ``lines``, so scorers skip them;
-    written only when non-empty)."""
+    written only when non-empty).
+
+    Keys of ``lines`` and ``no_reading`` are regions or line ids of the layout; both are
+    stored by region (``to_regions``), and any other key is refused (``UnknownLine``)."""
+    cache: dict = {}
+    lines = to_regions(lines, cache)
+    no_reading = to_regions(no_reading or {}, cache)
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
     rec = {"engine": engine, "settings": settings}
     if uniform:

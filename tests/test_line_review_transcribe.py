@@ -92,18 +92,39 @@ def test_recheck_queue_is_deterministic_and_capped():
 
 
 @pytest.fixture
-def tmp_dirs(tmp_path, monkeypatch):
+def tmp_dirs(tmp_path, monkeypatch, test_layout):
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "t")
+    test_layout("p457.023", "p457.024", "p457.025")
     return tmp_path
 
 
-def test_save_and_load_a_transcription(tmp_dirs):
+def test_save_and_load_a_transcription(tmp_dirs, test_layout):
+    region = test_layout()["p457.023"]
     tr.save_line("p457.023", text="Աւետարան", status="done", by="maintainer")
     rec = tr.load_line("p457.023")
     assert rec["text"] == "Աւետարան" and rec["status"] == "done"
     assert rec["by"] == "maintainer" and rec["prefill"] is None  # typed blank
     page = json.loads((tmp_dirs / "t" / "testset" / "page_457.json").read_text())
-    assert list(page) == ["p457.023"]
+    assert list(page) == [region] and page[region]["typed_as"] == "p457.023"
+    assert "geometry" not in page[region]  # the region holds the shape
+    assert tr.load_line(region) == rec
+
+
+def test_a_line_reshaped_since_it_was_typed_shows_as_untyped(tmp_dirs, test_layout):
+    old = test_layout()["p457.023"]
+    tr.save_line(old, text="Աւետարան", status="done")
+    new = test_layout("p457.023", shift=3)["p457.023"]
+    assert new != old and tr.load_line("p457.023") is None
+    assert tr.load_line(old)["typed_as"] == "p457.023"  # kept on its own region
+    with pytest.raises(ValueError, match="not a line of layout"):
+        tr.save_line(old, text="Ա", status="done")  # typed on a shape the layout no longer has
+
+
+def test_only_lines_of_the_layout_are_typed(tmp_dirs):
+    for key in ("p520~line_013", "p457.099"):
+        assert tr.load_line(key) is None
+        with pytest.raises(ValueError, match="not a line of layout"):
+            tr.save_line(key, text="Ա", status="done")
 
 
 def test_tasks_are_kept_apart(tmp_dirs):
@@ -160,8 +181,9 @@ def test_each_stratum_has_its_own_page_cap():
 # --- ceiling set: baseline keys and reuse of test-set transcriptions --------------------
 
 
-def test_page_of_accepts_baseline_keys():
+def test_page_of_accepts_baseline_keys_and_regions():
     assert tr.page_of("p457.023") == 457
+    assert tr.page_of("p457/5ca6df5c851878ef") == 457
     assert tr.page_of("p520~line_013") == 520
     assert tr.page_of("p520~line_013/2") == 520
 
@@ -191,3 +213,15 @@ def test_private_root_relative_path_is_taken_from_the_repo_root(monkeypatch):
     finally:
         monkeypatch.delenv("GRABAR_OCR_PRIVATE")
         importlib.reload(tr)
+
+
+def test_effective_line_reads_each_page_file_once_with_a_cache(tmp_dirs, monkeypatch):
+    for i in (3, 4, 5):
+        tr.save_line(f"p457.02{i}", text="Ա", status="done")
+    reads = []
+    real = tr.load_page
+    monkeypatch.setattr(tr, "load_page", lambda *a: (reads.append(a), real(*a))[1])
+    cache = {}
+    for i in (3, 4, 5):
+        assert tr.effective_line(f"p457.02{i}", "ceiling", cache)["text"] == "Ա"
+    assert len(reads) == 2  # page 457 for ceiling (empty) and for the test set, once each

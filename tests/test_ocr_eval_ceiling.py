@@ -34,15 +34,26 @@ def test_score_skips_typed_lines_without_predictions(tmp_path, monkeypatch):
     assert "1 more typed lines wait for the OCR engines to be re-run" in report
 
 
-def test_a_rewrite_of_a_predictions_file_keeps_its_stale_section(tmp_path, monkeypatch):
+def test_a_rewrite_of_a_predictions_file_keeps_its_stale_section(tmp_path, monkeypatch, test_layout):
     from dev.ocr_eval import common
+    R = test_layout("p520.001", "p520.002", "p520.003")
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
     stale = {"p520~line_002": [{"text": "Բ", "reason": "shape changed", "replaced_by": "p520.002", "at": "t"}]}
-    (tmp_path / "corr-x.json").write_text(json.dumps({"lines": {"p520.001": "Ա"}, "stale": stale}))
-    common._write("corr-x", {}, {"p520.001": "Ա", "p520.003": "Գ"})
+    (tmp_path / "corr-x.json").write_text(json.dumps({"lines": {R["p520.001"]: "Ա"}, "stale": stale}))
+    common._write("corr-x", {}, {"p520.001": "Ա", "p520.003": "Գ"})  # line ids: stored by region
     rec = json.loads((tmp_path / "corr-x.json").read_text())
-    assert rec["stale"] == stale and set(rec["lines"]) == {"p520.001", "p520.003"}
+    assert rec["stale"] == stale and set(rec["lines"]) == {R["p520.001"], R["p520.003"]}
+    assert common.by_id(rec["lines"]) == {"p520.001": "Ա", "p520.003": "Գ"}
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_a_key_the_layout_does_not_have_is_refused(tmp_path, monkeypatch, test_layout):
+    test_layout("p520.001")
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    for key in ("p520~line_001", "p520.002"):
+        with pytest.raises(common.UnknownLine):
+            common._write("corr-x", {}, {key: "Ա"})
+    assert not (tmp_path / "corr-x.json").exists()
 
 
 def test_the_corrector_only_fills_lines_without_a_correction():
@@ -52,22 +63,23 @@ def test_the_corrector_only_fills_lines_without_a_correction():
     assert new_lines({"p520.001": "new", "p520.003": "new"}, out) == {"p520.003": "new"}
 
 
-def test_a_rewrite_never_deletes_a_prediction(tmp_path, monkeypatch):
+def test_a_rewrite_never_deletes_a_prediction(tmp_path, monkeypatch, test_layout):
     """A rewrite that drops or replaces lines (--redo, a settings change) sets the old
     readings aside under ``stale``: paid corrector runs must not be lost (PR #9 lost the
     v2/v3/v5 and Gemini 4 corrections of pages 463-492 that way)."""
+    R = test_layout("p520.001", "p520.002", "p520.003")
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
     migrated = [{"text": "Զ", "reason": "shape changed", "replaced_by": "p520.004", "at": "t"}]
     (tmp_path / "corr-x.json").write_text(json.dumps({
-        "lines": {"p520.001": "Ա", "p520.002": "Բ", "p520.003": "Գ"},
+        "lines": {R["p520.001"]: "Ա", R["p520.002"]: "Բ", R["p520.003"]: "Գ"},
         "stale": {"p520~line_004": migrated}}))
     common._write("corr-x", {}, {"p520.001": "Ա", "p520.002": "Բբ"})
     rec = json.loads((tmp_path / "corr-x.json").read_text())
-    assert rec["lines"] == {"p520.001": "Ա", "p520.002": "Բբ"}
+    assert rec["lines"] == {R["p520.001"]: "Ա", R["p520.002"]: "Բբ"}
     assert rec["stale"]["p520~line_004"] == migrated
-    assert [(e["text"], e["reason"], e["replaced_by"]) for e in rec["stale"]["p520.002"]] == [
-        ("Բ", "replaced on rewrite", "p520.002")]
-    assert [(e["text"], e["reason"], e["replaced_by"]) for e in rec["stale"]["p520.003"]] == [
+    assert [(e["text"], e["reason"], e["replaced_by"]) for e in rec["stale"][R["p520.002"]]] == [
+        ("Բ", "replaced on rewrite", R["p520.002"])]
+    assert [(e["text"], e["reason"], e["replaced_by"]) for e in rec["stale"][R["p520.003"]]] == [
         ("Գ", "dropped on rewrite", None)]
 
     # writing again (e.g. the next incremental save) adds nothing twice
@@ -77,47 +89,62 @@ def test_a_rewrite_never_deletes_a_prediction(tmp_path, monkeypatch):
     # a line predicted again with its old text is the line, not a stale copy of it
     common._write("corr-x", {}, {"p520.001": "Ա", "p520.002": "Բբ", "p520.003": "Գ"})
     rec = json.loads((tmp_path / "corr-x.json").read_text())
-    assert "p520.003" not in rec["stale"] and rec["lines"]["p520.003"] == "Գ"
+    assert R["p520.003"] not in rec["stale"] and rec["lines"][R["p520.003"]] == "Գ"
 
 
-def test_redo_of_a_runner_sets_the_earlier_run_aside(tmp_path, monkeypatch):
+def test_redo_of_a_runner_sets_the_earlier_run_aside(tmp_path, monkeypatch, test_layout):
     """``run(..., only_missing=False)`` saves partial results as it goes; the earlier
     run's readings survive every save."""
-    crops = tmp_path / "crops"
-    crops.mkdir()
-    for k in ("p520.001", "p520.002"):
-        (crops / f"{k}.png").write_bytes(b"")
-    monkeypatch.setattr(common, "CROPS_DIR", crops)
-    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    R = _crops(tmp_path, monkeypatch, test_layout, ["p520.001", "p520.002"])
     (tmp_path / "eng.json").write_text(json.dumps({"settings": {"v": 1},
-                                                   "lines": {"p520.001": "old", "p520.002": "Բ"}}))
-    common.run("eng", {"v": 2}, lambda png: {"p520.001": "new", "p520.002": "Բ"}[png.stem],
-               only_missing=False)
+                                                   "lines": {R["p520.001"]: "old", R["p520.002"]: "Բ"}}))
+    new = {R["p520.001"]: "new", R["p520.002"]: "Բ"}
+    common.run("eng", {"v": 2}, lambda png: new[common.crop_region(png)], only_missing=False)
     rec = json.loads((tmp_path / "eng.json").read_text())
-    assert rec["lines"] == {"p520.001": "new", "p520.002": "Բ"}
-    assert [e["text"] for e in rec["stale"]["p520.001"]] == ["old"] and "p520.002" not in rec["stale"]
+    assert rec["lines"] == new
+    assert [e["text"] for e in rec["stale"][R["p520.001"]]] == ["old"] and R["p520.002"] not in rec["stale"]
 
 
-def _crops(tmp_path, monkeypatch, keys):
+def test_a_crop_named_by_line_id_is_read_as_its_region(tmp_path, monkeypatch, test_layout):
+    """Crops exported before regions (``p520.001.png``) are read through the layout; a
+    crop the layout has no line for is skipped, not stored under its name."""
+    R = test_layout("p520.001")
     crops = tmp_path / "crops"
     crops.mkdir()
-    for k in keys:
-        (crops / f"{k}.png").write_bytes(b"")
+    for name in ("p520.001", "p520~line_009"):
+        (crops / f"{name}.png").write_bytes(b"")
     monkeypatch.setattr(common, "CROPS_DIR", crops)
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    common.run("eng", {}, lambda png: "Ա")
+    assert json.loads((tmp_path / "eng.json").read_text())["lines"] == {R["p520.001"]: "Ա"}
+    assert [p.name for p in common.crop_paths(["p520.001"])] == ["p520.001.png"]
 
 
-def test_a_redo_saved_in_steps_labels_and_records_what_it_replaced(tmp_path, monkeypatch):
+def _crops(tmp_path, monkeypatch, test_layout, keys) -> dict[str, str]:
+    """Crops of the lines ``keys``, named by region; {line id: region}."""
+    R = test_layout(*keys)
+    crops = tmp_path / "crops"
+    monkeypatch.setattr(common, "CROPS_DIR", crops)
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
+    for k in keys:
+        path = common.crop_path(R[k])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+    return R
+
+
+def test_a_redo_saved_in_steps_labels_and_records_what_it_replaced(tmp_path, monkeypatch, test_layout):
     """A redo saves every 10 lines, so lines it hasn't reached are set aside as dropped at
     first; at the end each old reading is "replaced on rewrite" (or gone, if the new text
     is the same reading), with the run and settings that made it."""
-    keys = [f"p520.{i:03d}" for i in range(1, 26)]
-    _crops(tmp_path, monkeypatch, keys)
+    ids = [f"p520.{i:03d}" for i in range(1, 26)]
+    R = _crops(tmp_path, monkeypatch, test_layout, ids)
+    keys = sorted(R[i] for i in ids)
     old = {k: f"Ա{i}" for i, k in enumerate(keys)}
     (tmp_path / "eng.json").write_text(json.dumps(
         {"settings": {"v": 1}, "uniform_settings": True, "generated_at": "T1", "lines": old}))
     new = dict(old, **{keys[0]: "Բ0", keys[24]: "Բ24", keys[12]: " Ա12 "})  # 2 changed, 1 only spaced
-    common.run("eng", {"v": 2}, lambda png: new[png.stem], only_missing=False)
+    common.run("eng", {"v": 2}, lambda png: new[common.crop_region(png)], only_missing=False)
     rec = json.loads((tmp_path / "eng.json").read_text())
     assert rec["lines"] == new
     assert sorted(rec["stale"]) == [keys[0], keys[24]]
@@ -130,16 +157,18 @@ def test_a_redo_saved_in_steps_labels_and_records_what_it_replaced(tmp_path, mon
     assert rec["uniform_settings"]  # a redo made every line with {"v": 2}
 
 
-def test_settings_are_recorded_only_when_known(tmp_path, monkeypatch):
+def test_settings_are_recorded_only_when_known(tmp_path, monkeypatch, test_layout):
     """A file that doesn't say all its lines came from its settings (made before the
     flag, or a corrector that kept corrections from a run with other settings) gives its
     set-aside readings no ``settings``: missing beats misleading."""
+    R = test_layout("p520.001", "p520.002")
+    a, b = R["p520.001"], R["p520.002"]
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
     (tmp_path / "corr-x.json").write_text(json.dumps(
-        {"settings": {"prompt": "old"}, "generated_at": "T1", "lines": {"a": "Ա", "b": "Բ"}}))
-    common._write("corr-x", {"prompt": "new"}, {"a": "Ա", "b": "Բբ"})  # uniform not claimed
+        {"settings": {"prompt": "old"}, "generated_at": "T1", "lines": {a: "Ա", b: "Բ"}}))
+    common._write("corr-x", {"prompt": "new"}, {a: "Ա", b: "Բբ"})  # uniform not claimed
     rec = json.loads((tmp_path / "corr-x.json").read_text())
-    [e] = rec["stale"]["b"]
+    [e] = rec["stale"][b]
     assert "settings" not in e and e["predicted_before"] == "T1"
     assert "stale_settings" not in rec and "uniform_settings" not in rec
 
@@ -183,13 +212,12 @@ def test_drain_cancels_unsent_calls_and_keeps_the_ones_in_flight():
     assert interrupted and calls == [0, 1, 2] and sorted(got) == [0, 1, 2]
 
 
-def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch):
-    keys = [f"p520.{i:03d}" for i in range(1, 21)]
-    _crops(tmp_path, monkeypatch, keys)
+def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch, test_layout):
+    _crops(tmp_path, monkeypatch, test_layout, [f"p520.{i:03d}" for i in range(1, 21)])
     calls = []
 
     def recognize(png):
-        calls.append(png.stem)
+        calls.append(common.crop_region(png))
         if len(calls) == 3:
             os.kill(os.getpid(), signal.SIGINT)
             time.sleep(0.3)
@@ -201,13 +229,12 @@ def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "eng.json").read_text())["lines"] == {k: "Ա" for k in calls}
 
 
-def test_a_second_ctrl_c_warns_and_still_saves_what_was_collected(tmp_path, monkeypatch, capsys):
-    keys = [f"p520.{i:03d}" for i in range(1, 21)]
-    _crops(tmp_path, monkeypatch, keys)
+def test_a_second_ctrl_c_warns_and_still_saves_what_was_collected(tmp_path, monkeypatch, test_layout, capsys):
+    _crops(tmp_path, monkeypatch, test_layout, [f"p520.{i:03d}" for i in range(1, 21)])
     calls = []
 
     def recognize(png):
-        calls.append(png.stem)
+        calls.append(common.crop_region(png))
         if len(calls) == 3:  # Ctrl-C; then, while this call is still in flight, Ctrl-C again
             os.kill(os.getpid(), signal.SIGINT)
             time.sleep(0.3)

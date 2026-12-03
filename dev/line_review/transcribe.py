@@ -1,12 +1,16 @@
-"""Line transcriptions keyed by verified line id (Phase 10, docs/phase_10_ocr_test_set.md).
+"""Line transcriptions keyed by region (Phase 10, docs/phase_10_ocr_test_set.md;
+docs/backlog/region_keyed_data.md).
 
 Two parts, both general beyond the test set:
 
 - **Transcriptions** live per *task* in ``<private>/transcriptions/<task>/page_<N>.json``
   (``<private>``: the ``grabar-ocr-private`` checkout, ``PRIVATE_ROOT`` below):
-  ``{line_id: {text, status, at, by, prefill, geometry, recheck?}}``. The test set is task
-  ``testset`` and is typed blank (``prefill`` None). A later task where contributors
-  correct OCR predictions uses the same records with ``prefill = {engine, text}``.
+  ``{region: {text, status, at, by, prefill, typed_as, recheck?}}``: keyed by the region
+  that was typed (``layout.region_id``), with the line id it was typed as. A line is
+  looked up through the layout (``layout.lines(page)``), so a line reshaped since it was
+  typed has a new region and shows as untyped. The test set is task ``testset`` and is
+  typed blank (``prefill`` None). A later task where contributors correct OCR
+  predictions uses the same records with ``prefill = {engine, text}``.
 - **The test-set sample**: a stratified, append-only pick of verified lines
   (``<private>/transcriptions/testset/sample.json``), topped up as more pages are verified.
 """
@@ -20,7 +24,7 @@ import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import jsonfmt, storage
+from . import jsonfmt, layout, storage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Answers (ceiling, test set, stale, sample picks, pick lists) are kept out of this public
@@ -59,9 +63,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def page_of(line_id: str) -> int:
-    """``p457.023`` -> 457; also baseline keys, ``p520~line_013`` -> 520."""
-    return int(line_id[1:].split("~")[0].split(".")[0])
+def page_of(key: str) -> int:
+    """``p457.023`` -> 457; also regions, ``p520/5ca6df5c851878ef``, and baseline keys,
+    ``p520~line_013`` -> 520."""
+    return layout.page_of(key)
 
 
 # --- sample ----------------------------------------------------------------------
@@ -167,62 +172,88 @@ def _write_page(page: int, task: str, records: dict) -> None:
     storage.write_atomic(_page_path(page, task), jsonfmt.dumps(dict(sorted(records.items()))))
 
 
-def load_line(line_id: str, task: str = TESTSET, cache: dict | None = None) -> dict | None:
-    """``cache``: (page, task) -> records, shared across calls to read each page file once."""
-    where = (page_of(line_id), task)
+def region_of(key: str, cache: dict | None = None) -> str | None:
+    """The region a transcription of ``key`` is stored under: a region as it is, a line id
+    through the layout; None if the layout has no such line (a baseline key, a retired id).
+    ``cache``: as ``load_line``'s (it also holds the layout pages read).
+
+    The layout is the verified lines the review tool writes (``storage.VERIFIED_DIR``,
+    layout ``review-2026``)."""
+    return layout.region_of(key, storage.VERIFIED_DIR,
+                            None if cache is None else cache.setdefault("layout", {}))
+
+
+def load_line(key: str, task: str = TESTSET, cache: dict | None = None) -> dict | None:
+    """The transcription of ``key`` (a line id of the layout, or a region) for ``task``.
+    ``cache``: (page, task) -> records, shared across calls to read each page file once."""
+    region = region_of(key, cache)
+    if region is None:
+        return None
+    where = (page_of(region), task)
     if cache is None:
-        return load_page(*where).get(line_id)
+        return load_page(*where).get(region)
     if where not in cache:
         cache[where] = load_page(*where)
-    return cache[where].get(line_id)
+    return cache[where].get(region)
 
 
 def effective_line(key: str, task: str, cache: dict | None = None) -> dict | None:
-    """``key``'s transcription for ``task``: its own, else (for a verified line id) one
-    already typed for the test set, so no line is typed twice."""
+    """``key``'s transcription for ``task``: its own, else one already typed for the test
+    set on the same region, so no line is typed twice."""
     rec = load_line(key, task, cache)
-    if rec is None and task != TESTSET and "~" not in key:
+    if rec is None and task != TESTSET:
         rec = load_line(key, TESTSET, cache)
     return rec
 
 
 def geometry(line: dict) -> str:
-    """Fingerprint of the line shape a transcription was typed against, so a later edit
-    of the shape can be detected (``dev/line_review/migrate.py``).
-
-    Rounded to whole pixels, unlike a region id (``layout.geometry``): this is the
-    fingerprint the id-keyed transcriptions store, and ``migrate`` compares with it.
-    Kept as it is until the region-keyed tools replace both (region_keyed_data.md,
-    "Migration", steps 5 and 6)."""
+    """Fingerprint of the line shape a transcription was typed against, rounded to whole
+    pixels (unlike a region id, ``layout.geometry``). The id-keyed transcriptions stored
+    it; the migration matched each to its exact shape with it (``region_keys``), and
+    the id-keyed review tools (``migrate``) still compare shapes with it."""
     pts = [[round(x), round(y)] for x, y in line["boundary"]]
     return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
 
 
-def save_line(line_id: str, *, text: str, status: str, task: str = TESTSET,
+def _typed_region(key: str) -> tuple[str, str]:
+    """(region, line id) of a line of the layout to type, by line id or region."""
+    region = region_of(key)
+    line_id = layout.id_of(region, storage.VERIFIED_DIR) if region else None
+    if line_id is None:
+        raise ValueError(f"{key} is not a line of layout {layout.LAYOUT_ID}")
+    return region, line_id
+
+
+def save_line(key: str, *, text: str, status: str, task: str = TESTSET,
               by: str = "maintainer", prefill: dict | None = None,
               geometry: str | None = None) -> dict:
-    """Store one line's transcription (replacing an earlier one, keeping its recheck).
-    ``geometry``: ``geometry(line)`` of the line as shown when it was typed."""
+    """Store one line's transcription under its region (replacing an earlier one, keeping
+    its recheck), with the line id it was typed as (``typed_as``). ``key``: a line of the
+    layout, by line id or by region. Pass the region the page showed: a line reshaped
+    since has a new region, and its old one is refused (not a line of the layout).
+    ``geometry`` (the id-keyed callers' shape fingerprint) is accepted and not stored:
+    the region holds the shape."""
     if status not in STATUSES:
         raise ValueError(f"unknown status {status!r}; expected one of {STATUSES}")
-    page = page_of(line_id)
+    region, line_id = _typed_region(key)
+    page = page_of(region)
     records = load_page(page, task)
-    rec = {"text": text, "status": status, "at": _now(), "by": by, "prefill": prefill}
-    if geometry is not None:
-        rec["geometry"] = geometry
-    if "recheck" in records.get(line_id, {}):
-        rec["recheck"] = records[line_id]["recheck"]
-    records[line_id] = rec
+    rec = {"text": text, "status": status, "at": _now(), "by": by, "prefill": prefill,
+           "typed_as": line_id}
+    if "recheck" in records.get(region, {}):
+        rec["recheck"] = records[region]["recheck"]
+    records[region] = rec
     _write_page(page, task, records)
     return rec
 
 
-def save_recheck(line_id: str, *, text: str, task: str = TESTSET, by: str = "maintainer") -> dict:
-    """Store the blind second pass for a line already transcribed."""
-    page = page_of(line_id)
+def save_recheck(key: str, *, text: str, task: str = TESTSET, by: str = "maintainer") -> dict:
+    """Store the blind second pass for a line already transcribed (by line id or region)."""
+    region, line_id = _typed_region(key)
+    page = page_of(region)
     records = load_page(page, task)
-    if line_id not in records:
+    if region not in records:
         raise ValueError(f"{line_id} has no first transcription to recheck")
-    records[line_id]["recheck"] = {"text": text, "at": _now(), "by": by}
+    records[region]["recheck"] = {"text": text, "at": _now(), "by": by}
     _write_page(page, task, records)
-    return records[line_id]
+    return records[region]

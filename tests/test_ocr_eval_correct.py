@@ -106,14 +106,16 @@ def test_a_line_is_in_lines_or_no_reading_never_both():
     assert correct.new_no_reading(page, no_reading, out) == {"k4": {"reason": "missing", "text": ""}}
 
 
-def test_no_reading_is_saved_beside_the_lines(tmp_path, monkeypatch):
+def test_no_reading_is_saved_beside_the_lines(tmp_path, monkeypatch, test_layout):
+    R = test_layout("p520.001", "p520.002", "p520.003")
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
     k2, k3 = {"reason": "shifted", "text": "Բ"}, {"reason": "too_far", "text": "Գ"}
-    common._write("corr-x", {}, {"k1": "Ա"}, no_reading={"k3": k3, "k2": k2})
+    common._write("corr-x", {}, {"p520.001": "Ա"}, no_reading={"p520.003": k3, "p520.002": k2})
     rec = json.loads((tmp_path / "corr-x.json").read_text())
-    assert rec["lines"] == {"k1": "Ա"}
-    assert list(rec["no_reading"].items()) == [("k2", k2), ("k3", k3)]
-    common._write("corr-y", {}, {"k1": "Ա"})
+    assert rec["lines"] == {R["p520.001"]: "Ա"}
+    assert rec["no_reading"] == {R["p520.002"]: k2, R["p520.003"]: k3}
+    assert list(rec["no_reading"]) == sorted(rec["no_reading"])
+    common._write("corr-y", {}, {"p520.001": "Ա"})
     assert "no_reading" not in json.loads((tmp_path / "corr-y.json").read_text())
 
 
