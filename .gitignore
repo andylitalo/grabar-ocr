@@ -170,3 +170,6 @@ dev/lineseg_survey/overlays/
 
 # CodeGraph local index (machine-specific)
 .codegraph/
+
+# grabar-orchestrate ledger (local session state)
+.claude/orchestrator/
