@@ -28,7 +28,7 @@ def main() -> None:
     missing: list[str] = []
     for page, ids in sorted(by_page.items()):
         rec = layout.page_record(page)
-        lines = {l["id"]: l for l in rec["lines"]} if rec else {}
+        lines = {ln["id"]: ln for ln in rec["lines"]} if rec else {}
         render = None
         for lid in ids:
             line = lines.get(lid)
