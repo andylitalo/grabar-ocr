@@ -315,7 +315,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   are the same as `main`'s id-keyed app on the id-keyed data. With it, the two deferred
   fixes below (the lock and the banner's pool). `migrate.py`'s writes still take no lock
   (step 6).
-- **Next:** the rest of step 5 with its deferred fixes, then step 6.
+- **Next:** step 5 (5a–5c) merges into `data/region-keys` (#65), and then #52 can go to
+  `main`, after its own rebase. One deferred fix is still open: showing the fallback lines
+  separately in the score. Then step 6 (retire `migrate.py`).
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
