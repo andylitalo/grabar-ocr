@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from dev.line_review import layout, storage
+from dev.line_review import layout
 from dev.ocr_eval.typed import Typed
 
 
@@ -30,12 +30,10 @@ def typed() -> Typed:
 def test_layout(tmp_path, monkeypatch):
     """``make(*ids) -> {line id: region}``: a layout of those lines in a temp dir (each
     page's lines in the order given, 50 px apart), set as the layout every lookup reads
-    (``layout.LAYOUT_DIR`` and the review tool's ``storage.VERIFIED_DIR``), so no test
-    resolves a line through the committed one."""
+    (``layout.LAYOUT_DIR``), so no test resolves a line through the committed one."""
     root = tmp_path / "layout"
     root.mkdir()
     monkeypatch.setattr(layout, "LAYOUT_DIR", root)
-    monkeypatch.setattr(storage, "VERIFIED_DIR", root)
     pages: dict[int, list] = {}
 
     def make(*ids: str, shift: int = 0) -> dict[str, str]:

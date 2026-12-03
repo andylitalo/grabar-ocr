@@ -115,9 +115,10 @@ def test_redo_of_a_runner_sets_the_earlier_run_aside(tmp_path, monkeypatch, test
     assert [e["text"] for e in rec["stale"][R["p520.001"]]] == ["old"] and R["p520.002"] not in rec["stale"]
 
 
-def test_a_crop_named_by_line_id_is_read_as_its_region(tmp_path, monkeypatch, test_layout):
-    """Crops exported before regions (``p520.001.png``) are read through the layout; a
-    crop the layout has no line for is skipped, not stored under its name."""
+def test_a_crop_named_by_line_id_is_never_read_as_a_region(tmp_path, monkeypatch, test_layout):
+    """A crop exported before regions (``p520.001.png``) shows the line as it was then,
+    maybe not the shape its id has now: the runners refuse a crops dir holding only those,
+    and beside crops named by region they are ignored."""
     R = test_layout("p520.001")
     crops = tmp_path / "crops"
     crops.mkdir()
@@ -125,9 +126,15 @@ def test_a_crop_named_by_line_id_is_read_as_its_region(tmp_path, monkeypatch, te
         (crops / f"{name}.png").write_bytes(b"")
     monkeypatch.setattr(common, "CROPS_DIR", crops)
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
-    common.run("eng", {}, lambda png: "Ա")
-    assert json.loads((tmp_path / "eng.json").read_text())["lines"] == {R["p520.001"]: "Ա"}
-    assert [p.name for p in common.crop_paths(["p520.001"])] == ["p520.001.png"]
+    with pytest.raises(SystemExit, match="only crops named by line id"):
+        common.run("eng", {}, lambda png: "Ա")
+    assert not (tmp_path / "eng.json").exists()
+    path = common.crop_path(R["p520.001"])
+    path.parent.mkdir()
+    path.write_bytes(b"")
+    common.run("eng", {}, lambda png: common.crop_region(png))
+    assert json.loads((tmp_path / "eng.json").read_text())["lines"] == {R["p520.001"]: R["p520.001"]}
+    assert common.crop_paths(["p520.001"]) == [path]
 
 
 def _crops(tmp_path, monkeypatch, test_layout, keys) -> dict[str, str]:

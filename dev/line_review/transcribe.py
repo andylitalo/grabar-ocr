@@ -175,12 +175,8 @@ def _write_page(page: int, task: str, records: dict) -> None:
 def region_of(key: str, cache: dict | None = None) -> str | None:
     """The region a transcription of ``key`` is stored under: a region as it is, a line id
     through the layout; None if the layout has no such line (a baseline key, a retired id).
-    ``cache``: as ``load_line``'s (it also holds the layout pages read).
-
-    The layout is the verified lines the review tool writes (``storage.VERIFIED_DIR``,
-    layout ``review-2026``)."""
-    return layout.region_of(key, storage.VERIFIED_DIR,
-                            None if cache is None else cache.setdefault("layout", {}))
+    ``cache``: as ``load_line``'s (it also holds the layout pages read)."""
+    return layout.region_of(key, cache=None if cache is None else cache.setdefault("layout", {}))
 
 
 def load_line(key: str, task: str = TESTSET, cache: dict | None = None) -> dict | None:
@@ -218,7 +214,7 @@ def geometry(line: dict) -> str:
 def _typed_region(key: str) -> tuple[str, str]:
     """(region, line id) of a line of the layout to type, by line id or region."""
     region = region_of(key)
-    line_id = layout.id_of(region, storage.VERIFIED_DIR) if region else None
+    line_id = layout.id_of(region) if region else None
     if line_id is None:
         raise ValueError(f"{key} is not a line of layout {layout.LAYOUT_ID}")
     return region, line_id

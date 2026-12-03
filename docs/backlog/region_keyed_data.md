@@ -273,8 +273,10 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   stores `typed_as` and refuses a key the layout lacks, so a line reshaped since it was
   shown can't be saved onto); `common._write` stores `lines` and `no_reading` by region
   (refusing any other key), `common.by_id` reads a section back by line id, and crops are
-  `<crops>/p520/<geometry>.png` (`common.crop_path`; a crop named by line id is read as its
-  line's region). `ceiling` (score, sample, restrata, export), `score.py`, `consensus` and
+  `<crops>/p520/<geometry>.png` (`common.crop_path`). A crop named by line id is never
+  read as a region: it shows the line as it was when exported (307 of the ceiling set's
+  Oct 8 crops no longer match their line's shape), so the runners refuse a crops dir of
+  only those. `ceiling` (score, sample, restrata, export), `score.py`, `consensus` and
   `routing` read through the layout by line id; `typed` and `rules` needed no change.
   Regenerated on the region-keyed data, `reports/phase11_ceiling.md`,
   `phase11_consensus.md` (same token log on both sides) and `phase11_routing.md` match
@@ -283,8 +285,10 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   finds 3 common lines now, not 12, and the id-keyed scorer on `main` gives the same
   report, so the layout review moved it, not the conversion; it isn't regenerated here.
   Still id-keyed: `app.py` (the `/pick` test is a strict xfail until it reads by region),
-  `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` and
-  `export_crops.py`, which other sessions switch from this seam. Then, as its own commit,
+  `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` (its crop tests
+  are strict xfails until it names records by region) and `export_crops.py`, which other
+  sessions switch from this seam. #52 and this branch reach `main` only with the `app.py`
+  switch. Then, as its own commit,
   the deferred common-lines table in `ceiling.score` (below, "Fixes deferred"); the main
   table is unchanged.
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.

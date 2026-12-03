@@ -9,8 +9,9 @@ Predictions are keyed by region (docs/backlog/region_keyed_data.md): ``_write`` 
 every line under its region, resolving a line id through the layout
 (``layout.lines(page)``), and ``by_id`` reads a section back as ``{line id: value}``
 through the layout. ``stale`` keeps the keys it was set aside under (old ids among them).
-A crop named by line id (``p520.013.png``, as exported before regions) is read as its
-line's region in the layout.
+Only crops named by region are read: a crop named by line id (``p520.013.png``, as
+exported before regions) shows the line as it was when exported, which may not be the
+shape its id has now, so the runners refuse it and ask for a re-export.
 
 Pass ``--set ceiling`` to any runner to work on the ceiling set instead
 (``runs/ocr_eval/ceiling_crops/`` -> ``data/ocr_predictions/ceiling/``; see ceiling.py).
@@ -88,25 +89,29 @@ def crop_path(region: str) -> Path:
     return CROPS_DIR / f"{region}.png"
 
 
-def crop_region(png: Path, cache: dict | None = None) -> str | None:
-    """The region a crop shows: from its path (``p520/<geometry>.png``), or, for a crop
-    named by line id (``p520.013.png``), the line's region in the layout; None for a
-    crop the layout has no line for (a baseline key, a retired id)."""
+def crop_region(png: Path) -> str | None:
+    """The region a crop shows, from its path (``p520/<geometry>.png``); None for any
+    other name. A crop named by line id isn't read as a region: its image is the line as
+    it was when exported, and the line may have been reshaped since."""
     named = f"{png.parent.name}/{png.stem}"
-    return named if layout.is_region(named) else layout.region_of(png.stem, cache=cache)
+    return named if layout.is_region(named) else None
 
 
 def crop_paths(keys: list[str] | None = None) -> list[Path]:
-    """Exported crops, optionally limited to the lines ``keys`` (regions or line ids),
-    in path order."""
-    paths = sorted([*CROPS_DIR.glob("p*/*.png"), *CROPS_DIR.glob("p*.png")])
+    """Exported crops (named by region), optionally limited to the lines ``keys``
+    (regions or line ids), in path order. Exits if the crops dir holds only crops named
+    by line id or baseline key: re-export them by region."""
+    paths = sorted(p for p in CROPS_DIR.glob("p*/*.png") if crop_region(p))
     if not paths:
-        sys.exit(f"No crops in {CROPS_DIR}: run `uv run python -m dev.ocr_eval.export_crops` first")
+        old = any(CROPS_DIR.glob("p*.png"))
+        sys.exit(f"No crops named by region in {CROPS_DIR}"
+                 + (" (only crops named by line id, which may show an older shape of the line)"
+                    if old else "") + ": export them first (`common.crop_path`)")
     if keys is None:
         return paths
     cache: dict = {}
     want = {layout.region_of(k, cache=cache) for k in keys} - {None}
-    return [p for p in paths if crop_region(p, cache) in want]
+    return [p for p in paths if crop_region(p) in want]
 
 
 def load_predictions(engine: str) -> dict:
@@ -139,15 +144,7 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     # lines did is only known if the old file said so
     uniform = not keep or bool(old.get("uniform_settings"))
     lines = dict(keep)
-    cache: dict = {}
-    crops = {}
-    for p in crop_paths():
-        region = crop_region(p, cache)
-        if region is None:
-            print(f"  {p.name}: no line of layout {layout.LAYOUT_ID}, skipped", flush=True)
-        else:
-            crops.setdefault(region, p)
-    todo = [(r, p) for r, p in crops.items() if r not in keep]
+    todo = [(r, p) for p in crop_paths() if (r := crop_region(p)) not in keep]
     print(f"{engine}: {len(todo)} to predict, {len(keep)} kept")
     start = time.time()
     done = 0
