@@ -34,7 +34,7 @@ the text shrinks less. `run.py` already counted 3 lines of these two
 heading kinds (`p486.056`, `p595.003`, `p599.028`) and called them "headings, not drop
 caps"; the 4 lines v4 fell back on (`p508.011` …) are of the same kind. Here every line
 with an enlarged first capital counts, since the `scaled` crop is meant for exactly that.
-Whether the heading capitals should take the `scaled` crop is the open question below.
+They take the `scaled` crop too (decided below).
 
 ## The rules
 
@@ -94,13 +94,14 @@ and none of the 206 with an op is a legacy `grow` op.
 - Lines the engines never read (not in the committed predictions: 582 lines, mostly the
   Paschal table) are measured like the rest; none of them is in the list.
 
-## Open question for the maintainer
+## Decided: heading capitals take the `scaled` crop (2026-12-02)
 
-Should the 33 heading capitals (34 with `p486.056`, which `run.py` already had) be read from the `scaled`
-crop like the drop caps? They disagree on 3.4% of characters against 2.0% for other lines,
-so the gain is smaller than for the day headings (6.6%) and the drop caps (26.2%), and the
-`scaled` crop's own costs (a stray letter, a letter cut with the capital) are the same. The
-list keeps them; dropping them is a filter on `rule`/kind, not a re-run.
+The 33 heading capitals (34 with `p486.056`, which `run.py` already had) are read from the
+`scaled` crop like the drop caps, so every line in the list is. Their gain is smaller: they
+disagree on 3.4% of characters against 2.0% for other lines, where the day headings are at
+6.6% and the drop caps at 26.2%. The `scaled` crop's own costs (a stray letter, a letter cut
+with the capital) are the same for them. They were included anyway: v4's 4 fallback lines
+are headings of this kind.
 
 ## Reproducing it
 

@@ -1715,10 +1715,11 @@ How the capital's readings and status are recorded is decided in the next sectio
      is found (122, was 113). Checked by eye on contact sheets; a last pass with every
      threshold loosened 12% found no new ones. On today's crop the engines disagree on
      26.2% of characters on the 9 new drop caps, 6.6% on the day headings and 3.4% on the
-     heading capitals (other lines 2.0%). **Open:** whether the heading capitals (34 with
-     `p486.056`, which the detector had) also take the `scaled` crop, for a smaller gain at the same
-     costs; the list keeps them. A drop cap still missed is read from the whole crop, as
-     today.
+     heading capitals (other lines 2.0%). **Decided 2026-12-02 (maintainer):** the
+     heading capitals (34 with `p486.056`, which the detector had) take the `scaled` crop
+     too, like v4's 4 fallback lines, which are of their kind: every line in the list does.
+     The step-2 PR adds a `linguist-generated` entry for the list. A drop cap still missed
+     is read from the whole crop, as today.
   2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
      (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
      outputs.
