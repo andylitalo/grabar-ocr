@@ -63,9 +63,9 @@ Leave out the 2 day headings, and the engines' agreement has accepted no wrong c
 
 ## Where argon goes wrong
 
-Judged by eye on contact sheets of its 45 misses with the box drawn in. About 12 of the 45 are on boxes cut to the stem or half the letter: all 6 Ի (`?`), 4 Ե,
-the Զ `p459.077` and the rule-D Հ `p547.045`; 3 Վ boxes leave out the tail. The rest, about
-30, are whole glyphs.
+Judged by eye on contact sheets of its 45 misses with the box drawn in. About 12 of the 45
+are on boxes cut to the stem or half the letter: all 6 Ի (`?`), 4 Ե, the Զ `p459.077` and
+the rule-D Հ `p547.045`; 3 Վ boxes leave out the tail. The rest, about 30, are whole glyphs.
 Among those whole glyphs, argon reads Շ as Հ (`p508.011`, `p510.054`, `p520.023`; the box
 holds the C-stroke and the detached tail), Չ as Զ (6 lines) and Ա as Ս (4 lines, all on
 pp.460–461).
