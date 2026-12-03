@@ -90,6 +90,11 @@ Some engines have their own environments: `dev/lineseg_survey/.venv-hyocr` (Padd
 READMEs in `dev/lineseg_survey/` and `dev/ocr_eval/`. API keys (`GEMINI_API_KEY`,
 `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) go in a gitignored `.env`.
 
+The answers (typed transcriptions) are in the private repo `grabar-ocr-private`: clone it
+beside this one (`../grabar-ocr-private`), or set `GRABAR_OCR_PRIVATE` to a checkout of it.
+Without it the tools that read answers refuse to run, and the tests on the answer files
+skip.
+
 Source PDFs, page renders and crops are not in git. Tests that need them are skipped
 when they're missing.
 
@@ -111,8 +116,8 @@ uv run python -m dev.ocr_eval.score             # re-score the Phase 11 engines 
   (`hye-calfa-n`, and from Phase 11 also `paddle-calfa-tiny` and `hye-open-ocr` line
   layout), all CC BY-NC 4.0; credit Calfa when reusing it. `corpus/LICENSE` lists every
   model in the chain.
-- **Committed engine outputs and transcriptions** (`data/ocr_predictions/`,
-  `data/transcriptions/`): **CC BY-NC 4.0**, same terms as the corpus — see the
-  `LICENSE` in each directory.
+- **Committed engine outputs** (`data/ocr_predictions/`): **CC BY-NC 4.0**, same terms
+  as the corpus — see the `LICENSE` in that directory. The transcriptions, kept in the
+  private repo `grabar-ocr-private`, are under the same terms.
 - Short OCR excerpts quoted as evidence in `docs/` and `reports/` are under the same
   terms as the corpus.

@@ -24,13 +24,13 @@ one record per line, AGENTS.md "Data storage"):
   ``lines`` and ``no_reading`` keyed by region. ``stale`` keeps its old keys (a stale
   reading has no shape: it is history) and every field of every entry, and
   ``stale_settings`` stays as it is.
-- **transcriptions** (``data/transcriptions/<task>/page_<N>.json``): keyed by the region
+- **transcriptions** (``tr.TRANSCRIPTIONS_DIR/<task>/page_<N>.json``, in the private repo): keyed by the region
   of the shape each was typed on (its ``geometry``, looked up in the region store), which
   the key now holds, so ``geometry`` is dropped; the line id becomes ``typed_as``. Stale
   records (``stale/``) get ``region`` and ``typed_as`` the same way and stay a list.
 - **sample picks** and **selected** (picks a rule chose, ``ceiling.random_picks``):
   ``{"region": …, "id": …, …}``. ``dropped`` keeps its ids: those lines were removed.
-- **pick lists** (``data/transcriptions/<task>/lines.jsonl``, the ``/pick`` page): ``key``
+- **pick lists** (``tr.TRANSCRIPTIONS_DIR/<task>/lines.jsonl``, the ``/pick`` page): ``key``
   -> ``region``, the line's region in the layout.
 - **confidence records** (``<set>/confidence/*.jsonl``): ``key`` -> ``region``, only for
   records whose text matches the predictions file (``confidence.mismatches``); the rest
@@ -57,7 +57,7 @@ from dev.line_review import transcribe as tr
 from . import common
 
 PREDICTIONS_ROOT = common.REPO_ROOT / "data" / "ocr_predictions"
-TRANSCRIPTIONS_ROOT = common.REPO_ROOT / "data" / "transcriptions"
+TRANSCRIPTIONS_ROOT = tr.TRANSCRIPTIONS_DIR
 INVENTORY = common.REPO_ROOT / "runs" / "region_keys" / "inventory.jsonl"
 REFERENCE = common.REPO_ROOT / "reports" / "phase11_ceiling.md"
 
@@ -520,6 +520,8 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("step", choices=["inventory", "regions", "convert", "check"])
     a = ap.parse_args(argv)
+    if a.step != "inventory":
+        tr.transcriptions_dir()  # refuse early when the private checkout is missing
     try:
         if a.step == "inventory":
             n = inventory()

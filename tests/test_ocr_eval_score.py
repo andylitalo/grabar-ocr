@@ -37,15 +37,19 @@ def test_apostrophe_rule_marks_only_standalone_i():
 
 
 def test_correction_parse_strips_a_kept_label_and_rejects_shifted_lines():
-    from dev.ocr_eval.correct import ENGINES, parse
+    from dev.ocr_eval.correct import ENGINES, parse, parse_reasons
     keys = ["k1", "k2", "k3"]
     preds = {ENGINES[0]: {"k1": "Բչ. Ճաշու սաղ.", "k2": "Եւ առաւօտու օրհնութիւն", "k3": "Տէր թագաւորեաց"},
              ENGINES[1]: {"k1": "Բշ. Ճաշու սաղ.", "k2": "Եւ առաւօտու օրհնութիւն", "k3": "Տէր թագաւորեաց"}}
-    # Line 1 chose reading B but kept its label; line 2 carries line 3's text (a row was
-    # skipped); line 3 is missing.
-    out, fallbacks = parse("1\tB: Բշ. Ճաշու սաղ.\n2\tՏէր թագաւորեաց", keys, preds)
+    # Line 1 chose reading B but kept its label; row 2 carries line 3's text (a row was
+    # skipped and the rest renumbered: 2 rows for 3 lines), so the rows are aligned by
+    # edit distance and only line 2 is missing.
+    out, reasons = parse_reasons("1\tB: Բշ. Ճաշու սաղ.\n2\tՏէր թագաւորեաց", keys, preds)
     assert out["k1"] == "Բշ. Ճաշու սաղ."
     assert out["k2"] == "Եւ առաւօտու օրհնութիւն" and out["k3"] == "Տէր թագաւորեաց"
+    assert reasons == {"k2": "missing"}
+    # numbered 1..N, the same text in row 2 is shifted, and row 3 missing
+    out, fallbacks = parse("1\tԲշ. Ճաշու սաղ.\n2\tՏէր թագաւորեաց\n3\t", keys, preds)
     assert fallbacks == 2
 
 
@@ -109,11 +113,11 @@ def test_reask_takes_only_the_fallback_line_from_its_window():
 def test_a_line_that_falls_back_again_keeps_the_ocr():
     from dev.ocr_eval.correct import ENGINES, reask
     keys, texts, preds = _page()
-    # The window's answer shifts by a row again: k5's slot holds k6's text.
+    # The window's answer drops k5's row again (renumbered: aligned, so k5 is missing).
     answer = "\n".join(f"{n}\t{texts[k]}" for n, k in enumerate(["k2", "k3", "k4", "k6", "k7", "k8"], 1))
     out, still, _ = reask(lambda w: (answer, {"in": 1, "out": 1}), keys, preds,
                           dict(texts), ["k5"], context=3)
-    assert still == {"k5": "shifted"} and out["k5"] == preds[ENGINES[1]]["k5"]
+    assert still == {"k5": "missing"} and out["k5"] == preds[ENGINES[1]]["k5"]
 
 
 # --- why a line fell back: misaligned (ask again) or too far (a person reviews) -----------
@@ -130,7 +134,7 @@ def test_each_kind_of_fallback_gets_its_reason():
         preds[e]["k6"] = HEADING[e]
     rows = {1: texts["k1"],                                    # right
             2: "A: " + texts["k2"] + " ‖ B: " + texts["k2"],   # echoed
-            # 3: missing
+            3: "",                                             # missing
             4: texts["k5"],                                    # k5's text in k4's slot: shifted
             5: texts["k5"],                                    # right
             6: HEADING_ANSWER}                                 # too far, and no neighbour's
@@ -177,7 +181,7 @@ def test_an_aligned_retry_with_more_fallbacks_does_not_win():
     assert all(corrected[k] == texts[k] for k in keys[:-1])
 
 
-def test_the_rules_copy_keeps_the_no_reading_lines(tmp_path, monkeypatch):
+def test_the_rules_copy_keeps_the_no_reading_lines(tmp_path, monkeypatch, test_layout):
     """``+rules`` is scored as its own row: a line its source gave no reading must stay
     no reading there, or the scorer drops it instead of counting it wrong."""
     import json
@@ -186,10 +190,35 @@ def test_the_rules_copy_keeps_the_no_reading_lines(tmp_path, monkeypatch):
     from dev.ocr_eval import common, rules
     monkeypatch.setattr(common, "use_set", lambda s: None)
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
-    gone = {"p520.002": {"reason": "drift", "text": "Ս"}}
+    R = test_layout("p520.001", "p520.002")
+    gone = {R["p520.002"]: {"reason": "drift", "text": "Ս"}}
     (tmp_path / "corr-img.json").write_text(json.dumps(
-        {"lines": {"p520.001": "ի վերդ"}, "no_reading": gone}))
+        {"lines": {R["p520.001"]: "ի վերդ"}, "no_reading": gone}))
     monkeypatch.setattr(sys, "argv", ["rules", "corr-img"])
     rules.main()
     rec = json.loads((tmp_path / "corr-img+rules.json").read_text())
-    assert rec["lines"] == {"p520.001": "՚ի վերդ"} and rec["no_reading"] == gone
+    assert rec["lines"] == {R["p520.001"]: "՚ի վերդ"} and rec["no_reading"] == gone
+
+
+def test_the_test_set_is_read_through_the_layout(tmp_path, monkeypatch, test_layout):
+    """Predictions and transcriptions are keyed by region; ``load`` reads them by line id,
+    and a line reshaped since (its old region no longer in the layout) is left out."""
+    import json
+
+    from dev.line_review import transcribe as tr
+    from dev.ocr_eval import score
+    R = test_layout("p520.001", "p520.002")
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "t")
+    monkeypatch.setattr(score, "PREDICTIONS_DIR", tmp_path / "p")
+    (tmp_path / "p").mkdir()
+    tr.save_sample({"seed": "s", "picks": [
+        {"region": R[k], "id": k, "stratum": "vol1-body", "page": 520} for k in R]})
+    tr.save_line("p520.001", text="Ա", status="done")
+    tr.save_line("p520.002", text="Բ", status="done")
+    old = R["p520.002"]
+    R = test_layout("p520.002", shift=3)  # reshaped after it was typed and read
+    (tmp_path / "p" / "eng.json").write_text(json.dumps(
+        {"engine": "eng", "lines": {R["p520.001"]: "Ա", old: "Բ"}}))
+    data, strata, preds = score.load()
+    assert data["refs"] == {"p520.001": "Ա"} and preds == {"eng": {"p520.001": "Ա"}}
+    assert set(strata) == {"p520.001", "p520.002"}

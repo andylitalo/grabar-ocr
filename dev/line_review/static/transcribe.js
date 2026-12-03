@@ -133,7 +133,7 @@ async function refresh(keepIndex) {
   buildQueue();
   renderStrata();
   $("banner").textContent = s.missing.length
-    ? `${s.missing.length} sampled line(s) no longer exist after re-verification: ${s.missing.join(", ")}.` : "";
+    ? `${s.missing.length} sampled line(s) were reshaped or removed on re-verification: ${s.missing.join(", ")}.` : "";
   await showLine(keepIndex ? state.index : startIndex());
 }
 
@@ -145,10 +145,10 @@ async function save(status) {
   if (status === "done" && !text) { flash("Empty line: use Illegible, or Bad crop", "err"); return; }
   try {
     if (state.mode === "first") {
-      const rec = await api("PUT", q(`/api/transcribe/lines/${id}`), { text, status });
+      const rec = await api("PUT", q(`/api/transcribe/lines/${id}`), { text, status, region: state.current.region });
       pickById(id).status = rec.status;
     } else {
-      await api("PUT", `/api/transcribe/lines/${id}/recheck`, { text });
+      await api("PUT", `/api/transcribe/lines/${id}/recheck`, { text, region: state.current.region });
       pickById(id).rechecked = true;
     }
     flash("saved", "ok");

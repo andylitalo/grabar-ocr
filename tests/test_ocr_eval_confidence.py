@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from dev.line_review import layout
 from dev.ocr_eval import common, confidence
 
 CHARSET = ["blank", "ա", "բ", "կ", "ձ", " "]
@@ -95,37 +97,54 @@ def test_hocr_words_chars_and_choices():
     ]
 
 
+IDS = ("p500.001", "p500.002", "p500.003")
+
+
+def lid(png) -> str:
+    """The line id of a crop named by region, through the layout."""
+    return layout.id_of(common.crop_region(png))
+
+
+def ids(records: dict) -> set[str]:
+    return {layout.id_of(r) for r in records}
+
+
 @pytest.fixture
-def ceiling_set(tmp_path, monkeypatch):
+def ceiling_set(tmp_path, monkeypatch, test_layout):
+    """Three lines of a temp layout, their crops named by region and an engine's
+    predictions keyed by region. ``ceiling_set.region``: line id -> region."""
     monkeypatch.setattr(common, "CROPS_DIR", tmp_path / "crops")
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path / "pred")
-    (tmp_path / "crops").mkdir()
-    for k in ("p500.001", "p500.002", "p500.003"):
-        (tmp_path / "crops" / f"{k}.png").write_bytes(b"")
+    region = test_layout(*IDS)
+    for r in region.values():
+        common.crop_path(r).parent.mkdir(parents=True, exist_ok=True)
+        common.crop_path(r).write_bytes(b"")
     (tmp_path / "pred").mkdir()
+    texts = {"p500.001": "ա", "p500.002": "բ  կ", "p500.003": "ձ"}
     (tmp_path / "pred" / "eng.json").write_text(json.dumps(
-        {"lines": {"p500.001": "ա", "p500.002": "բ  կ", "p500.003": "ձ"}}), encoding="utf-8")
-    return tmp_path
+        {"lines": {region[i]: t for i, t in texts.items()}}), encoding="utf-8")
+    return SimpleNamespace(root=tmp_path, region=region)
 
 
 def test_run_writes_a_header_and_sorted_records_and_keeps_the_predictions(ceiling_set, capsys):
-    before = (ceiling_set / "pred" / "eng.json").read_bytes()
+    before = (ceiling_set.root / "pred" / "eng.json").read_bytes()
     texts = {"p500.001": "ա", "p500.002": "բ կ", "p500.003": "կ"}
-    confidence.run("eng", {"s": 1}, lambda png: {"text": texts[png.stem]})
+    confidence.run("eng", {"s": 1}, lambda png: {"text": texts[lid(png)]})
     rows = confidence.path("eng").read_text(encoding="utf-8").splitlines()
     assert json.loads(rows[0])["settings"] == {"s": 1}
-    assert [json.loads(r)["key"] for r in rows[1:]] == ["p500.001", "p500.002", "p500.003"]
-    assert (ceiling_set / "pred" / "eng.json").read_bytes() == before
+    regions = [json.loads(r)["region"] for r in rows[1:]]
+    assert regions == sorted(ceiling_set.region.values())
+    assert (ceiling_set.root / "pred" / "eng.json").read_bytes() == before
     out = capsys.readouterr().out
     assert "2 of 3 records match" in out  # whitespace alone isn't a difference
-    assert "p500.003" in out
+    assert ceiling_set.region["p500.003"] in out
 
 
 def test_run_keeps_records_with_the_same_settings_and_limits_to_keys(ceiling_set):
     calls = []
 
     def read(png):
-        calls.append(png.stem)
+        calls.append(lid(png))
         return {"text": "ա"}
 
     confidence.run("eng", {"s": 1}, read, keys=["p500.001"])
@@ -133,17 +152,17 @@ def test_run_keeps_records_with_the_same_settings_and_limits_to_keys(ceiling_set
     assert calls == ["p500.001", "p500.002"]
     confidence.run("eng", {"s": 2}, read, keys=["p500.001", "p500.002"])  # new settings
     assert calls[-2:] == ["p500.001", "p500.002"]  # read again
-    assert set(confidence.load("eng")[1]) == {"p500.001", "p500.002"}
+    assert ids(confidence.load("eng")[1]) == {"p500.001", "p500.002"}
 
 
 def test_one_failing_line_does_not_lose_the_run(ceiling_set):
     def read(png):
-        if png.stem == "p500.002":
+        if lid(png) == "p500.002":
             raise ValueError("bad crop")
         return {"text": "ա"}
 
     confidence.run("eng", {"s": 1}, read)
-    assert set(confidence.load("eng")[1]) == {"p500.001", "p500.003"}
+    assert ids(confidence.load("eng")[1]) == {"p500.001", "p500.003"}
 
 
 def test_redo_with_keys_rereads_only_those_and_keeps_the_rest(ceiling_set):
@@ -151,14 +170,15 @@ def test_redo_with_keys_rereads_only_those_and_keeps_the_rest(ceiling_set):
     calls = []
 
     def read(png):
-        calls.append(png.stem)
+        calls.append(lid(png))
         return {"text": "բ"}
 
     confidence.run("eng", {"s": 1}, read, keys=["p500.002"], redo=True)
     assert calls == ["p500.002"]
     recs = confidence.load("eng")[1]
-    assert set(recs) == {"p500.001", "p500.002", "p500.003"}
-    assert recs["p500.002"]["text"] == "բ" and recs["p500.001"]["text"] == "ա"
+    assert ids(recs) == {"p500.001", "p500.002", "p500.003"}
+    r = ceiling_set.region
+    assert recs[r["p500.002"]]["text"] == "բ" and recs[r["p500.001"]]["text"] == "ա"
 
 
 def test_keyed_run_with_new_settings_refuses_to_drop_other_records(ceiling_set):
@@ -172,7 +192,7 @@ def test_a_new_format_is_read_again(ceiling_set, monkeypatch):
     confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"})
     monkeypatch.setattr(confidence, "FORMAT", confidence.FORMAT + 1)
     calls = []
-    confidence.run("eng", {"s": 1}, lambda png: calls.append(png.stem) or {"text": "ա"})
+    confidence.run("eng", {"s": 1}, lambda png: calls.append(lid(png)) or {"text": "ա"})
     assert len(calls) == 3
 
 
@@ -191,7 +211,23 @@ def test_an_empty_file_loads_as_empty(ceiling_set):
 
 def test_a_record_with_no_prediction_is_a_mismatch(ceiling_set, capsys):
     confidence.run("eng", {"s": 1}, lambda png: {"text": "ա"}, keys=["p500.001"])
-    (ceiling_set / "pred" / "eng.json").write_text(json.dumps({"lines": {}}), encoding="utf-8")
-    assert confidence.mismatches("eng", confidence.load("eng")[1]) == [("p500.001", None, "ա")]
+    (ceiling_set.root / "pred" / "eng.json").write_text(json.dumps({"lines": {}}), encoding="utf-8")
+    assert confidence.mismatches("eng", confidence.load("eng")[1]) == [(ceiling_set.region["p500.001"], None, "ա")]
     confidence.report_mismatches("eng", confidence.load("eng")[1])
     assert "0 of 1 records match the predictions file; 1 have no line there" in capsys.readouterr().out
+
+
+def test_keys_may_be_regions_and_unknown_keys_are_reported(ceiling_set, capsys):
+    calls = []
+    region = ceiling_set.region["p500.002"]
+    confidence.run("eng", {"s": 1}, lambda png: calls.append(lid(png)) or {"text": "ա"},
+                   keys=[region, "p500~line_009"])
+    assert calls == ["p500.002"]
+    assert set(confidence.load("eng")[1]) == {region}
+    assert "1 keys are not lines of the layout" in capsys.readouterr().out
+
+
+def test_committed_confidence_files_load_by_region():
+    for f in sorted((common.REPO_ROOT / "data" / "ocr_predictions").glob("*/confidence/*.jsonl")):
+        rows = [json.loads(s) for s in f.read_text(encoding="utf-8").splitlines()[1:] if s.strip()]
+        assert rows and all(layout.is_region(r["region"]) and "key" not in r for r in rows), f

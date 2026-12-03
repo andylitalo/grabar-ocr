@@ -17,7 +17,7 @@ from dev.line_review import app as app_mod
 from dev.line_review import layout
 from dev.line_review import baseline_manifest as bm
 from dev.line_review import materialize as mz
-from dev.line_review import migrate, rewrite_verified, storage
+from dev.line_review import crops, migrate, rewrite_verified, storage
 from dev.line_review import transcribe as tr
 
 PAGE = 500
@@ -477,3 +477,49 @@ def test_a_page_back_under_review_keeps_serving_its_verified_ids(store):
     storage.set_status(PAGE, "fixing")
     keys = [l["key"] for l in lines.page_lines(PAGE)]
     assert keys and all(k.startswith(f"p{PAGE}.") for k in keys)
+
+
+# --- the transcribe banner and /pick's region crops -------------------------------------
+
+
+def test_the_banner_keeps_picks_on_pages_back_under_review_and_drops_retyped_reshaped_ones(
+        client, monkeypatch):
+    monkeypatch.setattr(layout, "LAYOUT_DIR", storage.VERIFIED_DIR)  # the layout is the verified files
+    verify()
+    record = json.loads(storage.verified_path(PAGE).read_text())
+    first, second = tr.candidates([record])[:2]
+    sample = tr.new_sample(seed="s", quotas={first["stratum"]: 2})
+    reshaped = f"p{PAGE}/0000000000000000"  # the shape second was picked on, since re-verified
+    sample["picks"] = [{k: c[k] for k in ("region", "id", "stratum", "page")} for c in (first, second)]
+    sample["picks"][1]["region"] = reshaped
+    tr.save_sample(sample)
+
+    def state() -> dict:
+        return client.get("/api/transcribe/state").json()
+
+    s = state()
+    assert s["missing"] == [second["id"]] and s["strata"][first["stratum"]]["pool"] > 0
+    storage.set_status(PAGE, "fixing")  # back under review: first is still not missing
+    s = state()
+    assert s["missing"] == [second["id"]] and s["strata"][first["stratum"]]["pool"] == 0
+    tr.save_line(second["id"], text="Ա", status="done")  # typed again on its new shape
+    assert state()["missing"] == []
+
+
+def test_pick_crops_a_region_from_the_store_even_one_the_layout_no_longer_has(client):
+    from PIL import Image
+    import io
+
+    verify()
+    record = json.loads(storage.verified_path(PAGE).read_text())
+    storage.render_path(PAGE).parent.mkdir(parents=True)
+    Image.new("L", (record["render"]["width"], record["render"]["height"]), 255).save(storage.render_path(PAGE))
+    retired = rect(100, 1000, 700, 1040)  # a shape no line of the layout has now
+    layout.add_regions(PAGE, record["render"], [retired])
+    for region in (record["lines"][0]["region"], layout.region_id(PAGE, retired)):
+        crop = client.get(f"/api/regions/{region}/crop.png")
+        assert crop.status_code == 200 and crop.headers["content-type"] == "image/png"
+        assert client.get(f"/api/regions/{region}/context.png").status_code == 200
+    w, h = Image.open(io.BytesIO(crop.content)).size
+    assert (w, h) == (600 + 2 * crops.PAD, 40 + 2 * crops.PAD)  # the retired shape's own box
+    assert client.get(f"/api/regions/p{PAGE}/0123456789abcdef/crop.png").status_code == 404

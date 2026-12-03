@@ -114,4 +114,12 @@ from newly verified pages; **Enter** submits and moves on; **Alt+I** illegible; 
 bad crop (the box is wrong). The palette inserts characters a standard Armenian
 keyboard makes awkward (՟ ֊ ։ ՝ ՛ ․ « » և). **Blind recheck** retypes about 1 line in 10
 without showing the first pass. Pass `--contributor NAME` to record who typed. Output:
-`data/transcriptions/testset/` (committed).
+`transcriptions/testset/` in the private repo `grabar-ocr-private` (`tr.TRANSCRIPTIONS_DIR`;
+AGENTS.md, "Data storage").
+
+Transcriptions are keyed by region (`docs/backlog/region_keyed_data.md`): a line is
+served by id with its current region, and a save names that region, so a line
+re-verified into another shape while open is refused (reload). Writes hold the task's
+lock (`transcribe.locked`, an `fcntl.flock` on `transcriptions/<task>/.lock` in the
+private checkout), so the app and command-line tools can write at once. `/pick` serves
+`transcriptions/<task>/lines.jsonl` by region, with the region's own crop.

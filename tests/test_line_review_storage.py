@@ -118,8 +118,8 @@ def test_repair_moves_a_baseline_keyed_transcription_to_the_new_id(tmp_store):
     from dev.line_review import migrate
     from dev.line_review import transcribe as tr
     line = storage.materialized(500, storage.load_review(500))[0]
-    tr.save_line(f"p500~{line['key']}", text="Ա", status="done", task="ceiling",
-                 geometry=tr.geometry(line))
+    tr._write_page(500, "ceiling", {f"p500~{line['key']}": {  # id-keyed, as migrate reads
+        "text": "Ա", "status": "done", "geometry": tr.geometry(line)}})
     storage.set_status(500, "fixed")
     storage.set_status(500, "verified")
     assert set(tr.load_page(500, "ceiling")) == {f"p500~{line['key']}"}
