@@ -78,6 +78,7 @@ import itertools
 import json
 import os
 import re
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -251,7 +252,60 @@ def _load_env() -> None:
 
 class Declined(RuntimeError):
     """The model refused, or another model answered in its place: asking again won't
-    change that, so ``with_retries`` doesn't (the page fails; a resumed run asks again)."""
+    change that, so ``with_retries`` doesn't (the page fails; a resumed run asks again).
+    ``usage``: the declined call's tokens, which are billed all the same."""
+
+    def __init__(self, message: str, usage: dict | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+def is_timeout(e: BaseException) -> bool:
+    """A call that timed out (any provider's timeout type, or one it wraps): it may have
+    been billed, but no usage came back."""
+    while e is not None:
+        if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower():
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+class Meter:
+    """Every call of a run, counted as it returns, whatever becomes of its page: a page
+    that fails after a billed call (a refusal, a fallback model's answer, a later error)
+    still counts. A call that timed out returns no usage: it is counted in
+    ``unmetered_calls``. Thread-safe (the workers share one)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.tokens = {"in": 0, "out": 0}
+        self.calls = 0
+        self.unmetered_calls = 0
+        self.served_by: set[str] = set()
+
+    def add(self, usage: dict) -> None:
+        with self._lock:
+            self.calls += 1
+            self.tokens["in"] += usage["in"]
+            self.tokens["out"] += usage["out"]
+            if usage.get("served_by"):
+                self.served_by.add(usage["served_by"])
+
+    def call(self, fn):
+        """``fn() -> (text, usage)``, metered."""
+        try:
+            text, usage = fn()
+        except Declined as e:
+            if e.usage:
+                self.add(e.usage)
+            raise
+        except Exception as e:
+            if is_timeout(e):
+                with self._lock:
+                    self.unmetered_calls += 1
+            raise
+        self.add(usage)
+        return text, usage
 
 
 def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -275,12 +329,13 @@ def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images =
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
+    usage = {"in": msg.usage.input_tokens, "out": msg.usage.output_tokens, "served_by": msg.model}
     if msg.stop_reason == "refusal":
-        raise Declined(f"refused: {msg.stop_details}")
+        raise Declined(f"refused: {msg.stop_details}", usage)
     if not msg.model.startswith(model):  # a fallback model answered: not this model's vote
-        raise Declined(f"answered by {msg.model}, not {model} (server-side fallback)")
+        raise Declined(f"answered by {msg.model}, not {model} (server-side fallback)", usage)
     text = "".join(b.text for b in msg.content if b.type == "text")
-    return text, {"in": msg.usage.input_tokens, "out": msg.usage.output_tokens, "served_by": msg.model}
+    return text, usage
 
 
 def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -790,10 +845,13 @@ def main() -> None:
     run_dir = (common.REPO_ROOT / "runs" / "correct" / engine
                / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     seq = itertools.count(1)  # next() on a count is atomic: the workers share it
-    # page -> (usage, fallbacks): a page handled twice (Ctrl-C) counts once. ``fallbacks``:
-    # {key: reason} of the lines that fell back after the page's attempts ("before") and
-    # after the re-ask ("after"; the same when nothing was re-asked).
-    per_page = {}
+    # page -> fallbacks: {key: reason} of the lines that fell back after the page's attempts
+    # ("before") and after the re-ask ("after"; the same when nothing was re-asked). A page
+    # handled twice (Ctrl-C) counts once. Tokens are counted per call (``meter``), so a
+    # page that fails still counts what it was billed.
+    per_page: dict[int, dict] = {}
+    meter = Meter()
+    failed: list[int] = []
 
     def ask(page: int, page_lines: list[dict]):
         """One request for these lines (a page, or a re-ask window), formatted as a page."""
@@ -801,7 +859,7 @@ def main() -> None:
                   if a.prompt in WITH_IMAGES else [])
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))
-        text, u = with_retries(lambda: CALL[provider](model, prompt, system, images))
+        text, u = with_retries(lambda: meter.call(lambda: CALL[provider](model, prompt, system, images)))
         save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u,
                    ids=[line["id"] for line in page_lines])
         return text, u
@@ -810,36 +868,36 @@ def main() -> None:
         lines_ = layout_lines(page)
         by_key = {line["key"]: line for line in lines_}
         keys = list(by_key)
-        corrected, page_reasons, u = correct_page(lambda: ask(page, lines_), keys, preds,
+        corrected, page_reasons, _ = correct_page(lambda: ask(page, lines_), keys, preds,
                                                   label=f"p{page}", keep_answer=keep_answer)
         reasons = page_reasons
         bad = misaligned(page_reasons)
         if bad and context:
-            corrected, still, u2 = reask(lambda window: ask(page, [by_key[k] for k in window]),
+            corrected, still, _ = reask(lambda window: ask(page, [by_key[k] for k in window]),
                                          keys, preds, corrected, bad, context=context,
                                          label=f"p{page}", keep_answer=keep_answer)
             reasons = {k: r for k, r in page_reasons.items() if r not in MISALIGNED} | still
-            u = {**u, "in": u["in"] + u2["in"], "out": u["out"] + u2["out"]}
         page_no_reading = {}
         if keep_answer:
             corrected, page_no_reading = split_no_reading(corrected, reasons)
-        return page, corrected, page_no_reading, {"before": page_reasons, "after": reasons}, u
+        return page, corrected, page_no_reading, {"before": page_reasons, "after": reasons}
 
     start = time.time()
     finished = 0
 
-    def handle(_page: int, fut) -> None:
+    def handle(page_asked: int, fut) -> None:
         nonlocal finished
         finished += 1
         try:
-            page, corrected, page_no_reading, fallbacks, u = fut.result()
+            page, corrected, page_no_reading, fallbacks = fut.result()
         except Exception as e:  # noqa: BLE001
-            print(f"  page failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            print(f"  p{page_asked} failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            failed.append(page_asked)
             return
         added = new_no_reading(page_no_reading, no_reading, out)
         out.update(new_lines(corrected, out, no_reading))
         no_reading.update(added)
-        per_page[page] = (u, fallbacks)
+        per_page[page] = fallbacks
         before, after = fallbacks["before"], fallbacks["after"]
         review = [layout.id_of(k) or k for k, r in after.items() if r == "too_far"]
         print(f"  p{page}: {len(corrected)} lines, {len(after)} fallback"
@@ -854,23 +912,29 @@ def main() -> None:
             # Ctrl-C: pages not sent yet are cancelled; the ones in flight are still saved
             interrupted = common.drain(pool, do_page, todo, handle)
     finally:  # every page is saved as it arrives; log what was billed even on a 2nd Ctrl-C
-        _log_usage(engine, per_page, interrupted)
+        _log_usage(engine, per_page, interrupted, meter, failed)
     if interrupted:
         raise SystemExit(130)
 
 
-def _log_usage(engine: str, per_page: dict, interrupted: bool) -> None:
+def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter: Meter,
+               failed: list[int] = ()) -> None:
+    """Append the run's entry to ``reports/phase11_correction_usage.json``: tokens of every
+    call (``meter``: failed pages' too), ``pages`` saved (``consensus.run_cost`` divides by
+    them), ``pages_failed``, and the lines that fell back."""
     # Which lines fell back is logged by key: a fallback is saved as the OCR reading, and the
     # predictions file can't tell it from a correction that kept that reading.
-    final = {k: r for _, f in per_page.values() for k, r in f["after"].items()}
-    usage = {"in": sum(u["in"] for u, _ in per_page.values()),
-             "out": sum(u["out"] for u, _ in per_page.values()),
+    final = {k: r for f in per_page.values() for k, r in f["after"].items()}
+    usage = {**meter.tokens,
+             "calls": meter.calls,
+             "unmetered_calls": meter.unmetered_calls,
              "fallback_lines": len(final),
-             "fallback_lines_before_reask": sum(len(f["before"]) for _, f in per_page.values()),
+             "fallback_lines_before_reask": sum(len(f["before"]) for f in per_page.values()),
              "fallback_keys": dict(sorted(final.items())),   # key -> reason
              "needs_review": sorted(k for k, r in final.items() if r == "too_far"),
              "pages": len(per_page),
-             "served_by": sorted({u["served_by"] for u, _ in per_page.values()})}
+             "pages_failed": len(set(failed) - set(per_page)),
+             "served_by": sorted(meter.served_by)}
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
     entry = {"engine": engine, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
     # Runs of different arms finish independently: wait for any other run's read-append-write,

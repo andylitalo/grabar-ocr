@@ -454,9 +454,14 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   is saved as all-Paddle "corrector output" and never retried. Keep the attempt with fewer
   fallbacks, record `fallback: [keys]` in the predictions file, leave a page with
   fallbacks undone so the next run retries it, and report fallback lines apart in the score.
-- **Usage log:** count every billed call as it returns (including one that bills, then
+- ~~**Usage log:** count every billed call as it returns (including one that bills, then
   raises, such as a refusal), so a failed page still counts; write the log in a `finally`;
-  count timed-out calls as `unmetered_calls`.
+  count timed-out calls as `unmetered_calls`.~~ done (step 5b): `correct.Meter` counts each
+  call's tokens as it returns (a refused or fallback-model answer carries its usage on
+  `Declined`), so a failed page's calls count; a timed-out call counts in
+  `unmetered_calls`. Each run's entry adds `calls`, `unmetered_calls` and `pages_failed`;
+  `pages` is still the pages saved, which `consensus.run_cost` divides by. Written in a
+  `finally`.
 - **`ceiling.score`:** ~~a paired bootstrap (one resample of the typed lines per
   iteration, every engine scored on it); report coverage apart~~ done (#54): a corrector's
   `no_reading` lines count as wrong, lines it never ran on are left out and shown in a

@@ -186,9 +186,11 @@ def test_a_raw_answer_is_saved_per_request(tmp_path):
 def test_usage_log_entries_append(tmp_path, monkeypatch):
     (tmp_path / "reports").mkdir()
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
-    per_page = {520: ({"in": 1, "out": 2, "served_by": "m"}, {"before": {}, "after": {}})}
-    correct._log_usage("corr-a", per_page, False)
-    correct._log_usage("corr-b", per_page, False)
+    per_page = {520: {"before": {}, "after": {}}}
+    meter = correct.Meter()
+    meter.add({"in": 1, "out": 2, "served_by": "m"})
+    correct._log_usage("corr-a", per_page, False, meter)
+    correct._log_usage("corr-b", per_page, False, meter)
     runs = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
     assert [r["engine"] for r in runs] == ["corr-a", "corr-b"]
 
@@ -197,22 +199,24 @@ def PRED(root):
     return root / "data" / "ocr_predictions" / "ceiling"
 
 
-def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus-5.5")):
-    """Run ``correct.main`` on a temp layout of page 520 (three lines) with ``answer(prompt,
-    images) -> text`` standing in for the provider. Returns ``(regions, calls)``."""
+PAGE_520 = dict(zip(("p520.001", "p520.002", "p520.003"), TEXTS.values()))
+
+
+def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus-5.5"),
+              texts=PAGE_520):
+    """Run ``correct.main`` on a temp layout of ``texts``'s lines (both engines reading
+    them so, every line picked and typed), with ``answer(prompt, images) -> text`` standing
+    in for the provider. Returns ``(regions, calls)``."""
     import sys
 
-    R = test_layout("p520.001", "p520.002", "p520.003")
-    for line in json.loads((correct.layout.LAYOUT_DIR / "page_520.json").read_text())["lines"]:
-        line["bbox"] = [100.0, line["boundary"][0][1], 900.0, line["boundary"][2][1]]
-    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    R = test_layout(*texts)
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)  # runs/ and reports/ go here
     monkeypatch.setattr(common, "PREDICTIONS_DIR", PRED(tmp_path))  # where use_set("ceiling") points
     (tmp_path / "reports").mkdir(exist_ok=True)
-    texts = dict(zip(R.values(), TEXTS.values()))
     for e in ENGINES:
         common._write(e, {}, texts)
     monkeypatch.setattr(correct.tr, "load_sample",
-                        lambda task: {"picks": [{"id": i, "page": 520} for i in R]})
+                        lambda task: {"picks": [{"id": i, "page": int(i[1:4])} for i in texts]})
     monkeypatch.setattr(correct, "reference", lambda key: "typed")
     calls = []
 
@@ -288,3 +292,34 @@ def test_misnumbered_rows_are_aligned_by_edit_distance():
     assert reasons == {"k3": "missing"} and out["k4"] == CODES["k4"] and out["k5"] == CODES["k5"]
     answer = "1\tԱՁ. Տէր ողորմեա\n2\tԲՁ. Տէր ողորմեա\n2\tԳՁ. Տէր ողորմեա\n4\tԴՁ. Տէր ողորմեա\n5\tՓառք Հօր"
     assert correct.parse_reasons(answer, keys, preds)[1] == {}
+
+
+# --- the usage log: every billed call counts ----------------------------------------------
+
+
+class APITimeoutError(Exception):
+    """Named like the providers' timeout errors."""
+
+
+def test_a_failed_page_still_counts_its_billed_calls(tmp_path, monkeypatch, test_layout):
+    """A refusal bills, then raises: its page fails, but its tokens are logged; a timed-out
+    call is counted as unmetered; both pages are retried next run."""
+    monkeypatch.setattr(correct.time, "sleep", lambda s: None)
+    answer = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    tries = iter([correct.Declined("refused", {"in": 7, "out": 3, "served_by": "m"})])
+
+    def answer_or_raise(prompt, images):
+        if prompt == "1\tՓառք Հօր":  # page 521: refused (billed), then timed out
+            raise next(tries, None) or APITimeoutError("read timed out")
+        return answer
+
+    _fake_run(tmp_path, monkeypatch, test_layout, answer_or_raise,
+              texts={**PAGE_520, "p521.001": "Փառք Հօր"})
+    (run,) = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
+    assert (run["in"], run["out"], run["calls"]) == (17, 8, 2)  # page 520's call + the refusal
+    assert run["pages"] == 1 and run["pages_failed"] == 1 and run["unmetered_calls"] == 0
+    # next run: page 521 is asked again, and its timed-out tries are counted unmetered
+    _fake_run(tmp_path, monkeypatch, test_layout, answer_or_raise,
+              texts={**PAGE_520, "p521.001": "Փառք Հօր"})
+    run = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())[-1]
+    assert (run["calls"], run["unmetered_calls"], run["pages_failed"]) == (0, 3, 1)
