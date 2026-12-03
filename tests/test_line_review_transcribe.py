@@ -10,14 +10,15 @@ import json
 import pytest
 from PIL import Image
 
-from dev.line_review import crops
+from dev.line_review import crops, layout
 from dev.line_review import transcribe as tr
 
 
 def vline(lid: str, box: list[float], initial: str | None = None) -> dict:
     x1, y1, x2, y2 = box
-    return {"id": lid, "order": 0, "boundary": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
-            "bbox": box, "initial": initial}
+    boundary = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+    return {"id": lid, "order": 0, "region": layout.region_id(layout.page_of(lid), boundary),
+            "boundary": boundary, "bbox": box, "initial": initial}
 
 
 def verified(page: int, lines: list[dict]) -> dict:
@@ -78,6 +79,18 @@ def test_retired_picks_are_reported_not_dropped():
     pool = tr.candidates([verified(500, still)])
     assert tr.missing_picks(sample, pool) == [gone]
     assert len(tr.top_up(sample, pool)["picks"]) == 3  # the retired pick still counts
+
+
+def test_picks_name_their_region_and_a_reshaped_pick_is_missing():
+    sample = tr.top_up(tr.new_sample(seed="s", quotas=QUOTAS, per_page=WIDE), tr.candidates([body_page(500, 4)]))
+    regions = {ln["id"]: ln["region"] for ln in body_page(500, 4)["lines"]}
+    assert all(p["region"] == regions[p["id"]] for p in sample["picks"])
+    moved = sample["picks"][0]["id"]
+    reshaped = [vline(ln["id"], [ln["bbox"][0], ln["bbox"][1] + 2, ln["bbox"][2], ln["bbox"][3]])
+                if ln["id"] == moved else ln for ln in body_page(500, 4)["lines"]]
+    pool = tr.candidates([verified(500, reshaped)])
+    assert tr.missing_picks(sample, pool) == [moved]  # same id, new shape: its text stays behind
+    assert tr.top_up(sample, pool)["picks"] == sample["picks"]  # and it isn't picked again
 
 
 def test_recheck_queue_is_deterministic_and_capped():
@@ -202,6 +215,9 @@ def test_missing_private_checkout_refuses_instead_of_seeing_no_answers(tmp_path,
         tr.load_sample("ceiling")
     with pytest.raises(FileNotFoundError):
         tr.save_sample(tr.new_sample(), "ceiling")
+    with pytest.raises(FileNotFoundError):
+        with tr.locked("ceiling"):  # no lock file made outside the checkout either
+            pass
     assert not (tmp_path / "absent").exists()  # nothing written outside the checkout
 
 
@@ -225,3 +241,68 @@ def test_effective_line_reads_each_page_file_once_with_a_cache(tmp_dirs, monkeyp
     for i in (3, 4, 5):
         assert tr.effective_line(f"p457.02{i}", "ceiling", cache)["text"] == "Ա"
     assert len(reads) == 2  # page 457 for ceiling (empty) and for the test set, once each
+
+
+# --- the transcribe endpoints: a save names the region the line was shown with ------
+
+
+def test_a_save_on_a_line_reshaped_since_it_was_shown_is_refused(tmp_dirs, test_layout, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dev.line_review import app as app_mod
+
+    monkeypatch.setattr(app_mod, "_line", lambda key: ({"bbox": [0, 0, 1, 1]}, []))
+    client = TestClient(app_mod.app)
+    shown = test_layout()["p457.023"]
+    test_layout("p457.023", shift=3)  # re-verified while the page was open
+    r = client.put("/api/transcribe/lines/p457.023", json={"text": "Ա", "region": shown})
+    assert r.status_code == 409 and "reload" in r.json()["detail"]
+    assert tr.load_page(457) == {}
+    now = test_layout()["p457.023"]
+    r = client.put("/api/transcribe/lines/p457.023", json={"text": "Ա", "region": now})
+    assert r.status_code == 200 and tr.load_line(now)["text"] == "Ա"
+    assert client.put("/api/transcribe/lines/p457.023/recheck",
+                      json={"text": "Ա", "region": shown}).status_code == 409
+
+
+# --- the task lock ------------------------------------------------------------------------
+
+
+def test_the_task_lock_excludes_another_process(tmp_path, monkeypatch):
+    import fcntl
+    import os
+
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path)
+
+    def try_lock() -> bool:  # as another process would: its own open file, non-blocking
+        fd = os.open(tmp_path / "testset" / ".lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+        finally:
+            os.close(fd)
+
+    with tr.locked():
+        with tr.locked():  # re-entrant: a writer inside a locked read-modify-write
+            assert not try_lock()
+        assert not try_lock()
+    assert try_lock()
+
+
+def test_writers_in_two_processes_lose_no_update(tmp_path):
+    import subprocess
+    import sys
+
+    script = (
+        "import sys; from pathlib import Path\n"
+        "from dev.line_review import transcribe as tr\n"
+        "tr.TRANSCRIPTIONS_DIR = Path(sys.argv[1])\n"
+        "for _ in range(40):\n"
+        "    with tr.locked('ceiling'):\n"
+        "        s = tr.load_sample('ceiling'); s['n'] = s.get('n', 0) + 1; tr.save_sample(s, 'ceiling')\n")
+    procs = [subprocess.Popen([sys.executable, "-c", script, str(tmp_path)], cwd=tr.REPO_ROOT)
+             for _ in range(2)]
+    assert all(p.wait(timeout=60) == 0 for p in procs)
+    assert json.loads((tmp_path / "ceiling" / "sample.json").read_text())["n"] == 80

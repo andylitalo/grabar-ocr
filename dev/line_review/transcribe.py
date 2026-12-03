@@ -13,16 +13,25 @@ Two parts, both general beyond the test set:
   predictions uses the same records with ``prefill = {engine, text}``.
 - **The test-set sample**: a stratified, append-only pick of verified lines
   (``<private>/transcriptions/testset/sample.json``), topped up as more pages are verified.
+  Each pick names its region and the line id it was picked as.
+
+Every write to a task's files (page files and sample) holds the task's lock
+(``locked``): an exclusive ``fcntl.flock`` on ``<task>/.lock``, so the app and a
+command-line tool (``ceiling sample``) never save over each other's read-modify-write.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
 import statistics
+import threading
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from . import jsonfmt, layout, storage
 
@@ -63,6 +72,45 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# --- the task lock -------------------------------------------------------------------
+
+_guard = threading.Lock()
+_thread_locks: dict[Path, threading.RLock] = {}
+_held: dict[Path, list] = {}  # lock path -> [fd, depth], for the thread holding it
+
+
+@contextmanager
+def locked(task: str = TESTSET) -> Iterator[None]:
+    """Hold ``task``'s lock for a read-modify-write of its files. Exclusive across
+    processes (``fcntl.flock`` on ``<task>/.lock`` in the private checkout, which its git
+    ignores) and threads, and re-entrant within a thread. Writers wait for each other: each
+    holds it for one page or sample write. The OS frees it when the process ends, however
+    it ends. Refuses, as ``transcriptions_dir`` does, when the private checkout is missing."""
+    path = (transcriptions_dir() / task / ".lock").resolve()
+    with _guard:
+        thread_lock = _thread_locks.setdefault(path, threading.RLock())
+    with thread_lock:
+        held = _held.get(path)
+        if held is None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            except BaseException:
+                os.close(fd)
+                raise
+            held = _held[path] = [fd, 0]
+        held[1] += 1
+        try:
+            yield
+        finally:
+            held[1] -= 1
+            if not held[1]:
+                del _held[path]
+                fcntl.flock(held[0], fcntl.LOCK_UN)
+                os.close(held[0])
+
+
 def page_of(key: str) -> int:
     """``p457.023`` -> 457; also regions, ``p520/5ca6df5c851878ef``, and baseline keys,
     ``p520~line_013`` -> 520."""
@@ -88,8 +136,8 @@ def candidates(verified_pages: list[dict]) -> list[dict]:
         if page in EXCLUDED_PAGES or not rec["lines"]:
             continue
         median = statistics.median(l["bbox"][3] - l["bbox"][1] for l in rec["lines"])
-        out += [{"id": l["id"], "page": page, "stratum": stratum(l, page, median)}
-                for l in rec["lines"]]
+        out += [{"id": l["id"], "region": l["region"], "page": page,
+                 "stratum": stratum(l, page, median)} for l in rec["lines"]]
     return out
 
 
@@ -106,7 +154,8 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
     """Fill each stratum's unfilled quota with its lowest-ranked unpicked lines.
 
     Append-only: existing picks never move, even if their line has since been retired
-    (``missing_picks`` reports those).
+    or reshaped (``missing_picks`` reports those). Ranked by line id, as the first picks
+    were; each new pick names its region and its id.
     """
     picks = list(sample["picks"])
     taken = {p["id"] for p in picks}
@@ -123,7 +172,7 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
                 break
             if used.get((name, c["page"]), 0) >= caps.get(name, 1):
                 continue
-            picks.append({"id": c["id"], "stratum": name, "page": c["page"]})
+            picks.append({"region": c["region"], "id": c["id"], "stratum": name, "page": c["page"]})
             taken.add(c["id"])
             used[name, c["page"]] = used.get((name, c["page"]), 0) + 1
             need -= 1
@@ -131,9 +180,12 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
 
 
 def missing_picks(sample: dict, pool: list[dict]) -> list[str]:
-    """Picked ids no longer among the verified lines (e.g. split on re-verification)."""
-    live = {c["id"] for c in pool}
-    return [p["id"] for p in sample["picks"] if p["id"] not in live]
+    """Ids of picks whose region is no longer a line of ``pool``: the line was reshaped,
+    split or merged on re-verification (its typed text stays on the old region). Pass the
+    whole layout as ``pool``, pages back under review included, or their picks show as
+    missing."""
+    live = {c["region"] for c in pool}
+    return [p["id"] for p in sample["picks"] if p["region"] not in live]
 
 
 def recheck_ids(sample: dict, every: int = RECHECK_EVERY, cap: int = RECHECK_CAP) -> list[str]:
@@ -153,7 +205,10 @@ def load_sample(task: str = TESTSET) -> dict:
 
 
 def save_sample(sample: dict, task: str = TESTSET) -> None:
-    storage.write_atomic(sample_path(task), jsonfmt.dumps(sample, expand=jsonfmt.SAMPLE))
+    """Write the sample, under the task's lock. A caller that read it to change it holds
+    ``locked(task)`` across the read and this write."""
+    with locked(task):
+        storage.write_atomic(sample_path(task), jsonfmt.dumps(sample, expand=jsonfmt.SAMPLE))
 
 
 # --- transcriptions --------------------------------------------------------------
@@ -222,24 +277,26 @@ def _typed_region(key: str) -> tuple[str, str]:
 
 def save_line(key: str, *, text: str, status: str, task: str = TESTSET,
               by: str = "maintainer", prefill: dict | None = None,
-              geometry: str | None = None) -> dict:
+              geometry: str | None = None, fields: dict | None = None) -> dict:
     """Store one line's transcription under its region (replacing an earlier one, keeping
     its recheck), with the line id it was typed as (``typed_as``). ``key``: a line of the
     layout, by line id or by region. Pass the region the page showed: a line reshaped
     since has a new region, and its old one is refused (not a line of the layout).
     ``geometry`` (the id-keyed callers' shape fingerprint) is accepted and not stored:
-    the region holds the shape."""
+    the region holds the shape. ``fields``: more to store on the record, in the same
+    write (the pick task's ``choice``)."""
     if status not in STATUSES:
         raise ValueError(f"unknown status {status!r}; expected one of {STATUSES}")
     region, line_id = _typed_region(key)
     page = page_of(region)
-    records = load_page(page, task)
-    rec = {"text": text, "status": status, "at": _now(), "by": by, "prefill": prefill,
-           "typed_as": line_id}
-    if "recheck" in records.get(region, {}):
-        rec["recheck"] = records[region]["recheck"]
-    records[region] = rec
-    _write_page(page, task, records)
+    with locked(task):
+        records = load_page(page, task)
+        rec = {"text": text, "status": status, "at": _now(), "by": by, "prefill": prefill,
+               "typed_as": line_id, **(fields or {})}
+        if "recheck" in records.get(region, {}):
+            rec["recheck"] = records[region]["recheck"]
+        records[region] = rec
+        _write_page(page, task, records)
     return rec
 
 
@@ -247,9 +304,10 @@ def save_recheck(key: str, *, text: str, task: str = TESTSET, by: str = "maintai
     """Store the blind second pass for a line already transcribed (by line id or region)."""
     region, line_id = _typed_region(key)
     page = page_of(region)
-    records = load_page(page, task)
-    if region not in records:
-        raise ValueError(f"{line_id} has no first transcription to recheck")
-    records[region]["recheck"] = {"text": text, "at": _now(), "by": by}
-    _write_page(page, task, records)
+    with locked(task):
+        records = load_page(page, task)
+        if region not in records:
+            raise ValueError(f"{line_id} has no first transcription to recheck")
+        records[region]["recheck"] = {"text": text, "at": _now(), "by": by}
+        _write_page(page, task, records)
     return records[region]
