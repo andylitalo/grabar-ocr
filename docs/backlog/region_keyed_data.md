@@ -1,7 +1,8 @@
 # Region-keyed data: plan for the book-wide OCR run
 
 **Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
-(code PR #51, data PR #52, not merged; "Where the migration stands" below); steps 4b, 5 and 6 to do
+(code PR #51, data PR #52, not merged; "Where the migration stands" below); step 4b built
+2026-12-02 (answers in `grabar-ocr-private`, not yet merged); steps 5 and 6 to do
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
@@ -166,7 +167,7 @@ line id.
 
 ### Where the migration stands (pick-up note, 2026-12-01)
 
-Steps 1–4 are built and pass; 4b, 5 and 6 are next. The commands, from the repo root:
+Steps 1–4 and 4b are built and pass; 5 and 6 are next. The commands, from the repo root:
 
 ```
 uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
@@ -252,8 +253,17 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   or neither, since its columns come from it; for that reason it isn't part of `check`.
   Done on the dry run after #56 (`main` 64f1ed4): the reports match. #52 is merged with
   step 5 (maintainer, 2026-12-02), not before it.
-- **Next:** step 4b (answers to `grabar-ocr-private`), then step 5 with its deferred
-  fixes, then step 6.
+- **Step 4b.** The answers (ceiling, test set, `gpt-check`, with `stale/`, sample picks and
+  pick lists: 281 files) are byte for byte in `grabar-ocr-private/transcriptions/`, and
+  `data/transcriptions/` is gone from this repo (its own commit; `.gitignore` now excludes
+  it). `tr.TRANSCRIPTIONS_DIR` is `<private>/transcriptions`, `<private>` being
+  `GRABAR_OCR_PRIVATE` or `../grabar-ocr-private`; `region_keys` and `confidence` use it.
+  From the new path `region_keys check` gives the same output (exit 0, the score through the
+  layout matches the reference), and the id-keyed `ceiling score` writes the same report as
+  from the old path (it matches no typed line until step 5). The answer files' format tests
+  skip when the private checkout is absent. The move copies the converted files of data
+  commit 3a5c417: if the data PR is rebuilt, its transcriptions must be moved again.
+- **Next:** step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 

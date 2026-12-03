@@ -111,8 +111,8 @@ uv run python -m dev.ocr_eval.score             # re-score the Phase 11 engines 
   (`hye-calfa-n`, and from Phase 11 also `paddle-calfa-tiny` and `hye-open-ocr` line
   layout), all CC BY-NC 4.0; credit Calfa when reusing it. `corpus/LICENSE` lists every
   model in the chain.
-- **Committed engine outputs and transcriptions** (`data/ocr_predictions/`,
-  `data/transcriptions/`): **CC BY-NC 4.0**, same terms as the corpus — see the
-  `LICENSE` in each directory.
+- **Committed engine outputs** (`data/ocr_predictions/`): **CC BY-NC 4.0**, same terms
+  as the corpus — see the `LICENSE` in that directory. The transcriptions, kept in the
+  private repo `grabar-ocr-private`, are under the same terms.
 - Short OCR excerpts quoted as evidence in `docs/` and `reports/` are under the same
   terms as the corpus.

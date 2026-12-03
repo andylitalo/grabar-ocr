@@ -106,9 +106,10 @@ made it and it's big or will be remade, it goes outside git with a manifest.
   Publish from the main checkout only, never from a worktree, and commit the manifest in a
   data PR. Design: `docs/backlog/region_keyed_data.md`, "Book-wide outputs: GCS and a
   manifest".
-- **Planned: answers move to a private repo (at the region-keyed migration).** This repo is
-  public, and the hosted labeler (`docs/phase_12_hosted_labeler.md`) reuses typed lines as
-  hidden gold. The ceiling and test-set transcriptions, and later the gold lines and practice
-  keys, move to `grabar-ocr-private` at step 4b of `docs/backlog/region_keyed_data.md`. Until
-  then they stay here: `migrate repair` rewrites them during the layout review. Don't move
-  them earlier. Once moved, never commit answer files to this repo.
+- **Answers live in a private repo.** This repo is public, and the hosted labeler
+  (`docs/phase_12_hosted_labeler.md`) reuses typed lines as hidden gold. The transcriptions
+  (ceiling, test set, `stale/`, sample picks, pick lists), and later the gold lines and
+  practice keys, are in `grabar-ocr-private`, cloned beside this repo
+  (`../grabar-ocr-private`, or set `GRABAR_OCR_PRIVATE`); `tr.TRANSCRIPTIONS_DIR` is its
+  `transcriptions/`. Tests that read them skip when it is absent. Never commit answer files
+  to this repo (`.gitignore` excludes `data/transcriptions/`).

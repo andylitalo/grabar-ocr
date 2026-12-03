@@ -517,8 +517,8 @@ The repo is public on GitHub, so anything exported to it is world-readable.
   - The export writes public and private parts to different destinations. A test checks
     that the public export contains no private fields, and `.gitignore` excludes the
     private paths.
-- **The answers committed so far** (ceiling, test set) leave `main` at the region
-  migration (step 4b), to `grabar-ocr-private`. Older commits still contain them; that
+- **The answers committed so far** (ceiling, test set) left this repo at the region
+  migration (step 4b) for `grabar-ocr-private`. Older commits still contain them; that
   risk is accepted, since contributors are people the maintainer knows.
 
 #### What is public, and what we trust (maintainer, 2026-11-26)
