@@ -284,7 +284,7 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   `reports/phase11_ocr_comparison.md` (the test set, 2026-10-05) is stale: the scorer
   finds 3 common lines now, not 12, and the id-keyed scorer on `main` gives the same
   report, so the layout review moved it, not the conversion; it isn't regenerated here.
-  Still id-keyed: `app.py` (the `/pick` test is a strict xfail until it reads by region),
+  Still id-keyed here: `app.py` (switched in step 5c, below),
   `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` (its crop tests
   are strict xfails until it names records by region) and `export_crops.py`, which other
   sessions switch from this seam. Then, as its own commit, the deferred common-lines table
@@ -300,7 +300,21 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   the whole sample are complete (resumed, they would send no page); the three partial
   3.1 Pro runs (base, v3, v5: 51 lines) would send all 103 pages, as before the switch. The runners already went through
   `common.run`. The deferred fixes below are done apart from showing fallback lines apart
-  in the score. Still id-keyed: `app.py` (step 5, the review app) and `migrate.py` (step 6).
+  in the score. Still id-keyed then: `app.py` (step 5c, next) and `migrate.py` (step 6).
+- **Step 5c, the app (branch `feat/region-app`, on `feat/region-readers`, 2026-12-03).**
+  The transcribe page serves a line by id with the region the layout gives it
+  (`GET /api/lines/{id}`), and a save or recheck sends that region back: a line reshaped
+  since it was shown is refused (409, reload) instead of saved onto its new shape. New
+  test-set picks name their region beside their id (ranked by id, as before), and a pick is
+  missing when its region is no longer a line of the layout (reshaped, split or merged).
+  `/pick` reads its list by region, shows the region's own crop from the region store
+  (`/api/regions/p<page>/<geometry>/crop.png`, the shape its readings were made on) and
+  stores the choice in the same write as the text; a region the layout no longer has is
+  shown but can't be answered (409). Served through this branch, every pick's status,
+  recheck flags and typed text (test set 32, ceiling 492) and every `/pick` answer (157)
+  are the same as `main`'s id-keyed app on the id-keyed data. With it, the two deferred
+  fixes below (the lock and the banner's pool). `migrate.py`'s writes still take no lock
+  (step 6).
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
@@ -501,9 +515,14 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   one writer per file, and `migrate repair` holds them all, so a run that rewrites its
   file from memory no longer races another writer. Still to do: transcription and sample
   writers save atomically but take no lock across processes, so they need the same
-  `fcntl.flock`.
-- **Transcribe page banner:** build its pool from every page with a verified file, so
-  picks on a page back under review aren't listed as missing.
+  `fcntl.flock`. Done (step 5c): every write of a task's page files and sample holds
+  `transcribe.locked(task)`, an exclusive `fcntl.flock` on `<task>/.lock` (re-entrant in
+  a thread), held across the read-modify-write; the app's top-up holds it across load
+  and save. Not yet: `ceiling restrata` holds it only for the save, and `migrate.py`
+  writes without it (step 6).
+- **Transcribe page banner:** ~~build its pool from every page with a verified file, so
+  picks on a page back under review aren't listed as missing~~ done (step 5c); top-up
+  and the "available" counts still draw only from pages currently verified.
 - **Answers in public reports** (found reviewing step 4b): `ceiling score`, `consensus`
   and `routing` print each wrong line's typed text beside its id in `reports/` (and
   `reports/phase11_ocr_comparison.md` holds `ref:` lines), so the reports publish answers

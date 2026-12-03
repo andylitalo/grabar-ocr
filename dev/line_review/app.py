@@ -8,7 +8,10 @@ Every edit is saved as an op (``materialize.py``); the server re-materializes on
 save and the page shows the result. See docs/phase_9_line_segmentation_review.md.
 
 ``/transcribe`` is the Phase 10 workflow: type the text of verified lines
-(docs/phase_10_ocr_test_set.md).
+(docs/phase_10_ocr_test_set.md). ``/pick`` picks one of two readings of a line. Both
+store transcriptions by region (docs/backlog/region_keyed_data.md): a line is served by
+its id, with the region the layout gives it, and a save names that region, so a line
+reshaped since it was shown is refused instead of saved onto its new shape.
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel
 
-from . import crops, duplicates, lines, overlap
+from . import crops, duplicates, layout, lines, overlap
 from . import materialize as mz
 from . import storage
 from . import transcribe as tr
@@ -65,10 +68,12 @@ class SectionHeadsRequest(BaseModel):
 class TranscriptionRequest(BaseModel):
     text: str
     status: str = "done"
+    region: str  # the line's region when it was shown (GET /api/lines/{id})
 
 
 class RecheckRequest(BaseModel):
     text: str
+    region: str
 
 
 log = logging.getLogger(__name__)
@@ -210,12 +215,14 @@ def put_section_heads(page: int, req: SectionHeadsRequest) -> dict:
 _verified_cache: dict = {}  # path -> ((mtime_ns, size), record): re-read only on change
 
 
-def _verified_pages() -> list[dict]:
-    """Verified-lines records for pages whose review is currently ``verified``."""
+def _verified_pages(under_review: bool = False) -> list[dict]:
+    """Verified-lines records for pages whose review is currently ``verified``;
+    ``under_review``: also those back under review, whose last verified file is still the
+    layout (a pick on one isn't missing)."""
     out = []
     for page, status in storage.page_statuses().items():
         path = storage.verified_path(page)
-        if status != "verified" or not path.exists():
+        if not path.exists() or (status != "verified" and not under_review):
             continue
         st = path.stat()
         stamp = (st.st_mtime_ns, st.st_size)
@@ -235,6 +242,17 @@ def _line(key: str) -> tuple[dict, list[dict]]:
         raise HTTPException(status_code=404, detail=f"No line {key}")
 
 
+def _region(line_id: str, shown: str) -> str:
+    """The region to save ``line_id``'s transcription under: ``shown``, the region the page
+    was served, if the layout still gives the line that region; else 409 (reload)."""
+    now = layout.region_of(line_id)
+    if now != shown:
+        raise HTTPException(status_code=409, detail=(
+            f"{line_id} changed shape since it was shown: reload the page" if now
+            else f"{line_id} is no longer a line of layout {layout.LAYOUT_ID}"))
+    return shown
+
+
 def _set(name: str) -> str:
     if name not in SETS:
         raise HTTPException(status_code=400, detail=f"unknown set {name!r}; expected one of {SETS}")
@@ -252,7 +270,9 @@ def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | Non
     ``only``: serve only these pick ids."""
     sample = tr.load_sample(task)
     testset = task == tr.TESTSET
-    pool = tr.candidates(_verified_pages()) if testset else []
+    # Every page with a verified file: a pick on a page back under review isn't missing.
+    pool = tr.candidates(_verified_pages(under_review=True)) if testset else []
+    available = tr.candidates(_verified_pages()) if testset else []  # what top-up draws from
     recheck = set(tr.recheck_ids(sample)) if testset else set()
     picks, cache = [], {}  # cache: each transcription page file is read once
     # Serve in rank order, not pick order: picks are appended stratum by stratum, so pick
@@ -270,7 +290,7 @@ def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | Non
     population = sample.get("population", {})
     strata = {name: {"quota": q, "picked": sum(p["stratum"] == name for p in picks),
                      "done": sum(p["stratum"] == name and p["status"] != "pending" for p in picks),
-                     "pool": sum(c["stratum"] == name for c in pool) if testset else population.get(name, 0)}
+                     "pool": sum(c["stratum"] == name for c in available) if testset else population.get(name, 0)}
               for name, q in sample["quotas"].items()}
     return {"set": task, "picks": picks, "strata": strata,
             "missing": tr.missing_picks(sample, pool) if testset else [],
@@ -294,15 +314,18 @@ def transcribe_state(set: str = tr.TESTSET, pages: str | None = None,  # noqa: A
 @app.post("/api/transcribe/sample")
 def top_up_sample() -> dict:
     """Top up the Phase 10 test set (the ceiling sample is made by dev/ocr_eval/ceiling.py)."""
-    tr.save_sample(tr.top_up(tr.load_sample(), tr.candidates(_verified_pages())))
+    pool = tr.candidates(_verified_pages())
+    with tr.locked():
+        tr.save_sample(tr.top_up(tr.load_sample(), pool))
     return _transcribe_state(tr.TESTSET)
 
 
 @app.get("/api/lines/{line_id}")
 def get_line(line_id: str, set: str = tr.TESTSET) -> dict:  # noqa: A002
     line, _ = _line(line_id)
-    return {"id": line_id, "page": lines.page_of(line_id), "bbox": line["bbox"],
-            "initial": line.get("initial"), "transcription": tr.effective_line(line_id, _set(set))}
+    return {"id": line_id, "region": layout.region_of(line_id), "page": lines.page_of(line_id),
+            "bbox": line["bbox"], "initial": line.get("initial"),
+            "transcription": tr.effective_line(line_id, _set(set))}
 
 
 @app.get("/api/lines/{line_id}/crop.png")
@@ -321,26 +344,30 @@ def get_line_context(line_id: str) -> Response:
 
 @app.put("/api/transcribe/lines/{line_id}")
 def put_transcription(line_id: str, req: TranscriptionRequest, set: str = tr.TESTSET) -> dict:  # noqa: A002
-    line, _ = _line(line_id)
+    _line(line_id)
+    task = _set(set)
     try:
-        return tr.save_line(line_id, text=req.text, status=req.status, task=_set(set), by=CONTRIBUTOR,
-                            geometry=tr.geometry(line))
+        return tr.save_line(_region(line_id, req.region), text=req.text, status=req.status,
+                            task=task, by=CONTRIBUTOR)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.put("/api/transcribe/lines/{line_id}/recheck")
 def put_recheck(line_id: str, req: RecheckRequest) -> dict:
+    _line(line_id)
     try:
-        return tr.save_recheck(line_id, text=req.text, by=CONTRIBUTOR)
+        return tr.save_recheck(_region(line_id, req.region), text=req.text, by=CONTRIBUTOR)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
 # --- the pick task: a line image and two readings; the person picks one or types it ---
-# tr.TRANSCRIPTIONS_DIR/<task>/lines.jsonl (in the private repo) lists {key, page, reading_1, reading_2} in the
-# order to serve (the readings already shuffled; which model wrote which is kept apart).
-# Answers go to the task's own page files, never to the ceiling sample.
+# tr.TRANSCRIPTIONS_DIR/<task>/lines.jsonl (in the private repo) lists {region, page,
+# reading_1, reading_2} in the order to serve (the readings already shuffled; which model
+# wrote which is kept apart).
+# Answers go to the task's own page files under the region, never to the ceiling sample;
+# a region the layout no longer has (the line was reshaped) is shown but can't be answered.
 PICK_TASKS = ("gpt-check",)
 
 
@@ -371,30 +398,54 @@ def pick_state(task: str = "gpt-check") -> dict:
     cache: dict = {}
     out = []
     for l in _pick_lines(task):
-        rec = tr.load_line(l["key"], task, cache)
-        out.append({"key": l["key"], "reading_1": l["reading_1"], "reading_2": l["reading_2"],
+        rec = tr.load_line(l["region"], task, cache)
+        out.append({"region": l["region"], "id": layout.id_of(l["region"], cache=cache.setdefault("ids", {})),
+                    "reading_1": l["reading_1"], "reading_2": l["reading_2"],
                     "choice": rec.get("choice") if rec else None, "text": rec["text"] if rec else None})
     return {"task": task, "lines": out}
 
 
-@app.put("/api/pick/{key}")
-def put_pick(key: str, req: PickRequest, task: str = "gpt-check") -> dict:
+@app.put("/api/pick/p{page}/{geom}")
+def put_pick(page: int, geom: str, req: PickRequest, task: str = "gpt-check") -> dict:
     task = _pick_task(task)
-    entry = next((l for l in _pick_lines(task) if l["key"] == key), None)
+    region = f"p{page}/{geom}"
+    entry = next((l for l in _pick_lines(task) if l["region"] == region), None)
     if entry is None:
-        raise HTTPException(status_code=404, detail=f"{key} is not in {task}")
+        raise HTTPException(status_code=404, detail=f"{region} is not in {task}")
     if req.choice in ("1", "2"):
         text = entry[f"reading_{req.choice}"]
     elif req.choice == "typed" and req.text.strip():
         text = req.text.strip()
     else:
         raise HTTPException(status_code=400, detail="choice must be 1, 2, or typed with text")
-    line, _ = _line(key)
-    tr.save_line(key, text=text, status="done", task=task, by=CONTRIBUTOR, geometry=tr.geometry(line))
-    records = tr.load_page(tr.page_of(key), task)  # add the choice to the stored record
-    records[key]["choice"] = req.choice
-    tr._write_page(tr.page_of(key), task, records)
-    return records[key]
+    try:
+        return tr.save_line(region, text=text, status="done", task=task, by=CONTRIBUTOR,
+                            fields={"choice": req.choice})
+    except ValueError as e:  # the line was reshaped since the list was made
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+def _region_line(page: int, geom: str) -> dict:
+    """A region of the store as a line (``boundary``, ``bbox``), retired or not; 404 if
+    the store has none by that id."""
+    boundary = layout.regions(page).get(f"p{page}/{geom}")
+    if boundary is None:
+        raise HTTPException(status_code=404, detail=f"No region p{page}/{geom}")
+    xs, ys = [x for x, _ in boundary], [y for _, y in boundary]
+    return {"boundary": boundary, "bbox": [min(xs), min(ys), max(xs), max(ys)]}
+
+
+@app.get("/api/regions/p{page}/{geom}/crop.png")
+def get_region_crop(page: int, geom: str) -> Response:
+    """The crop of exactly the region (its readings were made on this shape)."""
+    line = _region_line(page, geom)
+    return _png(crops.line_crop(Image.open(storage.render_path(page)).convert("L"), line))
+
+
+@app.get("/api/regions/p{page}/{geom}/context.png")
+def get_region_context(page: int, geom: str) -> Response:
+    line = _region_line(page, geom)
+    return _png(crops.context_crop(Image.open(storage.render_path(page)), line, lines.page_lines(page)))
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
