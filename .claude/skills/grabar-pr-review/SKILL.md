@@ -1,6 +1,6 @@
 ---
 name: grabar-pr-review
-description: Review a grabar-ocr pull request (code, data, docs/plan, or experiment). Use when asked to "review PR N" in this repo, for consistency, accuracy, or readiness to merge.
+description: Review a grabar-ocr pull request (code, data, docs/plan, or experiment) for consistency, accuracy, code cleanliness and soundness of approach. Use when asked to "review PR N" in this repo, or whether it is ready to merge.
 ---
 
 # Review a grabar-ocr PR
@@ -24,7 +24,11 @@ These hold for the whole review:
 
 ## Checklists
 
-**Every PR.** Apply this before the kind-specific checklists.
+**Every PR.** Apply this before the kind-specific checklists. Every review covers four lenses, each with a finding or a sentence saying it passed:
+- **Consistency.** The change follows `AGENTS.md`'s conventions and the way sibling modules already name and structure the same things (writers through `jsonfmt`, locks through the existing helpers, paths and settings as elsewhere). Code, docstrings, tests, doc edits and the PR body agree with each other.
+- **Accuracy.** Every claim in a docstring, comment, doc edit or the PR body matches what the code and data actually do. Recompute the numbers.
+- **Cleanliness.** No dead code, leftover parameters or imports, copies of logic an existing helper provides, unclear names, or functions doing several jobs. Tests are clear and not redundant. Leave style noise on lines the PR doesn't touch alone.
+- **Soundness of approach.** The design serves the step's goal in the simplest robust way. Name a simpler or sturdier alternative when there is one, and what happens on failure midway, on a rerun and under concurrent use.
 - When AGENTS.md lists frozen paths, grep the diff for any new reader or writer of them.
 - A stacked PR's base and place in the order match the bottom PR's `## Stack` section.
 - The diff edits only the files the brief gives this task. Its doc edits update its own step's status only, in its subsection or existing bullet. New bullets in shared notes, shared pick-up notes, "Next" lists and the staged order belong to the orchestrator.
