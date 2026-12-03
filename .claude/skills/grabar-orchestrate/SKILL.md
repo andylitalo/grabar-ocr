@@ -17,7 +17,7 @@ Statuses: `working`, `decision-needed`, `in-review`, `fixing`, `awaiting-merge-o
 ## Steps
 
 1. **State.** Read the ledger if it exists, then run the `grabar-next` skill. Where they disagree, git and the docs win; fix the ledger. A worktree or open PR the ledger doesn't list belongs to another session: leave it alone, and list it for the maintainer. Done when every ledger row and every open PR and worktree is matched.
-2. **Plan a round.** Propose the tasks that can run in parallel now: label (A, B, C…), the plan step and its doc section, branch and worktree names, why they don't collide (files and data touched), and any paid spend with its estimate. Run at most 3 workers at once unless the maintainer sets another number. Done when the maintainer approves the set, as is or edited.
+2. **Plan a round.** Propose the tasks that can run in parallel now: label (A, B, C…), the plan step and its doc section, branch and worktree names, why they don't collide (files and data touched), and any paid spend with its estimate. Run at most 4 workers at once unless the maintainer sets another number. Done when the maintainer approves the set, as is or edited.
 3. **Dispatch.** For each approved task, start a `grabar-worker` in the background with its brief: the label, plan step and doc section, branch and worktree names, and every ledger decision that bears on it. Record the agent id. Done when every approved task has a running worker in the ledger.
 4. **Route.** Act on each report as it arrives, by its `STATUS`:
    - `decision-needed`: queue the decisions for the maintainer (step 5).
