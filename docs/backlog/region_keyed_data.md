@@ -323,9 +323,10 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
      (`region`, `typed_as`, `reason`, `replaced_by`, `at`, `record`) as the retyping's
      prefill; tasks with a pick list (`gpt-check`) keep their answers on their regions.
      Each task's pass holds `transcribe.locked(task)`. On `main` `61dc105` with the private
-     answers, `repair` prints nothing and changes no file. Open (maintainer): the
-     successor is found by line id, not by overlap as "The design" says for picks; the
-     `moved_from` field; leaving pick-list answers in place.
+     answers, `repair` prints nothing and changes no file. Decided (maintainer,
+     2026-12-03): the successor is found by line id and `superseded_by`, not by overlap
+     (no IoU threshold); `moved_from` is added and `was` kept; pick-list answers stay on
+     their own regions.
   2. **The last deferred fix:** show a corrector's fallback lines (OCR kept in place of an
      answer, the predictions file's `fallback` section) apart in the `ceiling` score.
      Done when `ceiling score` regenerates `reports/phase11_ceiling.md` with every

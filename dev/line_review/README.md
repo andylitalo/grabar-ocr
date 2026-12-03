@@ -93,7 +93,7 @@ section_heads.py     lists the marked Vol I season headings beside corpus/STRUCT
 lines.py             find a line by verified id or baseline key
 crops.py             line and context crops
 transcribe.py        transcriptions per task, the test-set sample
-migrate.py           after the layout review (`repair`): transcriptions, picks, predictions move to line ids
+migrate.py           after re-verifying (`repair`): picks follow reshaped, split or merged lines; their typed text goes to `stale/`
 app.py               FastAPI endpoints
 static/              canvas UI
 ```
