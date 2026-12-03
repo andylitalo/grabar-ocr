@@ -55,13 +55,30 @@ def bash_reason(command: str, role: str) -> str | None:
         if role == "reviewer":
             if head == "git" and sub in {"commit", "merge", "rebase", "cherry-pick", "revert"}:
                 return "Reviews are read-only: findings go back in your report."
-            if head == "gh" and sub in {"pr", "issue"} and len(rest) > 1 and rest[1] in {
-                "comment", "review", "edit", "close", "reopen", "create", "ready", "merge",
-            }:
+            if (
+                head == "gh"
+                and sub in {"pr", "issue"}
+                and len(rest) > 1
+                and rest[1]
+                in {
+                    "comment",
+                    "review",
+                    "edit",
+                    "close",
+                    "reopen",
+                    "create",
+                    "ready",
+                    "merge",
+                }
+            ):
                 return "Reviews are read-only on GitHub: findings go back in your report."
-            if head == "gh" and sub == "api" and re.search(
-                r"(-X|--method)\s*(POST|PUT|PATCH|DELETE)|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|$)",
-                segment,
+            if (
+                head == "gh"
+                and sub == "api"
+                and re.search(
+                    r"(-X|--method)\s*(POST|PUT|PATCH|DELETE)|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|$)",
+                    segment,
+                )
             ):
                 return "Reviews are read-only on GitHub: findings go back in your report."
     return None
