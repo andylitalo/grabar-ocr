@@ -24,7 +24,7 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = REPO / "runs" / "drop_caps" / "sweep"
 
-from dev.ocr_eval import common  # noqa: E402  (predictions are keyed by region: read by line id)
+from dev.ocr_eval import common  # noqa: E402
 import run  # noqa: E402  (blobs_of, find_cap, grow_cap, line_op, review_ops, too_short, LEFT)
 
 SEEDS = 3  # the left quarter's tallest blobs each tried as the capital's seed
@@ -180,6 +180,7 @@ def cmd_detect() -> None:
           f"{[(r['id'], r['initial']) for r in typed if not rule(r)]}")
 
     preds = REPO / "data/ocr_predictions/ceiling"
+    # They're keyed by region: read them by line id, through the layout.
     cache: dict = {}
     T, P = (common.by_id(json.loads((preds / f"{e}.json").read_text())["lines"], cache)
             for e in ("tess-calfa-n", "paddle-calfa-tiny"))
