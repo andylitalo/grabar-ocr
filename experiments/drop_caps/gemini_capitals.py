@@ -130,7 +130,7 @@ def cmd_read() -> None:
     todo = [r for r in typed_lines() if r["id"] not in done]
     if not ANSWERS.exists():
         commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO,
-                                capture_output=True, text=True).stdout.strip()
+                                capture_output=True, text=True, check=True).stdout.strip()
         ANSWERS.write_text(json.dumps({
             "about": "Gemini 4 argon's reading of each typed drop capital, from its crop alone "
                      "(experiments/drop_caps/gemini_capitals.py read; GEMINI.md). letter is the "
@@ -146,6 +146,8 @@ def cmd_read() -> None:
     def one(r: dict) -> None:
         png = (CROPS / f"{r['id']}.png").read_bytes()
 
+        # Not correct.call_gemini: no corrector system prompt, no "Line n" label, and the
+        # thought tokens are counted in "out" (they're billed as output).
         def call():
             resp = client.models.generate_content(
                 model=model, contents=[PROMPT, types.Part.from_bytes(data=png, mime_type="image/png")],
@@ -161,9 +163,9 @@ def cmd_read() -> None:
         rec = {"id": r["id"], "letter": letter(text), "answer": text.strip(),
                "served_by": usage["served_by"], "tokens": [usage["in"], usage["out"]],
                "date": datetime.date.today().isoformat()}
-        with lock:  # one record per line, appended as each answer comes in (it's billed)
-            with ANSWERS.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        # one record per line, appended as each answer comes in (it's billed)
+        with lock, ANSWERS.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     with ThreadPoolExecutor(WORKERS) as ex:
         list(ex.map(one, todo))
@@ -177,7 +179,8 @@ def cmd_score() -> None:
     from dev.ocr_eval.typed import clopper_pearson_upper
 
     typed = {r["id"]: r for r in typed_lines()}
-    g = {k: a["letter"] for k, a in answered().items() if k in typed}
+    answers = answered()
+    g = {k: a["letter"] for k, a in answers.items() if k in typed}
     missing = sorted(set(typed) - set(g))
     if missing:
         sys.exit(f"{len(missing)} typed capitals not read yet: {missing[:5]} …")
@@ -185,7 +188,7 @@ def cmd_score() -> None:
     p = json.loads((ENGINE_RUNS / "paddle-calfa-tiny.json").read_text(encoding="utf-8"))["scaled"]
     gold = {k: r["initial"] for k, r in typed.items()}
     both = [k for k in typed if k in t and k in p]  # run.py's lines: the engines read them
-    pct = lambda a, b: f"{a}/{b} ({100 * a / b:.1f}%)" if b else "0/0"  # noqa: E731
+    pct = lambda a, b: f"{a}/{b} ({100 * a / b:.1f}%)" if b else "0/0"
 
     print(f"typed capitals: {len(typed)}; with both engines' readings (run.py's lines): {len(both)}")
     print("\nreader = the typed capital")
@@ -231,7 +234,7 @@ def cmd_score() -> None:
     policy("every + tie-break", {**{k: T[k] for k in agree if g[k] == T[k]},
                                  **{k: g[k] for k in split if g[k] in (T[k], P[k])}})
     policy("argon alone", {k: g[k] for k in both if g[k] is not None})
-    print("\nargon wrong:", [(k, typed[k]["kind"], gold[k], g[k], answered()[k]["answer"])
+    print("\nargon wrong:", [(k, typed[k]["kind"], gold[k], g[k], answers[k]["answer"])
                              for k in typed if g[k] != gold[k]])
 
 

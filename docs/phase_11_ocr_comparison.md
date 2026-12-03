@@ -1748,10 +1748,10 @@ How the capital's readings and status are recorded is decided in the next sectio
        - every, all three must agree: 63 / 0 / 50.
      - **The engines' agreement alone** has accepted no wrong capital: 0 of 81, 95% upper
        bound 3.6%.
-     - **Argon misreads whole glyphs.** It reads Շ as Հ (`p508.011`, `p510.054`,
-       `p520.023`, with the whole letter in the box), Չ as Զ (6 lines) and Ա as Ս (4). Only
-       1 of its 45 misses (`p547.045`) is on a rule-D box, which holds part of the capital.
-       A box with only the stem explains some Ե misses (`p535.075`), not all.
+     - **Where argon goes wrong.** About 12 of the 45 are on boxes cut to the stem or half
+       the letter: all 6 Ի (`?`), 4 Ե, the Զ `p459.077` and the rule-D Հ `p547.045`; 3 Վ
+       boxes leave out the tail. The rest, about 30, are whole glyphs: Շ read as Հ (3), Չ as
+       Զ (6), Ա as Ս (4).
      - **Decided 2026-12-03 (maintainer): argon confirms no capitals.** "Argon doesn't seem
        to be good enough to review capitals." The capital check uses the engines only, and
        a capital they disagree on, or can't read, goes to a person. Step 4 must read a day

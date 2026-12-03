@@ -63,15 +63,12 @@ Leave out the 2 day headings, and the engines' agreement has accepted no wrong c
 
 ## Where argon goes wrong
 
-Judged by eye on a contact sheet of its 45 misses. Most are misreadings of whole glyphs:
-- Շ read as Հ (`p508.011`, `p510.054`, `p520.023`). The box holds the whole letter, the
-  C-stroke and the detached tail.
-- Չ read as Զ (6 lines).
-- Ա read as Ս (4 lines, all on pp.460–461).
-
-Only 1 of the 45 misses (`p547.045`) is on a rule-D box, which holds part of the capital.
-Boxes that hold little more than the stem explain some Ե misses (`p535.075`), but not all of
-them (`p509.076` has the bowl too).
+Judged by eye on contact sheets of its 45 misses with the box drawn in. About 12 of the 45 are on boxes cut to the stem or half the letter: all 6 Ի (`?`), 4 Ե,
+the Զ `p459.077` and the rule-D Հ `p547.045`; 3 Վ boxes leave out the tail. The rest, about
+30, are whole glyphs.
+Among those whole glyphs, argon reads Շ as Հ (`p508.011`, `p510.054`, `p520.023`; the box
+holds the C-stroke and the detached tail), Չ as Զ (6 lines) and Ա as Ս (4 lines, all on
+pp.460–461).
 
 ## Decided: argon confirms no capitals (maintainer, 2026-12-03)
 
