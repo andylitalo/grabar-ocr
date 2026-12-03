@@ -10,8 +10,8 @@ the line before the next opening. Openings come from three places:
 - **Vol II taregir letters**: the review's ``section_titles`` marks. A letter's section opens
   at the first line after the mark in reading order, found by geometry (the mark is a box,
   not a line). Ա is the exception: «ԳԻՐ ՏԱՐՒՈՅՆ» ("Letter of the year"), printed above it
-  on p.557, heads the laydown, and the preface ends on p.556, so Ա opens at p.557's first
-  line (``OPENS_AT_PAGE_TOP``).
+  on p.557, heads the laydown, and the preface ends on p.556, so Ա opens at the one line
+  above its mark, p.557's first (``OPENS_AT_PAGE_TOP``). The mark is still checked.
 - **Vol I season headings**: the ``section_heads`` marks. A season opens at its thematic
   verse, the nearest earlier page with lines (``section_heads.epigraph``). A verse page
   that doesn't look like one (more than four lines, or marks of its own) is refused, and
@@ -159,18 +159,23 @@ def openings(records: dict[int, dict]) -> list[Opening]:
                 raise SectionError(f"taregir mark {letter} on p.{page}, outside "
                                    f"pp.{VOL_II_LETTER_PAGES.start}-"
                                    f"{VOL_II_LETTER_PAGES.stop - 1}")
-            line = (lines[page][0] if letter in OPENS_AT_PAGE_TOP
-                    else line_after_mark(lines[page], mark["box"], page, letter))
+            line = line_after_mark(lines[page], mark["box"], page, letter)
+            if letter in OPENS_AT_PAGE_TOP:
+                above = [ln for ln in lines[page] if ln.order < line.order]
+                if len(above) != 1:
+                    raise SectionError(f"p.{page} {letter}: opens at its heading above the "
+                                       f"mark, but {len(above)} lines are above it, not 1")
+                line = above[0]
             found.append(Opening(line, "II", letter, "taregir"))
 
     heads = [(page, i) for page, rec in records.items() for i in rec.get("section_heads") or []]
     for page in sorted({p for p, _ in heads}):
         if page not in storage.VOL_I_PAGES:
             raise SectionError(f"season heading on p.{page}, outside Vol I")
-        first = next(i for p, i in heads if p == page)
-        if lines[page][0].id != first:
-            raise SectionError(f"p.{page}: season heading {first} isn't the page's first "
-                               f"line, so the lines above it would fall before its verse")
+        if lines[page][0].id not in {i for p, i in heads if p == page}:
+            raise SectionError(f"p.{page}: the page's first line {lines[page][0].id} isn't "
+                               f"a season heading, so the lines above the heading would "
+                               f"fall before its verse")
         verse = section_heads.epigraph(page, heads)
         if verse is None:
             raise SectionError(f"p.{page}: no verse page before the season heading")
@@ -341,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{total} lines on pp.{BOOK_PAGES.start}-{BOOK_PAGES.stop - 1} in "
           f"{len(sections)} sections ({', '.join(f'{v}: {n}' for v, n in by_vol.items())})")
     sources = section_heads.readings()
-    for note in cycle_notes(sections, index, sources):
+    for note in cycle_notes(sections, index, sources) if index else []:
         print(f"  note: {note}")
     print()
     print(vol_one_list(sections, records,

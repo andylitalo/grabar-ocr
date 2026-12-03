@@ -133,3 +133,40 @@ def test_committed_map_is_current():
     """data/sections/sections.csv is the walk of data/verified_lines; a re-verified page
     that moves a section's first line needs ``--write`` and a look at the diff."""
     assert sec.MAP_PATH.read_text(encoding="utf-8") == sec.to_csv(sec.assign(sec.load_pages()))
+
+
+def test_a_page_top_letter_needs_exactly_one_line_above_its_mark(book):
+    rec = records()[557]
+    rec["lines"].insert(1, line(557, 9, (300, 150, 1500, 190)))
+    rec["lines"][1]["order"] = 2
+    for ln in rec["lines"][2:]:
+        ln["order"] += 1
+    rewrite(557, lines=rec["lines"])
+    with pytest.raises(sec.SectionError, match="2 lines are above it"):
+        sec.assign(records())
+
+
+def test_headings_stored_out_of_order_are_accepted(book):
+    rewrite(456, section_heads=["p456.002", "p456.001"])
+    assert sec.assign(records())[1].lines[0].id == "p455.001"
+
+
+def test_a_heading_with_no_verse_page_is_refused(book, monkeypatch):
+    monkeypatch.setattr(sec, "NAMED", (("preface", 553),))
+    for page in (453, 455):
+        rewrite(page, lines=[])
+    with pytest.raises(sec.SectionError, match="no verse page"):
+        sec.assign(records())
+
+
+def test_a_line_opening_two_sections_is_refused(book, monkeypatch):
+    monkeypatch.setattr(sec, "NAMED", (("front", 453), ("preface", 553), ("again", 553)))
+    with pytest.raises(sec.SectionError, match="opens both"):
+        sec.assign(records())
+
+
+def test_a_section_running_into_another_volume_is_refused(book, monkeypatch):
+    monkeypatch.setattr(sec, "VOLUMES", (("I", range(453, 552)), ("II", range(552, 558)),
+                                         ("back_matter", range(558, 644))))
+    with pytest.raises(sec.SectionError, match="runs onto p558.001"):
+        sec.assign(records())
