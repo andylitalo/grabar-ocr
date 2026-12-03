@@ -548,3 +548,12 @@ def test_fallback_and_failures_are_stored_by_region(tmp_path, monkeypatch, test_
     rec = json.loads(text)
     assert rec["fallback"] == {R["p520.001"]: {"reason": "shifted", "asked": 1}} and rec["failures"] == {R["p520.002"]: "Timeout"}
     assert f'\n  "{R["p520.001"]}": {{"reason": "shifted", "asked": 1}}' in text  # one per line
+
+
+def test_a_failure_whose_crop_is_gone_is_dropped(tmp_path, monkeypatch, test_layout):
+    R = _crops(tmp_path, monkeypatch, test_layout, ["p520.001"])
+    (tmp_path / "eng.json").write_text(json.dumps(
+        {"settings": {}, "lines": {}, "failures": {"p520/0000000000000000": "Timeout"}}))
+    common.run("eng", {}, lambda png: "Ա")
+    rec = json.loads((tmp_path / "eng.json").read_text())
+    assert rec["lines"] == {R["p520.001"]: "Ա"} and "failures" not in rec

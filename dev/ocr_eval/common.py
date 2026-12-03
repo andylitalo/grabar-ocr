@@ -148,9 +148,12 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
     # lines did is only known if the old file said so
     uniform = not keep or bool(old.get("uniform_settings"))
     lines = dict(keep)
+    crops = {crop_region(p): p for p in crop_paths()}
+    # a failure is kept while its line still has a crop to ask about, with the same settings
     same = only_missing and old.get("settings") == settings
-    failures = {r: why for r, why in old.get("failures", {}).items() if r not in keep} if same else {}
-    todo = [(r, p) for p in crop_paths() if (r := crop_region(p)) not in keep]
+    failures = {r: why for r, why in old.get("failures", {}).items()
+                if r in crops and r not in keep} if same else {}
+    todo = [(r, p) for r, p in crops.items() if r not in keep]
     print(f"{engine}: {len(todo)} to predict, {len(keep)} kept")
     start = time.time()
     done = 0
