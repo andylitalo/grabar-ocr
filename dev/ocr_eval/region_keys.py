@@ -57,7 +57,7 @@ from dev.line_review import transcribe as tr
 from . import common
 
 PREDICTIONS_ROOT = common.REPO_ROOT / "data" / "ocr_predictions"
-TRANSCRIPTIONS_ROOT = common.REPO_ROOT / "data" / "transcriptions"
+TRANSCRIPTIONS_ROOT = tr.TRANSCRIPTIONS_DIR
 INVENTORY = common.REPO_ROOT / "runs" / "region_keys" / "inventory.jsonl"
 REFERENCE = common.REPO_ROOT / "reports" / "phase11_ceiling.md"
 

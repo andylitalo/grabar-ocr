@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,7 +22,12 @@ from pathlib import Path
 from . import jsonfmt, storage
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TRANSCRIPTIONS_DIR = REPO_ROOT / "data" / "transcriptions"
+# Answers (ceiling, test set, stale, sample picks, pick lists) are kept out of this public
+# repo, in the private repo ``grabar-ocr-private`` cloned beside it
+# (docs/phase_12_hosted_labeler.md, "Where the data lives"). ``GRABAR_OCR_PRIVATE`` names
+# another checkout of it.
+PRIVATE_ROOT = Path(os.environ.get("GRABAR_OCR_PRIVATE") or REPO_ROOT.parent / "grabar-ocr-private")
+TRANSCRIPTIONS_DIR = PRIVATE_ROOT / "transcriptions"
 TESTSET = "testset"
 
 STATUSES = ("done", "illegible", "bad-crop")
