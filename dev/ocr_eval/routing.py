@@ -327,17 +327,20 @@ PADDLE, TESS = "paddle-calfa-tiny", "tess-calfa-n"
 
 
 def reading_order() -> list[str]:
-    from dev.line_review import lines, storage
+    """Every line id of the layout, page by page in reading order."""
+    from dev.line_review import layout
 
-    return [ln["key"] for p in storage.list_pages()
-            for ln in sorted(lines.page_lines(p), key=lambda ln: ln["order"])]
+    return [i for p in layout.pages() for i, _ in layout.lines(p)]
 
 
 def _load(name: str) -> dict[str, str]:
+    """A predictions file's ``lines``, by line id (the region-keyed file read through the
+    layout)."""
     from . import common
 
     common.use_set(SET)
-    return json.loads((common.PREDICTIONS_DIR / f"{name}.json").read_text(encoding="utf-8"))["lines"]
+    rec = json.loads((common.PREDICTIONS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+    return common.by_id(rec["lines"])
 
 
 def main() -> None:  # pragma: no cover - a report over the committed data

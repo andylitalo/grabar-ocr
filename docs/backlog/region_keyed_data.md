@@ -267,7 +267,25 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   skip when the private checkout is absent, and the region-store test then checks only the
   regions the public data names. The move copies the converted files of data
   commit 3a5c417: if the data PR is rebuilt, its transcriptions must be moved again.
-- **Next:** step 5 with its deferred fixes, then step 6.
+- **Step 5a, the readers (branch `feat/region-readers`, 2026-12-02).** The seam:
+  `layout.region_of` resolves a line id to its region through `layout.lines(page)`;
+  `transcribe` looks transcriptions up by region (a line id through the layout; `save_line`
+  stores `typed_as` and refuses a key the layout lacks, so a line reshaped since it was
+  shown can't be saved onto); `common._write` stores `lines` and `no_reading` by region
+  (refusing any other key), `common.by_id` reads a section back by line id, and crops are
+  `<crops>/p520/<geometry>.png` (`common.crop_path`; a crop named by line id is read as its
+  line's region). `ceiling` (score, sample, restrata, export), `score.py`, `consensus` and
+  `routing` read through the layout by line id; `typed` and `rules` needed no change.
+  Regenerated on the region-keyed data, `reports/phase11_ceiling.md`,
+  `phase11_consensus.md` (same token log on both sides) and `phase11_routing.md` match
+  the committed ones apart from `Generated`, and `restrata` changes nothing.
+  `reports/phase11_ocr_comparison.md` (the test set, 2026-10-05) is stale: the scorer
+  finds 3 common lines now, not 12, and the id-keyed scorer on `main` gives the same
+  report, so the layout review moved it, not the conversion; it isn't regenerated here.
+  Still id-keyed: `app.py` (the `/pick` test is a strict xfail until it reads by region),
+  `migrate.py` (step 6), and the runners, `correct.py`, `confidence.py` and
+  `export_crops.py`, which other sessions switch from this seam.
+- **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 

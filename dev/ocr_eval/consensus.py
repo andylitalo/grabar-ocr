@@ -145,8 +145,14 @@ def main() -> None:  # pragma: no cover - a report over the committed data
 
     common.use_set(SET)
 
+    cache: dict = {}
+
     def load(name: str) -> dict:
-        return json.loads((common.PREDICTIONS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+        """A predictions file with ``lines`` and ``no_reading`` by line id (the region-keyed
+        file read through the layout)."""
+        rec = json.loads((common.PREDICTIONS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+        return {**rec, "lines": common.by_id(rec["lines"], cache),
+                "no_reading": common.by_id(rec.get("no_reading", {}), cache)}
 
     tess, paddle = load(TESS)["lines"], load(PADDLE)["lines"]
     names = [e for es in MAKERS.values() for e in es]

@@ -194,3 +194,27 @@ def test_the_rules_copy_keeps_the_no_reading_lines(tmp_path, monkeypatch, test_l
     rules.main()
     rec = json.loads((tmp_path / "corr-img+rules.json").read_text())
     assert rec["lines"] == {R["p520.001"]: "՚ի վերդ"} and rec["no_reading"] == gone
+
+
+def test_the_test_set_is_read_through_the_layout(tmp_path, monkeypatch, test_layout):
+    """Predictions and transcriptions are keyed by region; ``load`` reads them by line id,
+    and a line reshaped since (its old region no longer in the layout) is left out."""
+    import json
+
+    from dev.line_review import transcribe as tr
+    from dev.ocr_eval import score
+    R = test_layout("p520.001", "p520.002")
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "t")
+    monkeypatch.setattr(score, "PREDICTIONS_DIR", tmp_path / "p")
+    (tmp_path / "p").mkdir()
+    tr.save_sample({"seed": "s", "picks": [
+        {"region": R[k], "id": k, "stratum": "vol1-body", "page": 520} for k in R]})
+    tr.save_line("p520.001", text="Ա", status="done")
+    tr.save_line("p520.002", text="Բ", status="done")
+    old = R["p520.002"]
+    R = test_layout("p520.002", shift=3)  # reshaped after it was typed and read
+    (tmp_path / "p" / "eng.json").write_text(json.dumps(
+        {"engine": "eng", "lines": {R["p520.001"]: "Ա", old: "Բ"}}))
+    data, strata, preds = score.load()
+    assert data["refs"] == {"p520.001": "Ա"} and preds == {"eng": {"p520.001": "Ա"}}
+    assert set(strata) == {"p520.001", "p520.002"}

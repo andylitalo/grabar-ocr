@@ -2,6 +2,8 @@
 
 Writes reports/phase11_ocr_comparison.md and prints the main table. Every engine is
 scored on the same lines: transcribed (status ``done``) and predicted by all engines.
+Predictions and transcriptions are keyed by region and read here through the layout, by
+line id (docs/backlog/region_keyed_data.md).
 
     uv run python -m dev.ocr_eval.score
 """
@@ -17,7 +19,7 @@ import jiwer
 
 from dev.line_review import transcribe as tr
 
-from .common import PREDICTIONS_DIR, REPO_ROOT
+from .common import PREDICTIONS_DIR, REPO_ROOT, by_id
 
 REPORT = REPO_ROOT / "reports" / "phase11_ocr_comparison.md"
 ABBREVIATION_MARK = "՟"
@@ -65,16 +67,18 @@ def load() -> tuple[dict, dict, dict]:
     sample = tr.load_sample()
     strata = {p["id"]: p["stratum"] for p in sample["picks"]}
     refs, rechecks = {}, {}
-    for page in sorted({p["page"] for p in sample["picks"]}):
-        for lid, rec in tr.load_page(page).items():
-            if lid in strata and rec["status"] == "done":
-                refs[lid] = rec["text"]
-                if "recheck" in rec:
-                    rechecks[lid] = rec["recheck"]["text"]
+    cache: dict = {}
+    for lid in sorted(strata):
+        rec = tr.load_line(lid, cache=cache)
+        if rec is not None and rec["status"] == "done":
+            refs[lid] = rec["text"]
+            if "recheck" in rec:
+                rechecks[lid] = rec["recheck"]["text"]
     preds = {}
+    layout_cache: dict = {}
     for path in sorted(PREDICTIONS_DIR.glob("*.json")):
         rec = json.loads(path.read_text(encoding="utf-8"))
-        preds[rec["engine"]] = rec["lines"]
+        preds[rec["engine"]] = by_id(rec["lines"], layout_cache)
     return {"refs": refs, "rechecks": rechecks}, strata, preds
 
 

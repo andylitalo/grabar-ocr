@@ -13,7 +13,17 @@ from dev.line_review import transcribe as tr
 from dev.ocr_eval import ceiling, common
 
 
-def test_score_skips_typed_lines_without_predictions(tmp_path, monkeypatch):
+def by_region(R: dict[str, str], lines: dict) -> dict:
+    """``lines`` by line id -> the region-keyed section a predictions file stores."""
+    return {R[k]: v for k, v in lines.items()}
+
+
+def pick(R: dict[str, str], k: str, stratum: str, **more) -> dict:
+    return {"region": R[k], "id": k, "stratum": stratum, "page": 520, **more}
+
+
+def test_score_skips_typed_lines_without_predictions(tmp_path, monkeypatch, test_layout):
+    R = test_layout("p520.001", "p520.002")
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
     (tmp_path / "reports").mkdir()
@@ -21,12 +31,12 @@ def test_score_skips_typed_lines_without_predictions(tmp_path, monkeypatch):
     pred_dir.mkdir(parents=True)
     # p520.002 was reshaped on verify: its predictions were dropped, then it was retyped
     for engine in ceiling.ENGINES:
-        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": {"p520.001": "Ա"}}))
-    (pred_dir / "corr-x.json").write_text(json.dumps({"lines": {"p520.001": "Ա", "p520.002": "Բ"}}))
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": by_region(R, {"p520.001": "Ա"})}))
+    (pred_dir / "corr-x.json").write_text(json.dumps(
+        {"lines": by_region(R, {"p520.001": "Ա", "p520.002": "Բ"})}))
     tr.save_sample({"seed": "s", "population": {"agree": 10, "disagree": 0},
                     "quotas": {"agree": 2, "disagree": 0},
-                    "picks": [{"id": "p520.001", "stratum": "agree", "page": 520},
-                              {"id": "p520.002", "stratum": "agree", "page": 520}]}, "ceiling")
+                    "picks": [pick(R, "p520.001", "agree"), pick(R, "p520.002", "agree")]}, "ceiling")
     for k, text in (("p520.001", "Ա"), ("p520.002", "Բ")):
         tr.save_line(k, text=text, status="done", task="ceiling")
     ceiling.score()  # used to raise KeyError on p520.002
@@ -280,7 +290,8 @@ def test_migrate_sets_aside_in_the_same_form(tmp_path, monkeypatch):
     assert rec["lines"] == {"p1.001": "Ա"}
 
 
-def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_path, monkeypatch, capsys):
+def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_path, monkeypatch, capsys,
+                                                                          test_layout):
     """After the engines re-read reshaped lines, ``restrata`` moves each pick to its
     current stratum and recounts the population, keeping the picks themselves."""
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
@@ -291,11 +302,11 @@ def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_p
     # p520.003 is unchanged; p520.004 agrees after normalization (doubled space); p520.005 isn't picked
     tess = {"p520.001": "Ա", "p520.002": "Բ", "p520.003": "Գ", "p520.004": "Դ  Ե", "p520.005": "Զ"}
     paddle = {"p520.001": "Ա", "p520.002": "Չ", "p520.003": "Գ", "p520.004": "Դ Ե", "p520.005": "Ձ"}
+    R = test_layout(*tess)
     for engine, lines_ in zip(ceiling.ENGINES, (tess, paddle)):
-        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": lines_}))
-    picks = [{"id": "p520.001", "stratum": "disagree", "page": 520, "was": "p520~line_001"},
-             {"id": "p520.002", "stratum": "agree", "page": 520},
-             {"id": "p520.003", "stratum": "agree", "page": 520}]
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": by_region(R, lines_)}))
+    picks = [pick(R, "p520.001", "disagree", was="p520~line_001"),
+             pick(R, "p520.002", "agree"), pick(R, "p520.003", "agree")]
     drawn = {"seed": "s", "engines": list(ceiling.ENGINES), "population": {"agree": 7, "disagree": 3},
              "quotas": {"disagree": 1, "agree": 2}, "made_at": "T", "picks": picks}
     tr.save_sample(drawn, "ceiling")
@@ -318,24 +329,24 @@ def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_p
     assert "unchanged" in capsys.readouterr().out
 
 
-def test_restrata_refuses_a_pick_the_engines_have_not_read(tmp_path, monkeypatch):
+def test_restrata_refuses_a_pick_the_engines_have_not_read(tmp_path, monkeypatch, test_layout):
+    R = test_layout("p520.001", "p520.002")
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
     pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
     pred_dir.mkdir(parents=True)
     for engine in ceiling.ENGINES:
-        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": {"p520.001": "Ա"}}))
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": by_region(R, {"p520.001": "Ա"})}))
     tr.save_sample({"seed": "s", "population": {"agree": 1, "disagree": 0},
                     "quotas": {"agree": 2, "disagree": 0},
-                    "picks": [{"id": "p520.001", "stratum": "agree", "page": 520},
-                              {"id": "p520.002", "stratum": "agree", "page": 520}]}, "ceiling")
+                    "picks": [pick(R, "p520.001", "agree"), pick(R, "p520.002", "agree")]}, "ceiling")
     before = tr.sample_path("ceiling").read_bytes()
     with pytest.raises(SystemExit, match="p520.002"):
         ceiling.restrata()
     assert tr.sample_path("ceiling").read_bytes() == before
 
 
-def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, monkeypatch):
+def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, monkeypatch, test_layout):
     """The bootstrap used to share one generator across rows, so adding a corrector's
     predictions shifted every later row's 95% interval."""
     monkeypatch.setattr(ceiling, "BOOTSTRAP", 400)
@@ -345,13 +356,13 @@ def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, 
     pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
     pred_dir.mkdir(parents=True)
     ids = [f"p520.{i:03d}" for i in range(1, 61)]  # enough lines for the intervals to differ
+    R = test_layout(*ids)
     ref = {k: "ԱԲԳԴԵԶԷԸԹԺԻԼ"[i % 12] for i, k in enumerate(ids)}
-    tess = {k: ("Ս" if i % 3 == 0 else t) for i, (k, t) in enumerate(ref.items())}
-    paddle = {k: ("Ս" if i % 4 == 0 else t) for i, (k, t) in enumerate(ref.items())}
+    tess = by_region(R, {k: ("Ս" if i % 3 == 0 else t) for i, (k, t) in enumerate(ref.items())})
+    paddle = by_region(R, {k: ("Ս" if i % 4 == 0 else t) for i, (k, t) in enumerate(ref.items())})
     for engine, lines_ in zip(ceiling.ENGINES, (tess, paddle)):
         (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": lines_}))
-    picks = [{"id": k, "stratum": "agree" if tess[k] == paddle[k] else "disagree", "page": 520}
-             for k in ids]
+    picks = [pick(R, k, "agree" if tess[R[k]] == paddle[R[k]] else "disagree") for k in ids]
     tr.save_sample({"seed": "s", "population": {"agree": 60, "disagree": 40},
                     "quotas": {"agree": 30, "disagree": 30}, "picks": picks}, "ceiling")
     for k, text in ref.items():
@@ -371,18 +382,20 @@ def test_an_engines_interval_does_not_move_when_another_file_is_added(tmp_path, 
     assert {e: after[e] for e in before} == before  # corr-b is read after corr-a
 
 
-def _ceiling_set(tmp_path, monkeypatch, ref: dict[str, str], strata: dict[str, str],
+def _ceiling_set(tmp_path, monkeypatch, test_layout, ref: dict[str, str], strata: dict[str, str],
                  population: dict[str, int]):
     """A tmp ceiling set: both OCR engines read every line as typed; returns the
-    predictions dir and a function that scores and returns {engine: report row cells}."""
+    predictions dir and a function that scores and returns {engine: report row cells}.
+    Write predictions files by line id with ``write``; they are stored by region."""
+    R = test_layout(*ref)
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
     (tmp_path / "reports").mkdir()
     pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
     pred_dir.mkdir(parents=True)
     for engine in ceiling.ENGINES:
-        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": ref}))
-    picks = [{"id": k, "stratum": strata[k], "page": 520} for k in ref]
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": by_region(R, ref)}))
+    picks = [pick(R, k, strata[k]) for k in ref]
     tr.save_sample({"seed": "s", "population": population,
                     "quotas": {s: sum(v == s for v in strata.values()) for s in population},
                     "picks": picks}, "ceiling")
@@ -395,21 +408,25 @@ def _ceiling_set(tmp_path, monkeypatch, ref: dict[str, str], strata: dict[str, s
         return {line.split("`")[1]: [c.strip() for c in line.split("|")[2:-1]]
                 for line in report.splitlines() if line.startswith("| `")}
 
-    return pred_dir, rows
+    def write(name: str, lines: dict, no_reading: dict | None = None) -> None:
+        rec = {"lines": by_region(R, lines)}
+        if no_reading is not None:
+            rec["no_reading"] = by_region(R, no_reading)
+        (pred_dir / f"{name}.json").write_text(json.dumps(rec))
+
+    return write, rows
 
 
-def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path, monkeypatch):
+def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path, monkeypatch, test_layout):
     """An image-only corrector's ``no_reading`` lines were asked for and not answered:
     wrong. A line the corrector never ran on stays out of its rate; coverage shows both."""
     ids = [f"p520.{i:03d}" for i in range(1, 9)]
     ref = dict(zip(ids, "ԱԲԳԴԵԶԷԸ"))
-    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, {k: "agree" for k in ids},
-                                  {"agree": 100, "disagree": 0})
+    write, rows = _ceiling_set(tmp_path, monkeypatch, test_layout, ref, {k: "agree" for k in ids},
+                               {"agree": 100, "disagree": 0})
     answered = {k: ref[k] for k in ids[:5]}  # all right
-    (pred_dir / "corr-img.json").write_text(json.dumps({
-        "lines": answered,
-        "no_reading": {ids[5]: {"reason": "drift", "text": "Ս"}}}))  # ids[6:] never run
-    (pred_dir / "corr-partial.json").write_text(json.dumps({"lines": answered}))
+    write("corr-img", answered, {ids[5]: {"reason": "drift", "text": "Ս"}})  # ids[6:] never run
+    write("corr-partial", answered)
     got = rows()
     # coverage, wrong on disagree, wrong on agree, error-free, interval, per error, broke
     assert got["corr-img"][:4] == ["5/8 + 1 no reading", "0/0", "1/6", "**83.3%**"]
@@ -418,7 +435,7 @@ def test_a_no_reading_line_counts_wrong_and_an_absent_line_is_left_out(tmp_path,
     assert got["tess-calfa-n"][0] == "8/8"
 
 
-def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch):
+def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch, test_layout):
     """One set of resamples, drawn once per score from the seed alone, scores every
     engine: two engines with the same readings get the same interval, whatever their
     names, and a second run writes the same table."""
@@ -426,11 +443,11 @@ def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch):
     ids = [f"p520.{i:03d}" for i in range(1, 41)]
     ref = {k: "ԱԲԳԴԵԶԷԸԹԺԻԼ"[i % 12] for i, k in enumerate(ids)}
     strata = {k: "disagree" if i % 2 else "agree" for i, k in enumerate(ids)}
-    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, strata,
-                                  {"agree": 60, "disagree": 40})
+    write, rows = _ceiling_set(tmp_path, monkeypatch, test_layout, ref, strata,
+                               {"agree": 60, "disagree": 40})
     noisy = {k: ("Ս" if i % 5 == 0 else t) for i, (k, t) in enumerate(ref.items())}
     for name in ("corr-a", "corr-zz"):
-        (pred_dir / f"{name}.json").write_text(json.dumps({"lines": noisy}))
+        write(name, noisy)
 
     draws = []
     real = ceiling._resamples
@@ -448,22 +465,22 @@ def test_the_bootstrap_is_paired_and_seeded(tmp_path, monkeypatch):
         assert all(strata[k] == s for s, ks in rs.items() for k in ks)
 
 
-def test_an_engine_missing_from_a_resampled_stratum_is_noted_or_has_no_interval(tmp_path, monkeypatch):
+def test_an_engine_missing_from_a_resampled_stratum_is_noted_or_has_no_interval(tmp_path, monkeypatch,
+                                                                                 test_layout):
     """A resample can hold none of a sparse engine's lines in a stratum. Such resamples are
     left out and noted; past MAX_SKIPPED of them the interval would be too narrow to show.
     A no-reading line on the disagree stratum counts wrong there too."""
     ids = [f"p520.{i:03d}" for i in range(1, 21)]
     ref = {k: "ԱԲԳԴԵԶԷԸԹԺ"[i % 10] for i, k in enumerate(ids)}
     strata = {k: "disagree" if i < 10 else "agree" for i, k in enumerate(ids)}
-    pred_dir, rows = _ceiling_set(tmp_path, monkeypatch, ref, strata,
-                                  {"agree": 60, "disagree": 40})
+    write, rows = _ceiling_set(tmp_path, monkeypatch, test_layout, ref, strata,
+                               {"agree": 60, "disagree": 40})
     agree = {k: ref[k] for k in ids[10:]}
     # 1 of 10 disagreements: (9/10)^10 ≈ 35% of resamples miss it, so no interval
-    (pred_dir / "corr-one.json").write_text(json.dumps({"lines": {ids[0]: ref[ids[0]], **agree}}))
+    write("corr-one", {ids[0]: ref[ids[0]], **agree})
     # 3 of 10, one a no reading: (7/10)^10 ≈ 3% are missed, so an interval and a note
-    (pred_dir / "corr-three.json").write_text(json.dumps({
-        "lines": {ids[0]: ref[ids[0]], ids[1]: ref[ids[1]], **agree},
-        "no_reading": {ids[2]: {"reason": "drift", "text": "Ս"}}}))
+    write("corr-three", {ids[0]: ref[ids[0]], ids[1]: ref[ids[1]], **agree},
+          {ids[2]: {"reason": "drift", "text": "Ս"}})
     got = rows()
     report = (tmp_path / "reports" / "phase11_ceiling.md").read_text()
     assert got["corr-one"][3] == "**100.0%**" and got["corr-one"][4] == "–"
