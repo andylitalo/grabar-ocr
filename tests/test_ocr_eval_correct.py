@@ -93,7 +93,8 @@ def test_a_reask_keeps_its_own_answer_for_a_line_still_falling_back():
 def test_a_line_with_no_reading_is_not_asked_again():
     out = {"k1": "x"}
     assert correct.missing_lines(["k1", "k2", "k3"], out) == ["k2", "k3"]
-    assert correct.missing_lines(["k1", "k2", "k3"], out, {"k2": "too_far"}) == ["k3"]
+    assert correct.missing_lines(["k1", "k2", "k3"], out,
+                                 {"k2": {"reason": "too_far", "text": "y"}}) == ["k3"]
 
 
 def test_a_line_is_in_lines_or_no_reading_never_both():
@@ -186,8 +187,270 @@ def test_a_raw_answer_is_saved_per_request(tmp_path):
 def test_usage_log_entries_append(tmp_path, monkeypatch):
     (tmp_path / "reports").mkdir()
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
-    per_page = {520: ({"in": 1, "out": 2, "served_by": "m"}, {"before": {}, "after": {}})}
-    correct._log_usage("corr-a", per_page, False)
-    correct._log_usage("corr-b", per_page, False)
+    per_page = {520: {"before": {}, "after": {}}}
+    meter = correct.Meter()
+    meter.add({"in": 1, "out": 2, "served_by": "m"})
+    correct._log_usage("corr-a", per_page, False, meter)
+    correct._log_usage("corr-b", per_page, False, meter)
     runs = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
     assert [r["engine"] for r in runs] == ["corr-a", "corr-b"]
+
+
+def PRED(root):
+    return root / "data" / "ocr_predictions" / "ceiling"
+
+
+PAGE_520 = dict(zip(("p520.001", "p520.002", "p520.003"), TEXTS.values()))
+
+
+def _isolate(tmp_path, monkeypatch) -> None:
+    """runs/, reports/ and the ceiling set under ``tmp_path``; the module globals that
+    ``common.use_set`` rewrites are restored after the test."""
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(common, "CROPS_DIR", tmp_path / "runs" / "ocr_eval" / "ceiling_crops")
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", PRED(tmp_path))  # where use_set("ceiling") points
+
+
+def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus-5.5"),
+              texts=PAGE_520):
+    """Run ``correct.main`` on a temp layout of ``texts``'s lines (both engines reading
+    them so, every line picked and typed), with ``answer(prompt, images) -> text`` standing
+    in for the provider. Returns ``(regions, calls)``."""
+    import sys
+
+    R = test_layout(*texts)
+    _isolate(tmp_path, monkeypatch)
+    (tmp_path / "reports").mkdir(exist_ok=True)
+    for e in ENGINES:
+        common._write(e, {}, texts)
+    monkeypatch.setattr(correct.tr, "load_sample",
+                        lambda task: {"picks": [{"id": i, "page": int(i[1:4])} for i in texts]})
+    monkeypatch.setattr(correct, "reference", lambda key: "typed")
+    calls = []
+
+    def call(model, prompt, system, images):
+        calls.append(prompt)
+        return answer(prompt, images), {"in": 10, "out": 5, "served_by": model}
+
+    monkeypatch.setitem(correct.CALL, "anthropic", call)
+    monkeypatch.setattr(sys, "argv", ["correct", *argv])
+    correct.main()
+    return R, calls
+
+
+def test_a_run_writes_corrections_by_region_and_saves_the_raw_answer(tmp_path, monkeypatch,
+                                                                     test_layout):
+    answer = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: answer)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert rec["lines"] == {R[i]: t for i, t in zip(R, TEXTS.values())}
+    (raw,) = (tmp_path / "runs" / "correct" / "corr-opus-5.5").glob("*/p520-*.json")
+    raw = json.loads(raw.read_text())
+    assert raw["keys"] == list(R.values()) and raw["ids"] == list(R) and raw["text"] == answer
+    # done: a second run sends nothing
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: answer)
+    assert calls == []
+
+
+# --- the drift guard: patterns of look-alike rows ------------------------------------------
+
+CODES = {"k1": "ԱՁ. Տէր ողորմեա", "k2": "ԲՁ. Տէր ողորմեա", "k3": "ԳՁ. Տէր ողորմեա",
+         "k4": "ԴՁ. Տէր ողորմեա", "k5": "Փառք Հօր"}
+
+
+def _codes(**rows):
+    preds = {e: dict(CODES) for e in ENGINES}
+    order = [rows.get(k, CODES[k]) for k in CODES]
+    return "\n".join(f"{n}\t{t}" for n, t in enumerate(order, 1)), list(CODES), preds
+
+
+def test_two_look_alike_rows_swapped_fall_back():
+    answer, keys, preds = _codes(k2=CODES["k3"], k3=CODES["k2"])
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k2": "swapped", "k3": "swapped"}
+    assert out["k2"] == CODES["k2"]  # the OCR, not the other line's text
+
+
+def test_a_run_of_look_alike_rows_shifted_by_one_falls_back():
+    # rows 1-3 each hold the next line's text: a row dropped, the rest renumbered, and the
+    # last code line repeated so the count still matches
+    answer, keys, preds = _codes(k1=CODES["k2"], k2=CODES["k3"], k3=CODES["k4"])
+    _, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k1": "shifted", "k2": "shifted", "k3": "shifted"}
+
+
+def test_one_row_like_its_neighbour_is_a_correction_and_passes():
+    answer, keys, preds = _codes(k2=CODES["k3"])  # ԲՁ. read as ԳՁ.: a fix, or a slip, not a pattern
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {} and out["k2"] == CODES["k3"]
+
+
+def test_identical_refrains_are_not_a_pattern():
+    preds = {e: {"k1": "Տէր ողորմեա", "k2": "Տէր ողորմեա", "k3": "Տէր ողորմեա"} for e in ENGINES}
+    answer = "1\tՏէր ողորմեա\n2\tՏէր ողորմեա\n3\tՏէր ողորմեա"
+    assert correct.parse_reasons(answer, ["k1", "k2", "k3"], preds)[1] == {}
+
+
+def test_misnumbered_rows_are_aligned_by_edit_distance():
+    preds = {e: dict(CODES) for e in ENGINES}
+    keys = list(CODES)
+    # k3's row dropped and the rest renumbered 1..4; a stray number repeated
+    answer = "\n".join(f"{n}\t{CODES[k]}" for n, k in enumerate(["k1", "k2", "k4", "k5"], 1))
+    out, reasons = correct.parse_reasons(answer, keys, preds)
+    assert reasons == {"k3": "missing"} and out["k4"] == CODES["k4"] and out["k5"] == CODES["k5"]
+    answer = "1\tԱՁ. Տէր ողորմեա\n2\tԲՁ. Տէր ողորմեա\n2\tԳՁ. Տէր ողորմեա\n4\tԴՁ. Տէր ողորմեա\n5\tՓառք Հօր"
+    assert correct.parse_reasons(answer, keys, preds)[1] == {}
+
+
+# --- the usage log: every billed call counts ----------------------------------------------
+
+
+class APITimeoutError(Exception):
+    """Named like the providers' timeout errors."""
+
+
+def test_a_failed_page_still_counts_its_billed_calls(tmp_path, monkeypatch, test_layout):
+    """A refusal bills, then raises: its page fails, but its tokens are logged; a timed-out
+    call is counted as unmetered; both pages are retried next run."""
+    monkeypatch.setattr(correct.time, "sleep", lambda s: None)
+    answer = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    tries = iter([correct.Declined("refused", {"in": 7, "out": 3, "served_by": "m"})])
+
+    def answer_or_raise(prompt, images):
+        if prompt == "1\tՓառք Հօր":  # page 521: refused (billed), then timed out
+            raise next(tries, None) or APITimeoutError("read timed out")
+        return answer
+
+    _fake_run(tmp_path, monkeypatch, test_layout, answer_or_raise,
+              texts={**PAGE_520, "p521.001": "Փառք Հօր"})
+    (run,) = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
+    assert (run["in"], run["out"], run["calls"]) == (17, 8, 2)  # page 520's call + the refusal
+    assert run["pages"] == 1 and run["pages_failed"] == 1 and run["unmetered_calls"] == 0
+    # next run: page 521 is asked again, and its timed-out tries are counted unmetered
+    _fake_run(tmp_path, monkeypatch, test_layout, answer_or_raise,
+              texts={**PAGE_520, "p521.001": "Փառք Հօր"})
+    run = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())[-1]
+    assert (run["calls"], run["unmetered_calls"], run["pages_failed"]) == (0, 3, 1)
+
+
+# --- fallback lines: recorded, and asked again when misaligned ----------------------------
+
+
+def test_a_fallback_is_recorded_and_a_misaligned_one_asked_again():
+    out, nr, fb = {"k1": "old"}, {}, {}
+    # page 1: k2 misaligned, k3 too far; both hold the OCR
+    correct.merge_page({"k1": "new", "k2": "ocr2", "k3": "ocr3"}, {},
+                       {"k2": "shifted", "k3": "too_far"}, out, nr, fb, keep_answer=False)
+    assert out == {"k1": "old", "k2": "ocr2", "k3": "ocr3"}  # an existing correction stays
+    assert fb == {"k2": {"reason": "shifted", "asked": 1}, "k3": {"reason": "too_far", "asked": 1}}
+    assert correct.missing_lines(["k1", "k2", "k3"], out, nr, fb) == ["k2"]
+    # asked again and answered: the answer replaces the OCR
+    correct.merge_page({"k2": "fixed", "k3": "other"}, {}, {}, out, nr, fb, keep_answer=False)
+    assert out["k2"] == "fixed" and list(fb) == ["k3"] and out["k3"] == "ocr3"
+
+
+def test_a_line_misaligned_every_time_is_asked_max_asked_times_then_reviewed():
+    out, nr, fb = {}, {}, {}
+    correct.merge_page({"k1": "ocr"}, {}, {"k1": "shifted"}, out, nr, fb, keep_answer=False)
+    for asked in range(2, correct.MAX_ASKED + 1):
+        assert correct.missing_lines(["k1"], out, nr, fb) == ["k1"]
+        correct.merge_page({"k1": "ocr"}, {}, {"k1": "missing"}, out, nr, fb, keep_answer=False)
+        assert fb["k1"] == {"reason": "missing", "asked": asked} and out["k1"] == "ocr"
+    assert correct.missing_lines(["k1"], out, nr, fb) == []
+    assert correct.needs_review(fb["k1"])
+
+
+def test_an_image_only_misaligned_no_reading_is_asked_again():
+    out, fb = {}, {}
+    nr = {"k1": {"reason": "shifted", "text": "x"}, "k2": {"reason": "too_far", "text": "y"},
+          "k3": {"reason": "shifted", "text": "w"}}
+    assert correct.missing_lines(["k1", "k2", "k3"], out, nr, fb) == ["k1", "k3"]
+    correct.merge_page({"k1": "read"}, {"k2": {"reason": "too_far", "text": "z"},
+                                        "k3": {"reason": "missing", "text": ""}},
+                       {"k2": "too_far", "k3": "missing"}, out, nr, fb, keep_answer=True)
+    assert out == {"k1": "read"} and fb == {}
+    assert nr == {"k2": {"reason": "too_far", "text": "y"},
+                  "k3": {"reason": "missing", "text": "", "asked": 2}}
+
+
+def test_a_run_records_fallbacks_and_the_next_retries_them(tmp_path, monkeypatch, test_layout):
+    t = list(PAGE_520.values())
+    # every request drops row 2 (renumbered): line 2 falls back misaligned, every time
+    dropped = f"1\t{t[0]}\n2\t{t[2]}"
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: dropped)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    r2 = R["p520.002"]
+    assert rec["fallback"] == {r2: {"reason": "missing", "asked": 1}} and rec["lines"][r2] == t[1]
+    good = "\n".join(f"{n}\t{x}" for n, x in enumerate(t, 1))
+    R, calls = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: good)
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert len(calls) == 1 and "fallback" not in rec
+
+
+def test_a_rewritten_heading_in_a_misnumbered_answer_is_too_far_not_missing():
+    """Rows numbered from 0 go through ``align_rows``; the heading both engines garbled
+    (``Ձ``) and the model rewrote stays on its line, as when numbered 1..N."""
+    preds = {e: {"k0": "Ձ", "k1": CODES["k1"], "k2": CODES["k2"]} for e in ENGINES}
+    keys = ["k0", "k1", "k2"]
+    heading = "Շաբաթ, տօն է սրբոյն Գրիգորի Լուսաւորչին"
+    for first in (0, 1):
+        answer = "\n".join(f"{first + n}\t{t}" for n, t in enumerate([heading, CODES["k1"], CODES["k2"]]))
+        assert correct.parse_reasons(answer, keys, preds)[1] == {"k0": "too_far"}, first
+
+
+def test_the_log_counts_only_fallbacks_of_lines_the_run_asked_for(tmp_path, monkeypatch, test_layout):
+    t = list(PAGE_520.values())
+    log = tmp_path / "reports" / "phase11_correction_usage.json"
+    R, _ = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: f"1\t{t[0]}\n2\t{t[2]}")
+    first = json.loads(log.read_text())[-1]
+    assert first["fallback_keys"] == {R["p520.002"]: "missing"} and first["needs_review"] == []
+    # resent for line 2 only: line 1, settled, now comes back rewritten too far: not logged
+    heading = "Շաբաթ, տօն է սրբոյն Գրիգորի Լուսաւորչին մեծի"
+    _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: f"1\t{heading}\n2\t{t[1]}\n3\t{t[2]}")
+    second = json.loads(log.read_text())[-1]
+    assert second["fallback_lines"] == 0 and second["fallback_keys"] == {} and second["needs_review"] == []
+    rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
+    assert rec["lines"][R["p520.001"]] == t[0] and "fallback" not in rec
+
+
+# --- replaying the guard over saved answers -------------------------------------------------
+
+
+def test_replay_lists_accepted_lines_the_guard_now_rejects(tmp_path, monkeypatch, test_layout):
+    ids = [f"p520.00{n}" for n in range(1, 6)]
+    R = test_layout(*ids)
+    _isolate(tmp_path, monkeypatch)
+    for e in ENGINES:
+        common._write(e, {}, dict(zip(ids, CODES.values())))
+    swapped = [CODES["k1"], CODES["k3"], CODES["k2"], CODES["k4"], CODES["k5"]]
+    answer = "\n".join(f"{n}\t{x}" for n, x in enumerate(swapped, 1))
+    # the file kept the swapped rows (the old guard accepted them), except line 4's
+    lines = dict(zip(ids, swapped))
+    lines[ids[3]] = "ԴՁ. other"
+    common._write("corr-x", {}, lines)
+    runs = tmp_path / "runs"
+    (runs / "corr-x" / "r1").mkdir(parents=True)
+    (runs / "corr-x" / "r1" / "p520-00001.json").write_text(json.dumps(
+        {"page": 520, "keys": ids, "text": answer}))                      # saved before: line ids
+    (runs / "corr-x" / "r1" / "p520-00002.json").write_text(json.dumps(
+        {"page": 520, "keys": list(R.values()), "ids": ids, "text": answer}))  # regions
+    (runs / "corr-x" / "r1" / "p520-00003.json").write_text(json.dumps(
+        {"page": 520, "keys": ["p520.009"], "text": "1\tx"}))           # a line since retired
+    (runs / "corr-none" / "r1").mkdir(parents=True)                      # no predictions file
+
+    rejected, counts = correct.replay(runs)
+    assert sorted((x["id"], x["reason"]) for x in rejected) == [(ids[1], "swapped"), (ids[2], "swapped")]
+    assert {x["reply"] for x in rejected} == {"corr-x/r1/p520-00001.json"}  # once per line
+    assert counts["answers"] == 2 and counts["answers naming a line no longer in the layout"] == 1
+    assert counts["engines without a predictions file"] == 1
+    assert counts["old guard rejects"] == 0 and counts["new guard rejects"] == 4
+    assert counts["rejected by the old guard only"] == 0
+    assert counts["accepted lines replayed"] == 8  # 4 kept lines x 2 answers; line 4 not kept
+
+
+def test_accepted_before_is_the_numbered_guard():
+    preds = {e: dict(CODES) for e in ENGINES}
+    keys = list(CODES)
+    answer = "1\tԱՁ. Տէր ողորմեա\n2\tA: x ‖ B: y\n4\tՓառք Հօր\n5\tՓառք Հօր"
+    # row 3 missing, row 2 echoed, row 4 holds line 5's text (drifted): only 1 and 5 pass
+    assert correct._accepted_before(answer, keys, preds) == {"k1": CODES["k1"], "k5": CODES["k5"]}

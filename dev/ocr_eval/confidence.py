@@ -10,8 +10,10 @@ rules beyond consensus", "Engine confidence").
 
 One file per engine, in its own folder so the ``*.json`` readers (score, ceiling, migrate)
 never see it. The first line is a header (engine, settings, format, date); then one compact
-JSON record per line crop, sorted by key. Every record carries the ``text`` it was read as,
-so a reader can check it still matches the predictions file before trusting it.
+JSON record per line crop, keyed and sorted by its ``region`` (the crop's, ``common.crop_region``;
+docs/backlog/region_keyed_data.md), like the predictions file's ``lines``. Every record
+carries the ``text`` it was read as, so a reader can check it still matches the predictions
+file before trusting it.
 
 - **Paddle** (CTC): ``chars`` = ``[char, p, alt, alt_p]`` per emitted character, where
   ``p`` is the probability PaddleX averages into ``rec_score`` (the first frame of the
@@ -44,7 +46,7 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from dev.line_review import jsonfmt
+from dev.line_review import jsonfmt, layout
 from dev.line_review import transcribe as tr
 
 from . import common
@@ -59,14 +61,14 @@ def path(engine: str) -> Path:
 
 
 def load(engine: str) -> tuple[dict, dict[str, dict]]:
-    """``(header, {key: record})`` of an engine's confidence file (empty if none)."""
+    """``(header, {region: record})`` of an engine's confidence file (empty if none)."""
     p = path(engine)
     if not p.exists():
         return {}, {}
     rows = [json.loads(s) for s in p.read_text(encoding="utf-8").splitlines() if s.strip()]
     if not rows:
         return {}, {}
-    return rows[0], {r["key"]: r for r in rows[1:]}
+    return rows[0], {r["region"]: r for r in rows[1:]}
 
 
 def write(engine: str, settings: dict, records: dict[str, dict]) -> None:
@@ -220,7 +222,8 @@ def sample_keys(set_name: str) -> list[str]:
 def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
         redo: bool = False) -> None:
     """Call ``read(png_path) -> record`` (a dict with ``text``) on every crop, or the crops
-    in ``keys``, and save the confidence file. Lines already recorded with the same
+    of ``keys`` (regions or line ids of the layout), and save the confidence file, each
+    record under its crop's region. Lines already recorded with the same
     settings and format are kept; ``redo`` reads again every line in scope (only ``keys``
     when given; records outside them stay). A keyed run with new settings is refused if it
     would drop records outside ``keys``. Never touches the predictions file; at the end,
@@ -235,6 +238,13 @@ def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
 
 def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) -> None:
     header, old = load(engine)
+    if keys is not None:  # by region, as the records are; a key the layout lacks has no crop
+        cache: dict = {}
+        regions = {k: layout.region_of(k, cache=cache) for k in keys}
+        unknown = sorted(k for k, r in regions.items() if r is None)
+        if unknown:
+            print(f"  {len(unknown)} keys are not lines of the layout, e.g. {unknown[:3]}")
+        keys = sorted({r for r in regions.values() if r is not None})
     same = header.get("settings") == settings and header.get("format") == FORMAT
     if old and not same:
         outside = sorted(set(old) - set(keys)) if keys is not None else []
@@ -246,22 +256,22 @@ def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) 
     records = dict(old) if same else {}
     if redo:
         records = {k: r for k, r in records.items() if keys is not None and k not in keys}
-    crops = common.crop_paths(keys)
-    todo = [p for p in crops if p.stem not in records]
+    crops = {common.crop_region(p): p for p in common.crop_paths(keys)}
+    todo = [(r, p) for r, p in crops.items() if r not in records]
     if keys is not None:
-        missing = sorted(set(keys) - {p.stem for p in crops})
+        missing = sorted(set(keys) - set(crops))
         if missing:
             print(f"  no crop for {len(missing)} keys, e.g. {missing[:3]}")
     print(f"{engine} confidence: {len(todo)} to read, {len(records)} kept", flush=True)
     dirty = records != old  # something dropped; nothing read yet
     start = time.time()
     try:
-        for i, png in enumerate(todo, 1):
+        for i, (region, png) in enumerate(todo, 1):
             try:
-                records[png.stem] = {"key": png.stem, **read(png)}
+                records[region] = {"region": region, **read(png)}
                 dirty = True
             except Exception as e:  # noqa: BLE001 -- one bad line shouldn't lose the run
-                print(f"  {png.stem}: {type(e).__name__}: {e}", flush=True)
+                print(f"  {region}: {type(e).__name__}: {e}", flush=True)
             if i % 50 == 0 or i == len(todo):
                 print(f"  {i}/{len(todo)} ({(time.time() - start) / i:.2f} s/line)", flush=True)
                 if dirty:
@@ -274,9 +284,9 @@ def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) 
 
 
 def mismatches(engine: str, records: dict[str, dict]) -> list[tuple[str, str | None, str]]:
-    """``(key, predictions text, confidence text)`` for every record that doesn't match the
-    predictions file: the two readings differ, or the predictions file has no line under
-    that key (``None``; e.g. ``set_aside`` moved it to stale). Only the rest are safe to
+    """``(region, predictions text, confidence text)`` for every record that doesn't match
+    the predictions file: the two readings differ, or the predictions file has no line under
+    that region (``None``; e.g. ``set_aside`` moved it to stale). Only the rest are safe to
     trust or convert."""
     lines = common.load_predictions(engine).get("lines", {})
     return [(k, lines.get(k), r["text"]) for k, r in sorted(records.items())

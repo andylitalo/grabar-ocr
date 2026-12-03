@@ -10,8 +10,11 @@ file in the ceiling set, `data/ocr_predictions/ceiling/corr-<model>.json`, score
 
 Only pages holding typed ceiling lines are corrected (the rest can't be scored); pass
 ``--all`` for every sampled page. A page is sent again only if some of its lines have no
-correction yet (e.g. lines the layout review reshaped), and then only those lines are
-written: existing corrections are never replaced, so earlier scores don't move. ``--redo``
+correction yet (e.g. lines the layout review reshaped) or fell back misaligned, and then
+only those lines are written: existing corrections are never replaced, so earlier scores
+don't move. Lines are
+the layout's (``layout.lines``), keyed by region like every predictions file: a reshaped line
+is a new region with no correction, so its page is sent again. ``--redo``
 corrects every page afresh; the corrections it drops, or replaces with a different
 reading, are kept in the file's ``stale`` section (``common.set_aside``), never deleted.
 Ctrl-C stops sending pages; the ones in flight are still saved (they're billed).
@@ -51,15 +54,21 @@ request parameters that shape an answer (``CALL_SETTINGS``). An Anthropic answer
 server-side fallback model is rejected (the page fails; a resumed run asks again), so an
 arm's answers are all its own model's.
 
-**Fallback lines.** An answer is matched to the page's lines by number. A line falls back to
-the OCR reading when the answer is *misaligned* there (it misses the line, echoes both
-readings, or holds a nearby line's text: a row was dropped and the rest renumbered) or is
-*too far* from both readings to trust (``parse_reasons``). Only misalignment is worth
+**Fallback lines.** An answer is matched to the page's lines by number when its rows are
+numbered exactly 1..N, else by edit distance (``align_rows``: a dropped row and the rest
+renumbered). A line falls back to the OCR reading when the answer is *misaligned* there (it
+misses the line, echoes both readings, holds a nearby line's text, or is one of a pattern of
+rows that each read more like another line: two rows swapped, or a run shifted by one;
+``patterns``) or is *too far* from both readings to trust (``parse_reasons``). Only misalignment is worth
 asking about again: the page is asked once more, keeping the better attempt, and lines
 still misaligned are then re-asked on their own, each with ``REASK_CONTEXT`` neighbours
 either side (``reask``; ``--no-reask`` turns this off). A too-far line is in practice a
 heading opening with a drop capital, which both engines misread because the capital makes
-the crop tall (``experiments/drop_caps/``); it isn't asked again but flagged for review. Which lines fell back, and why, is logged in
+the crop tall (``experiments/drop_caps/``); it isn't asked again but flagged for review. The
+predictions file records every line that holds the OCR in place of an answer, and why, in
+``fallback`` (``{region: {"reason", "asked"}}``; for ``image-only``, in ``no_reading``), and
+the next run asks again for the misaligned ones, up to ``MAX_ASKED`` times in all, before
+leaving them to a person (``merge_page``). Which lines fell back is also logged in
 ``reports/phase11_correction_usage.json`` (git-ignored, so local only), the too-far ones
 under ``needs_review``.
 """
@@ -74,12 +83,13 @@ import itertools
 import json
 import os
 import re
+import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-from dev.line_review import crops, lines, storage
+from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
 from . import common
@@ -247,7 +257,60 @@ def _load_env() -> None:
 
 class Declined(RuntimeError):
     """The model refused, or another model answered in its place: asking again won't
-    change that, so ``with_retries`` doesn't (the page fails; a resumed run asks again)."""
+    change that, so ``with_retries`` doesn't (the page fails; a resumed run asks again).
+    ``usage``: the declined call's tokens, which are billed all the same."""
+
+    def __init__(self, message: str, usage: dict | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
+
+
+def is_timeout(e: BaseException) -> bool:
+    """A call that timed out (any provider's timeout type, or one it wraps): it may have
+    been billed, but no usage came back."""
+    while e is not None:
+        if isinstance(e, TimeoutError) or "timeout" in type(e).__name__.lower():
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+class Meter:
+    """Every call of a run, counted as it returns, whatever becomes of its page: a page
+    that fails after a billed call (a refusal, a fallback model's answer, a later error)
+    still counts. A call that timed out returns no usage: it is counted in
+    ``unmetered_calls``. Thread-safe (the workers share one)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.tokens = {"in": 0, "out": 0}
+        self.calls = 0
+        self.unmetered_calls = 0
+        self.served_by: set[str] = set()
+
+    def add(self, usage: dict) -> None:
+        with self._lock:
+            self.calls += 1
+            self.tokens["in"] += usage["in"]
+            self.tokens["out"] += usage["out"]
+            if usage.get("served_by"):
+                self.served_by.add(usage["served_by"])
+
+    def call(self, fn):
+        """``fn() -> (text, usage)``, metered."""
+        try:
+            text, usage = fn()
+        except Declined as e:
+            if e.usage:
+                self.add(e.usage)
+            raise
+        except Exception as e:
+            if is_timeout(e):
+                with self._lock:
+                    self.unmetered_calls += 1
+            raise
+        self.add(usage)
+        return text, usage
 
 
 def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -271,12 +334,13 @@ def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images =
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
+    usage = {"in": msg.usage.input_tokens, "out": msg.usage.output_tokens, "served_by": msg.model}
     if msg.stop_reason == "refusal":
-        raise Declined(f"refused: {msg.stop_details}")
+        raise Declined(f"refused: {msg.stop_details}", usage)
     if not msg.model.startswith(model):  # a fallback model answered: not this model's vote
-        raise Declined(f"answered by {msg.model}, not {model} (server-side fallback)")
+        raise Declined(f"answered by {msg.model}, not {model} (server-side fallback)", usage)
     text = "".join(b.text for b in msg.content if b.type == "text")
-    return text, {"in": msg.usage.input_tokens, "out": msg.usage.output_tokens, "served_by": msg.model}
+    return text, usage
 
 
 def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -395,20 +459,110 @@ def drifted(text: str, k: str, preds: dict[str, dict[str, str]]) -> bool:
 # engines misread and Gemini rewrites: pp.483, 508, 510, 520, 2026-11-25; the capital's
 # height in the crop is the cause, see experiments/drop_caps/). Asking again doesn't fix
 # that; a person reviews it.
-MISALIGNED = ("missing", "echoed", "shifted")
+MISALIGNED = ("missing", "echoed", "shifted", "swapped")
 SHIFT_REACH = 3  # rows a shifted answer may be off by: its text is a line this near's
+GAP = 0.5  # ``align_rows``: the cost of a line with no row, or a row with no line
 
 
-def _answer_rows(text: str) -> dict[int, str]:
-    got = {}
+def _numbered_rows(text: str) -> list[tuple[int, str]]:
+    """The answer's ``<number>\t<text>`` rows, in the order given."""
+    rows = []
     for row in text.splitlines():
         m = LINE.match(row)
         if m:
             row_text = m.group(2).strip()
             if "‖" not in row_text:  # one reading chosen but its label kept: `B: …`
                 row_text = re.sub(r"^[AB]:\s*", "", row_text)
-            got[int(m.group(1))] = row_text
+            rows.append((int(m.group(1)), row_text))
+    return rows
+
+
+def distance(text: str, k: str, preds: dict[str, dict[str, str]]) -> float:
+    """How far ``text`` is from line ``k``'s nearer OCR reading, as a share of the longer
+    reading's length (``drifted``'s measure, unthresholded)."""
+    readings = [normalize(preds[e].get(k, "")) for e in ENGINES]
+    nearest = min(edits(r, normalize(text)) for r in readings)
+    return nearest / max(1, max(len(r) for r in readings))
+
+
+def align_rows(rows: list[str], keys: list[str], preds: dict[str, dict[str, str]]) -> dict[int, str]:
+    """Rows matched to lines in order by least total ``distance`` (a line left without a
+    row, or a row without a line, costs ``GAP``): ``{line number: row text}``. For an answer
+    whose numbering can't be trusted (a row dropped and the rest renumbered, a number
+    repeated).
+
+    A match costs at most ``2 * GAP``, the cost of leaving both the row and the line
+    unmatched, and a tie goes to the match: a row rewritten far from its line's readings
+    (a drop-cap heading) stays on its line, where ``parse_reasons`` judges it ``too_far``,
+    instead of being dropped and its line reported ``missing`` (asked again)."""
+    m, n = len(rows), len(keys)
+    cost = [[min(distance(r, k, preds), 2 * GAP) for k in keys] for r in rows]
+    d = [[0.0] * (n + 1) for _ in range(m + 1)]
+    for i in range(m + 1):
+        for j in range(n + 1):
+            if i or j:
+                d[i][j] = min(d[i - 1][j - 1] + cost[i - 1][j - 1] if i and j else float("inf"),
+                              d[i - 1][j] + GAP if i else float("inf"),
+                              d[i][j - 1] + GAP if j else float("inf"))
+    got, i, j = {}, m, n
+    while i and j:
+        if d[i][j] == d[i - 1][j - 1] + cost[i - 1][j - 1]:
+            got[j] = rows[i - 1]
+            i, j = i - 1, j - 1
+        elif d[i][j] == d[i - 1][j] + GAP:
+            i -= 1
+        else:
+            j -= 1
     return got
+
+
+def _answer_rows(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> dict[int, str]:
+    """``{line number: row text}``: by the answer's numbers if they are exactly 1..N in
+    order, else aligned by edit distance (``align_rows``)."""
+    rows = _numbered_rows(text)
+    if [n for n, _ in rows] == list(range(1, len(keys) + 1)):
+        return dict(rows)
+    return align_rows([t for _, t in rows], keys, preds)
+
+
+def patterns(got: dict[int, str], keys: list[str], preds: dict[str, dict[str, str]],
+             accepted: set[str]) -> dict[str, str]:
+    """Accepted lines whose rows form a misalignment pattern, ``{key: reason}``. One row that
+    reads a little more like a neighbour is a correction (a tone code ``ԲՁ.`` fixed to the
+    next line's ``ԳՁ.``) and passes; these don't:
+
+    - ``swapped``: two rows within ``SHIFT_REACH`` each strictly closer to the other's line
+      than to its own;
+    - ``shifted``: a run of two or more consecutive rows each strictly closer to the next
+      line than to its own (a row dropped and the rest renumbered), or each to the previous
+      one (a row repeated)."""
+    idx = {k: n for n, k in enumerate(keys, 1) if k in accepted and got.get(n)}
+
+    def closer(n: int, other: int) -> bool:
+        if not 1 <= other <= len(keys):
+            return False
+        t = got[n]
+        return distance(t, keys[other - 1], preds) < distance(t, keys[n - 1], preds)
+
+    out: dict[str, str] = {}
+    nums = sorted(idx.values())
+    for a, n in enumerate(nums):
+        for m in nums[a + 1:]:
+            if m - n > SHIFT_REACH:
+                break
+            if closer(n, m) and closer(m, n):
+                out[keys[n - 1]] = out[keys[m - 1]] = "swapped"
+    for step in (1, -1):
+        run: list[int] = []
+        for n in nums + [None]:
+            if n is not None and closer(n, n + step) and (not run or run[-1] == n - 1):
+                run.append(n)
+                continue
+            if len(run) >= 2:
+                for r in run:
+                    out.setdefault(keys[r - 1], "shifted")
+            run = [n] if n is not None and closer(n, n + step) else []
+    return out
 
 
 def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], *,
@@ -421,9 +575,13 @@ def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], 
     - ``missing``: no answer for the line;
     - ``echoed``: the answer still carries the two readings (`A: … ‖ B: …`);
     - ``shifted``: the answer is too far from this line's readings but close to a line's
-      within ``SHIFT_REACH`` rows (a row was dropped or merged and the rest renumbered);
-    - ``too_far``: too far from this line's readings and from its neighbours'."""
-    got = _answer_rows(text)
+      within ``SHIFT_REACH`` rows (a row was dropped or merged and the rest renumbered), or
+      one of a run of rows shifted by one (``patterns``);
+    - ``swapped``: one of two rows that each read like the other's line (``patterns``);
+    - ``too_far``: too far from this line's readings and from its neighbours'.
+
+    Rows are matched to lines by ``_answer_rows``."""
+    got = _answer_rows(text, keys, preds)
     out, reasons = {}, {}
     for n, k in enumerate(keys, 1):
         t = got.get(n, "")
@@ -439,7 +597,11 @@ def parse_reasons(text: str, keys: list[str], preds: dict[str, dict[str, str]], 
             reason = "shifted" if any(not drifted(t, j, preds) for j in near) else "too_far"
         out[k] = t if keep_answer else preds[ENGINES[1]].get(k, "")
         reasons[k] = reason
-    return out, reasons
+    accepted = {k for k in keys if k not in reasons}
+    for k, reason in patterns(got, keys, preds, accepted).items():
+        out[k] = out[k] if keep_answer else preds[ENGINES[1]].get(k, "")
+        reasons[k] = reason
+    return out, {k: reasons[k] for k in keys if k in reasons}
 
 
 def parse(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> tuple[dict[str, str], int]:
@@ -524,10 +686,31 @@ def reask(ask, keys: list[str], preds: dict[str, dict[str, str]], corrected: dic
     return corrected, still, total
 
 
-def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, str] | None = None) -> list[str]:
-    """The page's lines with no correction yet (a line recorded as ``no_reading`` was asked
-    and isn't asked again)."""
-    return [k for k in keys if k not in out and k not in (no_reading or {})]
+MAX_ASKED = 2  # times a line that keeps falling back misaligned is asked, then it is reviewed
+
+
+def retried(k: str, no_reading: dict[str, dict], fallback: dict[str, dict]) -> bool:
+    """A line that fell back misaligned (``fallback``, or ``no_reading`` for a version shown no
+    readings) is asked again on the next run, up to ``MAX_ASKED`` times in all (its entry's
+    ``asked``, 1 if absent): each time its whole page is sent. A ``too_far`` one isn't asked
+    again (it comes back the same), nor one asked ``MAX_ASKED`` times: a person reviews
+    them (``needs_review``)."""
+    entry = fallback.get(k) or no_reading.get(k) or {}
+    return entry.get("reason") in MISALIGNED and entry.get("asked", 1) < MAX_ASKED
+
+
+def needs_review(entry: dict) -> bool:
+    """A fallback a person must settle: too far, or misaligned every time it was asked."""
+    return entry["reason"] == "too_far" or entry.get("asked", 1) >= MAX_ASKED
+
+
+def missing_lines(keys: list[str], out: dict[str, str], no_reading: dict[str, dict] | None = None,
+                  fallback: dict[str, dict] | None = None) -> list[str]:
+    """The page's lines to ask for: those with no correction yet, and those that fell back
+    misaligned and may be asked again (``retried``). A line recorded as ``no_reading`` or
+    ``fallback`` otherwise was asked and isn't asked again."""
+    nr, fb = no_reading or {}, fallback or {}
+    return [k for k in keys if (k not in out and k not in nr) or retried(k, nr, fb)]
 
 
 def split_no_reading(corrected: dict[str, str],
@@ -547,6 +730,39 @@ def new_no_reading(no_reading: dict[str, dict], seen: dict[str, dict],
     return {k: v for k, v in no_reading.items() if k not in out and k not in seen}
 
 
+def merge_page(corrected: dict[str, str], page_no_reading: dict[str, dict], reasons: dict[str, str],
+               out: dict[str, str], no_reading: dict[str, dict], fallback: dict[str, dict],
+               keep_answer: bool) -> None:
+    """Fold one page's result into the file's ``out``, ``no_reading`` and ``fallback``
+    (in place). ``reasons``: the page's lines that fell back.
+
+    A line asked again because it fell back misaligned (``retried``) takes the new answer if
+    it passes, which replaces the OCR (``set_aside`` keeps the old text in ``stale``); if it
+    falls back again, its entry takes the new reason and counts one more ``asked``. Any
+    other line already in the file keeps its entry (``new_lines``, ``new_no_reading``): the
+    scores were measured on it. A new line that fell back holds the OCR and is recorded in
+    ``fallback`` as ``{"reason", "asked": 1}`` (with ``keep_answer`` it is ``no_reading``
+    instead, with the same ``asked``)."""
+    again = {k for k in corrected.keys() | page_no_reading.keys() if retried(k, no_reading, fallback)}
+    for k in again:
+        if k not in reasons:
+            out[k] = corrected[k]
+            fallback.pop(k, None)
+            no_reading.pop(k, None)
+            continue
+        asked = (fallback.get(k) or no_reading.get(k)).get("asked", 1) + 1
+        if keep_answer:
+            no_reading[k] = {**page_no_reading[k], "asked": asked}
+        else:
+            fallback[k] = {"reason": reasons[k], "asked": asked}
+    added = new_no_reading({k: v for k, v in page_no_reading.items() if k not in again}, no_reading, out)
+    new = new_lines({k: v for k, v in corrected.items() if k not in again}, out, no_reading)
+    out.update(new)
+    no_reading.update(added)
+    if not keep_answer:
+        fallback.update({k: {"reason": reasons[k], "asked": 1} for k in new if k in reasons})
+
+
 def new_lines(corrected: dict[str, str], out: dict[str, str],
               no_reading: dict[str, dict] | None = None) -> dict[str, str]:
     """Of a page's corrections, the lines not corrected before: an existing correction is
@@ -555,19 +771,96 @@ def new_lines(corrected: dict[str, str], out: dict[str, str],
     return {k: v for k, v in corrected.items() if k not in out and k not in (no_reading or {})}
 
 
-def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict) -> None:
+def layout_lines(page: int) -> list[dict]:
+    """The page's lines in the layout, in reading order, each with ``key`` = its region (the
+    key its readings are stored under); empty if the page isn't in the layout."""
+    rec = layout.page_record(page)
+    return [{**line, "key": line["region"]} for line in rec["lines"]] if rec else []
+
+
+def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict,
+               ids: list[str] | None = None) -> None:
     """Keep a model's raw answer (``runs/``, git-ignored), so a changed parser or drift
-    check can be replayed over a run without paying for it again."""
+    check can be replayed over a run without paying for it again. ``keys``: the asked
+    lines' regions, in the answer's row order; ``ids``: their line ids in the layout. (Raw
+    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)"""
     run_dir.mkdir(parents=True, exist_ok=True)
-    rec = {"page": page, "keys": keys, "usage": usage, "text": text,
+    rec = {"page": page, "keys": keys, **({"layout": layout.LAYOUT_ID, "ids": ids} if ids else {}),
+           "usage": usage, "text": text,
            "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     (run_dir / f"p{page}-{next(seq):05d}.json").write_text(
         json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
+def _accepted_before(text: str, keys: list[str], preds: dict[str, dict[str, str]]) -> dict[str, str]:
+    """The lines the guard before ``patterns`` and ``align_rows`` (until 2026-12-03) took from
+    an answer: rows by number (the last of a repeated number), kept unless missing, echoed or
+    ``drifted``."""
+    got = dict(_numbered_rows(text))
+    return {k: t for n, k in enumerate(keys, 1)
+            if (t := got.get(n, "")) and "‖" not in t and not re.match(r"^[AB]:", t)
+            and not drifted(t, k, preds)}
+
+
+def replay(runs_dir) -> tuple[list[dict], dict]:
+    """Replay today's guard (``parse_reasons``) over every saved raw answer under ``runs_dir``
+    (``runs/correct/<engine>/<run>/*.json``) whose engine has a predictions file in the
+    ceiling set. Returns the lines it would reject, ``[{engine, id, region, reason, kept,
+    readings, reply}]``, one per (engine, line), and counts, among them the lines of every
+    answer each guard rejects (``old guard rejects``, ``new guard rejects``) and those only
+    the old one rejects (``rejected by the old guard only``: ``align_rows`` can place a row
+    the numbering misplaced). Only lines the file holds as this
+    answer's text, as the earlier guard accepted it, are listed: a line that fell back then
+    holds the OCR and was never accepted. Answers saved before the migration name lines by
+    id; they are read through the layout, and an answer naming a line the layout no longer
+    has is counted and skipped. No model is called."""
+    from pathlib import Path
+
+    common.use_set(SET)
+    preds = {e: common.load_predictions(e)["lines"] for e in ENGINES}
+    cache: dict = {}
+    rejected: dict[tuple[str, str], dict] = {}
+    counts = Counter()
+    for engine_dir in sorted(p for p in Path(runs_dir).iterdir() if p.is_dir()):
+        file = common.load_predictions(engine_dir.name)
+        if not file:
+            counts["engines without a predictions file"] += 1
+            continue
+        lines = file["lines"]
+        for f in sorted(engine_dir.glob("*/*.json")):
+            rec = json.loads(f.read_text(encoding="utf-8"))
+            regions = [layout.region_of(k, cache=cache) for k in rec["keys"]]
+            if None in regions:
+                counts["answers naming a line no longer in the layout"] += 1
+                continue
+            counts["answers"] += 1
+            before = _accepted_before(rec["text"], regions, preds)
+            _, reasons = parse_reasons(rec["text"], regions, preds, keep_answer=True)
+            old_rejects = set(regions) - set(before)
+            counts["old guard rejects"] += len(old_rejects)
+            counts["new guard rejects"] += len(reasons)
+            counts["rejected by the old guard only"] += len(old_rejects - set(reasons))
+            for r, t in before.items():
+                if lines.get(r) != t:
+                    continue  # this answer's text isn't what the file kept for the line
+                counts["accepted lines replayed"] += 1
+                if r in reasons and (engine_dir.name, r) not in rejected:
+                    rejected[(engine_dir.name, r)] = {
+                        "engine": engine_dir.name, "id": layout.id_of(r, cache=cache), "region": r,
+                        "reason": reasons[r], "kept": t,
+                        "readings": [preds[e].get(r, "") for e in ENGINES],
+                        "reply": f.relative_to(runs_dir).as_posix()}
+    return sorted(rejected.values(), key=lambda x: (x["engine"], x["region"])), dict(counts)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", choices=list(MODELS), required=True)
+    ap.add_argument("--model", choices=list(MODELS))
+    ap.add_argument("--replay", nargs="?", const=str(common.REPO_ROOT / "runs" / "correct"),
+                    metavar="RUNS_DIR",
+                    help="call no model: replay the drift guard over the raw answers saved under "
+                         "RUNS_DIR (default runs/correct) and list each accepted line it would "
+                         "now reject")
     ap.add_argument("--all", action="store_true", help="every sampled page, not only pages with typed lines")
     ap.add_argument("--prompt", choices=list(PROMPTS), default="v2",
                     help="v2: Phase 5 rules; v3: + this book's common errors with examples; "
@@ -581,6 +874,16 @@ def main() -> None:
                     help="don't re-ask misaligned lines one at a time after the page's retry "
                          "(the page retry itself still runs only for misaligned answers)")
     a = ap.parse_args()
+    if a.replay:
+        rejected, counts = replay(a.replay)
+        for x in rejected:
+            print(f"{x['engine']}  {x['id'] or x['region']}  {x['reason']}\n"
+                  f"    kept:     {x['kept']}\n    readings: {' ‖ '.join(x['readings'])}\n"
+                  f"    answer:   {x['reply']}")
+        print(f"{len(rejected)} accepted lines would be rejected; {counts}")
+        return
+    if not a.model:
+        ap.error("--model is required (or --replay)")
     _load_env()
     provider, model = MODELS[a.model]
     context = 0 if a.no_reask else REASK_CONTEXT
@@ -601,10 +904,11 @@ def main() -> None:
     old = common.load_predictions(engine)
     out = dict(old.get("lines", {})) if not a.redo else {}
     no_reading = dict(old.get("no_reading", {})) if not a.redo else {}
+    fallback = dict(old.get("fallback", {})) if not a.redo else {}
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
-    missing = {p: missing_lines([line["key"] for line in lines.page_lines(p)], out, no_reading)
+    missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading, fallback)
                for p in pages}
     todo = [p for p in pages if missing[p]]
     print(f"{engine}: {len(todo)} pages to correct, {sum(len(missing[p]) for p in todo)} lines "
@@ -613,10 +917,13 @@ def main() -> None:
     run_dir = (common.REPO_ROOT / "runs" / "correct" / engine
                / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     seq = itertools.count(1)  # next() on a count is atomic: the workers share it
-    # page -> (usage, fallbacks): a page handled twice (Ctrl-C) counts once. ``fallbacks``:
-    # {key: reason} of the lines that fell back after the page's attempts ("before") and
-    # after the re-ask ("after"; the same when nothing was re-asked).
-    per_page = {}
+    # page -> fallbacks: {key: reason} of the lines that fell back after the page's attempts
+    # ("before") and after the re-ask ("after"; the same when nothing was re-asked). A page
+    # handled twice (Ctrl-C) counts once. Tokens are counted per call (``meter``), so a
+    # page that fails still counts what it was billed.
+    per_page: dict[int, dict] = {}
+    meter = Meter()
+    failed: list[int] = []
 
     def ask(page: int, page_lines: list[dict]):
         """One request for these lines (a page, or a re-ask window), formatted as a page."""
@@ -624,51 +931,57 @@ def main() -> None:
                   if a.prompt in WITH_IMAGES else [])
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))
-        text, u = with_retries(lambda: CALL[provider](model, prompt, system, images))
-        save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u)
+        text, u = with_retries(lambda: meter.call(lambda: CALL[provider](model, prompt, system, images)))
+        save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u,
+                   ids=[line["id"] for line in page_lines])
         return text, u
 
     def do_page(page: int):
-        page_lines = lines.page_lines(page)
-        by_key = {line["key"]: line for line in page_lines}
+        lines_ = layout_lines(page)
+        by_key = {line["key"]: line for line in lines_}
         keys = list(by_key)
-        corrected, page_reasons, u = correct_page(lambda: ask(page, page_lines), keys, preds,
+        corrected, page_reasons, _ = correct_page(lambda: ask(page, lines_), keys, preds,
                                                   label=f"p{page}", keep_answer=keep_answer)
         reasons = page_reasons
         bad = misaligned(page_reasons)
         if bad and context:
-            corrected, still, u2 = reask(lambda window: ask(page, [by_key[k] for k in window]),
+            corrected, still, _ = reask(lambda window: ask(page, [by_key[k] for k in window]),
                                          keys, preds, corrected, bad, context=context,
                                          label=f"p{page}", keep_answer=keep_answer)
             reasons = {k: r for k, r in page_reasons.items() if r not in MISALIGNED} | still
-            u = {**u, "in": u["in"] + u2["in"], "out": u["out"] + u2["out"]}
         page_no_reading = {}
         if keep_answer:
             corrected, page_no_reading = split_no_reading(corrected, reasons)
-        return page, corrected, page_no_reading, {"before": page_reasons, "after": reasons}, u
+        return page, corrected, page_no_reading, {"before": page_reasons, "after": reasons}
 
     start = time.time()
     finished = 0
 
-    def handle(_page: int, fut) -> None:
+    def handle(page_asked: int, fut) -> None:
         nonlocal finished
         finished += 1
         try:
-            page, corrected, page_no_reading, fallbacks, u = fut.result()
+            page, corrected, page_no_reading, fallbacks = fut.result()
         except Exception as e:  # noqa: BLE001
-            print(f"  page failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            print(f"  p{page_asked} failed: {type(e).__name__}: {str(e)[:160]}", flush=True)
+            failed.append(page_asked)
             return
-        added = new_no_reading(page_no_reading, no_reading, out)
-        out.update(new_lines(corrected, out, no_reading))
-        no_reading.update(added)
-        per_page[page] = (u, fallbacks)
-        before, after = fallbacks["before"], fallbacks["after"]
-        review = [k for k, r in after.items() if r == "too_far"]
-        print(f"  p{page}: {len(corrected)} lines, {len(after)} fallback"
+        merge_page(corrected, page_no_reading, fallbacks["after"], out, no_reading, fallback,
+                   keep_answer)
+        # Only the lines this run asked for are written (new ones, and retried fallbacks): a
+        # line the file already settled that falls back in the resent page isn't recorded,
+        # so it isn't logged either.
+        asked = set(missing[page])
+        before = {k: r for k, r in fallbacks["before"].items() if k in asked}
+        after = {k: r for k, r in fallbacks["after"].items() if k in asked}
+        review = sorted(k for k in after if needs_review(fallback.get(k) or no_reading[k]))
+        per_page[page] = {"before": before, "after": after, "review": review}
+        print(f"  p{page}: {len(asked)} lines asked, {len(after)} fallback"
               + (f" ({len(before)} before the re-ask)" if before != after else "")
-              + (f", needs review: {', '.join(review)}" if review else "")
+              + (f", needs review: {', '.join(layout.id_of(k) or k for k in review)}" if review else "")
               + f" ({finished}/{len(todo)}, {(time.time() - start) / finished:.0f} s/page)", flush=True)
-        common._write(engine, settings, out, uniform=uniform, no_reading=no_reading)
+        common._write(engine, settings, out, uniform=uniform, no_reading=no_reading,
+                      fallback=fallback)
 
     interrupted = True
     try:
@@ -676,23 +989,30 @@ def main() -> None:
             # Ctrl-C: pages not sent yet are cancelled; the ones in flight are still saved
             interrupted = common.drain(pool, do_page, todo, handle)
     finally:  # every page is saved as it arrives; log what was billed even on a 2nd Ctrl-C
-        _log_usage(engine, per_page, interrupted)
+        _log_usage(engine, per_page, interrupted, meter, failed)
     if interrupted:
         raise SystemExit(130)
 
 
-def _log_usage(engine: str, per_page: dict, interrupted: bool) -> None:
+def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter: Meter,
+               failed: list[int] = ()) -> None:
+    """Append the run's entry to ``reports/phase11_correction_usage.json``: tokens of every
+    call (``meter``: failed pages' too), ``pages`` saved (``consensus.run_cost`` divides by
+    them), ``pages_failed``, and the lines this run asked for that fell back
+    (``needs_review``: those left to a person, ``needs_review()``)."""
     # Which lines fell back is logged by key: a fallback is saved as the OCR reading, and the
     # predictions file can't tell it from a correction that kept that reading.
-    final = {k: r for _, f in per_page.values() for k, r in f["after"].items()}
-    usage = {"in": sum(u["in"] for u, _ in per_page.values()),
-             "out": sum(u["out"] for u, _ in per_page.values()),
+    final = {k: r for f in per_page.values() for k, r in f["after"].items()}
+    usage = {**meter.tokens,
+             "calls": meter.calls,
+             "unmetered_calls": meter.unmetered_calls,
              "fallback_lines": len(final),
-             "fallback_lines_before_reask": sum(len(f["before"]) for _, f in per_page.values()),
+             "fallback_lines_before_reask": sum(len(f["before"]) for f in per_page.values()),
              "fallback_keys": dict(sorted(final.items())),   # key -> reason
-             "needs_review": sorted(k for k, r in final.items() if r == "too_far"),
+             "needs_review": sorted(k for f in per_page.values() for k in f.get("review", [])),
              "pages": len(per_page),
-             "served_by": sorted({u["served_by"] for u, _ in per_page.values()})}
+             "pages_failed": len(set(failed) - set(per_page)),
+             "served_by": sorted(meter.served_by)}
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
     entry = {"engine": engine, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
     # Runs of different arms finish independently: wait for any other run's read-append-write,

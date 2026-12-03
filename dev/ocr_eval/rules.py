@@ -47,9 +47,11 @@ def main() -> None:
         lines = {k: apply_rules(v) for k, v in rec["lines"].items()}
         changed = sum(lines[k] != v for k, v in rec["lines"].items())
         # every line is derived now, from `engine`'s current lines, with these settings;
-        # its no-reading lines stay no reading (the scorer counts them wrong)
+        # its no-reading lines stay no reading (the scorer counts them wrong), and its
+        # fallback lines stay marked as the OCR's (fallback) or as having no reading (failures)
         common._write(f"{engine}+rules", {"from": engine, "rules": ["apostrophe-i"]}, lines,
-                      uniform=True, no_reading=rec.get("no_reading"))
+                      uniform=True, no_reading=rec.get("no_reading"), fallback=rec.get("fallback"),
+                      failures=rec.get("failures"))
         print(f"{engine}+rules: {changed} of {len(lines)} lines changed")
 
 

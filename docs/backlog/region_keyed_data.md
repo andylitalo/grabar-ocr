@@ -290,6 +290,17 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   sessions switch from this seam. Then, as its own commit, the deferred common-lines table
   in `ceiling.score` (below, "Fixes deferred"); the main table is unchanged. #52 and this
   branch reach `main` only with the `app.py` switch.
+- **Step 5b, the writers (branch `feat/region-writers`, off `feat/region-readers`,
+  2026-12-03).** `confidence.py` keys its records by `region` (as the converted files
+  already are; its crop tests run on a temp layout, the xfails are gone); `export_crops`
+  writes the test set's crops by region through the layout; `correct.py` takes a page's
+  lines from the layout, keyed by region, and its raw answers record the regions, ids and
+  layout; `outputs.publish` stores readings by region and refuses a region that isn't a
+  line of the page in `review-2026`. Read through the layout, the seven corrector files run on
+  the whole sample are complete (resumed, they would send no page); the three partial
+  3.1 Pro runs (base, v3, v5: 51 lines) would send all 103 pages, as before the switch. The runners already went through
+  `common.run`. The deferred fixes below are done apart from showing fallback lines apart
+  in the score. Still id-keyed: `app.py` (step 5, the review app) and `migrate.py` (step 6).
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
@@ -438,20 +449,40 @@ boundary kept (in the region store, `data/regions/`), and the `prefill` field.
 
 Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
 
-- **`correct.py` drift guard** accepts swapped or shifted lines that look alike (refrains,
-  short codes such as `ԲՁ.`/`ԳՁ.`), and a reply with dropped and renumbered rows. Check the
-  row numbers are exactly 1..N first (else align rows to lines by edit distance); flag
-  only patterns (two rows each closer to the other's line, or a run of rows each matching
-  the next line), not one near-match. Before adopting it, replay it over the accepted lines
-  of every committed `corr-*` file and read each line it would reject. Save raw replies
-  under `runs/` so later checks can replay them.
-- **`correct.py` fallback pages:** a reply that is empty, truncated or in the wrong format
+- ~~**`correct.py` drift guard** accepts swapped or shifted lines that look alike (refrains,
+  short codes such as `ԲՁ.`/`ԳՁ.`), and a reply with dropped and renumbered rows.~~ done
+  (step 5b, `feat/region-writers`): rows are taken by number only when numbered exactly
+  1..N, else aligned to lines by edit distance (`align_rows`); among accepted rows, two
+  rows each closer to the other's line fall back as `swapped`, and a run of two or more
+  each closer to the next (or previous) line as `shifted`; one near-match passes.
+  `correct --replay` replays the guard over the raw answers under `runs/correct/` (no
+  model called) and lists each accepted line it would now reject. Replayed 2026-12-03 over
+  the 618 saved answers (argon, GPT 6.2 and the three Opus arms; the Gemini 3.1 Pro runs
+  predate raw answers): 51,074 accepted lines, **none rejected** (the replay also prints
+  each guard's rejects: 184 and 184, none rejected by the old guard only). Every answer was numbered
+  exactly 1..N, no accepted row read more like a neighbour than its own line, and both
+  guards reject the same 184 lines, so the committed files and scores don't change.
+- **`correct.py` fallback pages:** ~~a reply that is empty, truncated or in the wrong format
   is saved as all-Paddle "corrector output" and never retried. Keep the attempt with fewer
   fallbacks, record `fallback: [keys]` in the predictions file, leave a page with
-  fallbacks undone so the next run retries it, and report fallback lines apart in the score.
-- **Usage log:** count every billed call as it returns (including one that bills, then
+  fallbacks undone so the next run retries it~~ done (step 5b): the predictions file's
+  `fallback` section is `{region: {"reason", "asked"}}` of the lines that hold the OCR in
+  place of an answer (image-only versions already record theirs in `no_reading`, which
+  gains the same `asked`). The next run asks again for a page with a misaligned fallback
+  (`missing`, `echoed`, `shifted`, `swapped`), and an answer that passes then replaces
+  the OCR (the old text goes to `stale`). A line is asked at most `MAX_ASKED` (2) times,
+  since each time sends its whole page; then, like a `too_far` line (which comes back the
+  same and isn't asked again), it is left to a person (`needs_review`). The committed files have no `fallback` section (their fallbacks are only in the
+  local token log), and their 160 `no_reading` lines are all `too_far`, so no committed
+  page is sent again. Still to do: report fallback lines apart in the score (`ceiling`).
+- ~~**Usage log:** count every billed call as it returns (including one that bills, then
   raises, such as a refusal), so a failed page still counts; write the log in a `finally`;
-  count timed-out calls as `unmetered_calls`.
+  count timed-out calls as `unmetered_calls`.~~ done (step 5b): `correct.Meter` counts each
+  call's tokens as it returns (a refused or fallback-model answer carries its usage on
+  `Declined`), so a failed page's calls count; a timed-out call counts in
+  `unmetered_calls`. Each run's entry adds `calls`, `unmetered_calls` and `pages_failed`;
+  `pages` is still the pages saved, which `consensus.run_cost` divides by. Written in a
+  `finally`.
 - **`ceiling.score`:** ~~a paired bootstrap (one resample of the typed lines per
   iteration, every engine scored on it); report coverage apart~~ done (#54): a corrector's
   `no_reading` lines count as wrong, lines it never ran on are left out and shown in a
@@ -459,9 +490,13 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   (step 5a): "On the lines every engine covers" lists the engines that cover every typed
   line (208 now; a no-reading line counts as covered), on the same lines and resamples;
   the files run on part of the sample (51 lines: base, v3, v5) are left out.
-- **Empty replies** (`run_gemini.py`): raise instead of storing `""`, so the next run
-  retries; record repeat failures as `failures: {key: reason}`, and count a missing line
-  as wrong (or report coverage) in the score.
+- ~~**Empty replies** (`run_gemini.py`): raise instead of storing `""`, so the next run
+  retries; record repeat failures as `failures: {key: reason}`~~ done (step 5b): an empty
+  reply raises `EmptyReply` inside the retry loop; a line still failing gets no reading,
+  and `common.run` records it in the file's `failures` (`{region: last error}`) until a
+  run with the same settings reads it. The score already reports coverage (#54: a line an
+  engine never read is left out and shown in the coverage column), which covers a failed
+  line.
 - **Locking:** predictions files are done. Since #12, `common.lock` and `common.hold` allow
   one writer per file, and `migrate repair` holds them all, so a run that rewrites its
   file from memory no longer races another writer. Still to do: transcription and sample

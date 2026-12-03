@@ -10,11 +10,25 @@ from pathlib import Path
 
 import pytest
 
+from dev.line_review import layout
 from dev.ocr_eval import common, outputs
 from dev.ocr_eval.outputs import AlreadyExists, GCSBucket, IntegrityError, LocalBucket, Outputs
 
 SETTINGS = {"model": "paddle-calfa-tiny", "dpi": 300}
 LINES = {"p520/5ca6df5c851878ef": "Տէր ողորմեա", "p520/0123456789abcdef": "Ալէլուիա"}
+P521 = {"p521/fedcba9876543210": "Փառք"}
+
+
+@pytest.fixture(autouse=True)
+def review_layout(tmp_path: Path, monkeypatch) -> None:
+    """Pages 520 and 521 of layout review-2026 in a temp dir, holding the regions above
+    (``layout.lines`` reads only ``id`` and ``region``)."""
+    root = tmp_path / "layout"
+    root.mkdir()
+    monkeypatch.setattr(layout, "LAYOUT_DIR", root)
+    for page, regions in ((520, LINES), (521, P521)):
+        lines = [{"id": f"p{page}.{n:03d}", "region": r} for n, r in enumerate(regions, 1)]
+        (root / f"page_{page}.json").write_text(json.dumps({"page": page, "lines": lines}))
 
 
 @pytest.fixture
@@ -188,7 +202,7 @@ def test_engines_append_to_one_manifest_at_once(tmp_path):
                     commit=lambda: ("c", False))
         for page in range(20):
             o.publish(layout="L", engine=sys.argv[1], settings={{"e": sys.argv[1]}}, page=page,
-                      lines={{f"p{{page}}/r": sys.argv[1]}})
+                      lines={{f"p{{page}}/{{page:016x}}": sys.argv[1]}})
     """)
     procs = [subprocess.Popen([sys.executable, "-c", code, f"e{i}"], cwd=common.REPO_ROOT)
              for i in range(4)]
@@ -251,7 +265,7 @@ def test_a_store_sees_another_writers_appends(out, tmp_path):
     assert out.current("review-2026", "paddle-calfa-tiny", 520) == a  # index now cached
     other = Outputs(out.bucket, tmp_path / "data", tmp_path / "cache2", commit=out._commit)
     b = publish(other, lines={"p520/5ca6df5c851878ef": "x"})
-    c = publish(other, engine="tess-calfa-n", page=521)
+    c = publish(other, lines=P521, engine="tess-calfa-n", page=521)
     assert out.current("review-2026", "paddle-calfa-tiny", 520) == b
     assert out.current("review-2026", "tess-calfa-n", 521) == c
     assert out.read(b)[1] == {"p520/5ca6df5c851878ef": "x"}  # downloaded into its own cache
@@ -282,7 +296,7 @@ def test_failed_upload_is_queued_and_the_run_goes_on(flaky, tmp_path, capsys):
     flaky.bucket.down = False
     # the same page queues behind it, even with the bucket back; other pages go straight up
     assert publish(flaky, lines={"p520/5ca6df5c851878ef": "c"}) is None
-    other = publish(flaky, page=521)
+    other = publish(flaky, lines=P521, page=521)
     assert other is not None
     assert [r.path for r in flaky.records()] == [first.path, other.path]  # no record yet
     assert len(flaky.pending()) == 2
@@ -335,3 +349,29 @@ def test_git_commit_counts_new_files_but_not_the_outputs_or_ignored(tmp_path):
     assert outputs.git_commit(tmp_path)[1] is False
     (tmp_path / "new_module.py").write_text("")  # untracked code a runner may import
     assert outputs.git_commit(tmp_path)[1] is True
+
+
+def test_line_ids_are_published_by_region(out):
+    rec = publish(out, lines={"p520.001": "x", "p520/0123456789abcdef": "y"})
+    assert out.read(rec)[1] == {"p520/5ca6df5c851878ef": "x", "p520/0123456789abcdef": "y"}
+
+
+@pytest.mark.parametrize("lines", [
+    {"p520/ffffffffffffffff": "a region no line of the layout has"},
+    {"p520.009": "a line id the layout lacks"},
+    {"p520~line_001": "a baseline key"},
+    {"p521/fedcba9876543210": "a line of another page"},
+])
+def test_keys_not_lines_of_the_page_are_refused(out, lines, tmp_path):
+    with pytest.raises(ValueError):
+        publish(out, lines=lines)
+    assert out.records() == [] and not (tmp_path / "bucket").exists()
+
+
+def test_another_layout_takes_any_region_of_the_page(out):
+    rec = out.publish(layout="model-2027", engine="e", settings={}, page=520,
+                      lines={"p520/ffffffffffffffff": "x"})
+    assert rec.lines == 1
+    for bad in ({"p520.001": "x"}, {"p521/fedcba9876543210": "x"}):
+        with pytest.raises(ValueError):
+            out.publish(layout="model-2027", engine="e", settings={}, page=520, lines=bad)
