@@ -90,6 +90,10 @@ runs/
 # by, append-only (dev/line_review/layout.py).
 !/data/regions/
 !/data/regions/*.json
+# Page -> section map (data/sections/sections.csv, dev/line_review/sections.py): small,
+# checked by hand against the book.
+!/data/sections/
+!/data/sections/*.csv
 # Answers (transcriptions, sample picks, pick lists) live in the private repo
 # grabar-ocr-private, cloned beside this one (dev/line_review/transcribe.py,
 # TRANSCRIPTIONS_DIR); never commit them here, nor a private checkout inside this one.
@@ -162,3 +166,6 @@ dev/lineseg_survey/overlays/
 
 # CodeGraph local index (machine-specific)
 .codegraph/
+
+# grabar-orchestrate ledger (local session state)
+.claude/orchestrator/

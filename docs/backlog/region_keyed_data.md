@@ -1,8 +1,9 @@
 # Region-keyed data: plan for the book-wide OCR run
 
 **Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
-(code PR #51, merged; data PR #52, held until step 5; "Where the migration stands" below);
-step 4b built 2026-12-02 (answers in `grabar-ocr-private`, not yet merged); steps 5 and 6 to do
+(code #51 and #59 merged 2026-12-02; data PR #52, which also holds step 4b (#64, answers in
+`grabar-ocr-private`), held open until step 5 merges; "Where the migration stands" below);
+steps 5 and 6 to do
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
@@ -207,9 +208,11 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   paddle-filled baseline, 5 in an earlier version of the page's verified file); every
   live transcription's shape is its line's current one.
 - **Step 3.** `region_keys convert` works over every predictions file it finds, so new
-  `corr-*` files convert the same way. Converted: 24 predictions files, 165
-  transcriptions (153 ceiling, 12 test set), 127 stale transcriptions, 524 picks and 984
-  confidence records (none dropped: all match their predictions file). No key lacked a
+  `corr-*` files convert the same way. The rebuild on `main` `3bed653` (#52, 2026-12-02)
+  converted 32 predictions files (24 ceiling, 8 test set), 375 transcriptions (206
+  ceiling, 12 test set, 157 `gpt-check`), 127 stale transcriptions, 524 picks (492
+  ceiling, 32 test set) plus the 8 `selected`, the 157-line `gpt-check` pick list (#59)
+  and 984 confidence records (none dropped: all match their predictions file). No key lacked a
   region and no two keys shared one: `migrate repair` had already set aside every reading
   and transcription of a reshaped line, so each live transcription's `geometry` was its
   line's current shape. Some stale transcriptions are on baseline keys
@@ -251,8 +254,17 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   `layout.lines`, transcriptions via `typed_as`); the two must match apart from
   `Generated`. Both runs need the same local token log (`reports/phase11_correction_usage.json`),
   or neither, since its columns come from it; for that reason it isn't part of `check`.
-  Done on the dry run after #56 (`main` 64f1ed4): the reports match. #52 is merged with
-  step 5 (maintainer, 2026-12-02), not before it.
+  Done on the dry run after #56 (`main` 64f1ed4): the reports match. That merge order is
+  done, and #52 was rebuilt on #59 (`3bed653`): `check` exit 0, consensus report
+  matched. #52 is merged with step 5 (maintainer, 2026-12-02), not before it; until
+  then nothing on `main` writes `data/ocr_predictions/` or `data/transcriptions/`, or
+  #52 must be rebuilt again. Step 4b and step 5 branch from `data/region-keys`.
+  2026-12-03: rebuilt from scratch on `main` `c3e1a9e` (after #60–#63, #68, #69), the
+  data came out byte for byte the same as data commit 3a5c417 (predictions,
+  transcriptions, region store, verified lines), so `main` was merged into
+  `data/region-keys` instead of rewriting it: the stacked step 5 PRs and step 4b's move
+  stand. Before merging, check this way that nothing `main` gained since changes the
+  conversion; rebuild (and move the answers again) only if it does.
 - **Step 4b.** The answers (ceiling, test set, `gpt-check`, with `stale/`, sample picks and
   pick lists: 281 files) are byte for byte in `grabar-ocr-private/transcriptions/`, and
   `data/transcriptions/` is gone from this repo (its own commit; `.gitignore` now excludes

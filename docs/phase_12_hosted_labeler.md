@@ -197,7 +197,8 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 
 - **R0:** the maintainer alone: practice pages, then real pages. Tests the operational
   unknowns (see "Risks to test in R0").
-- **R1:** recalibration pages and the trusted-labeler adjudication queue are built.
+- **R1:** recalibration pages and the trusted-labeler adjudication queue (on the pick
+  screen, "The labeling screen") are built.
 - **R2:** invited contributors.
 
 ### Cloud
@@ -333,9 +334,67 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 - **Flagged capitals** (decided 2026-11-26): a drop-cap capital the readers disagree on
   (status `flagged`, `docs/phase_11_ocr_comparison.md`, "Drop-cap capitals") is a task of
   its own, apart from correcting lines. The screen shows the capital's crop and its line,
-  and one key types the letter; Enter submits and advances to the next flagged capital.
+  on the pick screen (below): the readers' letters are the options, and a number key
+  picks one and advances. If none is printed, the letter is typed in the box and Enter
+  submits.
   The answer is saved as the line's `initial` (status `typed`). It doesn't hold up the
   line's own review. **To do before the app is deployed** (order of work, step 5).
+- **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
+  (`dev/line_review/static/pick.html`): the line crop, the page around it, and two or
+  three readings, each with the places it differs from the others highlighted. A number
+  key picks a reading and advances; if none is printed, the line is typed in the box
+  (where number keys type digits) and Enter submits. Built with a highlight on every span
+  that differs (`pick.html` marks only one span, between the common prefix and suffix).
+  Which reading came from which pass or model isn't shown, and the order is shuffled.
+  - **What the GPT check shows** (157 lines, two readings each; Phase 11, "Results on
+    208 lines and the GPT check"): the screen is fast. One reading was picked on 156
+    lines and 1 was typed; the median time between answers was 3 s (middle half 2–6 s),
+    and the 157 took 14.5 minutes. It shows little about accuracy. The lines were chosen
+    so that one reading was nearly always right: no line had both readings wrong, and
+    the one typed line (`p561.029`) differed from a reading only by an ASCII `'` for
+    `՚`. The only check against typed answers is the 4 ceiling lines on the list, all 4
+    picked as typed. So whether a decider types when neither reading is printed is
+    untested.
+  - **Which readings** (at most three): for pass A against pass B, the two passes' text,
+    plus E's reading when it differs from both; for every other item, two: the current
+    text and the proposed change (E's reading, the change on an audit line, or the
+    reported correction). The corrector readings aren't added: the passes started from
+    them.
+  - **The highlight draws attention to the differing span**, away from the part the
+    readings share, which is where shared misses are: an error both passes missed sits in
+    the shared part, and 3 s is enough to compare a span, not to read a line. So the
+    adjudication queue carries **known-answer lines with both readings wrong**: gold
+    lines whose two readings each carry the same plant in the shared part, plus a real
+    difference elsewhere. They are scored like plants: by whether the plant was undone
+    (typed out). This is tested in R0 ("Risks to test in R0"). If deciders rarely type
+    them, every pick needs a whole-line confirm (the pick fills the box, Enter accepts).
+
+  It is used for:
+  - **the adjudication queue** (R1): pass A against pass B, E's differences from the
+    human-final text, changes on audit lines to confirm, and reports on lines outside a
+    package to confirm. Only trusted labelers see it, so showing every reading hides
+    nothing that must stay hidden. A change on an audit line, or a report, is confirmed
+    by someone other than the person who made it and other than that page's pass-A and
+    pass-B reviewers, for the same reason as the flagged audit ("Progressive review",
+    stage 5): a confirmed change counts as a found error in the bound;
+  - **flagged capitals** (above).
+- **Readings in pass A, decided later** (maintainer, 2026-12-02). A hybrid is a candidate:
+  the prefilled box as now, plus a strip under it showing the other corrector readings,
+  any of which one key copies into the box. It isn't adopted yet, because it conflicts
+  with the package rules in three ways:
+  - **Audit lines would stand out.** They have one reading (all three correctors agree),
+    so they would show no strip, unlike flagged lines.
+  - **Plants would need a separate catch rate.** A plant in only one reading is undone by
+    picking another, without anyone seeing it. So plants would go in the part the
+    readings share, and *c* would be measured apart for lines with and without the strip.
+  - **Attention.** The highlight may draw it away from the agreed part of the line, where
+    most of v4's remaining errors are (the same risk as in the adjudication queue,
+    above).
+
+  It is tested in R0 ("Risks to test in R0") and adopted only if the catch rate outside
+  the highlight holds up.
+- **Pass B shows no readings** (maintainer, 2026-12-02): blind, from the prefill, as
+  under "How 99.9% is reached".
 
 ### Text rules
 
@@ -607,8 +666,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
-  decided 2026-11-30). Depends on Phase 11's trio and certainty score, still to be
-  run.
+  decided 2026-11-30). Depends on Phase 11's trio (decided 2026-12-02: argon + Opus 5.5
+  `v4-all` + GPT 6.2 Sol) and certainty score (planned in Phase 11, not built).
 
 ## Infrastructure smoke test (2026-11-20 → 21, passed)
 
@@ -717,6 +776,9 @@ So that later sessions don't reopen them:
   certainty score per line: the cells would be too small to measure.
 - **Accepting reports on lines outside the package** → a second person checks them.
 - **Review mode for pass B** → blind pass B (about the same cost, independent).
+- **The pick screen in pass B** (corrector readings shown) → no readings (maintainer,
+  2026-12-02): if both passes see the same readings, they tend to pick the same wrong
+  one, which makes their misses shared and the capture–recapture estimate too low.
 - **D (pass B from a different prefill)** → deferred; raw engine output shares v4's
   agreed-line errors.
 - **One pass + targeted second pass, with nothing checking the lines left out** → can't
@@ -799,6 +861,14 @@ Both should have display lines and a drop cap, and no answers already in the pub
   reconnecting.
 - **Plant realism.** The catch rate on plants against the catch rate on real errors in
   gold lines, and against the find rate on blank-typed audit lines.
+- **The readings strip in pass A** ("The labeling screen", decided later). On ceiling
+  lines with plants in the part the readings share, the catch rate with the strip
+  against without it, and the time per line. Adopt it only if the catch rate outside the
+  highlight doesn't drop; then decide how audit lines stay hidden.
+- **Both readings wrong on the pick screen** ("The labeling screen", the pick screen).
+  On known-answer lines whose readings share a planted error, how often the decider types
+  the line instead of picking. If it is low, picks need a whole-line confirm, and the
+  time per line with and without it is measured.
 
 ## Gate
 
