@@ -83,11 +83,11 @@ def test_retired_picks_are_reported_not_dropped():
 
 def test_picks_name_their_region_and_a_reshaped_pick_is_missing():
     sample = tr.top_up(tr.new_sample(seed="s", quotas=QUOTAS, per_page=WIDE), tr.candidates([body_page(500, 4)]))
-    regions = {l["id"]: l["region"] for l in body_page(500, 4)["lines"]}
+    regions = {ln["id"]: ln["region"] for ln in body_page(500, 4)["lines"]}
     assert all(p["region"] == regions[p["id"]] for p in sample["picks"])
     moved = sample["picks"][0]["id"]
-    reshaped = [vline(l["id"], [l["bbox"][0], l["bbox"][1] + 2, l["bbox"][2], l["bbox"][3]])
-                if l["id"] == moved else l for l in body_page(500, 4)["lines"]]
+    reshaped = [vline(ln["id"], [ln["bbox"][0], ln["bbox"][1] + 2, ln["bbox"][2], ln["bbox"][3]])
+                if ln["id"] == moved else ln for ln in body_page(500, 4)["lines"]]
     pool = tr.candidates([verified(500, reshaped)])
     assert tr.missing_picks(sample, pool) == [moved]  # same id, new shape: its text stays behind
     assert tr.top_up(sample, pool)["picks"] == sample["picks"]  # and it isn't picked again
@@ -215,6 +215,9 @@ def test_missing_private_checkout_refuses_instead_of_seeing_no_answers(tmp_path,
         tr.load_sample("ceiling")
     with pytest.raises(FileNotFoundError):
         tr.save_sample(tr.new_sample(), "ceiling")
+    with pytest.raises(FileNotFoundError):
+        with tr.locked("ceiling"):  # no lock file made outside the checkout either
+            pass
     assert not (tmp_path / "absent").exists()  # nothing written outside the checkout
 
 
