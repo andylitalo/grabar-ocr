@@ -114,9 +114,16 @@ def restrata() -> None:
     the lines whose shape changed, so some picks now fall in the other stratum, and the
     population (each stratum's weight) moves. Picks keep their regions and ids; only each
     pick's ``stratum`` and the ``population`` change. Idempotent: a second run changes
-    nothing. A pick is read by its line id through the layout.
+    nothing. A pick is read by its line id through the layout. Holds the ceiling set's
+    transcription lock from reading the sample to saving it, so a pick typed or added
+    meanwhile isn't overwritten.
     """
     by_key = strata(_predictions())
+    with tr.locked(SET):
+        _restrata(by_key)
+
+
+def _restrata(by_key: dict[str, str]) -> None:
     smp = tr.load_sample(SET)
     unread = [p["id"] for p in smp["picks"] if p["id"] not in by_key]
     if unread:

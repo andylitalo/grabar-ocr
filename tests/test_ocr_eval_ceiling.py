@@ -336,6 +336,39 @@ def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_p
     assert "unchanged" in capsys.readouterr().out
 
 
+
+def test_restrata_holds_the_lock_from_load_to_save(tmp_path, monkeypatch, test_layout):
+    """The sample is read and written under one hold of the ceiling lock, so a pick typed
+    or added between them isn't overwritten."""
+    import contextlib
+
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
+    pred_dir = tmp_path / "data" / "ocr_predictions" / "ceiling"
+    pred_dir.mkdir(parents=True)
+    R = test_layout("p520.001")
+    for engine, text in zip(ceiling.ENGINES, ("Ա", "Չ")):
+        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": {R["p520.001"]: text}}))
+    tr.save_sample({"seed": "s", "engines": list(ceiling.ENGINES), "population": {"agree": 1, "disagree": 0},
+                    "quotas": {}, "made_at": "T", "picks": [pick(R, "p520.001", "agree")]}, "ceiling")
+    events, depth = [], [0]
+    real_locked, real_load, real_save = tr.locked, tr.load_sample, tr.save_sample
+
+    @contextlib.contextmanager
+    def locked(task=tr.TESTSET):
+        with real_locked(task):
+            depth[0] += 1
+            try:
+                yield
+            finally:
+                depth[0] -= 1
+
+    monkeypatch.setattr(tr, "locked", locked)
+    monkeypatch.setattr(tr, "load_sample", lambda *a: (events.append(("load", depth[0])), real_load(*a))[1])
+    monkeypatch.setattr(tr, "save_sample", lambda *a: (events.append(("save", depth[0])), real_save(*a))[1])
+    ceiling.restrata()
+    assert events == [("load", 1), ("save", 1)]
+
 def test_restrata_refuses_a_pick_the_engines_have_not_read(tmp_path, monkeypatch, test_layout):
     R = test_layout("p520.001", "p520.002")
     monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
