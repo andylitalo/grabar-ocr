@@ -322,7 +322,7 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
      A transcription on such a region is set aside in `stale/` in the converted form
      (`region`, `typed_as`, `reason`, `replaced_by`, `at`, `record`) as the retyping's
      prefill; tasks with a pick list (`gpt-check`) keep their answers on their regions.
-     Each task's pass holds `transcribe.locked(task)`. On `main` `61dc105` with the private
+     Each task's pass reads the layout and its files under `transcribe.locked(task)`. On `main` `b07c0cc` with the private
      answers, `repair` prints nothing and changes no file. Decided (maintainer,
      2026-12-03): the successor is found by line id and `superseded_by`, not by overlap
      (no IoU threshold); `moved_from` is added and `was` kept; pick-list answers stay on
