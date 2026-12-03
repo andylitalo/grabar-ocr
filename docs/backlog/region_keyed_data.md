@@ -290,6 +290,16 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   sessions switch from this seam. Then, as its own commit, the deferred common-lines table
   in `ceiling.score` (below, "Fixes deferred"); the main table is unchanged. #52 and this
   branch reach `main` only with the `app.py` switch.
+- **Step 5b, the writers (branch `feat/region-writers`, off `feat/region-readers`,
+  2026-12-03).** `confidence.py` keys its records by `region` (as the converted files
+  already are; its crop tests run on a temp layout, the xfails are gone); `export_crops`
+  writes the test set's crops by region through the layout; `correct.py` takes a page's
+  lines from the layout, keyed by region, and its raw answers record the regions, ids and
+  layout; `outputs.publish` stores readings by region and refuses a region that isn't a
+  line of the page in `review-2026`. On the committed ceiling data every corrector file is
+  complete through the layout (no page would be sent). The runners already went through
+  `common.run`. The deferred fixes below are done apart from showing fallback lines apart
+  in the score. Still id-keyed: `app.py` (step 5, the review app) and `migrate.py` (step 6).
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
