@@ -1,9 +1,8 @@
 # Region-keyed data: plan for the book-wide OCR run
 
-**Status:** planned 2026-11-13 (maintainer); migration steps 1–4 built and checked 2026-12-01
-(code #51 and #59 merged 2026-12-02); steps 1–5 on `main` 2026-12-03 (#52, merge commit
-`da7ca21`: the converted data, step 4b's move of the answers to `grabar-ocr-private` and
-step 5); step 6 to do ("Where the migration stands" below)
+**Status:** planned 2026-11-13 (maintainer); migration steps 1–5 on `main` 2026-12-03
+(code #51 and #59; #52, merge commit `da7ca21`: the converted data, step 4b's move of the
+answers to `grabar-ocr-private` and step 5); step 6 to do ("Where the migration stands" below)
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
@@ -164,13 +163,14 @@ line id.
    (AGENTS.md, "Data storage"); set that up first ("Book-wide outputs: GCS and a
    manifest", below).
 6. **Retire the renaming in `migrate.py`.** Keep only the pick follow-up from step 3's
-   design and the stale prefill below.
+   design and the stale prefill below, and take the transcription lock in its writes.
 
 ### Where the migration stands (pick-up note, 2026-12-03)
 
 Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03); what's left is under **Next**, at the
-end of this note. The one-time commands, from the repo root (done: `inventory` now
-refuses the region-keyed files, so they aren't run again):
+end of this note. The step notes below record each branch as it was built; all of it
+merged in #52. The one-time commands, from the repo root (all done; `inventory` refuses
+region-keyed files, so don't run them again):
 
 ```
 uv run python -m dev.line_review.rewrite_verified   # step 2 (done: format-only, added region)
@@ -230,7 +230,7 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   store under its own boundary's id. An independent comparison found the transcriptions,
   stale transcriptions, picks and readings equal to the earlier conversion apart from the
   region keys.
-- **The id-keyed tools and the data moved together.** `ceiling`, `score.py`, the runners
+- **The tools switched with the data.** `ceiling`, `score.py`, the runners
   and `correct.py`, `confidence.py`, `routing.py`, `rules.py`, `consensus.py`,
   `export_crops.py`, the transcribe page and `/pick` read and write by region since #52,
   which merged the data with step 5, so `main` never held files its tools couldn't read.
@@ -238,11 +238,11 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
 - **The data PR (#52).** Built by rebuilding, never rebasing (`inventory` refuses
   region-keyed files): `ceiling score` first (it must reproduce the committed report
   apart from `Generated`), then `inventory`, `regions`, `convert` and `check` (exit 0).
-  Last built on #59 (`3bed653`): data commit `3a5c417`. `reports/phase11_consensus.md`,
+  Built on #59 (`3bed653`): data commit `3a5c417`. `reports/phase11_consensus.md`,
   which `check` doesn't cover, was compared by hand through the layout and matched (its
   token columns need the same local token log on both sides). A rebuild on `c3e1a9e`
   came out byte for byte the same, so `main` was merged into the branch rather than
-  rewriting it under step 4b and the stacked step 5 PRs. On the merged head (`e4d2a31`)
+  rewriting the branch that step 4b and the step 5 PRs were stacked on. On the merged head (`e4d2a31`)
   with step 5's tools: `check` exit 0, and `phase11_ceiling.md`, `phase11_consensus.md`
   and `phase11_routing.md` regenerate unchanged apart from `Generated`.
 - **Step 4b.** The answers (ceiling, test set, `gpt-check`, with `stale/`, sample picks and
@@ -313,8 +313,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   2. **The last deferred fix:** show a corrector's fallback lines (OCR kept in place of an
      answer, the predictions file's `fallback` section) apart in the `ceiling` score.
   3. **Before any runner or corrector runs again:** re-export the crops under region
-     names (`common.crop_path`); the runners refuse a crops dir of only id-named crops.
-     Local, free.
+     names (`common.crop_path`): `uv run python -m dev.ocr_eval.ceiling export` (every line
+     of the book) and `uv run python -m dev.ocr_eval.export_crops` (the test set). The
+     runners refuse a crops dir of only id-named crops. Local, free.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
