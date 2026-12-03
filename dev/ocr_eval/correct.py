@@ -806,7 +806,10 @@ def replay(runs_dir) -> tuple[list[dict], dict]:
     """Replay today's guard (``parse_reasons``) over every saved raw answer under ``runs_dir``
     (``runs/correct/<engine>/<run>/*.json``) whose engine has a predictions file in the
     ceiling set. Returns the lines it would reject, ``[{engine, id, region, reason, kept,
-    readings, reply}]``, one per (engine, line), and counts. Only lines the file holds as this
+    readings, reply}]``, one per (engine, line), and counts, among them the lines of every
+    answer each guard rejects (``old guard rejects``, ``new guard rejects``) and those only
+    the old one rejects (``rejected by the old guard only``: ``align_rows`` can place a row
+    the numbering misplaced). Only lines the file holds as this
     answer's text, as the earlier guard accepted it, are listed: a line that fell back then
     holds the OCR and was never accepted. Answers saved before the migration name lines by
     id; they are read through the layout, and an answer naming a line the layout no longer
@@ -833,6 +836,10 @@ def replay(runs_dir) -> tuple[list[dict], dict]:
             counts["answers"] += 1
             before = _accepted_before(rec["text"], regions, preds)
             _, reasons = parse_reasons(rec["text"], regions, preds, keep_answer=True)
+            old_rejects = set(regions) - set(before)
+            counts["old guard rejects"] += len(old_rejects)
+            counts["new guard rejects"] += len(reasons)
+            counts["rejected by the old guard only"] += len(old_rejects - set(reasons))
             for r, t in before.items():
                 if lines.get(r) != t:
                     continue  # this answer's text isn't what the file kept for the line

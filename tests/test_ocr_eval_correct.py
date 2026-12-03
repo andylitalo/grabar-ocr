@@ -203,6 +203,14 @@ def PRED(root):
 PAGE_520 = dict(zip(("p520.001", "p520.002", "p520.003"), TEXTS.values()))
 
 
+def _isolate(tmp_path, monkeypatch) -> None:
+    """runs/, reports/ and the ceiling set under ``tmp_path``; the module globals that
+    ``common.use_set`` rewrites are restored after the test."""
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(common, "CROPS_DIR", tmp_path / "runs" / "ocr_eval" / "ceiling_crops")
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", PRED(tmp_path))  # where use_set("ceiling") points
+
+
 def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus-5.5"),
               texts=PAGE_520):
     """Run ``correct.main`` on a temp layout of ``texts``'s lines (both engines reading
@@ -211,8 +219,7 @@ def _fake_run(tmp_path, monkeypatch, test_layout, answer, argv=("--model", "opus
     import sys
 
     R = test_layout(*texts)
-    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)  # runs/ and reports/ go here
-    monkeypatch.setattr(common, "PREDICTIONS_DIR", PRED(tmp_path))  # where use_set("ceiling") points
+    _isolate(tmp_path, monkeypatch)
     (tmp_path / "reports").mkdir(exist_ok=True)
     for e in ENGINES:
         common._write(e, {}, texts)
@@ -404,3 +411,46 @@ def test_the_log_counts_only_fallbacks_of_lines_the_run_asked_for(tmp_path, monk
     assert second["fallback_lines"] == 0 and second["fallback_keys"] == {} and second["needs_review"] == []
     rec = json.loads((PRED(tmp_path) / "corr-opus-5.5.json").read_text())
     assert rec["lines"][R["p520.001"]] == t[0] and "fallback" not in rec
+
+
+# --- replaying the guard over saved answers -------------------------------------------------
+
+
+def test_replay_lists_accepted_lines_the_guard_now_rejects(tmp_path, monkeypatch, test_layout):
+    ids = [f"p520.00{n}" for n in range(1, 6)]
+    R = test_layout(*ids)
+    _isolate(tmp_path, monkeypatch)
+    for e in ENGINES:
+        common._write(e, {}, dict(zip(ids, CODES.values())))
+    swapped = [CODES["k1"], CODES["k3"], CODES["k2"], CODES["k4"], CODES["k5"]]
+    answer = "\n".join(f"{n}\t{x}" for n, x in enumerate(swapped, 1))
+    # the file kept the swapped rows (the old guard accepted them), except line 4's
+    lines = dict(zip(ids, swapped))
+    lines[ids[3]] = "ԴՁ. other"
+    common._write("corr-x", {}, lines)
+    runs = tmp_path / "runs"
+    (runs / "corr-x" / "r1").mkdir(parents=True)
+    (runs / "corr-x" / "r1" / "p520-00001.json").write_text(json.dumps(
+        {"page": 520, "keys": ids, "text": answer}))                      # saved before: line ids
+    (runs / "corr-x" / "r1" / "p520-00002.json").write_text(json.dumps(
+        {"page": 520, "keys": list(R.values()), "ids": ids, "text": answer}))  # regions
+    (runs / "corr-x" / "r1" / "p520-00003.json").write_text(json.dumps(
+        {"page": 520, "keys": ["p520.009"], "text": "1\tx"}))           # a line since retired
+    (runs / "corr-none" / "r1").mkdir(parents=True)                      # no predictions file
+
+    rejected, counts = correct.replay(runs)
+    assert sorted((x["id"], x["reason"]) for x in rejected) == [(ids[1], "swapped"), (ids[2], "swapped")]
+    assert {x["reply"] for x in rejected} == {"corr-x/r1/p520-00001.json"}  # once per line
+    assert counts["answers"] == 2 and counts["answers naming a line no longer in the layout"] == 1
+    assert counts["engines without a predictions file"] == 1
+    assert counts["old guard rejects"] == 0 and counts["new guard rejects"] == 4
+    assert counts["rejected by the old guard only"] == 0
+    assert counts["accepted lines replayed"] == 8  # 4 kept lines x 2 answers; line 4 not kept
+
+
+def test_accepted_before_is_the_numbered_guard():
+    preds = {e: dict(CODES) for e in ENGINES}
+    keys = list(CODES)
+    answer = "1\tԱՁ. Տէր ողորմեա\n2\tA: x ‖ B: y\n4\tՓառք Հօր\n5\tՓառք Հօր"
+    # row 3 missing, row 2 echoed, row 4 holds line 5's text (drifted): only 1 and 5 pass
+    assert correct._accepted_before(answer, keys, preds) == {"k1": CODES["k1"], "k5": CODES["k5"]}

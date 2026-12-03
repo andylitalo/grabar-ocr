@@ -458,7 +458,8 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   `correct --replay` replays the guard over the raw answers under `runs/correct/` (no
   model called) and lists each accepted line it would now reject. Replayed 2026-12-03 over
   the 618 saved answers (argon, GPT 6.2 and the three Opus arms; the Gemini 3.1 Pro runs
-  predate raw answers): 51,074 accepted lines, **none rejected**. Every answer was numbered
+  predate raw answers): 51,074 accepted lines, **none rejected** (the replay also prints
+  each guard's rejects: 184 and 184, none rejected by the old guard only). Every answer was numbered
   exactly 1..N, no accepted row read more like a neighbour than its own line, and both
   guards reject the same 184 lines, so the committed files and scores don't change.
 - **`correct.py` fallback pages:** ~~a reply that is empty, truncated or in the wrong format
