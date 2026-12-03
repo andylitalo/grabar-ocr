@@ -1706,13 +1706,26 @@ How the capital's readings and status are recorded is decided in the next sectio
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
-  1. **Find the missed drop caps.** Re-run the detector on the whole book and look for the
-     ones it misses (Հ under 3 bands; lines whose crop is unusually tall for their text),
-     tuning it until a pass turns up no new ones. A drop cap still missed is read from the
-     whole crop, as today.
+  1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
+     444 drop-cap lines on the `review-2026` layout, listed by line id, region and kind in
+     `experiments/drop_caps/drop_cap_lines.jsonl` (`sweep.py features`, then `detect`). That
+     is 73 more than the detector's 371: 31 Vol II day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`; mostly
+     because their small capitals inflate the text band the capital is measured against), 33
+     heading capitals in boxes under 1.5 page lines (`Շաբաթ. Տօն է …`), 6 Հ drop caps
+     (a dot and a short bar, no single blob 3 bands tall) and 3 others. Every typed capital
+     is found (122, was 113). Checked by eye on contact sheets; a last pass with every
+     threshold loosened 12% found no new ones. On today's crop the engines disagree on
+     26.2% of characters on the 9 new drop caps, 6.6% on the day headings and 3.4% on the
+     heading capitals (other lines 2.0%). **Decided 2026-12-02 (maintainer):** the
+     heading capitals (34 with `p486.056`, which the detector had) take the `scaled` crop
+     too, like v4's 4 fallback lines, which are of their kind: every line in the list does.
+     The step-2 PR adds a `linguist-generated` entry for the list. A drop cap still missed
+     is read from the whole crop, as today.
   2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
      (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
-     outputs.
+     outputs. Score the 34 heading capitals on the `scaled` crop against today's crop
+     with the local engines, and record it with the decision in step 1: that decision
+     rests on today's crop costing them 3.4%, not on a measured gain from `scaled`.
   3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
      113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
      Little cost, one small image per capital. Also score it as a confirmer: on the

@@ -58,9 +58,29 @@ def review_ops() -> dict[int, dict[str, dict]]:
     return out
 
 
-def find_cap(img):
-    """The drop cap in a line crop, or None: its pixel mask and box, the body's pixel mask,
-    rows and ink columns, and the text band."""
+def line_op(page_ops: dict[str, dict], line: dict) -> dict | None:
+    """``line``'s op from ``review_ops``: by its own key, or by a key it was derived from if
+    the op's box overlaps it (a split hands its key to every part, and only the part the op
+    was drawn on holds the capital: p460.069 is ``line_069``'s right-column part)."""
+    if line["key"] in page_ops:
+        return page_ops[line["key"]]
+    x1, y1, x2, y2 = line["bbox"]
+    for k in line.get("derived_from") or []:
+        op = page_ops.get(k)
+        b = op and op.get("box")
+        if b and min(x2, b[2]) > max(x1, b[0]) and min(y2, b[3]) > max(y1, b[1]):
+            return op
+    return None
+
+
+def too_short(line: dict, op: dict | None, median_h: float) -> bool:
+    """Whether the crops step skips ``line``: no op, and a box under 1.5 page lines."""
+    return op is None and line["bbox"][3] - line["bbox"][1] < 1.5 * median_h
+
+
+def blobs_of(img):
+    """The crop's ink blobs (label image, ``{label: (x, y, w, h)}``) and its text band's
+    top and bottom (median blob top and bottom), or None if it has too little ink."""
     import cv2
     import numpy as np
 
@@ -69,16 +89,37 @@ def find_cap(img):
     blobs = {i: tuple(int(v) for v in st[i][:4]) for i in range(1, n) if st[i][4] >= MIN_AREA}
     if len(blobs) < 3:
         return None
-    W = a.shape[1]
     mt = statistics.median(y for _, y, _, _ in blobs.values())
     mb = statistics.median(y + h for _, y, _, h in blobs.values())
+    if mb - mt <= 0:
+        return None
+    return lab, blobs, mt, mb
+
+
+def find_cap(img):
+    """The drop cap in a line crop, or None: its pixel mask and box, the body's pixel mask,
+    rows and ink columns, and the text band."""
+    got = blobs_of(img)
+    if got is None:
+        return None
+    lab, blobs, mt, mb = got
     band = mb - mt
-    left = [i for i, b in blobs.items() if b[0] + b[2] / 2 < LEFT * W]
-    if band <= 0 or not left:
+    left = [i for i, b in blobs.items() if b[0] + b[2] / 2 < LEFT * img.width]
+    if not left:
         return None
     top = max(left, key=lambda i: blobs[i][3])
     if blobs[top][3] < CAP_RATIO * band:
         return None
+    return grow_cap(img, lab, blobs, mt, mb, top)
+
+
+def grow_cap(img, lab, blobs: dict, mt: float, mb: float, top: int):
+    """The capital grown from blob ``top`` (see ``find_cap``), or None."""
+    import numpy as np
+
+    a = np.asarray(img)
+    W = a.shape[1]
+    band = mb - mt
     # The capital's other pieces (a Շ's hook and foot, a decorated swash, Ա's second
     # stroke), grown until nothing more joins: the window follows the capital as it grows,
     # but never reaches far into the text (accents above it would chain).
@@ -177,13 +218,12 @@ def cmd_crops() -> None:
             continue
         render = Image.open(storage.render_path(rec["page"])).convert("L")
         page_ops = ops.get(rec["page"], {})
-        median_h = statistics.median(l["bbox"][3] - l["bbox"][1] for l in rec["lines"])
+        median_h = statistics.median(ln["bbox"][3] - ln["bbox"][1] for ln in rec["lines"])
         for line in rec["lines"]:
             scanned += 1
-            op = next((page_ops[k] for k in [line["key"], *(line.get("derived_from") or [])]
-                       if k in page_ops), None)
-            if op is None and line["bbox"][3] - line["bbox"][1] < 1.5 * median_h:
-                continue  # too short to hold a drop cap
+            op = line_op(page_ops, line)
+            if too_short(line, op, median_h):
+                continue
             img = crops.line_crop(render, line)
             cap = find_cap(img)
             if cap is None:
