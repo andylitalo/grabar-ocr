@@ -296,8 +296,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   writes the test set's crops by region through the layout; `correct.py` takes a page's
   lines from the layout, keyed by region, and its raw answers record the regions, ids and
   layout; `outputs.publish` stores readings by region and refuses a region that isn't a
-  line of the page in `review-2026`. On the committed ceiling data every corrector file is
-  complete through the layout (no page would be sent). The runners already went through
+  line of the page in `review-2026`. Read through the layout, the seven corrector files run on
+  the whole sample are complete (resumed, they would send no page); the three partial
+  3.1 Pro runs (base, v3, v5: 51 lines) would send all 103 pages, as before the switch. The runners already went through
   `common.run`. The deferred fixes below are done apart from showing fallback lines apart
   in the score. Still id-keyed: `app.py` (step 5, the review app) and `migrate.py` (step 6).
 - **Next:** the rest of step 5 with its deferred fixes, then step 6.
