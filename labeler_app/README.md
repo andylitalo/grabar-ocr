@@ -57,7 +57,8 @@ tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform
 types that apply). The three numbers are in the `config` table. A plant is scored once,
 when the claim is first done, by whether the line's save undid it; the reveal then shows
 it, with the changed span marked. A plant on a line marked illegible, bad crop or
-unlisted isn't checked: it is scored with `caught` null and left out of the catch rate. A line's kind, blank draw and plant never leave the server, and gold answers are
+unlisted isn't checked: it is scored with `caught` null and left out of the catch rate.
+Readers of the catch rate and of plant-miss alerts (D2, E) filter on `caught IS NOT NULL`. A line's kind, blank draw and plant never leave the server, and gold answers are
 never shown. A page with a gold line not yet typed (`gold.answer` null) isn't served. A
 page released twice (by anyone, the same person included) writes an `alert` row and a
 log line.
@@ -114,7 +115,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line typed over a prefill is never gold. It leaves out the lines whose ids appear in
   the reports that published answers (`reports/phase11_ceiling.md`, `_consensus`,
   `_routing`, `_ocr_comparison`), in test files, and in `docs/` (`--exclude-docs`, on by
-  default): of the 218 typed lines, 46 are named there, leaving 172.
+  default; maintainer, 2026-12-04): of the 218 typed lines, 46 are named there, leaving
+  172. Gold rows the exclusion leaves out (say, from an earlier `--no-exclude-docs` run)
+  are removed, and counted.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting

@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS plant (
     pos        integer NOT NULL,
     original   text NOT NULL,   -- the span as the prefill had it
     planted    text NOT NULL,   -- the span as shown
-    caught     boolean,         -- NULL until the claim is done
+    caught     boolean,         -- NULL: not scored yet (scored_at NULL), or not checked
+                                -- (the line wasn't saved as done)
     scored_at  timestamptz,
     PRIMARY KEY (claim, region)
 );

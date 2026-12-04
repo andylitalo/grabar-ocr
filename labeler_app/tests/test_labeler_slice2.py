@@ -250,16 +250,38 @@ def test_load_gold_leaves_out_published_lines_and_picks(pool, seeded, tmp_path: 
         (private / task / "page_520.json").write_text(json.dumps(recs))
     with pool.connection() as c:
         counts = cli.load_gold(c, private, repo)
-        assert counts == {"added": 1, "published": 1, "not_blank_typed": 0, "not_loaded": 1}
+        assert counts == {
+            "added": 1,
+            "published": 1,
+            "not_blank_typed": 0,
+            "not_loaded": 1,
+            "removed": 0,
+        }
         assert c.execute("SELECT region, answer, source FROM gold").fetchall() == [
             {"region": region(520, 1), "answer": "Ս․ Ղուկ․", "source": "ceiling"}
         ]
         # a newly typed task loads without a code change; a pick never is gold; ids named
         # in docs/ are left out unless asked
         counts = cli.load_gold(c, private, repo, tasks=("gold", "gpt-check"))
-        assert counts == {"added": 0, "published": 1, "not_blank_typed": 1, "not_loaded": 0}
+        assert counts == {
+            "added": 0,
+            "published": 1,
+            "not_blank_typed": 1,
+            "not_loaded": 0,
+            "removed": 0,
+        }
         counts = cli.load_gold(c, private, repo, tasks=("gold",), exclude_docs=False)
-        assert counts == {"added": 1, "published": 0, "not_blank_typed": 0, "not_loaded": 0}
+        assert counts == {
+            "added": 1,
+            "published": 0,
+            "not_blank_typed": 0,
+            "not_loaded": 0,
+            "removed": 0,
+        }
+        # a default run afterwards takes the docs-named line out again
+        counts = cli.load_gold(c, private, repo)
+        assert counts["removed"] == 1
+        assert [r["region"] for r in c.execute("SELECT region FROM gold")] == [region(520, 1)]
         with pytest.raises(cli.SeedError, match="no task"):
             cli.load_gold(c, private, repo, tasks=("nope",))
         with pytest.raises(cli.SeedError):  # answers never come from inside the repo

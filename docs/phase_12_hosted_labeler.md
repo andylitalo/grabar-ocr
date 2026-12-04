@@ -639,8 +639,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     the move in step 4b has happened).
   - Gold excludes every line whose answer was published beside its id: the lists of wrong
     lines in `reports/` written before step 5 (`phase11_ceiling.md`, `phase11_consensus.md`,
-    `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), and test
-    fixtures.
+    `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), test
+    fixtures, and the line ids `docs/` names beside answers (maintainer, 2026-12-04; see
+    "Gold can grow").
 - **Export:**
   - Public: `data/corrections/page_<N>.json`, one record per region (not under
     `data/transcriptions/`, which `.gitignore` excludes so that no answer file is committed):

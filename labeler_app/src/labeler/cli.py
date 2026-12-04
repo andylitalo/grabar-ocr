@@ -265,7 +265,7 @@ def load_gold(
     """Gold lines from the private transcriptions (``<task>/page_<N>.json`` for each of
     ``tasks``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
     typed blank on a loaded live region, its answer folded, but lines whose ids were
-    published. A pick between machine readings (a record with a ``choice``, as the GPT
+    published; gold rows the exclusion now leaves out are removed. A pick between machine readings (a record with a ``choice``, as the GPT
     check's) or a line typed over a prefill isn't independent of the OCR, so it isn't
     gold. Counts added, kept out as published, kept out as not typed blank, and not loaded
     (their region isn't in the database)."""
@@ -279,7 +279,8 @@ def load_gold(
             f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
         )
     published = published_line_ids(repo, docs=exclude_docs)
-    counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0}
+    counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0, "removed": 0}
+    excluded: set[str] = set()
     paths = [p for t in tasks for p in sorted((transcriptions / t).glob("page_*.json"))]
     for path in paths:
         for region, rec in json.loads(path.read_text(encoding="utf-8")).items():
@@ -295,6 +296,7 @@ def load_gold(
                 counts["not_loaded"] += 1
             elif r["line_id"] in published or rec.get("typed_as") in published:
                 counts["published"] += 1
+                excluded.add(region)
             else:
                 conn.execute(
                     "INSERT INTO gold (region, answer, source) VALUES (%s, %s, %s) "
@@ -303,6 +305,19 @@ def load_gold(
                     (region, fold(rec["text"]), path.parent.name),
                 )
                 counts["added"] += 1
+    # Gold a run with a looser exclusion added (--no-exclude-docs) leaves again. Nothing
+    # references gold yet; once something does, the foreign key stops this rather than
+    # cascading, and the maintainer decides.
+    try:
+        counts["removed"] = len(
+            conn.execute(
+                "DELETE FROM gold g USING region r WHERE r.region = g.region "
+                "AND (r.line_id = ANY(%s) OR g.region = ANY(%s)) RETURNING g.region",
+                (sorted(published), sorted(excluded)),
+            ).fetchall()
+        )
+    except psycopg.errors.ForeignKeyViolation as e:
+        raise SeedError(f"a gold line to leave out is already in use: {e}") from None
     return counts
 
 
