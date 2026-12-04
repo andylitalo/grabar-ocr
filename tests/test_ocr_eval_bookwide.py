@@ -96,16 +96,27 @@ TEXT = {"p600.001": "Տէր ողորմեա", "p600.002": "Շաբաթ. տօն է"
         "p601.001": "Ալէլուիա", "p601.002": "Փառք Հօր"}
 
 
+def write_conf(pred: Path, engine: str, region: dict, settings: dict | None = None) -> None:
+    recs = [{"region": region[k], "text": t, "chars": [[t[0], 0.9, None, 0.0]]}
+            for k, t in TEXT.items()]
+    head = {"settings": settings or {"drop_caps": common.drop_caps_settings()}}
+    (pred / "confidence").mkdir(exist_ok=True)
+    (pred / "confidence" / f"{engine}.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in [head, *recs]) + "\n")
+
+
 def publish_all(book, members: dict[str, dict] | None = None, **sections) -> None:
+    """Both engines, their confidence records and the trio with ``+rules``, all published."""
     region, out, pred = book
     for e in bookwide.ENGINES:
         write(pred, e, TEXT, region)
+        write_conf(pred, e, region)
     for m in bookwide.TRIO:
         texts = (members or {}).get(m, TEXT)
         write(pred, m, texts, region, **sections.get(m, {}))
         write(pred, m + bookwide.RULES, texts, region, {"from": m, "rules": ["apostrophe-i"]},
               **sections.get(m, {}))
-    for stream in (*bookwide.ENGINES, *bookwide.TRIO, *RULED):
+    for stream in (*bookwide.ENGINES, *bookwide.CONFIDENCE, *bookwide.TRIO, *RULED):
         counts, problems = bookwide.publish(out, stream, pred, [600, 601])
         assert not problems and counts["published"] + counts["unchanged"] == 2
 
@@ -138,6 +149,54 @@ def test_a_page_with_failures_or_missing_lines_is_held_back(book):
     assert "failed" in problems[0] and "1 of 2 lines" in problems[1]
 
 
+def test_pages_a_file_never_read_are_counted_apart(book):
+    region, out, pred = book
+    write(pred, "tess-calfa-n", {k: v for k, v in TEXT.items() if k.startswith("p600")}, region)
+    counts, problems = bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
+    assert counts == {"published": 1, "unread": 1} and not problems
+
+
+def test_a_rules_page_must_be_the_rule_applied_to_its_members_current_page(book):
+    region, out, pred = book
+    publish_all(book)
+    m = bookwide.TRIO[0]
+    write(pred, m, {**TEXT, "p601.001": "Ալելուիա"}, region)  # the member re-read; rules not run
+    bookwide.publish(out, m, pred, [601])
+    counts, problems = bookwide.publish(out, m + bookwide.RULES, pred, [600, 601])
+    assert counts == {"unchanged": 1} and "run `rules --set book" in problems[0]
+    assert "p601" in bookwide.provenance_problems(out, [600, 601])[0]  # the old +rules page
+    with pytest.raises(SystemExit, match="made from"):
+        bookwide.signals(out, partial=True)  # provenance is checked even in a dry run
+    write(pred, m + bookwide.RULES, {**TEXT, "p601.001": "Ալելուիա"}, region, {"from": m})
+    assert bookwide.publish(out, m + bookwide.RULES, pred, [601])[0] == {"published": 1}
+    assert bookwide.provenance_problems(out, [600, 601]) == []
+
+
+def test_a_rules_page_waits_for_its_members_queued_upload(book, tmp_path):
+    region, _, pred = book
+
+    class Down(LocalBucket):
+        def create(self, path, data):
+            raise ConnectionError("no network")
+
+    out = Outputs(Down(tmp_path / "down"), tmp_path / "d2", tmp_path / "c2",
+                  commit=lambda: ("c0ffee", False), worktree=lambda: False)
+    m = bookwide.TRIO[0]
+    write(pred, m, TEXT, region)
+    write(pred, m + bookwide.RULES, TEXT, region, {"from": m})
+    assert bookwide.publish(out, m, pred, [600])[0] == {"queued": 1}
+    counts, problems = bookwide.publish(out, m + bookwide.RULES, pred, [600])
+    assert not counts and "no page in the manifest" in problems[0]
+
+
+def test_read_current_reads_the_newest_page_or_none(book):
+    region, out, pred = book
+    assert out.read_current(bookwide.LAYOUT, "tess-calfa-n", 600) is None
+    publish_all(book)
+    head, lines = out.read_current(bookwide.LAYOUT, "tess-calfa-n", 600)
+    assert head["page"] == 600 and lines[region["p600.001"]] == TEXT["p600.001"]
+
+
 def test_publishing_again_adds_nothing_and_a_change_supersedes(book):
     region, out, pred = book
     publish_all(book)
@@ -151,10 +210,7 @@ def test_publishing_again_adds_nothing_and_a_change_supersedes(book):
 
 def test_confidence_records_are_published_with_their_fields_as_extras(book):
     region, out, pred = book
-    (pred / "confidence").mkdir()
-    recs = [{"region": region[k], "text": t, "chars": [[t[0], 0.9, None, 0.0]]} for k, t in TEXT.items()]
-    (pred / "confidence" / "paddle-calfa-tiny.jsonl").write_text(
-        "\n".join(json.dumps(r, ensure_ascii=False) for r in [{"settings": {"v": 1}}, *recs]) + "\n")
+    write_conf(pred, "paddle-calfa-tiny", region, {"v": 1})
     counts, problems = bookwide.publish(out, "conf-paddle-calfa-tiny", pred, [600, 601])
     assert counts == {"published": 2} and not problems
     got = out.read_rows(out.current(bookwide.LAYOUT, "conf-paddle-calfa-tiny", 600))[1]
@@ -168,7 +224,7 @@ def test_signals_group_lines_and_draft_the_text(book):
     opus["p601.002"], gpt["p601.002"] = "Փառք Հաւր", "Փառք Հոր"  # all three differ
     publish_all(book, {bookwide.TRIO[1]: opus, bookwide.TRIO[2]: gpt},
                 **{bookwide.TRIO[2]: {"fallback": {"p600.001": {"reason": "too_far", "asked": 1}}}})
-    summary = bookwide.signals(out, [600, 601])
+    summary = bookwide.signals(out)
     r600, r601 = rows(out, 600), rows(out, 601)
     first = r600[region["p600.001"]]
     assert first["agree"] and first["group"] == "flagged"  # B5: a fallback is never consensus
@@ -182,7 +238,28 @@ def test_signals_group_lines_and_draft_the_text(book):
     assert (none["text"], none["draft_from"], none["voters"]) == ("Փառք Հօր", RULED[0], [RULED[0]])
     assert summary["groups"] == {"consensus": 1, "flagged": 4}
     assert summary["pages"] == {"published": 2}
-    assert bookwide.signals(out, [600, 601])["pages"] == {"unchanged": 2}
+    assert bookwide.signals(out)["pages"] == {"unchanged": 2}
+
+
+def test_a_line_a_member_gave_no_reading_is_never_consensus(book):
+    region, out, _ = book
+    gpt = {k: v for k, v in TEXT.items() if k != "p601.001"}
+    publish_all(book, {bookwide.TRIO[2]: gpt}, **{bookwide.TRIO[2]: {
+        "no_reading": {"p601.001": {"reason": "too_far", "text": "?"}}}})
+    bookwide.signals(out)
+    row = rows(out, 601)[region["p601.001"]]
+    assert row["fallback"] == {RULED[2]: "no reading: too_far"}
+    assert row["group"] == "flagged" and row["voters"] == [RULED[0], RULED[1]]
+
+
+def test_signals_read_the_whole_book_and_publish_only_the_pages_asked(book):
+    region, out, _ = book
+    publish_all(book)
+    assert bookwide.signals(out, [601])["pages"] == {"published": 1}
+    assert out.current(bookwide.LAYOUT, bookwide.SIGNALS, 600) is None
+    one = rows(out, 601)
+    bookwide.signals(out)
+    assert rows(out, 601) == one and out.current(bookwide.LAYOUT, bookwide.SIGNALS, 600)
 
 
 def test_signals_need_every_member_and_todays_drop_cap_list(book, tmp_path):
@@ -191,31 +268,42 @@ def test_signals_need_every_member_and_todays_drop_cap_list(book, tmp_path):
         write(pred, e, TEXT, region)
         bookwide.publish(out, e, pred, [600, 601])
     with pytest.raises(SystemExit, match="not published"):
-        bookwide.signals(out, [600, 601])
-    summary = bookwide.signals(out, [600, 601], partial=True)
+        bookwide.signals(out)
+    summary = bookwide.signals(out, partial=True)
     assert summary["groups"] == {"flagged": 5}
+    problems = bookwide.check(out)
+    assert any("--partial" in x for x in problems)
+    assert any("signals made without" in x for x in problems)
+    assert any("no conf-tess-calfa-n" in x for x in problems)
     publish_all(book)
     (tmp_path / "list.jsonl").write_text('{"format": "drop caps"}\n')  # the list changed
     with pytest.raises(SystemExit, match="other drop-cap settings"):
-        bookwide.signals(out, [600, 601])
+        bookwide.signals(out)
+    problems = bookwide.check(out)
+    assert sum("other drop-cap settings" in x for x in problems) == 7  # engines, conf, trio
 
 
 def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     region, out, pred = book
     publish_all(book)
     with pytest.raises(SystemExit, match="no signals"):
-        bookwide.freeze(out, [600, 601])
-    bookwide.signals(out, [600, 601])
+        bookwide.freeze(out)
+    bookwide.signals(out, partial=True)
+    with pytest.raises(SystemExit, match="--partial"):
+        bookwide.freeze(out)
+    bookwide.signals(out)
     write(pred, "tess-calfa-n", {**TEXT, "p600.001": "Տեր ողորմեա"}, region)
     bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
     with pytest.raises(SystemExit, match="run `signals` again"):
-        bookwide.freeze(out, [600, 601])
-    bookwide.signals(out, [600, 601])
-    rec = bookwide.freeze(out, [600, 601])
+        bookwide.freeze(out)
+    bookwide.signals(out)
+    assert bookwide.check(out) == []
+    rec = bookwide.freeze(out)
     assert rec["groups"] == {"consensus": 4, "flagged": 1} and rec["lines"] == 5
     assert rec["manifest"]["records"] == len(out.records())
+    assert json.loads(bookwide.freeze_path(out, "cycle1").read_text()) == rec
     with pytest.raises(SystemExit, match="frozen"):
-        bookwide.freeze(out, [600, 601])
+        bookwide.freeze(out)
     assert bookwide.check_freeze(out) == []
     write(pred, "tess-calfa-n", TEXT, region)  # later records don't touch the freeze
     bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
@@ -252,10 +340,72 @@ def test_the_book_set_reads_the_ceiling_crops_and_writes_scratch(monkeypatch):
 def test_correct_selects_every_book_page_for_the_book_set(test_layout):
     test_layout("p600.001", "p601.001", "p641.001")
     assert correct.select_pages(common.BOOK, None, False) == [600, 601]  # not the Paschal table
-    assert correct.select_pages("ceiling", "601", False) == [601]
+    assert correct.select_pages(common.BOOK, "601", False) == [601]
     with pytest.raises(SystemExit, match="not pages of the book"):
         correct.select_pages(common.BOOK, "641", False)
-    assert correct.book_pages() == bookwide.book_pages()
+    with pytest.raises(SystemExit, match="--set book only"):  # never the ceiling file
+        correct.select_pages("ceiling", "all", False)
+
+
+def test_book_runs_are_logged_apart_and_left_out_of_the_ceiling_cost(tmp_path, monkeypatch):
+    (tmp_path / "reports").mkdir()
+    monkeypatch.setattr(common, "REPO_ROOT", tmp_path)
+    meter = correct.Meter()
+    meter.add({"in": 1, "out": 2, "thoughts": 1})
+    correct._log_usage("corr-a", {}, False, meter, set_name=common.BOOK)
+    correct._log_usage("corr-a", {}, False, meter)
+    runs = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
+    assert [r["set"] for r in runs] == ["book", "ceiling"] and runs[0]["thoughts"] == 1
+
+
+def test_confidence_with_drop_caps_reads_the_scaled_crops(tmp_path, monkeypatch, test_layout):
+    from PIL import Image
+
+    from dev.ocr_eval import confidence
+
+    region = test_layout("p500.001", "p500.002")
+    monkeypatch.setattr(common, "CROPS_DIR", tmp_path / "crops")
+    monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path / "pred")
+    monkeypatch.setattr(common, "DROP_CAPS", tmp_path / "list.jsonl")
+    (tmp_path / "list.jsonl").write_text(
+        '{"format": "drop caps"}\n' + json.dumps({"region": region["p500.001"], "rule": "A"}) + "\n")
+    for r in region.values():
+        common.crop_path(r).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("L", (4, 2), 255).save(common.crop_path(r))
+    Image.new("L", (3, 2), 255).save(common.crop_path(region["p500.001"], "scaled"))
+    confidence.run("eng", {"v": 1}, lambda png: {"text": png.name}, drop_caps=True)
+    header, records = confidence.load("eng")
+    assert records[region["p500.001"]]["text"].endswith(".scaled.png")
+    assert not records[region["p500.002"]]["text"].endswith(".scaled.png")
+    assert header["settings"] == {"v": 1, "drop_caps": common.drop_caps_settings()}
+
+
+def test_the_command_line(book, monkeypatch, tmp_path, capsys):
+    region, _, pred = book
+    monkeypatch.setenv("OCR_OUTPUTS_BUCKET", (tmp_path / "bucket").as_uri())
+    monkeypatch.setenv("OCR_OUTPUTS_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("OCR_OUTPUTS_CACHE", str(tmp_path / "cache"))
+    with pytest.raises(SystemExit) as e:
+        bookwide.main(["check"])
+    assert e.value.code == 1 and "no signals" in capsys.readouterr().out
+    publish_all(book)  # publishes through its own store on the same dirs
+    for stream in bookwide.STREAMS:
+        with pytest.raises(SystemExit) as e:
+            bookwide.main(["publish", "--from", str(pred), stream])
+        assert e.value.code == 0
+    bookwide.main(["signals"])
+    with pytest.raises(SystemExit) as e:
+        bookwide.main(["check"])
+    assert e.value.code == 0
+    with pytest.raises(SystemExit):
+        bookwide.main(["freeze", "--pages", "600"])  # the whole book only
+    bookwide.main(["freeze"])
+    capsys.readouterr()
+    bookwide.main(["status"])
+    got = capsys.readouterr().out
+    assert "signals-trio                 2/2 pages" in got and "cycle1 frozen, manifest intact" in got
+    bookwide.main(["estimate", "--pages", "600"])
+    assert "3 lines" in capsys.readouterr().out
 
 
 def test_the_meter_counts_gemini_thought_tokens_within_out():

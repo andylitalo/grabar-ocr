@@ -171,7 +171,8 @@ def main() -> None:  # pragma: no cover - a report over the committed data
     usage = json.loads(usage_log.read_text(encoding="utf-8")) if usage_log.exists() else []
 
     scores = {e: score(typed, ruled[e], tess) for e in names}
-    runs = {e: [r for r in usage if r["engine"] == e] for e in names}
+    # The ceiling set's runs only (an entry without a set predates the book-wide run)
+    runs = {e: [r for r in usage if r["engine"] == e and r.get("set", SET) == SET] for e in names}
     cost = {e: run_cost(runs[e], PRICE[e]) for e in names}
     picks = {m: pick({e: scores[e] for e in es}, cost) for m, es in MAKERS.items()}
     trio = [picks[m][0] for m in MAKERS]

@@ -9,21 +9,23 @@ file in the ceiling set, `data/ocr_predictions/ceiling/corr-<model>.json`, score
 `ceiling.py score` like any engine.
 
 Only pages holding typed ceiling lines are corrected (the rest can't be scored); pass
-``--all`` for every sampled page, or ``--pages`` for the pages named (``all``: every page of
-the book, as ``ceiling export`` crops it). The book-wide run corrects the ``book`` set
-(``common.use_set``; predictions under ``runs/bookwide/``, published by ``bookwide.py``),
-every page unless ``--pages`` names some:
-
-    uv run python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt v4 --drop-caps
- A page is sent again only if some of its lines have no
+``--all`` for every sampled page. A page is sent again only if some of its lines have no
 correction yet (e.g. lines the layout review reshaped) or fell back misaligned, and then
 only those lines are written: existing corrections are never replaced, so earlier scores
-don't move. Lines are
-the layout's (``layout.lines``), keyed by region like every predictions file: a reshaped line
-is a new region with no correction, so its page is sent again. ``--redo``
+don't move. Lines are the layout's (``layout.lines``), keyed by region like every
+predictions file: a reshaped line is a new region with no correction, so its page is sent
+again. ``--redo``
 corrects every page afresh; the corrections it drops, or replaces with a different
 reading, are kept in the file's ``stale`` section (``common.set_aside``), never deleted.
 Ctrl-C stops sending pages; the ones in flight are still saved (they're billed).
+
+The book-wide run corrects the ``book`` set (``common.use_set``; predictions under
+``runs/bookwide/``, published by ``bookwide.py``): every page of the book (as ``ceiling
+export`` crops it), or with ``--pages`` the pages named. ``--pages`` works only with
+``--set book``, so a forgotten ``--set`` can't write the book into the ceiling file:
+
+    uv run python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt v4 --drop-caps
+    uv run python -m dev.ocr_eval.correct --set book --pages 520,522 --model gemini-4 --prompt v4 --drop-caps
 
     uv run python -m dev.ocr_eval.correct --model opus-5.5
     uv run python -m dev.ocr_eval.correct --model gemini-3.1-pro
@@ -912,8 +914,8 @@ def main() -> None:
     ap.add_argument("--set", default=SET, choices=(SET, common.BOOK),
                     help=f"line set: {SET} (default) or {common.BOOK} (the book-wide run; every "
                          "page unless --pages)")
-    ap.add_argument("--pages", help="'all' (every page of the book) or comma-separated pages, "
-                                    "in place of the sample's")
+    ap.add_argument("--pages", help=f"with --set {common.BOOK}: 'all' (the default) or "
+                                    "comma-separated pages")
     ap.add_argument("--prompt", choices=list(PROMPTS), default="v2",
                     help="v2: Phase 5 rules; v3: + this book's common errors with examples; "
                          "v4: v3 + images of the lines where the engines disagree; "
@@ -1052,7 +1054,7 @@ def main() -> None:
             # Ctrl-C: pages not sent yet are cancelled; the ones in flight are still saved
             interrupted = common.drain(pool, do_page, todo, handle)
     finally:  # every page is saved as it arrives; log what was billed even on a 2nd Ctrl-C
-        _log_usage(engine, per_page, interrupted, meter, failed)
+        _log_usage(engine, per_page, interrupted, meter, failed, set_name=a.set)
     if interrupted:
         raise SystemExit(130)
 
@@ -1063,12 +1065,13 @@ def book_pages() -> list[int]:
 
 
 def select_pages(set_name: str, pages: str | None, every_sampled: bool) -> list[int]:
-    """The pages to correct: ``pages`` (``all`` or ``520,521``) when given, every page of
-    the book for the ``book`` set, else the ceiling sample's pages with typed lines (all
-    its pages with ``every_sampled``)."""
-    if pages is None and set_name == common.BOOK:
-        pages = "all"
-    if pages is not None:
+    """The pages to correct. The ``book`` set: ``pages`` (``all``, the default, or
+    ``520,522``). The ceiling set: its sample's pages with typed lines (all its pages with
+    ``every_sampled``); ``pages`` is refused there."""
+    if pages is not None and set_name != common.BOOK:
+        raise SystemExit(f"--pages is for --set {common.BOOK} only")
+    if set_name == common.BOOK:
+        pages = pages or "all"
         book = book_pages()
         if pages == "all":
             return book
@@ -1082,12 +1085,13 @@ def select_pages(set_name: str, pages: str | None, every_sampled: bool) -> list[
 
 
 def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter: Meter,
-               failed: list[int] = ()) -> None:
+               failed: list[int] = (), set_name: str = SET) -> None:
     """Append the run's entry to ``reports/phase11_correction_usage.json``: tokens of every
-    call (``meter``: failed pages' too; ``out`` includes Gemini's ``thoughts``, which runs
-    logged before 2026-12-03 left out), ``pages`` saved (``consensus.run_cost`` divides by
-    them), ``pages_failed``, and the lines this run asked for that fell back
-    (``needs_review``: those left to a person, ``needs_review()``)."""
+    call (``meter``: failed pages' too; ``out`` includes Gemini's ``thoughts``: an entry
+    with a ``thoughts`` field counts them, an older one left them out), ``pages`` saved
+    (``consensus.run_cost`` divides by them), ``pages_failed``, the lines this run asked for
+    that fell back (``needs_review``: those left to a person, ``needs_review()``), and the
+    line ``set`` (an entry without one is the ceiling set's; ``consensus`` counts only those)."""
     # Which lines fell back is logged by key: a fallback is saved as the OCR reading, and the
     # predictions file can't tell it from a correction that kept that reading.
     final = {k: r for f in per_page.values() for k, r in f["after"].items()}
@@ -1102,7 +1106,8 @@ def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter:
              "pages_failed": len(set(failed) - set(per_page)),
              "served_by": sorted(meter.served_by)}
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
-    entry = {"engine": engine, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
+    entry = {"engine": engine, "set": set_name,
+             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
     # Runs of different arms finish independently: wait for any other run's read-append-write,
     # so neither entry is lost (the predictions files' lock fails fast instead of waiting).
     fd = os.open(log.with_name(f".{log.name}.lock"), os.O_RDWR | os.O_CREAT, 0o644)

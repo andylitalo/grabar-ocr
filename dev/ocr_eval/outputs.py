@@ -565,7 +565,11 @@ class Outputs:
         return sent, problems
 
     def _refuse_worktree(self) -> None:
-        if isinstance(self.bucket, GCSBucket) and self._worktree():
+        if not isinstance(self.bucket, GCSBucket):
+            return
+        if not isinstance(self._worktree, bool):  # asked once per store, not per page
+            self._worktree = self._worktree()
+        if self._worktree:
             raise RuntimeError(
                 f"publishing to {self.bucket.url} from a git worktree: the book-wide outputs are "
                 "published from the main checkout only (one manifest, one set of locks); "
