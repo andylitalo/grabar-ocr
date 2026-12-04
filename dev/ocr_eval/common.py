@@ -52,10 +52,21 @@ PLAIN_RULES = ("D",)
 DROP_CAPS_CUT = Path(__file__).with_name("drop_caps.py")  # the cut (repo venv; not imported here)
 
 
+# The book-wide run's line set (dev/ocr_eval/bookwide.py): every line of the book, so it
+# reads the ceiling set's crops (``ceiling export`` cuts one for every line), and its
+# predictions are scratch, published per page to the outputs bucket, never committed.
+BOOK = "book"
+BOOK_PREDICTIONS_DIR = REPO_ROOT / "runs" / "bookwide" / "predictions"
+
+
 def use_set(name: str) -> None:
-    """Point the runners at another line set ("testset" is the default)."""
+    """Point the runners at another line set ("testset" is the default; "ceiling"; "book",
+    the book-wide run: the ceiling crops, predictions under ``runs/bookwide/``)."""
     global CROPS_DIR, PREDICTIONS_DIR
-    if name != "testset":
+    if name == BOOK:
+        CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / "ceiling_crops"
+        PREDICTIONS_DIR = BOOK_PREDICTIONS_DIR
+    elif name != "testset":
         CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / f"{name}_crops"
         PREDICTIONS_DIR = REPO_ROOT / "data" / "ocr_predictions" / name
 
@@ -318,7 +329,7 @@ def _release(path: Path) -> None:
 
 @contextmanager
 def lock(path: Path):
-    """Hold the predictions file ``path`` for one writer while a run (or migrate) works on
+    """Hold the predictions file ``path`` for one writer while a run (or ``outputs.publish``) works on
     it: a second shell on the same file stops with ``Busy`` instead of saving over the
     first one's work. Re-entrant within a process. The OS frees it when the process ends,
     however it ends (``kill -9`` too), so no stale lock is ever left behind."""
@@ -367,7 +378,7 @@ def _write(engine: str, settings: dict, lines: dict, *, uniform: bool = False,
         rec["failures"] = dict(sorted(failures.items()))
     rec["lines"] = dict(sorted(lines.items()))
     # Atomic (temp file + rename): a run killed mid-write must not leave a truncated file,
-    # which every later reader (score, migrate) would fail on.
+    # which every later reader (score, ceiling, correct) would fail on.
     path = PREDICTIONS_DIR / f"{engine}.json"
     with lock(path):
         stale, stale_settings = set_aside(load_predictions(engine), rec["lines"])
@@ -396,8 +407,8 @@ def settings_id(settings) -> str:
 
 
 def stale_entry(old: dict, text: str, reason: str, replaced_by, at: str, known: dict) -> dict:
-    """A ``stale`` entry for ``text``, a line of the predictions file ``old`` (also used by
-    dev/line_review/migrate.py). ``predicted_before``: the file's last save before the
+    """A ``stale`` entry for ``text``, a line of the predictions file ``old``.
+    ``predicted_before``: the file's last save before the
     line was set aside (the reading is at least that old). ``settings``: an id into
     ``stale_settings`` (``known`` gets it), only if the file says all its lines were made
     with its settings (``uniform_settings``); otherwise left out, not guessed."""
@@ -413,7 +424,8 @@ def stale_entry(old: dict, text: str, reason: str, replaced_by, at: str, known: 
 
 def current_crop(entries: list[dict]) -> int:
     """Index of a line's first ``stale`` entry for its current crop: the one after its
-    last migrate set-aside (any reason but a rewrite), or 0 if it has none."""
+    last set-aside for any reason but a rewrite (``shape changed`` and the like, written by
+    the id-keyed ``migrate repair`` before the region migration), or 0 if it has none."""
     return max((i + 1 for i, e in enumerate(entries) if e["reason"] not in REWRITE_REASONS),
                default=0)
 
@@ -423,8 +435,10 @@ def set_aside(old: dict, lines: dict) -> tuple[dict, dict]:
     predictions file) with ``lines``.
 
     No reading is ever deleted: these files hold paid, nondeterministic runs that the
-    committed scores were measured on. A rewrite keeps the old ``stale`` section (lines
-    the layout review changed, set aside by dev/line_review/migrate.py, kept as they are)
+    committed scores were measured on. A rewrite keeps the old ``stale`` section as it is
+    (among it, lines the layout review reshaped, which the id-keyed ``migrate repair`` set
+    aside before the region migration; since then a reshaped line is a new region, and
+    ``migrate`` no longer touches predictions)
     and adds every old line the new ``lines`` drop, or replace with a materially different
     text (``reading``), in the same ``{key: [{text, reason, replaced_by, at}]}`` form.
     Entries also carry ``predicted_before`` and, when known, ``settings`` (``stale_entry``).
@@ -434,7 +448,7 @@ def set_aside(old: dict, lines: dict) -> tuple[dict, dict]:
     if the new text is the same reading (nothing is lost: it is the line).
 
     That applies only to readings of the line's current crop. Entries up to the line's
-    last migrate set-aside (``shape changed`` and the like) read an older crop, so a new
+    last set-aside for another reason (``shape changed`` and the like) read an older crop, so a new
     reading that matches one is a different prediction, and both are kept."""
     stale = {k: [dict(e) for e in v] for k, v in old.get("stale", {}).items()}
     known = dict(old.get("stale_settings", {}))
@@ -468,7 +482,7 @@ def set_aside(old: dict, lines: dict) -> tuple[dict, dict]:
 
 
 def add_set_arg(ap: argparse.ArgumentParser) -> None:
-    ap.add_argument("--set", default="testset", help="line set: testset (default) or ceiling")
+    ap.add_argument("--set", default="testset", help="line set: testset (default), ceiling, or book (the book-wide run)")
 
 
 def add_drop_caps_arg(ap: argparse.ArgumentParser) -> None:

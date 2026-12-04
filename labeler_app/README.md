@@ -126,4 +126,7 @@ drop-in for `pgserver`: one dev dependency, no Docker, no system install, a real
 server, so the race tests run as now. Tried 2026-12-04 on Python 3.13 (macOS arm64):
 `initdb`, `pg_ctl start` and a psycopg connection to PostgreSQL 18.6 worked. Its risk is
 a single maintainer. The fallback is the same fixture pointed at a `pg_ctl` on PATH,
-which `pytest-postgresql` also uses. Not switched yet (a maintainer decision).
+which `pytest-postgresql` also uses. Not switched yet. The plan (maintainer, 2026-12-04;
+issue #86): `postgresql-binaries` needs Python 3.12 or later while the main checkout's
+`.venv` is 3.11, so until the project moves to 3.12 both sit behind environment markers
+with the same fixture: `pgserver` below Python 3.12, `postgresql-binaries` from 3.12.
