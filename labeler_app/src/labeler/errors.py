@@ -18,6 +18,7 @@ class Forbidden(LabelerError):
 class Conflict(LabelerError):
     """The request raced something (a re-verify, a release, a lapsed lease, another
     claim): the client reloads."""
+
     status = 409
 
 

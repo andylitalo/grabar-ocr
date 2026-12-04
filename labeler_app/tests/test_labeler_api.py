@@ -15,17 +15,29 @@ from labeler.app import create_app
 from labeler.config import Settings
 
 
-def save(client: TestClient, uid: str, claim: int, reg: str, text: str = "Ա",
-         status: str = "done", client_id: str | None = None):
-    return client.put(f"/api/claims/{claim}/lines/{reg}",
-                      json={"client_id": client_id or str(uuid.uuid4()), "text": text,
-                            "status": status, "seconds": 2.5},
-                      headers=as_(uid))
+def save(
+    client: TestClient,
+    uid: str,
+    claim: int,
+    reg: str,
+    text: str = "Ա",
+    status: str = "done",
+    client_id: str | None = None,
+):
+    return client.put(
+        f"/api/claims/{claim}/lines/{reg}",
+        json={
+            "client_id": client_id or str(uuid.uuid4()),
+            "text": text,
+            "status": status,
+            "seconds": 2.5,
+        },
+        headers=as_(uid),
+    )
 
 
 def claim(client: TestClient, uid: str, page: int | None = None):
-    return client.post("/api/claims", json={} if page is None else {"page": page},
-                       headers=as_(uid))
+    return client.post("/api/claims", json={} if page is None else {"page": page}, headers=as_(uid))
 
 
 # --- sign-in -------------------------------------------------------------------------
@@ -42,15 +54,22 @@ def test_sign_in(client: TestClient, pool) -> None:
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/me", headers=as_("mallory")).status_code == 403
     assert client.get("/api/me", headers=as_("alice")).json() == {
-        "first_name": "Alice", "role": "contributor", "claim": None, "notice": None}
+        "first_name": "Alice",
+        "role": "contributor",
+        "claim": None,
+        "notice": None,
+    }
     with pool.connection() as c:
         c.execute("UPDATE contributor SET disabled = true WHERE uid = 'alice'")
     assert client.get("/api/me", headers=as_("alice")).status_code == 403
 
 
 def test_every_api_response_is_no_store(client: TestClient) -> None:
-    for r in (client.get("/api/health"), client.get("/api/me"),
-              client.get("/api/claims/1", headers=as_("alice"))):
+    for r in (
+        client.get("/api/health"),
+        client.get("/api/me"),
+        client.get("/api/claims/1", headers=as_("alice")),
+    ):
         assert r.headers["cache-control"] == "no-store"
 
 
@@ -95,8 +114,13 @@ def test_claim_serves_the_next_free_page(client: TestClient) -> None:
 
 def test_package_shows_prefill_and_never_the_kind(client: TestClient) -> None:
     pkg = claim(client, "alice", 520).json()
-    assert pkg["page"] == {"page": 520, "page_number": "516", "width": 100, "height": 100,
-                           "section_titles": ["Title 520"]}
+    assert pkg["page"] == {
+        "page": 520,
+        "page_number": "516",
+        "width": 100,
+        "height": 100,
+        "section_titles": ["Title 520"],
+    }
     lines = pkg["lines"]
     assert [ln["line_id"] for ln in lines] == ["p520.001", "p520.002", "p520.003"]
     assert [ln["prefill"] for ln in lines] == ["Սկիզբն աւետա֊", "Ս․ Ղուկ․ Բ․ 8․", None]
@@ -107,10 +131,17 @@ def test_package_shows_prefill_and_never_the_kind(client: TestClient) -> None:
 
 def test_search_pages(client: TestClient) -> None:
     claim(client, "alice", 521)
-    assert [p["page"] for p in client.get("/api/pages", headers=as_("bob")).json()] == [520, 521, 522]
+    assert [p["page"] for p in client.get("/api/pages", headers=as_("bob")).json()] == [
+        520,
+        521,
+        522,
+    ]
     assert client.get("/api/pages?q=517", headers=as_("bob")).json() == [
-        {"page": 521, "page_number": "517", "section_titles": ["Title 521"], "state": "claimed"}]
-    assert [p["page"] for p in client.get("/api/pages?q=title 522", headers=as_("bob")).json()] == [522]
+        {"page": 521, "page_number": "517", "section_titles": ["Title 521"], "state": "claimed"}
+    ]
+    assert [p["page"] for p in client.get("/api/pages?q=title 522", headers=as_("bob")).json()] == [
+        522
+    ]
 
 
 def test_image_is_served_to_the_claimant_only(client: TestClient) -> None:
@@ -128,14 +159,22 @@ def test_save_folds_keeps_raw_and_finishes_the_page(client: TestClient) -> None:
     r = save(client, "alice", cid, region(521, 1), "Ա.")
     assert r.status_code == 200
     rec = r.json()
-    assert (rec["text"], rec["raw_text"], rec["status"], rec["claim_state"]) == ("Ա․", "Ա.", "done", "active")
+    assert (rec["text"], rec["raw_text"], rec["status"], rec["claim_state"]) == (
+        "Ա․",
+        "Ա.",
+        "done",
+        "active",
+    )
     rec = save(client, "alice", cid, region(521, 2), "", status="illegible").json()
     assert rec["claim_state"] == "done"
     pkg = client.get(f"/api/claims/{cid}", headers=as_("alice")).json()
     assert [ln["saved"]["text"] for ln in pkg["lines"]] == ["Ա․", ""]
     # a done page can still be corrected by its claimant, and isn't served again
     assert save(client, "alice", cid, region(521, 1), "Բ").status_code == 200
-    assert client.get(f"/api/claims/{cid}", headers=as_("alice")).json()["lines"][0]["saved"]["text"] == "Բ"
+    assert (
+        client.get(f"/api/claims/{cid}", headers=as_("alice")).json()["lines"][0]["saved"]["text"]
+        == "Բ"
+    )
     assert claim(client, "bob", 521).status_code == 409
 
 
@@ -181,7 +220,10 @@ def test_release_requeues_the_page_for_someone_else(client: TestClient) -> None:
     save(client, "alice", cid, region(522, 1), "Ա")  # its one line: page 522 is done
     cid = claim(client, "alice", 521).json()["claim"]["id"]
     save(client, "alice", cid, region(521, 1), "Ա")
-    assert client.post(f"/api/claims/{cid}/release", headers=as_("alice")).json()["state"] == "released"
+    assert (
+        client.post(f"/api/claims/{cid}/release", headers=as_("alice")).json()["state"]
+        == "released"
+    )
     assert save(client, "alice", cid, region(521, 2)).status_code == 409
     assert client.post(f"/api/claims/{cid}/release", headers=as_("alice")).status_code == 409
     # front of the queue for others, ahead of 520; not served again to alice
@@ -204,7 +246,9 @@ def test_a_lapsed_lease(client: TestClient, pool) -> None:
     cid = claim(client, "alice", 521).json()["claim"]["id"]
     save(client, "alice", cid, region(521, 1), "Ա")
     with pool.connection() as c:
-        c.execute("UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,))
+        c.execute(
+            "UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,)
+        )
     assert save(client, "alice", cid, region(521, 2)).status_code == 409
     # nobody else claimed it: alice resumes with her lines
     again = claim(client, "alice", 521).json()
@@ -212,7 +256,9 @@ def test_a_lapsed_lease(client: TestClient, pool) -> None:
     assert again["claim"]["state"] == "active"
     # it lapses again and bob takes it over: he starts fresh, alice is told
     with pool.connection() as c:
-        c.execute("UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,))
+        c.execute(
+            "UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,)
+        )
     b = claim(client, "bob", 521).json()
     assert b["claim"]["id"] != cid and all(ln["saved"] is None for ln in b["lines"])
     me = client.get("/api/me", headers=as_("alice")).json()
@@ -225,5 +271,7 @@ def test_a_save_renews_the_lease(client: TestClient, pool) -> None:
         c.execute("UPDATE claim SET lease_until = now() + interval '1 hour' WHERE id = %s", (cid,))
     save(client, "alice", cid, region(520, 1), "Ա")
     with pool.connection() as c:
-        left = c.execute("SELECT lease_until - now() AS d FROM claim WHERE id = %s", (cid,)).fetchone()["d"]
+        left = c.execute(
+            "SELECT lease_until - now() AS d FROM claim WHERE id = %s", (cid,)
+        ).fetchone()["d"]
     assert left > timedelta(days=6)

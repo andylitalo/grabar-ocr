@@ -33,8 +33,9 @@ def _save_in_thread(pool, me: dict, cid: int) -> tuple[threading.Thread, dict]:
     def run() -> None:
         try:
             with pool.connection() as c:
-                out["record"] = claims.save(c, me, cid, LINE, client_id=str(uuid.uuid4()),
-                                            text="Ա", status="done")
+                out["record"] = claims.save(
+                    c, me, cid, LINE, client_id=str(uuid.uuid4()), text="Ա", status="done"
+                )
         except Exception as e:  # noqa: BLE001 (the test inspects it)
             out["error"] = e
 
@@ -54,8 +55,8 @@ def test_a_save_waits_for_a_retire_and_is_refused(pool, seeded) -> None:
     with pool.connection() as c:  # the re-verify holds the region's lock ...
         claims.retire_region(c, LINE)
         t, out = _save_in_thread(pool, me, cid)
-        assert _blocked(t)       # ... so the save waits on it
-    t.join(5)                    # the retire commits; the save sees a dead region
+        assert _blocked(t)  # ... so the save waits on it
+    t.join(5)  # the retire commits; the save sees a dead region
     assert isinstance(out.get("error"), Conflict)
     with pool.connection() as c:
         assert c.execute("SELECT count(*) AS n FROM submission").fetchone()["n"] == 0
@@ -75,12 +76,13 @@ def test_a_retire_waits_for_a_save_which_stays_on_the_old_region(pool, seeded) -
 
         t = threading.Thread(target=retire)
         t.start()
-        assert _blocked(t)       # ... so the retire waits on it
+        assert _blocked(t)  # ... so the retire waits on it
     t.join(5)
     assert done.is_set()
     with pool.connection() as c:
-        row = c.execute("SELECT s.region, r.state FROM submission s "
-                        "JOIN region r USING (region)").fetchone()
+        row = c.execute(
+            "SELECT s.region, r.state FROM submission s " "JOIN region r USING (region)"
+        ).fetchone()
     assert row == {"region": LINE, "state": "retired"}
 
 

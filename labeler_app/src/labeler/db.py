@@ -13,8 +13,9 @@ def pool(url: str, min_size: int = 1, max_size: int = 5) -> ConnectionPool:
     """A pool of connections returning rows as dicts. A connection taken with
     ``with pool.connection() as conn`` is one transaction: committed on leaving the
     block, rolled back on an exception."""
-    return ConnectionPool(url, min_size=min_size, max_size=max_size,
-                          kwargs={"row_factory": dict_row}, open=True)
+    return ConnectionPool(
+        url, min_size=min_size, max_size=max_size, kwargs={"row_factory": dict_row}, open=True
+    )
 
 
 def schema() -> str:

@@ -37,8 +37,11 @@ class SaveRequest(BaseModel):
     seconds: float | None = None
 
 
-def create_app(settings: Settings | None = None, pool: ConnectionPool | None = None,
-               auth: Authenticator | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    pool: ConnectionPool | None = None,
+    auth: Authenticator | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
     auth = auth or authenticator(settings.auth, settings.firebase_project)
     pool = pool or db.pool(settings.database_url)
@@ -87,8 +90,12 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool | None = N
     @app.get("/api/me")
     def get_me(c: Conn, who: Me) -> dict:
         claim, notice = claims.current(c, who)
-        return {"first_name": who["first_name"], "role": who["role"],
-                "claim": claims.summary(claim) if claim else None, "notice": notice}
+        return {
+            "first_name": who["first_name"],
+            "role": who["role"],
+            "claim": claims.summary(claim) if claim else None,
+            "notice": notice,
+        }
 
     @app.get("/api/pages")
     def pages(c: Conn, who: Me, q: str = "") -> list[dict]:
@@ -109,11 +116,20 @@ def create_app(settings: Settings | None = None, pool: ConnectionPool | None = N
         return claims.package(c, who, claim_id)
 
     @app.put("/api/claims/{claim_id}/lines/{page_key}/{geom}")
-    def put_line(claim_id: int, page_key: str, geom: str, req: SaveRequest,
-                 c: Conn, who: Me) -> dict:
-        return claims.save(c, who, claim_id, f"{page_key}/{geom}", client_id=req.client_id,
-                           text=req.text, status=req.status, seconds=req.seconds,
-                           lease=settings.lease)
+    def put_line(
+        claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
+    ) -> dict:
+        return claims.save(
+            c,
+            who,
+            claim_id,
+            f"{page_key}/{geom}",
+            client_id=req.client_id,
+            text=req.text,
+            status=req.status,
+            seconds=req.seconds,
+            lease=settings.lease,
+        )
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:
