@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import math
-
 import pytest
+from grabar_shared.stats import clopper_pearson_upper
 
 from dev.ocr_eval import typed as t
 
@@ -24,7 +23,7 @@ def test_coverage_residual_and_bound(typed):
     m = t.measure(typed, {"a1": "Ա", "a2": "wrong", "zz": "not typed"})
     assert m.coverage == pytest.approx(.6) and m.residual == pytest.approx(.3)
     assert (m.skipped, m.wrong) == (2, ["a2"])
-    assert m.upper == pytest.approx(t.clopper_pearson_upper(1, 2))
+    assert m.upper == clopper_pearson_upper(1, 2, 0.05)
 
 
 def test_baseline_needs_engines_agreeing_and_the_corrector_unchanged():
@@ -50,8 +49,6 @@ def test_measure_reports_the_rate_and_both_bounds(typed):
     assert m.residual_upper > m.residual
 
 
-def test_clopper_pearson_upper():
-    assert math.isclose(t.clopper_pearson_upper(0, 100), 1 - 0.05 ** (1 / 100), rel_tol=1e-6)
-    assert t.clopper_pearson_upper(3, 3) == 1.0
-    assert t.clopper_pearson_upper(0, 0) == 1.0
-    assert 0.02 < t.clopper_pearson_upper(1, 100) < 0.05
+def test_nothing_skipped_bounds_the_rate_at_one(typed):
+    m = t.measure(typed, {"zz": "not typed"})
+    assert (m.skipped, m.rate, m.upper) == (0, 0.0, 1.0)

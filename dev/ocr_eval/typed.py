@@ -15,6 +15,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from grabar_shared.stats import clopper_pearson_upper
+
 from .score import edits, normalize
 
 
@@ -54,23 +56,6 @@ def baseline(keys, tess: Mapping[str, str], paddle: Mapping[str, str],
 
 
 # --- statistics ------------------------------------------------------------------------------
-
-def clopper_pearson_upper(k: int, n: int, alpha: float = 0.05) -> float:
-    """One-sided upper limit of a binomial proportion (k of n), by bisection."""
-    if n == 0:
-        return 1.0
-    if k >= n:
-        return 1.0
-
-    def cdf(p: float) -> float:
-        return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
-
-    lo, hi = k / n, 1.0
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if cdf(mid) > alpha else (lo, mid)
-    return hi
-
 
 @dataclass(frozen=True)
 class Skip:
@@ -148,5 +133,6 @@ def measure(typed: Typed, skipped: Mapping[str, str]) -> Skip:
         x, w = per_stratum[typed.stratum[k]]
         per_stratum[typed.stratum[k]] = (x + 1, w)
     return Skip(sum(typed.weight[k] for k in keys), sum(typed.weight[k] for k in bad),
-                len(keys), bad, clopper_pearson_upper(len(bad), len(keys)),
+                len(keys), bad,
+                clopper_pearson_upper(len(bad), len(keys), 0.05) if keys else 1.0,
                 fay_feuer_upper(list(per_stratum.values())))
