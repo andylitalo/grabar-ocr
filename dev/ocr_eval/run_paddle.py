@@ -6,6 +6,12 @@ drop its drop cap). The model directory and name come from ``armenian_ocr`` itse
 
     dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle
 
+``--drop-caps`` reads the drop-cap list's lines from their ``scaled`` crop
+(``common.drop_cap_crops``; export them first with ``export_crops --drop-caps``):
+
+    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle \\
+        --set ceiling --drop-caps
+
 ``--confidence`` records each character's probability and runner-up instead
 (``confidence.py``), leaving the predictions file as it is; ``--sample`` limits it to the
 set's sample picks:
@@ -25,7 +31,7 @@ from armenian_ocr.recognition.paddle import _rec_model_name_from_dir
 from paddleocr import TextRecognition
 
 from . import confidence
-from .common import add_set_arg, run, use_set
+from .common import add_drop_caps_arg, add_set_arg, run, use_set
 
 ENGINE = "paddle-calfa-tiny"
 
@@ -54,7 +60,10 @@ def main() -> None:
     ap.add_argument("--sample", action="store_true",
                     help="with --confidence: only the set's sample picks")
     add_set_arg(ap)
+    add_drop_caps_arg(ap)
     a = ap.parse_args()
+    if a.drop_caps and a.confidence:
+        ap.error("--drop-caps reads predictions, not --confidence")
     if a.sample and not a.confidence:
         ap.error("--sample needs --confidence")
     use_set(a.set)
@@ -69,7 +78,7 @@ def main() -> None:
             (res,) = model.predict(str(png))
             return res["rec_text"].strip()
 
-        run(ENGINE, settings, recognize, only_missing=not a.redo)
+        run(ENGINE, settings, recognize, only_missing=not a.redo, drop_caps=a.drop_caps)
         return
 
     predictor = model.paddlex_predictor

@@ -7,8 +7,12 @@ Phase 11, "Drop-cap work before the book-wide run", step 1. See SWEEP.md next to
     uv run python experiments/drop_caps/sweep.py sheets IDS NAME [--width W --cols C]
 
 ``features`` and ``sheets`` write to ``runs/drop_caps/sweep/`` (git-ignored); ``detect``
-writes the list, ``drop_cap_lines.jsonl`` next to this file (committed). The detector is
-deterministic: a rerun on the same layout and renders gives the same list.
+writes the list, ``data/drop_caps/<layout>.jsonl`` (``common.DROP_CAPS``, committed): each
+line's region, rule, kind, its capital's box in its crop (``cap_box``) and on the page
+(``cap_box_page``: the ``initial`` op's box where review drew one, else the detector's;
+``cap_from`` says which). The detector is deterministic: a rerun on the same layout and
+renders gives the same list. The OCR step cuts each listed line's ``scaled`` crop from it
+(``dev/ocr_eval/drop_caps.py``, ``export_crops --drop-caps``).
 """
 
 from __future__ import annotations
@@ -24,11 +28,10 @@ sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 OUT = REPO / "runs" / "drop_caps" / "sweep"
 
-from dev.ocr_eval import common  # noqa: E402
-import run  # noqa: E402  (blobs_of, find_cap, grow_cap, line_op, review_ops, too_short, LEFT)
+from dev.ocr_eval import common, drop_caps  # noqa: E402
+import run  # noqa: E402  (blobs_of, find_cap, line_op, review_ops, too_short, LEFT)
 
-SEEDS = 3  # the left quarter's tallest blobs each tried as the capital's seed
-LIST = Path(__file__).resolve().parent / "drop_cap_lines.jsonl"
+LIST = common.DROP_CAPS
 KINDS = Path(__file__).resolve().parent / "kinds.txt"  # hand-sorted; every other line is a drop cap
 
 
@@ -84,28 +87,25 @@ def measure(img) -> dict:
 
 
 def candidates(img) -> dict:
-    """The best capital grown from any of the left quarter's tallest blobs (not only the
-    tallest one, as ``run.find_cap`` does: a Հ's bar is shorter than its height with the
-    dot): its height in bands and how much taller the crop is than the body text."""
-    got = run.blobs_of(img)
-    if got is None:
+    """The best capital grown from any of the left quarter's tallest blobs
+    (``drop_caps.best_cap``): its height in bands and how much taller the crop is than the
+    body text."""
+    cap = drop_caps.best_cap(img)
+    if cap is None:
         return {}
-    lab, blobs, mt, mb = got
-    band = mb - mt
-    left = sorted((i for i, b in blobs.items() if b[0] + b[2] / 2 < run.LEFT * img.width),
-                  key=lambda i: -blobs[i][3])[:SEEDS]
-    best: dict = {}
-    for k, i in enumerate(left):
-        cap = run.grow_cap(img, lab, blobs, mt, mb, i)
-        if cap is None:
-            continue
-        x1, y1, x2, y2 = cap["cap_box"]
-        r1, r2 = cap["body_rows"]
-        c = {"v2_seed": k, "v2_bands": round((y2 - y1) / band, 2),
-             "v2_ratio": round(img.height / (r2 - r1), 2), "v2_box": [x1, y1, x2, y2]}
-        if not best or c["v2_bands"] > best["v2_bands"]:
-            best = c
-    return best
+    x1, y1, x2, y2 = cap["cap_box"]
+    r1, r2 = cap["body_rows"]
+    return {"v2_seed": cap["seed"], "v2_bands": round((y2 - y1) / cap["band"], 2),
+            "v2_ratio": round(img.height / (r2 - r1), 2), "v2_box": [x1, y1, x2, y2]}
+
+
+def page_box(line: dict, box: list[int]) -> list[int]:
+    """``box``, in ``line``'s crop (``crops.line_crop``) pixels, in page (render) pixels."""
+    from dev.line_review import crops
+
+    x0 = max(0, round(line["bbox"][0]) - crops.PAD)
+    y0 = max(0, round(line["bbox"][1]) - crops.PAD)
+    return [box[0] + x0, box[1] + y0, box[2] + x0, box[3] + y0]
 
 
 def cmd_features() -> None:
@@ -153,6 +153,7 @@ def cmd_features() -> None:
 def cmd_detect() -> None:
     """Apply ``rule`` to every line; write the list; print counts and the engines'
     disagreement (committed book-wide readings of today's crop) on the lines found."""
+    from dev.line_review import layout
     from dev.ocr_eval.score import edits, normalize
 
     feats = [json.loads(x) for x in (OUT / "features.jsonl").read_text().splitlines()]
@@ -162,15 +163,28 @@ def cmd_detect() -> None:
     stale = set(hand) - set(kind)
     if stale:
         sys.exit(f"{KINDS.name} names lines not in the list: {sorted(stale)}")
-    head = {"about": "Drop-cap lines of the review-2026 layout, found from the ink "
+    head = {"about": "Drop-cap lines of the layout, found from the ink "
                      "(experiments/drop_caps/sweep.py detect; SWEEP.md). cap_box is in the "
-                     "line's crop (crops.line_crop) pixels; rule D's boxes are partial. "
-                     "kind: drop_cap, day_heading or heading_capital (kinds.txt).",
-            "layout": "review-2026", "lines": len(found)}
+                     "line's crop (crops.line_crop) pixels, as the detector grew it; rule D's "
+                     "boxes are partial. cap_box_page is in page (render) pixels: the initial "
+                     "op's box where review drew one (cap_from: op), else cap_box "
+                     "(cap_from: detector). kind: drop_cap, day_heading or heading_capital "
+                     "(kinds.txt).",
+            "layout": layout.LAYOUT_ID, "lines": len(found)}
+    ops, lines, cap = run.review_ops(), {}, {}
+    for r, k in found:
+        if r["page"] not in lines:
+            lines[r["page"]] = {ln["region"]: ln for ln in layout.page_record(r["page"])["lines"]}
+        line = lines[r["page"]][r["region"]]
+        op = run.line_op(ops.get(r["page"], {}), line)
+        box = r["cap_box"] if k == "A" else r["v2_box"]
+        cap[r["id"]] = (box, [int(v) for v in op["box"]] if op else page_box(line, box),
+                        "op" if op else "detector")
     rows = [{"id": r["id"], "region": r["region"], "rule": k,
-             "kind": kind[r["id"]],
-             "cap_box": r["cap_box"] if k == "A" else r["v2_box"],
+             "kind": kind[r["id"]], "cap_box": cap[r["id"]][0],
+             "cap_box_page": cap[r["id"]][1], "cap_from": cap[r["id"]][2],
              "initial": r["initial"]} for r, k in found]
+    LIST.parent.mkdir(parents=True, exist_ok=True)
     LIST.write_text(json.dumps(head, ensure_ascii=False) + "\n"
                     + "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows))
     by = {k: sum(1 for _, x in found if x == k) for k in "ABCED"}

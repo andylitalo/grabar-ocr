@@ -221,6 +221,55 @@ Paddle, less the missing capital, does better from `body` (4 edits in all) than 
   that a layout split gave another line's `initial` op. It is left out of the tables above
   (rescored 2026-12-03 on the 371).
 
+## The list's lines on the `scaled` crop (2026-12-03)
+
+Phase 11, "Drop-cap work before the book-wide run", step 2. The OCR step reads every line of
+the sweep's list (`data/drop_caps/review-2026.jsonl`, 444 lines; `SWEEP.md`) from its
+`scaled` crop, cut by `dev/ocr_eval/drop_caps.py`, which took the cut over from `run.py` and
+reproduces its 371 `scaled` crops pixel for pixel. One line is read from today's crop:
+`p547.045`, rule D's broken Հ, whose capital is found only in part, so its `scaled` crop kept
+the capital's dot and bar in place and added a stray stroke (checked by eye). `run.py --list`
+reads the other 443 as the OCR step cuts them (`score --list`; character rates, and lines
+read differently with a 95% Wilson interval):
+
+| lines | n | crop | engines disagree, lines | characters | against v4 + rule, Tesseract / Paddle |
+|---|--:|---|--:|--:|--:|
+| heading capitals | 34 | `orig` | 19 (55.9%, 39.5–71.1) | 3.6% | 3.7% / 1.6% (16 lines) |
+| | | `scaled` | 13 (38.2%, 23.9–55.0) | **1.6%** | 1.9% / 0.7% |
+| day headings | 36 | `orig` | 28 (77.8%, 61.9–88.3) | 9.6% | 7.2% / 2.8% (18 lines) |
+| | | `scaled` | 22 (61.1%, 44.9–75.2) | **3.4%** | 3.7% / 1.5% |
+| drop caps | 373 | `orig` | 318 (85.3%, 81.3–88.5) | 14.0% | 11.8% / 5.0% (231 lines) |
+| | | `scaled` | 202 (54.2%, 49.1–59.1) | **3.4%** | 4.2% / 2.7% |
+
+With the capital left out of both readings the heading capitals go from 3.1% to 1.7%. The
+capital itself reads worse from `scaled` for Tesseract and better for Paddle: the first
+letter matches the typed initial on 105 of the 116 typed drop caps from `orig` against 84
+from `scaled` (Paddle: 69 and 90), and on 106 against 84 of all 121 typed lines. On the
+3 typed heading-capital lines (83 characters) Tesseract makes 4 edits on `orig` and 1 on
+`scaled`, Paddle none on either. The `orig` readings match the committed ceiling readings on
+427 of the 443 lines (the rest on boxes edited after the committed run, as above).
+
+The cost is the one already known, more often on the larger capitals: a capital's leftover
+piece read as a letter. By eye on contact sheets, about 22 of the 36 day headings keep a
+piece of their capital (Ե's bowl, Ո's right stroke, Կ's bar) beside the shrunk one, and 4
+of the 34 heading capitals (`p467.041` `Շրաբաթ`, `p518.061` `Եւր ուշաբաթ`, `p527.048`
+`Շքաբաթ`, `p549.025`). The engines still disagree less on every kind; the capital check
+(step 4) and the corrector have to catch the stray letter.
+
+A second cost comes from the detector's box, not the cut: where the grown capital is only
+part of the letter, the rest stays at full size beside the shrunk part, or is cut apart from
+it. The list itself shows how often, on the 215 lines whose capital review boxed with an
+`initial` op: on 43 the op's box (`cap_box_page`) is at least 1.4 times as wide or 1.3 times
+as tall as the detector's (`cap_box`). They are 11 Ի, 9 Ե, 5 Հ, 2 Ա, 2 Վ, a Զ, a Ն, an Ո and 11
+untyped capitals. That is a lower bound: a line with no op has no second box to check it
+against. 11 of the 12 typed Ի have a detector box only as wide as the stem (22–28 px; only
+`p463.001` is whole), and the bowl stays full size after the shrunk stem. On a contact sheet
+of 14 such lines, Ե keeps its middle and foot strokes in place, the foot below the line,
+`p459.077`'s Զ keeps its right half and foot, and 3 Վ (`p494.004`, `p512.072`, `p538.057`)
+leave the tail below the line. All of these lines are in the list, so the `scaled`
+measurements here and above include them. Widening the box is a separate follow-up task
+(Phase 11, "Drop-cap work before the book-wide run", step 2).
+
 ## Reproducing it
 
 ```
@@ -229,6 +278,8 @@ uv run python experiments/drop_caps/run.py crops                       # needs t
 dev/lineseg_survey/.venv-hyocr/bin/python experiments/drop_caps/run.py paddle
 uv run python experiments/drop_caps/run.py score
 ```
+
+The same four steps with `--list` cut and read the list's lines into `runs/drop_caps/list/`.
 
 The tables were rescored from the 2026-11-26 readings after `p460.069` was dropped: `crops`
 on the current boxes makes the same 371 crops, so the engine steps needn't be rerun.

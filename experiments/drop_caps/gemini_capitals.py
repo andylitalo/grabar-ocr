@@ -33,7 +33,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 HERE = Path(__file__).resolve().parent
-LIST = HERE / "drop_cap_lines.jsonl"
+from dev.ocr_eval.common import DROP_CAPS as LIST  # noqa: E402  (the drop-cap list)
 ANSWERS = HERE / "gemini_capitals.jsonl"
 CROPS = REPO / "runs" / "gemini_capitals"
 ENGINE_RUNS = REPO / "runs" / "drop_caps"

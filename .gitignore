@@ -90,6 +90,10 @@ runs/
 # by, append-only (dev/line_review/layout.py).
 !/data/regions/
 !/data/regions/*.json
+# Drop-cap lines and their capitals' boxes (data/drop_caps/<layout>.jsonl,
+# experiments/drop_caps/sweep.py): small, checked by eye; the OCR step reads it.
+!/data/drop_caps/
+!/data/drop_caps/*.jsonl
 # Page -> section map (data/sections/sections.csv, dev/line_review/sections.py): small,
 # checked by hand against the book.
 !/data/sections/

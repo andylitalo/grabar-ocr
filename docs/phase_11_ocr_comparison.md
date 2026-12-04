@@ -1710,7 +1710,7 @@ How the capital's readings and status are recorded is decided in the next sectio
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
      444 drop-cap lines on the `review-2026` layout, listed by line id, region and kind in
-     `experiments/drop_caps/drop_cap_lines.jsonl` (`sweep.py features`, then `detect`). That
+     `data/drop_caps/review-2026.jsonl` (`sweep.py features`, then `detect`). That
      is 73 more than the detector's 371: 31 Vol II day headings (`6. ԵՐԿՈՒՇԱԲԱԹ.`; mostly
      because their small capitals inflate the text band the capital is measured against), 33
      heading capitals in boxes under 1.5 page lines (`Շաբաթ. Տօն է …`), 6 Հ drop caps
@@ -1723,11 +1723,45 @@ How the capital's readings and status are recorded is decided in the next sectio
      too, like v4's 4 fallback lines, which are of their kind: every line in the list does.
      The step-2 PR adds a `linguist-generated` entry for the list. A drop cap still missed
      is read from the whole crop, as today.
-  2. **Build the `scaled` crop** into the OCR step for every drop-cap line found
-     (`experiments/drop_caps/run.py` has the cut), and the capital's box with the run's
-     outputs. Score the 34 heading capitals on the `scaled` crop against today's crop
-     with the local engines, and record it with the decision in step 1: that decision
-     rests on today's crop costing them 3.4%, not on a measured gain from `scaled`.
+  2. **Build the `scaled` crop** into the OCR step. **Built 2026-12-03** (design decided by
+     the maintainer the same day). The cut moved from `run.py` to `dev/ocr_eval/drop_caps.py`
+     and reproduces its 371 `scaled` crops pixel for pixel. `export_crops --set ceiling
+     --drop-caps` writes `p520/<geometry>.scaled.png` beside the plain crop for every listed
+     line in the book. It cuts every crop afresh, grows each capital again, and refuses one
+     that doesn't come out at the list's box. `run_tesseract`, `run_paddle` and `correct.py`
+     take `--drop-caps` (off by default). It reads those lines from the scaled crop and
+     records `drop_caps: {crop, list_sha256, plain_rules, cut_sha256}` in the settings, so
+     a change to the list or to the cut changes the settings id. `correct.py --drop-caps`
+     refuses engine readings made with other `drop_caps` settings, and needs `--redo` over
+     corrections made from the plain crop. The list moved to
+     `data/drop_caps/review-2026.jsonl` and is the record of the capitals' boxes, which the
+     run's settings pin by hash. Each line gives its box in the crop (`cap_box`) and on the
+     page (`cap_box_page`). `cap_from` says whether that box is the `initial` op's (215
+     lines) or the detector's (229). `p547.045` (rule D, a broken Հ found only in part) is
+     read from today's crop: its scaled crop kept the capital's pieces in place.
+     **Heading capitals (34), local engines** (`run.py --list`, `experiments/drop_caps/README.md`):
+     on the `scaled` crop the engines disagree on 1.6% of characters, against 3.6% on today's
+     crop. Lines read differently: 13 against 19 (38.2%, 95% CI 23.9–55.0, against 55.9%,
+     39.5–71.1). Against v4 + rule on 16 lines: Tesseract 1.9% against 3.7%, Paddle 0.7%
+     against 1.6%. So `scaled` also measurably helps the heading capitals, which step 1's
+     decision had taken on today's cost alone. Day headings (36): 3.4% against 9.6%. The
+     cost: by eye, about 22 of the 36 day headings and 4 of the 34 heading capitals keep a
+     piece of the capital beside the shrunk one, which an engine can read as a stray letter
+     (`p467.041` `Շրաբաթ`). Where the detector grows only part of the letter, the rest
+     stays at full size or is cut apart. On the 215 lines with an `initial` op, the op's box
+     is at least 1.4 times as wide or 1.3 times as tall as the detector's on 43: 11 Ի, 9 Ե,
+     5 Հ, 2 Ա, 2 Վ, Զ, Ն, Ո and 11 untyped. That is a lower bound, since lines without an op
+     can't be checked; 11 of the 12 typed Ի are boxed to the stem alone. The capital also
+     reads worse from `scaled` for Tesseract: its first letter matches the typed initial on
+     105 of 116 typed drop caps from `orig` against 84 from `scaled`; Paddle goes the other
+     way, 69 against 90 (all typed lines: Tesseract 106 against 84 of 121).
+     **Decided 2026-12-03 (maintainer):**
+     - The capital check (step 4) takes Tesseract's capital from a separate read of the
+       `orig` crop, because `scaled` loses 21 of its capitals. The line's text still comes
+       from `scaled`.
+     - Widening the capital's box is a separate follow-up task, not part of this step. It
+       will try the op's box where review drew one, and a widened grown mask, and keep
+       whichever scores better, or neither.
   3. **Measure Gemini's accuracy on capitals.** Done 2026-12-03
      (`experiments/drop_caps/GEMINI.md`). The model is Gemini 4 argon, not 3.1 Pro
      (maintainer, 2026-12-03), because argon is the trio's Gemini member and beat 3.1 Pro

@@ -20,6 +20,9 @@ data/verified_lines/** linguist-generated=true
 # Region store: every region's boundary, written by the review UI and region_keys
 data/regions/** linguist-generated=true
 
+# Drop-cap lines and their capitals' boxes (experiments/drop_caps/sweep.py detect)
+data/drop_caps/** linguist-generated=true
+
 # Built deliverable (python -m pipeline.promote). Only the generated files: README,
 # STRUCTURE, GLOSSARY, ERRATA, TYPOS and book.*.corrected.md are hand-maintained.
 corpus/book.grabar.md linguist-generated=true

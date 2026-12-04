@@ -47,6 +47,13 @@ answer with the engines' readings to catch a shifted row, but a line that still 
 gets **no reading** (``no_reading`` in the predictions file: its reason and the rejected
 answer), never the OCR's.
 
+``--drop-caps`` sends a drop-cap line's ``scaled`` crop as its line image, the crop the
+engines read it from with the same flag (``common.drop_cap_crops``; ``v5``'s context images
+are unchanged), and records the list and the cut in the settings
+(``common.drop_caps_settings``). It refuses engine readings made without the same
+``drop_caps`` settings, and a file of corrections made with other settings unless given
+``--redo``. Without the flag, it refuses engine readings made with it (``drop_caps_refusal``).
+
 **Raw answers.** Every answer is kept as it came, one file per request, under
 ``runs/correct/<engine>/<run start>/`` (git-ignored), so a changed parser or drift check can
 be replayed over a paid run instead of paying for it again. A run's settings record the
@@ -424,17 +431,22 @@ def layout_prompt(page_lines: list[dict]) -> str:
 
 
 def page_images(page: int, page_lines: list[dict], preds: dict[str, dict[str, str]],
-                kind: str = "line", every: bool = False) -> Images:
+                kind: str = "line", every: bool = False, scaled: dict | None = None) -> Images:
     """For every line with two readings (``every``: every line): its crop as the engines
-    read it (``line``), or the line outlined between its neighbours (``context``)."""
+    read it (``line``), or the line outlined between its neighbours (``context``).
+    ``scaled``: ``{region: path}`` of drop-cap lines' ``scaled`` crops
+    (``common.drop_cap_crops``), sent for those lines as their ``line`` image (a line's
+    ``key`` is its region, ``layout_lines``)."""
     from PIL import Image
 
     render = Image.open(storage.render_path(page)).convert("L")
+    scaled = scaled or {}
     out = []
     for n, line in enumerate(page_lines, 1):
         if every or disagrees(line["key"], preds):
             buf = io.BytesIO()
-            img = (crops.line_crop(render, line) if kind == "line"
+            img = (Image.open(scaled[line["key"]]) if kind == "line" and line["key"] in scaled
+                   else crops.line_crop(render, line) if kind == "line"
                    else crops.context_crop(render, line, page_lines, margin=CONTEXT_MARGIN))
             img.save(buf, format="PNG")
             out.append((n, buf.getvalue()))
@@ -853,6 +865,30 @@ def replay(runs_dir) -> tuple[list[dict], dict]:
     return sorted(rejected.values(), key=lambda x: (x["engine"], x["region"])), dict(counts)
 
 
+def drop_caps_refusal(drop_caps: dict | None, inputs: dict[str, dict], *, kept: bool,
+                      uniform: bool) -> str | None:
+    """Why a run can't go ahead, or None. ``drop_caps``: the run's ``drop_caps`` settings,
+    None without ``--drop-caps``. Each input predictions file (``inputs``: engine -> file)
+    must have read the drop-cap lines the same way (``settings["drop_caps"]`` equal to the
+    run's, both absent included), or its readings and the line images sent beside them
+    would come from different crops. And a ``--drop-caps`` run can't mix corrections made
+    from the plain crop with its own: unless every kept correction was made with this run's
+    settings (``uniform``), it needs ``--redo``. The file doesn't say which settings made
+    each line, so a listed line can't be picked out and re-asked alone; ``--redo`` sets the
+    old corrections aside (``stale``), never deletes them."""
+    off = [e for e, f in inputs.items() if f.get("settings", {}).get("drop_caps") != drop_caps]
+    if off and drop_caps is None:
+        return (f"{', '.join(off)} read the drop-cap lines from their scaled crop "
+                "(settings.drop_caps): correct with --drop-caps, or rerun the engines without it")
+    if off:
+        return (f"--drop-caps: {', '.join(off)} didn't read the drop-cap lines from this scaled "
+                "crop (settings.drop_caps): run the engines with --drop-caps first")
+    if drop_caps is not None and kept and not uniform:
+        return ("--drop-caps: the file holds corrections made with other settings (some from "
+                "the plain crop of drop-cap lines); pass --redo to correct every line afresh")
+    return None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", choices=list(MODELS))
@@ -873,6 +909,7 @@ def main() -> None:
     ap.add_argument("--no-reask", action="store_true",
                     help="don't re-ask misaligned lines one at a time after the page's retry "
                          "(the page retry itself still runs only for misaligned answers)")
+    common.add_drop_caps_arg(ap)
     a = ap.parse_args()
     if a.replay:
         rejected, counts = replay(a.replay)
@@ -901,6 +938,9 @@ def main() -> None:
     settings = {"model": model, "provider": provider, "prompt_version": a.prompt,
                 "prompt": system, "inputs": list(ENGINES), "reask_context": context,
                 "call": CALL_SETTINGS[provider]}
+    scaled: dict = {}
+    if a.drop_caps:
+        settings["drop_caps"] = common.drop_caps_settings()
     old = common.load_predictions(engine)
     out = dict(old.get("lines", {})) if not a.redo else {}
     no_reading = dict(old.get("no_reading", {})) if not a.redo else {}
@@ -908,6 +948,14 @@ def main() -> None:
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
+    refuse = drop_caps_refusal(settings.get("drop_caps"),
+                               {e: common.load_predictions(e) for e in ENGINES},
+                               kept=bool(out or no_reading or fallback), uniform=uniform)
+    if refuse:
+        raise SystemExit(refuse)
+    if a.drop_caps:
+        if WITH_IMAGES.get(a.prompt, ("",))[0] == "line":
+            scaled = common.drop_cap_crops({line["region"] for p in pages for line in layout_lines(p)})
     missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading, fallback)
                for p in pages}
     todo = [p for p in pages if missing[p]]
@@ -927,7 +975,7 @@ def main() -> None:
 
     def ask(page: int, page_lines: list[dict]):
         """One request for these lines (a page, or a re-ask window), formatted as a page."""
-        images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt])
+        images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt], scaled=scaled)
                   if a.prompt in WITH_IMAGES else [])
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))

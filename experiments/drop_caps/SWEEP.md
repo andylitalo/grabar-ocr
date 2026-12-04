@@ -5,7 +5,9 @@ book on the final line boxes (the `review-2026` layout, `data/verified_lines/` a
 b5fb2d9), look for the drop caps it misses, and tune it until a pass turns up no new ones.
 
 **Result: 444 drop-cap lines, 73 more than the 371 `run.py` finds.** The list, by line id,
-region and kind, is `drop_cap_lines.jsonl` here. Every typed capital is now found (122 of 122,
+region and kind, is `data/drop_caps/review-2026.jsonl` (`common.DROP_CAPS`; it was
+`drop_cap_lines.jsonl` here until the OCR step took it up, which added each capital's
+box on the page, `cap_box_page`, and where it came from, `cap_from`). Every typed capital is now found (122 of 122,
 was 113). No line in the list was found to be a false one by eye (one found in review, `p460.069`, is
 fixed: see "How it was checked"), and a last pass with
 every threshold loosened found no new ones.
