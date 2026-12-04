@@ -171,24 +171,36 @@ function banner(text) {
   $("banner").textContent = text || "";
 }
 
-function showSignIn(message) {
-  $("signin-dev").hidden = AUTH.mode !== "dev";
-  $("signin-firebase").hidden = AUTH.mode !== "firebase";
+function showSignIn(message, forms = true) {
+  $("signin-dev").hidden = !forms || AUTH.mode !== "dev";
+  $("signin-firebase").hidden = !forms || AUTH.mode !== "firebase";
   $("signin-msg").textContent = message || "";
   show("signin");
 }
 
 async function start() {
-  S.rules = (await api("/api/text-rules")).data;
-  S.uid = await AUTH.ready();
-  if (!S.uid) return showSignIn();
-  const me = await api("/api/me");
-  if (me.status !== 200) {
-    // signed in, but not (or no longer) a contributor: say why, and sign out
-    const why = me.status === 403 ? detail(me) : "";
+  let me;
+  try {
+    S.rules = (await api("/api/text-rules")).data;
+    S.uid = await AUTH.ready();
+    if (!S.uid) return showSignIn();
+    me = await api("/api/me");
+  } catch (e) {
+    me = { status: 0, data: null }; // offline
+  }
+  if (me.status === 401 || me.status === 403) {
+    // the sign-in isn't accepted, or the account isn't (or no longer) a contributor: say
+    // why, and sign out
+    const why = me.status === 403 ? detail(me) : "Sign in again.";
     await AUTH.signOut();
     S.uid = null;
     showSignIn(why);
+    return;
+  }
+  if (me.status !== 200) {
+    // the server or the network: keep the sign-in (and any saves waiting) and say so
+    showSignIn(`The server didn't answer (${me.status || "no connection"}): reload the `
+      + "page to try again. Your sign-in and any unsent saves are kept.", false);
     return;
   }
   $("who").textContent = me.data.first_name;

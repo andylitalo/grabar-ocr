@@ -6,7 +6,8 @@ Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
         uv run uvicorn labeler.app:create_app --factory --port 8093
 
 Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking; every
-``/api/`` response carries ``Cache-Control: no-store``. Saves and claims are rate-limited
+``/api/`` response carries ``Cache-Control: no-store`` and
+``X-Content-Type-Options: nosniff``. Saves and claims are rate-limited
 per contributor (``limits``: 429).
 """
 
@@ -85,6 +86,7 @@ def create_app(
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
     def conn() -> Iterator[psycopg.Connection]:

@@ -76,6 +76,9 @@ CONTEXT_PATHS = (
     "labeler_app/src",
 )
 
+# What Firebase Hosting serves, and its config.
+HOSTING_PATHS = ("labeler_app/web", "labeler_app/firebase.json", "labeler_app/.firebaserc")
+
 GCLOUD_LOGIN = "gcloud auth login"
 FIREBASE_LOGIN = "firebase login --reauth"
 
@@ -172,10 +175,11 @@ def releasable_commit(repo: Path = REPO, runner: Runner = run) -> str:
     return head
 
 
-def stage_context(sha: str, dest: Path, repo: Path = REPO) -> Path:
-    """The build folder: ``CONTEXT_PATHS`` as committed at ``sha``, plus the Dockerfile."""
+def archive(sha: str, paths: Sequence[str], dest: Path, repo: Path = REPO) -> Path:
+    """``paths`` as committed at ``sha``, extracted into ``dest``: what is deployed is the
+    commit, never the working tree."""
     p = subprocess.run(
-        ["git", "-C", str(repo), "archive", "--format=tar", sha, *CONTEXT_PATHS],
+        ["git", "-C", str(repo), "archive", "--format=tar", sha, *paths],
         stdin=subprocess.DEVNULL,
         capture_output=True,
     )
@@ -183,8 +187,23 @@ def stage_context(sha: str, dest: Path, repo: Path = REPO) -> Path:
         raise DeployError(f"git archive {sha[:12]}: {p.stderr.decode(errors='replace').strip()}")
     with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
         tar.extractall(dest, filter="data")
-    shutil.copyfile(HERE / "Dockerfile", dest / "Dockerfile")
     return dest
+
+
+def stage_context(sha: str, dest: Path, repo: Path = REPO) -> Path:
+    """The build folder: ``CONTEXT_PATHS`` as committed at ``sha``, plus the Dockerfile
+    (also as committed)."""
+    archive(sha, [*CONTEXT_PATHS, "labeler_app/deploy/Dockerfile"], dest, repo)
+    shutil.move(dest / "labeler_app/deploy/Dockerfile", dest / "Dockerfile")
+    (dest / "labeler_app/deploy").rmdir()
+    return dest
+
+
+def stage_hosting(sha: str, dest: Path, repo: Path = REPO) -> Path:
+    """Hosting's folder: ``web/``, ``firebase.json`` and ``.firebaserc`` as committed at
+    ``sha``; ``firebase deploy`` runs in the returned folder."""
+    archive(sha, HOSTING_PATHS, dest, repo)
+    return dest / "labeler_app"
 
 
 # --- Cloud Run ---------------------------------------------------------------------------
@@ -279,12 +298,14 @@ def deploy_hosting(*, dry_run: bool = False, runner: Runner = run) -> None:
     if r.returncode != 0:
         raise DeployError(f"no Cloud Run service {SERVICE!r} yet: run `app` first")
     cmd = hosting_cmd(sha)
-    print("$ " + " ".join(cmd))
-    if dry_run:
-        print("(dry run: nothing deployed)")
-        return
-    if runner(cmd, cwd=LABELER_APP, capture=False).returncode != 0:
-        raise DeployError("firebase deploy failed (see above)")
+    with tempfile.TemporaryDirectory(prefix="labeler-hosting-") as tmp:
+        folder = stage_hosting(sha, Path(tmp))
+        print(f"$ (in {folder}) " + " ".join(cmd))
+        if dry_run:
+            print("(dry run: nothing deployed)")
+            return
+        if runner(cmd, cwd=folder, capture=False).returncode != 0:
+            raise DeployError("firebase deploy failed (see above)")
 
 
 # --- smoke checks ----------------------------------------------------------------------
@@ -327,7 +348,13 @@ def smoke(base: str, run_url: str | None, get: Callable[..., Response] = fetch) 
         csp = "present" if "content-security-policy" in page.headers else "missing"
         bad.append(f"{base}/: {page.status}, CSP {csp}")
     init = get(f"{base}/__/firebase/init.json")
-    if init.status != 200 or _json(init.body).get("projectId") != PROJECT:
+    cfg = _json(init.body)
+    # the site linked to the labeler-web app: without one, init.json lacks the app's keys
+    if (
+        init.status != 200
+        or cfg.get("projectId") != PROJECT
+        or not all(cfg.get(k) for k in ("apiKey", "authDomain"))
+    ):
         bad.append(f"{base}/__/firebase/init.json: {init.status} {init.body[:200]!r}")
     return bad
 
@@ -340,7 +367,8 @@ def _json(body: bytes) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def run_smoke(runner: Runner = run) -> None:
+def run_smoke(runner: Runner = run, get: Callable[..., Response] = fetch) -> None:
+    check_gcloud(runner)
     r = runner(
         gcloud(
             "run",
@@ -351,11 +379,13 @@ def run_smoke(runner: Runner = run) -> None:
             "--format=value(status.url)",
         )
     )
-    run_url = (r.stdout.strip() or None) if r.returncode == 0 else None
-    bad = smoke(f"https://{HOST}", run_url)
+    run_url = r.stdout.strip()
+    if r.returncode != 0 or not run_url:
+        raise DeployError(f"no URL for the Cloud Run service {SERVICE!r}: {_last_line(r.stderr)}")
+    bad = smoke(f"https://{HOST}", run_url, get)
     if bad:
         raise DeployError("smoke checks failed:\n  " + "\n  ".join(bad))
-    print(f"smoke checks passed (https://{HOST}" + (f", {run_url})" if run_url else ")"))
+    print(f"smoke checks passed (https://{HOST}, {run_url})")
 
 
 # --- check -------------------------------------------------------------------------------
@@ -388,13 +418,20 @@ def check(runner: Runner = run) -> list[str]:
 
 
 def bundle_images(bundle: Path) -> list[str]:
-    """The page images a seed bundle names (``page.image``: ``page_<N>/render.png``)."""
-    from labeler.bundle import read_page
-
+    """The page images a seed bundle names (``page.image``: ``page_<N>/render.png``). Read
+    with ``json``, so this script stays stdlib only: the header's first line, as
+    ``labeler.bundle`` writes it."""
     files = sorted(bundle.glob("page_*.jsonl"))
     if not files:
         raise DeployError(f"no page_*.jsonl in {bundle}")
-    return sorted({read_page(f)[0]["image"] for f in files})
+    names = set()
+    for f in files:
+        with f.open(encoding="utf-8") as fh:
+            header = json.loads(fh.readline())
+        if header.get("format") != "labeler-seed" or "image" not in header:
+            raise DeployError(f"{f}: not a labeler-seed page")
+        names.add(header["image"])
+    return sorted(names)
 
 
 def md5_b64(path: Path) -> str:
@@ -501,6 +538,17 @@ def cli_env(
     return env
 
 
+def port_free(port: int) -> bool:
+    """Whether 127.0.0.1:``port`` can be bound: the proxy would fail on a taken one, or
+    the CLI would talk to whatever holds it (a local Postgres, another proxy)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 def _wait_for_port(port: int, proc: subprocess.Popen, seconds: float = 30) -> None:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -519,6 +567,10 @@ def db(args: Sequence[str], runner: Runner = run) -> int:
     check_gcloud(runner)
     if shutil.which("cloud-sql-proxy") is None:
         raise DeployError("no cloud-sql-proxy on PATH: `brew install cloud-sql-proxy`")
+    if not port_free(PROXY_PORT):
+        raise DeployError(
+            f"127.0.0.1:{PROXY_PORT} is taken (another proxy or Postgres?): free it first"
+        )
     pw = runner(gcloud("secrets", "versions", "access", "latest", f"--secret={SECRET}"))
     if pw.returncode != 0:
         raise DeployError(f"reading the secret {SECRET}: {_last_line(pw.stderr)}")

@@ -45,6 +45,9 @@ secrets/
 # Google Cloud
 *.json
 gcloud-credentials/
+# the labeler's Hosting config and deploy policies (no credentials)
+!/labeler_app/firebase.json
+!/labeler_app/deploy/*.json
 
 # IDE
 .idea/

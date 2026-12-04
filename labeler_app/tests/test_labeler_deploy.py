@@ -5,6 +5,8 @@ reaches the cloud: every CLI call goes through a fake runner."""
 from __future__ import annotations
 
 import json
+import re
+import socket
 import subprocess
 from pathlib import Path
 
@@ -22,9 +24,11 @@ class FakeRunner:
     def __init__(self, answers: dict[tuple[str, ...], dp.Result] | None = None) -> None:
         self.answers = answers or {}
         self.calls: list[list[str]] = []
+        self.kwargs: list[dict] = []
 
     def __call__(self, cmd, **kwargs) -> dp.Result:
         self.calls.append(list(cmd))
+        self.kwargs.append(kwargs)
         for prefix, result in self.answers.items():
             if tuple(cmd[: len(prefix)]) == prefix:
                 return result
@@ -122,7 +126,23 @@ def test_the_build_folder_holds_the_labeler_and_nothing_else(tmp_path: Path) -> 
     assert top == ["Dockerfile", "grabar_shared", "labeler_app", "pyproject.toml", "uv.lock"]
     assert sorted(p.name for p in (ctx / "labeler_app").iterdir()) == ["pyproject.toml", "src"]
     assert (ctx / "labeler_app/src/labeler/schema.sql").is_file()
-    assert (ctx / "Dockerfile").read_text() == (LABELER_APP / "deploy/Dockerfile").read_text()
+    committed = subprocess.run(
+        ["git", "-C", str(REPO), "show", f"{head}:labeler_app/deploy/Dockerfile"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert (ctx / "Dockerfile").read_text() == committed  # the commit's, not the tree's
+
+
+def test_hosting_is_deployed_from_the_commit_not_the_tree(tmp_path: Path) -> None:
+    head = subprocess.run(
+        ["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    folder = dp.stage_hosting(head, tmp_path)
+    assert folder == tmp_path / "labeler_app"
+    assert sorted(p.name for p in folder.iterdir()) == [".firebaserc", "firebase.json", "web"]
+    assert (folder / "web/index.html").is_file() and (folder / "web/auth.js").is_file()
 
 
 def test_the_container_installs_only_the_labeler() -> None:
@@ -176,6 +196,16 @@ def test_a_dry_run_builds_the_folder_and_deploys_nothing(monkeypatch, capsys) ->
     assert "gcloud run deploy labeler" in capsys.readouterr().out
 
 
+def test_hosting_runs_firebase_in_the_staged_folder(monkeypatch, tmp_path) -> None:
+    runner = FakeRunner({("gcloud", "run", "services", "describe"): dp.Result(0, "https://r", "")})
+    monkeypatch.setattr(dp, "releasable_commit", lambda runner: "e" * 40)
+    staged = tmp_path / "labeler_app"
+    monkeypatch.setattr(dp, "stage_hosting", lambda sha, dest: staged)
+    dp.deploy_hosting(runner=runner)
+    (i,) = [i for i, c in enumerate(runner.calls) if c[:2] == ["firebase", "deploy"]]
+    assert runner.kwargs[i]["cwd"] == staged
+
+
 def test_hosting_waits_for_the_service(monkeypatch) -> None:
     runner = FakeRunner({("gcloud", "run", "services", "describe"): dp.Result(1, "", "not found")})
     monkeypatch.setattr(dp, "releasable_commit", lambda runner: "e" * 40)
@@ -194,7 +224,11 @@ def _site(**over):
         "/": dp.Response(
             200, {"content-security-policy": "default-src 'self'"}, b"<!DOCTYPE html>"
         ),
-        "/__/firebase/init.json": dp.Response(200, {}, b'{"projectId":"grabar-ocr"}'),
+        "/__/firebase/init.json": dp.Response(
+            200,
+            {},
+            b'{"projectId":"grabar-ocr","apiKey":"k","authDomain":"grabar-ocr.firebaseapp.com"}',
+        ),
     }
     good.update(over)
 
@@ -226,6 +260,28 @@ def test_smoke_catches_an_open_route_a_missing_header_and_a_bad_config() -> None
     assert any("init.json" in b for b in bad)
 
 
+def test_smoke_needs_the_web_apps_keys_in_init_json() -> None:
+    """A site not linked to the labeler-web app serves init.json without them."""
+    unlinked = dp.Response(200, {}, b'{"projectId":"grabar-ocr"}')
+    bad = dp.smoke("https://h", None, _site(**{"/__/firebase/init.json": unlinked}))
+    assert any("init.json" in b for b in bad)
+
+
+def test_run_smoke_checks_the_login_then_needs_the_service_url() -> None:
+    expired = FakeRunner({("gcloud", "auth", "print-access-token"): EXPIRED})
+    with pytest.raises(dp.LoginExpired):
+        dp.run_smoke(expired, _site())
+    assert len(expired.calls) == 1
+    missing = FakeRunner({("gcloud", "run", "services", "describe"): dp.Result(1, "", "NOT_FOUND")})
+    with pytest.raises(dp.DeployError, match="no URL"):
+        dp.run_smoke(missing, _site())
+    good = FakeRunner({("gcloud", "run", "services", "describe"): dp.Result(0, "https://r\n", "")})
+    dp.run_smoke(good, _site())
+    broken = _site(**{"/api/me": dp.Response(200, {}, b"{}")})
+    with pytest.raises(dp.DeployError, match="smoke checks failed"):
+        dp.run_smoke(good, broken)
+
+
 # --- the cloud database from the Mac --------------------------------------------------------
 
 
@@ -251,6 +307,20 @@ def test_db_runs_the_cli_through_the_proxy_with_the_secret() -> None:
     cmd = dp.proxy_cmd()
     assert cmd[0] == "cloud-sql-proxy" and "--gcloud-auth" in cmd
     assert cmd[-1] == "grabar-ocr:us-central1:labeler-db"
+
+
+def test_a_taken_proxy_port_is_refused(monkeypatch) -> None:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        assert not dp.port_free(s.getsockname()[1])
+    monkeypatch.setattr(dp, "port_free", lambda port: False)
+    monkeypatch.setattr(dp.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.delenv("LABELER_AUTH", raising=False)
+    runner = FakeRunner()
+    with pytest.raises(dp.DeployError, match="5434 is taken"):
+        dp.db(["init-db"], runner)
+    assert not [c for c in runner.calls if c[:2] == ["gcloud", "secrets"]]
 
 
 # --- page images ---------------------------------------------------------------------------
@@ -291,7 +361,14 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     assert cfg["rewrites"] == [
         {"source": "/api/**", "run": {"serviceId": "labeler", "region": "us-central1"}}
     ]
-    headers = {h["key"]: h["value"] for h in cfg["headers"][0]["headers"]}
+    (rule,) = cfg["headers"]
+    # our files only: never Firebase's pages under /__/ (the password-reset page's scripts)
+    served = re.compile(rule["regex"])
+    for path in ("/", "/index.html", "/app.js", "/auth.js", "/app.css"):
+        assert served.match(path), path
+    for path in ("/__/auth/action", "/__/auth/handler", "/__/firebase/init.json", "/api/me"):
+        assert not served.match(path), path
+    headers = {h["key"]: h["value"] for h in rule["headers"]}
     csp = headers["Content-Security-Policy"]
     sdk = (LABELER_APP / "web/auth.js").read_text().split('const SDK = "')[1].split('"')[0]
     assert sdk.startswith("https://www.gstatic.com/firebasejs/")

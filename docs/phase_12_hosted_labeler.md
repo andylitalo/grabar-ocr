@@ -289,26 +289,28 @@ are in `labeler_app/README.md`, "Deploy".
   Default Credentials impersonate the OCR outputs account, which has no Cloud SQL role),
   reads the password from Secret Manager, and runs `python -m labeler.cli`. It refuses
   `dev-db`, `--dev-seed` and `LABELER_AUTH=dev`: dev data in the cloud database would stop
-  the service from starting (`refuse_dev_data`). The book seed's `load` waits for the
-  maintainer's yes.
+  the service from starting (`refuse_dev_data`). It also refuses when 127.0.0.1:5434 is
+  already taken, so the CLI never talks to another server there. The book seed's `load`
+  waits for the maintainer's yes.
 - **Schema changes:** the deploy applies none. `init-db` creates what is missing and
   changes nothing that exists. **Open:** how a schema change reaches the cloud database
   once it holds real work ("make a new database" won't do then), designed as its own task
   before R0's data matters.
 - **The page images' bucket:** the renders the layout's line polygons are drawn on
-  (`page_<N>/render.png`, 2192×3284 PNG, about 0.84 MB each, about 155 MB for the 183
-  pages) go in a private bucket `grabar-ocr-labeler-images` (uniform access, public access
+  (`page_<N>/render.png`, PNG, about 2190×3280 pixels, about 0.91 MB each, about 167 MB
+  for the 183 pages; MB = 10⁶ bytes) go in a private bucket `grabar-ocr-labeler-images` (uniform access, public access
   prevented), named exactly as each page's `image`. `deploy.py images BUNDLE IMAGES_DIR`
   uploads the ones a seed bundle names, create-only, then checks every object's md5
   against its local render: a page image is frozen with the layout, so one that differs
   is an error, never overwritten. Each object gets `Cache-Control: private, max-age=3600`
   at upload. No manifest is committed: the renders aren't committed outputs. Uploading is
   publishing, so it runs from the main checkout after the maintainer's yes.
-- **Serving the page images: V4 signed URLs** (maintainer, 2026-12-04). Uploads of users'
-  PDFs will need signed upload URLs anyway (Cloud Run refuses requests over 32 MiB), so
-  this is one pattern; no app compute per image byte; a CDN or R2 can go in front of the
-  bucket later without app changes; the images needn't be private, but the links go only
-  to signed-in users and expire, which limits bandwidth abuse.
+- **Serving the page images: V4 signed URLs** (maintainer, 2026-12-04). The maintainer
+  plans to accept user PDFs later, and uploads that size need signed upload URLs anyway
+  (Cloud Run refuses requests over 32 MiB), so this is one pattern; no app compute per
+  image byte; a CDN or R2 could go in front of the bucket later without app changes; the
+  images needn't be private, but the links go only to signed-in users and expire, which
+  limits bandwidth abuse.
   - The image routes (`/api/claims/{id}/image`, `/api/pick/{id}/image`) keep their token
     and claim or lease checks, and answer `{url, expires}`: JSON, not a redirect, because
     the request carries the ID token in `Authorization`. A browser that kept that header
@@ -330,7 +332,7 @@ are in `labeler_app/README.md`, "Deploy".
     the bucket gets CORS: `GET` from `https://ocr.andylitalo.com`, max-age 3600.
   - Locally, `LABELER_IMAGES_DIR` still sends the file.
   - Considered and not chosen: the app streaming the object through the API (every image
-    byte through Cloud Run, which caps requests at 32 MiB, so user uploads would need
+    byte through Cloud Run, which caps requests at 32 MiB, so PDF uploads would need
     signed URLs anyway); mounting the bucket as a Cloud Storage FUSE volume (no app code,
     but it needs the gen2 environment and mounts before every cold start).
 - **Sign-in in the browser:** `web/auth.js`. On Hosting the web config comes from
@@ -338,16 +340,24 @@ are in `labeler_app/README.md`, "Deploy".
   trip GitHub's secret scanning), and the Firebase JS SDK, pinned, from gstatic (Hosting's
   own SDK URLs serve only version 8 and older). Email and password, with "Set or reset my
   password" sending Firebase's email; no popup or redirect, so no Google iframe loads.
-  The ID token goes in `Authorization` on every call. Locally there is no `init.json`,
-  and the dev stub signs in. The sign-up page (first name, the agreement, the privacy
+  The ID token goes in `Authorization` on every call. A local run on localhost or
+  127.0.0.1 has no `init.json`, and the dev stub signs in; anywhere else a missing
+  `init.json` is an error, never the dev stub. `init.json` carries the web app's keys only
+  once the Hosting site is linked to the `labeler-web` app (a console step in the setup);
+  `smoke` checks for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
   note, `LABELER_CONTACT_EMAIL`) and an invite command come before R2; for R0 the
   maintainer's account is made in the console and added with `add-contributor`.
 - **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the
-  service, without `pinTag`. Every file is `no-cache` (there is no build step, so no
-  hashed names), with a CSP (scripts from the site and the pinned SDK path; calls to the
-  site, identitytoolkit and securetoken; images from the site, `blob:` and the images
-  bucket's path; no framing),
-  `nosniff` and `no-referrer`.
+  service, without `pinTag`. `deploy.py hosting` deploys `web/`, `firebase.json` and
+  `.firebaserc` as committed (`git archive` into a temporary folder), never the working
+  tree. Our files are `no-cache` (there is no build step, so no hashed names), with a CSP
+  (scripts from the site and the pinned SDK path; calls to the site, identitytoolkit and
+  securetoken; images from the site, `blob:` and the images bucket's path; no framing),
+  `nosniff` and `no-referrer`. The header rule matches only top-level paths not starting
+  with `_` (`regex` `^/([^_/][^/]*)?$`; Hosting's regexes are RE2, which has no lookahead),
+  so Firebase's own pages under `/__/` keep their own headers: among them the
+  password-reset page `/__/auth/action`, whose scripts our CSP would block. The API's
+  responses carry `Cache-Control: no-store` and `nosniff` from the app.
 - **Service accounts:**
   - `labeler-run`, the service's: `roles/cloudsql.client` (project), secret accessor on
     `labeler-db-password` only, object viewer on the images bucket only, and Token
@@ -398,11 +408,14 @@ gcloud sql instances create $I --region=$R --database-version=POSTGRES_16 \
   --retained-transaction-log-days=7 --maintenance-window-day=SUN \
   --maintenance-window-hour=9 --ssl-mode=ENCRYPTED_ONLY --deletion-protection
 gcloud sql databases create labeler --instance=$I
-PW=$(openssl rand -base64 30 | tr -d '/+=')
-gcloud sql users create labeler --instance=$I --password="$PW"
-printf %s "$PW" | gcloud secrets create labeler-db-password --replication-policy=automatic \
-  --data-file=-
-unset PW
+# the password goes straight into the secret, never on a command line; the user gets it
+# at the prompt, pasted from the clipboard, which is then cleared
+openssl rand -base64 30 | tr -d '/+=\n' | gcloud secrets create labeler-db-password \
+  --replication-policy=automatic --data-file=-
+gcloud sql users create labeler --instance=$I
+gcloud secrets versions access latest --secret=labeler-db-password | pbcopy
+gcloud sql users set-password labeler --instance=$I --prompt-for-password
+pbcopy < /dev/null
 gcloud projects add-iam-policy-binding $P --member=serviceAccount:$RUN \
   --role=roles/cloudsql.client --condition=None
 gcloud secrets add-iam-policy-binding labeler-db-password \
@@ -419,6 +432,9 @@ gcloud iam service-accounts add-iam-policy-binding $RUN \
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=$R \
   --policy=labeler_app/deploy/ar_cleanup.json
 
+# In the Firebase console: Project settings > Your apps > labeler-web > link it to the
+# Hosting site grabar-ocr, so /__/firebase/init.json carries its apiKey and authDomain.
+
 uv run --extra dev python -m labeler_app.deploy.deploy db -- init-db
 # the maintainer's account: Firebase console > Authentication > Add user, then
 # "Set or reset my password" on the sign-in page; its uid from the console:
@@ -427,18 +443,17 @@ uv run --extra dev python -m labeler_app.deploy.deploy all
 
 CH=$(gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
   --channel-labels=email_address=MAINTAINER_EMAIL --format='value(name)')
-gcloud monitoring uptime create labeler-health --resource-type=uptime-url \
+# GCP makes the check's id from its display name; the policy filters on that id
+CHECK=$(gcloud monitoring uptime create "labeler health" --resource-type=uptime-url \
   --resource-labels=host=ocr.andylitalo.com,project_id=$P --protocol=https \
   --path=/api/health --period=15 --timeout=30 --regions=usa-iowa,usa-oregon,usa-virginia \
-  --matcher-type=contains-string --matcher-content='"ok":true'
-for f in uptime_policy alert_log_policy; do
-  sed "s#CHANNEL#$CH#" labeler_app/deploy/$f.json > "$TMPDIR/$f.json"
-  gcloud monitoring policies create --policy-from-file="$TMPDIR/$f.json"
-done
+  --matcher-type=contains-string --matcher-content='"ok":true' --format='value(name)')
+sed "s#CHECK_ID#${CHECK##*/}#" labeler_app/deploy/uptime_policy.json > "$TMPDIR/uptime_policy.json"
+gcloud monitoring policies create --policy-from-file="$TMPDIR/uptime_policy.json" \
+  --notification-channels="$CH"
+gcloud monitoring policies create --policy-from-file=labeler_app/deploy/alert_log_policy.json \
+  --notification-channels="$CH"
 ```
-
-`uptime_policy.json` filters on the check id `labeler-health`: `gcloud monitoring uptime
-list-configs` shows the id the check got, and the file is edited to match if it differs.
 
 **After the first deploy works** (the cleanup the smoke test left for it):
 
@@ -470,7 +485,7 @@ dev/kraken_review/data`, then `deploy.py db -- load BUNDLE --seed
 | Cloud Run, min 0, max 2 | $0 within the free tier (min 1: about $10) |
 | Cloud Build; Artifact Registry (5 images kept) | $0 (free minutes); under $0.10 |
 | Secret Manager, Hosting, Firebase Auth (email and password) | $0 (free tiers) |
-| the images bucket (~155 MB); its egress to browsers; the API's egress through Hosting | $0 (within Cloud Storage's free 5 GB and 100 GB egress in us-central1); $0; under $0.10 |
+| the images bucket (~167 MB); its egress to browsers; the API's egress through Hosting | $0 (within Cloud Storage's free 5 GB and 100 GB egress in us-central1); $0; under $0.10 |
 | `signBlob` calls (one per page and half hour) | $0 (IAM Credentials has no charge) |
 | the uptime check; the two alert policies | $0 (free to 1M runs); $0 until September 2027 at the earliest, then ~$0.70 |
 | **total** | **about $10–11 at min 0; about $20 at min 1** |
@@ -480,14 +495,17 @@ dev/kraken_review/data`, then `deploy.py db -- load BUNDLE --seed
 `deploy.py all` ends with `smoke`, from outside: `/api/health` through Hosting answers
 `{"ok": true}` with `Cache-Control: no-store`; `/api/me` without a token and with a bad
 one is 401, through Hosting and on the `run.app` URL; `/` carries the CSP; and
-`/__/firebase/init.json` names project `grabar-ocr`. By hand, the first time:
+`/__/firebase/init.json` names project `grabar-ocr` with an `apiKey` and `authDomain`.
+`smoke` checks the gcloud login first and fails if the service has no URL. By hand, the
+first time:
 `gcloud run services describe labeler` shows the runtime account, the Cloud SQL
 instance, the invoker check off, 1 CPU and 512 MiB, scale 0–2, the commit label, and no
 password among the settings; the build log shows `labeler-build`; the service's logs
-show a clean start (so `refuse_dev_data` passed) and no emails; the maintainer signs in
-and the home screen shows his name; the uptime check passes. A page and its image are
-checked once the seed and the images are loaded: the image route answers a signed URL,
-the page image shows, and the URL is refused (403) once it has expired.
+show a clean start (so `refuse_dev_data` passed) and no emails; the maintainer opens
+the password email's link, sets a password on Firebase's page (`/__/auth/action`, outside
+our CSP), signs in, and the home screen shows his name; the uptime check passes. A page
+and its image are checked once the seed and the images are loaded: the image route
+answers a signed URL, the page image shows, and the URL is refused once it has expired.
 
 ### Code layout
 

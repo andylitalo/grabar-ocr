@@ -6,18 +6,21 @@
 // the SDK refreshes it before it expires. Sign-up is off in the project: accounts are
 // made by the maintainer, and "Set or reset my password" sends Firebase's email.
 //
-// A local run (uvicorn serving this folder, LABELER_AUTH=dev) has no init.json (404): the
-// dev stub, a contributor id typed in and sent as X-Dev-User.
+// A local run (uvicorn serving this folder on localhost, LABELER_AUTH=dev) has no
+// init.json (404): the dev stub, a contributor id typed in and sent as X-Dev-User. The
+// stub is offered only on localhost or 127.0.0.1; anywhere else a missing init.json is an
+// error (the server refuses X-Dev-User there anyway).
 //
 // Both give: mode, ready() -> the user id or null, headers() -> what to add to a request,
 // signIn(...), reset(email), signOut().
 
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0";
 const UID_KEY = "labeler.uid";
+const LOCAL = ["localhost", "127.0.0.1"];
 
 export async function setup() {
   const r = await fetch("/__/firebase/init.json", { cache: "no-cache" });
-  if (r.status === 404) return devAuth();
+  if (r.status === 404 && LOCAL.includes(location.hostname)) return devAuth();
   if (!r.ok) throw new Error(`the sign-in settings didn't load (${r.status})`);
   return firebaseAuth(await r.json());
 }

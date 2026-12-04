@@ -132,7 +132,9 @@ def test_the_dir_and_the_bucket_are_not_both_set(monkeypatch) -> None:
     assert Settings.from_env().images_bucket == "b"
 
 
-def test_the_claim_image_is_a_signed_url_behind_the_checks(pool, seeded, monkeypatch) -> None:
+@pytest.fixture
+def bucket_client(pool, seeded, monkeypatch):
+    """The app with page images in the bucket; signing faked. Returns (client, signed)."""
     monkeypatch.delenv("K_SERVICE", raising=False)
     signed: list[bytes] = []
 
@@ -146,19 +148,43 @@ def test_the_claim_image_is_a_signed_url_behind_the_checks(pool, seeded, monkeyp
         images_bucket="grabar-ocr-labeler-images",
         rate_limits=False,
     )
-    client = TestClient(create_app(settings, pool=pool))
-    alice, bob = {"X-Dev-User": "alice"}, {"X-Dev-User": "bob"}
-    claim = client.post("/api/claims", json={"page": 520}, headers=alice).json()
-    cid = claim["claim"]["id"]
-    r = client.get(f"/api/claims/{cid}/image", headers=alice)
+    return TestClient(create_app(settings, pool=pool)), signed
+
+
+def _signed_page(r, page: int) -> None:
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
     body = r.json()
     assert body["url"].startswith(
-        "https://storage.googleapis.com/grabar-ocr-labeler-images/page_520/render.png?"
+        f"https://storage.googleapis.com/grabar-ocr-labeler-images/page_{page}/render.png?"
     )
     assert body["url"].endswith("&X-Goog-Signature=ab")
     assert datetime.fromisoformat(body["expires"]) > datetime.now(UTC)
+
+
+def test_the_claim_image_is_a_signed_url_behind_the_checks(bucket_client) -> None:
+    client, signed = bucket_client
+    alice, bob = {"X-Dev-User": "alice"}, {"X-Dev-User": "bob"}
+    cid = client.post("/api/claims", json={"page": 520}, headers=alice).json()["claim"]["id"]
+    _signed_page(client.get(f"/api/claims/{cid}/image", headers=alice), 520)
     # someone else's claim: refused before anything is signed
     n = len(signed)
     assert client.get(f"/api/claims/{cid}/image", headers=bob).status_code == 403
+    assert len(signed) == n
+
+
+def test_the_pick_image_is_a_signed_url_for_the_lease_holder(bucket_client, pool) -> None:
+    import test_labeler_d2 as d2
+
+    client, signed = bucket_client
+    d2._audit_change(client, pool)
+    d2.role(pool, "bob", "trusted")
+    d2.role(pool, "alice", "trusted")
+    item = client.get("/api/pick/next", headers={"X-Dev-User": "bob"}).json()["item"]
+    _signed_page(client.get(f"/api/pick/{item['id']}/image", headers={"X-Dev-User": "bob"}), 520)
+    n = len(signed)  # not the lease holder: refused before anything is signed
+    assert (
+        client.get(f"/api/pick/{item['id']}/image", headers={"X-Dev-User": "alice"}).status_code
+        == 409
+    )
     assert len(signed) == n

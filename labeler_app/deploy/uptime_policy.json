@@ -9,7 +9,7 @@
     {
       "displayName": "uptime check failing",
       "conditionThreshold": {
-        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"labeler-health\" AND resource.type=\"uptime_url\"",
+        "filter": "metric.type=\"monitoring.googleapis.com/uptime_check/check_passed\" AND metric.label.check_id=\"CHECK_ID\" AND resource.type=\"uptime_url\"",
         "aggregations": [
           {
             "alignmentPeriod": "1200s",
@@ -24,6 +24,5 @@
         "trigger": {"count": 1}
       }
     }
-  ],
-  "notificationChannels": ["CHANNEL"]
+  ]
 }

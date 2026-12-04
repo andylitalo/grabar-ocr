@@ -59,7 +59,7 @@ database. The bundle format is `labeler.bundle`.
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
-Every `/api/` response is `Cache-Control: no-store`. Saves are limited to 10 a second per
+Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Saves are limited to 10 a second per
 contributor (bursts of 30) and claims to 1 a second (bursts of 3), per instance: 429.
 Reports and the pick routes share the saves' limit.
 
@@ -250,9 +250,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 
 `labeler_app/web/` is plain JS with no build step:
 - sign in: on Firebase Hosting with email and password (`auth.js`, the web config from
-  `/__/firebase/init.json`, "Set or reset my password" for the invite email); locally,
-  where there is no `init.json`, with a contributor id (the dev stub). An account that
-  isn't a contributor is told so and signed out;
+  `/__/firebase/init.json`, "Set or reset my password" for the invite email); on
+  localhost or 127.0.0.1, where there is no `init.json`, with a contributor id (the dev
+  stub; nowhere else). An account that isn't a contributor (403), or a sign-in the server
+  refuses (401), is told so and signed out; any other failure keeps the sign-in and says
+  the server didn't answer;
 - continue my page, take the next one, or search;
 - the page image is loaded once per claim, and the line view is cut from it in a canvas:
   wheel to zoom, drag to pan, Esc or "line" to return to the opening view;
@@ -304,12 +306,13 @@ $D db -- add-contributor UID Andy --role admin
   `labeler-build`, and runs it as `labeler-run`: 1 vCPU, 512 MiB, 0–2 instances, the
   Cloud SQL connection, `PGPASSWORD` from the secret `labeler-db-password`, and the
   revision labeled with the commit. A failed deploy leaves the old revision serving.
-- `hosting` deploys `web/` and the `/api/**` rewrite (`firebase.json`); it needs the
-  service to exist.
+- `hosting` deploys `web/`, `firebase.json` and `.firebaserc` as committed at HEAD
+  (`git archive` into a temporary folder, never the working tree); it needs the service
+  to exist.
 - `db` runs `python -m labeler.cli` through the Cloud SQL Auth Proxy
   (`brew install cloud-sql-proxy`; it signs in with your gcloud login, not Application
   Default Credentials) with the password from Secret Manager. It refuses `dev-db`,
-  `--dev-seed` and `LABELER_AUTH=dev`. The book seed's `load` needs the maintainer's yes.
+  `--dev-seed`, `LABELER_AUTH=dev`, and a taken 127.0.0.1:5434. The book seed's `load` needs the maintainer's yes.
 
 ## Tests
 
