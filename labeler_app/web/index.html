@@ -15,9 +15,21 @@
 <main>
   <section id="signin" hidden>
     <h2>Sign in</h2>
-    <p class="hint">Local run: type your contributor id (<code>LABELER_AUTH=dev</code>).</p>
-    <form id="signin-form"><input id="signin-uid" placeholder="contributor id" autofocus>
+    <form id="signin-dev" hidden>
+      <p class="hint">Local run: type your contributor id (<code>LABELER_AUTH=dev</code>).</p>
+      <input id="signin-uid" placeholder="contributor id" autocomplete="off">
       <button>Sign in</button></form>
+    <form id="signin-firebase" hidden>
+      <p><label>Email <input id="signin-email" type="email" autocomplete="username"
+        required></label></p>
+      <p><label>Password <input id="signin-password" type="password"
+        autocomplete="current-password"></label></p>
+      <p><button>Sign in</button> <button type="button" id="signin-reset">Set or reset my
+        password</button></p>
+      <p class="hint">Accounts are by invitation. The password email comes from a
+        firebaseapp.com address: check your spam folder if it doesn't arrive.</p>
+    </form>
+    <p id="signin-msg" class="error"></p>
   </section>
 
   <section id="home" hidden>
@@ -98,6 +110,6 @@
     <button id="done-home">Home</button>
   </section>
 </main>
-<script src="app.js"></script>
+<script type="module" src="app.js"></script>
 </body>
 </html>

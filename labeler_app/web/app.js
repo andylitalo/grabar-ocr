@@ -14,10 +14,12 @@
 //   with their text and the server's reason, shown on their line until saved again.
 // Read-modify-writes of both take a Web Lock, so two tabs never overwrite each other,
 // and a `storage` event from another tab refreshes this tab's pills.
-"use strict";
+//
+// A module (strict by default): sign-in comes from auth.js, Firebase Auth on Hosting or
+// the dev stub locally.
+import { setup } from "./auth.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
-const UID_KEY = "labeler.uid";
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
 // grabar_shared.text.fold's context rules, mirrored so the hint and the Enter check see
 // what the server will store: zero-width characters and the soft hyphen removed, spaces
@@ -29,7 +31,7 @@ const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 const $ = (id) => document.getElementById(id);
 
 const S = {
-  uid: localStorage.getItem(UID_KEY),
+  uid: null,            // the signed-in user id (Firebase's, or the dev stub's)
   rules: null,          // {char_map, allowed}
   pkg: null,            // the claim's package
   lines: [],            // its package lines, in reading order
@@ -46,16 +48,17 @@ const S = {
 
 // --- the server ------------------------------------------------------------------
 
-function headers(json) {
-  // Local runs sign in with a contributor id (LABELER_AUTH=dev). The Firebase sign-in
-  // (an ID token in Authorization) comes with the deploy.
-  const h = { "X-Dev-User": S.uid || "" };
+let AUTH = null; // auth.js: Firebase Auth on Hosting, the dev stub locally
+
+async function headers(json) {
+  // The Firebase ID token in Authorization (refreshed by the SDK), or locally X-Dev-User.
+  const h = await AUTH.headers();
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
 
 async function api(path, { method = "GET", body } = {}) {
-  const r = await fetch(path, { method, headers: headers(body !== undefined),
+  const r = await fetch(path, { method, headers: await headers(body !== undefined),
     body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null;
   try { data = await r.json(); } catch (e) { /* no body */ }
@@ -168,14 +171,36 @@ function banner(text) {
   $("banner").textContent = text || "";
 }
 
+function showSignIn(message, forms = true) {
+  $("signin-dev").hidden = !forms || AUTH.mode !== "dev";
+  $("signin-firebase").hidden = !forms || AUTH.mode !== "firebase";
+  $("signin-msg").textContent = message || "";
+  show("signin");
+}
+
 async function start() {
-  S.rules = (await api("/api/text-rules")).data;
-  if (!S.uid) return show("signin");
-  const me = await api("/api/me");
-  if (me.status !== 200) {
-    localStorage.removeItem(UID_KEY);
+  let me;
+  try {
+    S.rules = (await api("/api/text-rules")).data;
+    S.uid = await AUTH.ready();
+    if (!S.uid) return showSignIn();
+    me = await api("/api/me");
+  } catch (e) {
+    me = { status: 0, data: null }; // offline
+  }
+  if (me.status === 401 || me.status === 403) {
+    // the sign-in isn't accepted, or the account isn't (or no longer) a contributor: say
+    // why, and sign out
+    const why = me.status === 403 ? detail(me) : "Sign in again.";
+    await AUTH.signOut();
     S.uid = null;
-    show("signin");
+    showSignIn(why);
+    return;
+  }
+  if (me.status !== 200) {
+    // the server or the network: keep the sign-in (and any saves waiting) and say so
+    showSignIn(`The server didn't answer (${me.status || "no connection"}): reload the `
+      + "page to try again. Your sign-in and any unsent saves are kept.", false);
     return;
   }
   $("who").textContent = me.data.first_name;
@@ -276,12 +301,16 @@ async function loadImage(claimId) {
 
 async function loadImageFrom(url) {
   // Loaded once per claim; the line views are cut from it in the canvas. Without it the
-  // line can still be typed.
+  // line can still be typed. In the cloud the server answers with a signed URL for the
+  // bucket's object ({url, expires}), stable for half an hour so the browser's cache can
+  // reuse it; the image loads from there without the ID token. Locally it sends the file.
+  // The canvas only draws the image, never reads its pixels, so it needs no CORS.
   try {
-    const r = await fetch(url, { headers: headers(false) });
+    const r = await fetch(url, { headers: await headers(false) });
     if (!r.ok) return null;
     const img = new Image();
-    img.src = URL.createObjectURL(await r.blob());
+    const json = (r.headers.get("content-type") || "").startsWith("application/json");
+    img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
     await img.decode();
     return img;
   } catch (e) {
@@ -550,12 +579,50 @@ async function release() {
   goHome();
 }
 
-function signOut() {
+async function signOut() {
   const n = queue().length;
   if (n && !confirm(`${n} save(s) aren't confirmed yet. They stay in this browser and are `
       + "sent when you sign in again. Sign out?")) return;
-  localStorage.removeItem(UID_KEY);
+  await AUTH.signOut();
   location.reload();
+}
+
+async function signIn(e) {
+  e.preventDefault();
+  $("signin-msg").textContent = "";
+  try {
+    if (AUTH.mode === "dev") await AUTH.signIn($("signin-uid").value);
+    else await AUTH.signIn($("signin-email").value, $("signin-password").value);
+  } catch (err) {
+    $("signin-msg").textContent = signInError(err);
+    return;
+  }
+  start();
+}
+
+function signInError(err) {
+  const code = (err && err.code) || "";
+  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found",
+    "auth/invalid-email"].includes(code)) return "That email and password don't match an account.";
+  if (code === "auth/user-disabled") return "This account is disabled.";
+  if (code === "auth/too-many-requests") return "Too many tries: wait a few minutes.";
+  if (code === "auth/network-request-failed") return "No connection: try again.";
+  return `Sign-in failed (${code || err})`;
+}
+
+async function resetPassword() {
+  const email = $("signin-email").value;
+  if (!email) {
+    $("signin-msg").textContent = "Type your email first.";
+    return;
+  }
+  try {
+    await AUTH.reset(email);
+    $("signin-msg").textContent = "If that address has an account, an email with a link to "
+      + "set your password is on its way.";
+  } catch (err) {
+    $("signin-msg").textContent = signInError(err);
+  }
 }
 
 // --- the adjudication queue (trusted labelers) ---------------------------------------
@@ -721,12 +788,9 @@ function wireView() {
 // --- wiring ------------------------------------------------------------------------
 
 function wire() {
-  $("signin-form").onsubmit = (e) => {
-    e.preventDefault();
-    S.uid = $("signin-uid").value.trim();
-    localStorage.setItem(UID_KEY, S.uid);
-    start();
-  };
+  $("signin-dev").onsubmit = signIn;
+  $("signin-firebase").onsubmit = signIn;
+  $("signin-reset").onclick = resetPassword;
   $("sign-out").onclick = signOut;
   $("told-ok").onclick = () => { localStorage.setItem("labeler.told", "1"); $("told").hidden = true; };
   $("next-page").onclick = () => claim(null);
@@ -785,5 +849,13 @@ function wire() {
   });
 }
 
-wire();
-start();
+try {
+  AUTH = await setup();
+} catch (err) {
+  $("signin-msg").textContent = `${err.message}: reload the page to try again.`;
+  show("signin");
+}
+if (AUTH) {
+  wire();
+  start();
+}

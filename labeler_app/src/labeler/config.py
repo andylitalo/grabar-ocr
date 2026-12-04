@@ -19,7 +19,8 @@ class Settings:
     database_url: str
     auth: str = "firebase"  # "firebase", or "dev" (local only)
     firebase_project: str = "grabar-ocr"
-    images_dir: Path | None = None  # local page images; cloud serving is decided at deploy
+    images_dir: Path | None = None  # LABELER_IMAGES_DIR: page images in a local folder
+    images_bucket: str | None = None  # LABELER_IMAGES_BUCKET: signed URLs to it (images.py)
     lease: timedelta = LEASE
     rate_limits: bool = True  # per-contributor token buckets (limits.py)
     web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
@@ -33,11 +34,15 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         images = os.environ.get("LABELER_IMAGES_DIR")
+        bucket = os.environ.get("LABELER_IMAGES_BUCKET")
+        if images and bucket:
+            raise ValueError("set LABELER_IMAGES_DIR or LABELER_IMAGES_BUCKET, not both")
         web = os.environ.get("LABELER_WEB_DIR")
         return cls(
             database_url=os.environ["LABELER_DATABASE_URL"],
             auth=os.environ.get("LABELER_AUTH", "firebase"),
             firebase_project=os.environ.get("LABELER_FIREBASE_PROJECT", "grabar-ocr"),
             images_dir=Path(images) if images else None,
+            images_bucket=bucket or None,
             web_dir=Path(web) if web else None,
         )

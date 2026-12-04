@@ -1,0 +1,24 @@
+{
+  "displayName": "labeler: an alert for the maintainer",
+  "documentation": {
+    "content": "The labeler wrote an alert (a plant-miss streak, a gold disagreement, a page released twice, ...). The log entry's jsonPayload names the kind, the contributor id and the page; open the admin screen or the database for the details.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "a labeler alert in the log",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"labeler\" AND jsonPayload.alert:*",
+        "labelExtractors": {
+          "kind": "EXTRACT(jsonPayload.alert)",
+          "page": "EXTRACT(jsonPayload.page)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": {"period": "300s"},
+    "autoClose": "1800s"
+  }
+}

@@ -250,13 +250,272 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   Check first, then the load balancer, if the logs show sustained junk traffic or
   labelers hit errors. Adding it is front-door work, not an app change.
 
+### Deploy (maintainer, 2026-12-04)
+
+How "Cloud" is built. The script is `labeler_app/deploy/deploy.py`; the commands to run
+are in `labeler_app/README.md`, "Deploy".
+
+- **The container:** `labeler_app/deploy/Dockerfile`, Python 3.12 (the labeler's tests
+  and the smoke test ran on 3.12). It installs only the labeler and `grabar_shared` from
+  the workspace lock (`uv sync --frozen --package grabar-labeler --no-editable`): a 62 MB
+  environment, none of the repo's PDF, OpenCV or LLM packages. It runs
+  `uvicorn labeler.app:create_app --factory --no-access-log`: Cloud Run logs each request
+  itself. `deploy.py app` builds it from a folder made by `git archive` of the deployed
+  commit (the root `pyproject.toml` and `uv.lock`, `grabar_shared/`,
+  `labeler_app/pyproject.toml` and `src/`), with `gcloud run deploy --source`, so Cloud
+  Build sees nothing else of the repo.
+- **Only merged code is deployed:** the script runs from the main checkout, with a clean
+  tree and HEAD equal to `origin/main`, and labels the revision with the commit.
+- **Sign-ins:** every command first checks the `gcloud` and `firebase` logins it needs,
+  which last about a day ("Infrastructure smoke test"). An expired one stops the command
+  before it changes anything and names the login to run (exit 2). Every gcloud command
+  names the project: the Mac's default gcloud project is another one.
+- **Database credentials:** the database user `labeler` has a password kept in Secret
+  Manager (`labeler-db-password`). Cloud Run mounts it as `PGPASSWORD`, which libpq reads
+  when the URL has none, so `LABELER_DATABASE_URL` is a plain setting
+  (`postgresql://labeler@/labeler?host=/cloudsql/grabar-ocr:us-central1:labeler-db`) and
+  the app's code doesn't change. The settings: `LABELER_AUTH=firebase`,
+  `LABELER_FIREBASE_PROJECT`, the URL and `LABELER_IMAGES_BUCKET`; never
+  `LABELER_WEB_DIR`, so the `run.app` URL serves no screen.
+- **Cloud SQL:** `labeler-db`, PostgreSQL 16 (what the tests run on), Enterprise edition
+  (Postgres 16 and later default to Enterprise Plus, which has no shared-core tiers),
+  `db-f1-micro`, 10 GB SSD growing automatically, zonal; backups daily at 08:00 UTC, 7
+  kept, point-in-time recovery for 7 days; deletion protection on; a public IP with no
+  authorized networks, so only the Cloud SQL Auth Proxy (Cloud Run's built-in connection,
+  or the Mac's) reaches it, encrypted only.
+- **The Mac's access:** `deploy.py db -- <labeler.cli command>` (`init-db`, `load`,
+  `load-gold`, `add-contributor`, `export`) starts `cloud-sql-proxy` (from Homebrew) on
+  127.0.0.1:5434 with the maintainer's own gcloud login (`--gcloud-auth`: Application
+  Default Credentials impersonate the OCR outputs account, which has no Cloud SQL role),
+  reads the password from Secret Manager, and runs `python -m labeler.cli`. It refuses
+  `dev-db`, `--dev-seed` and `LABELER_AUTH=dev`: dev data in the cloud database would stop
+  the service from starting (`refuse_dev_data`). It also refuses when 127.0.0.1:5434 is
+  already taken, so the CLI never talks to another server there. The book seed's `load`
+  waits for the maintainer's yes.
+- **Schema changes:** the deploy applies none. `init-db` creates what is missing and
+  changes nothing that exists. **Open:** how a schema change reaches the cloud database
+  once it holds real work ("make a new database" won't do then), designed as its own task
+  before R0's data matters.
+- **The page images' bucket:** the renders the layout's line polygons are drawn on
+  (`page_<N>/render.png`, PNG, about 2190×3280 pixels, about 0.91 MB each, about 167 MB
+  for the 183 pages; MB = 10⁶ bytes) go in a private bucket `grabar-ocr-labeler-images`
+  (uniform access, public access prevented), named exactly as each page's `image`.
+  `deploy.py images BUNDLE IMAGES_DIR` uploads the ones a seed bundle names, create-only,
+  then checks every object's md5 against its local render: a page image is frozen with the
+  layout, so one that differs is an error, never overwritten. Each object gets
+  `Cache-Control: private, max-age=3600` at upload. No manifest is committed: the renders
+  aren't committed outputs. Uploading is publishing, so it runs from the main checkout
+  after the maintainer's yes.
+- **Serving the page images: V4 signed URLs** (maintainer, 2026-12-04). The maintainer
+  plans to accept user PDFs later, and uploads that size need signed upload URLs anyway
+  (Cloud Run refuses requests over 32 MiB), so this is one pattern; no app compute per
+  image byte; a CDN or R2 could go in front of the bucket later without app changes; the
+  images needn't be private, but the links go only to signed-in users and expire, which
+  limits bandwidth abuse.
+  - The image routes (`/api/claims/{id}/image`, `/api/pick/{id}/image`) keep their token
+    and claim or lease checks, and answer `{url, expires}`: JSON, not a redirect, because
+    the request carries the ID token in `Authorization`. A browser that kept that header
+    across a cross-origin redirect (older ones did) would send it to GCS, which refuses
+    a request with both a signature and an `Authorization` header. The screen then loads
+    the URL as an image.
+  - `labeler/images.py` builds the V4 canonical request itself (path style, only `host`
+    signed; tested against GCS's published V4 test vectors), and Cloud Run, which has no
+    private key, signs it through the IAM Credentials `signBlob` API as the service's own
+    account (google-auth's `iam.Signer`). No new dependency.
+  - The timestamp is rounded down to a 30-minute window and the URL is valid for an hour
+    from it, so a page's URL is the same within a window (the browser's cache reuses the
+    image) and has at least 30 minutes left when handed out. One `signBlob` call per page
+    and window.
+  - The canvas only draws the image and never reads its pixels, so the image loads
+    without `crossOrigin` and the bucket needs no CORS. The CSP's `img-src` adds
+    `https://storage.googleapis.com/grabar-ocr-labeler-images/` only; `connect-src` is
+    unchanged. If the screen ever reads pixels, it sets `crossOrigin = "anonymous"` and
+    the bucket gets CORS: `GET` from `https://ocr.andylitalo.com`, max-age 3600.
+  - Locally, `LABELER_IMAGES_DIR` still sends the file.
+  - Considered and not chosen: the app streaming the object through the API (every image
+    byte through Cloud Run, which caps requests at 32 MiB, so PDF uploads would need
+    signed URLs anyway); mounting the bucket as a Cloud Storage FUSE volume (no app code,
+    but it needs the gen2 environment and mounts before every cold start).
+- **Sign-in in the browser:** `web/auth.js`. On Hosting the web config comes from
+  `/__/firebase/init.json` (its API key is public by design, but a committed one would
+  trip GitHub's secret scanning), and the Firebase JS SDK, pinned, from gstatic (Hosting's
+  own SDK URLs serve only version 8 and older). Email and password, with "Set or reset my
+  password" sending Firebase's email; no popup or redirect, so no Google iframe loads. The
+  ID token goes in `Authorization` on every call. A local run on localhost or 127.0.0.1
+  has no `init.json`, and the dev stub signs in; anywhere else a missing `init.json` is an
+  error, never the dev stub. `init.json` carries the web app's keys only once the Hosting
+  site is linked to the `labeler-web` app (a console step in the setup); `smoke` checks
+  for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
+  note, `LABELER_CONTACT_EMAIL`) and an invite command come before R2; for R0 the
+  maintainer's account is made in the console and added with `add-contributor`.
+- **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the
+  service, without `pinTag`. `deploy.py hosting` deploys `web/`, `firebase.json` and
+  `.firebaserc` as committed (`git archive` into a temporary folder), never the working
+  tree. Our files are `no-cache` (there is no build step, so no hashed names), with a CSP
+  (scripts from the site and the pinned SDK path; calls to the site, identitytoolkit and
+  securetoken; images from the site, `blob:` and the images bucket's path; no framing),
+  `nosniff` and `no-referrer`. The header rule matches only top-level paths not starting
+  with `_` (`regex` `^/([^_/][^/]*)?$`; Hosting's regexes are RE2, which has no lookahead),
+  so Firebase's own pages under `/__/` keep their own headers: among them the
+  password-reset page `/__/auth/action`, whose scripts our CSP would block. The API's
+  responses carry `Cache-Control: no-store` and `nosniff` from the app.
+- **Service accounts:**
+  - `labeler-run`, the service's: `roles/cloudsql.client` (project), secret accessor on
+    `labeler-db-password` only, object viewer on the images bucket only, and Token
+    Creator on its own account only (to sign the image URLs through `signBlob`);
+  - `labeler-build`, Cloud Build's for `--source` deploys: Artifact Registry writer on
+    `cloud-run-source-deploy` only, log writer, and object viewer on the source bucket
+    `run-sources-grabar-ocr-us-central1` only (`roles/run.builder` would grant read on
+    every bucket in the project);
+  - then `roles/cloudbuild.builds.builder` comes off the compute default and legacy Cloud
+    Build accounts, and Container Registry is disabled.
+- **Alerts:** an email channel in `grabar-ocr` (alert policies take channels from their own
+  project; the budget's channel lives in `armenian-lectionary`); the uptime check on
+  `https://ocr.andylitalo.com/api/health` every 15 minutes from 3 US regions with a 30 s
+  timeout, and a policy that fires when 2 regions fail for 10 minutes
+  (`deploy/uptime_policy.json`); and a log-based policy on the labeler's alert lines
+  (`jsonPayload.alert`, `deploy/alert_log_policy.json`: the app's `log.warning(json…)`
+  reaches stderr as one JSON line, which Cloud Run parses). Three regions every 15
+  minutes is a request about every 5 minutes, and Cloud Run keeps an idle instance up to
+  about 15 minutes, so with min 0 the instance mostly stays warm, at almost no cost, and
+  R0 will rarely see a cold start. The $50 budget already exists.
+- **Artifact Registry** keeps the 5 newest labeler images (`deploy/ar_cleanup.json`).
+
+#### One-time setup
+
+Run by the maintainer from the main checkout, in order, once this is merged. Every
+command creates or changes a resource; none is in the deploy script.
+
+```sh
+P=grabar-ocr R=us-central1 N=46107812726 I=labeler-db B=gs://grabar-ocr-labeler-images
+RUN=labeler-run@$P.iam.gserviceaccount.com BUILD=labeler-build@$P.iam.gserviceaccount.com
+gcloud config set project $P   # or add --project=$P to each command below
+
+gcloud services enable sqladmin.googleapis.com secretmanager.googleapis.com \
+  iamcredentials.googleapis.com
+gcloud iam service-accounts create labeler-run --display-name="Labeler: Cloud Run service"
+gcloud iam service-accounts create labeler-build --display-name="Labeler: source builds"
+gcloud artifacts repositories add-iam-policy-binding cloud-run-source-deploy --location=$R \
+  --member=serviceAccount:$BUILD --role=roles/artifactregistry.writer
+gcloud projects add-iam-policy-binding $P --member=serviceAccount:$BUILD \
+  --role=roles/logging.logWriter --condition=None
+gcloud storage buckets add-iam-policy-binding gs://run-sources-$P-$R \
+  --member=serviceAccount:$BUILD --role=roles/storage.objectViewer
+
+gcloud sql instances create $I --region=$R --database-version=POSTGRES_16 \
+  --edition=ENTERPRISE --tier=db-f1-micro --storage-type=SSD --storage-size=10GB \
+  --storage-auto-increase --availability-type=ZONAL --backup-start-time=08:00 \
+  --retained-backups-count=7 --enable-point-in-time-recovery \
+  --retained-transaction-log-days=7 --maintenance-window-day=SUN \
+  --maintenance-window-hour=9 --ssl-mode=ENCRYPTED_ONLY --deletion-protection
+gcloud sql databases create labeler --instance=$I
+# the password goes straight into the secret, never on a command line; the user gets it
+# at the prompt, pasted from the clipboard, which is then cleared
+openssl rand -base64 30 | tr -d '/+=\n' | gcloud secrets create labeler-db-password \
+  --replication-policy=automatic --data-file=-
+gcloud sql users create labeler --instance=$I
+gcloud secrets versions access latest --secret=labeler-db-password | pbcopy
+gcloud sql users set-password labeler --instance=$I --prompt-for-password
+pbcopy < /dev/null
+gcloud projects add-iam-policy-binding $P --member=serviceAccount:$RUN \
+  --role=roles/cloudsql.client --condition=None
+gcloud secrets add-iam-policy-binding labeler-db-password \
+  --member=serviceAccount:$RUN --role=roles/secretmanager.secretAccessor
+
+gcloud storage buckets create $B --location=$R --default-storage-class=STANDARD \
+  --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets add-iam-policy-binding $B \
+  --member=serviceAccount:$RUN --role=roles/storage.objectViewer
+# signed URLs: the service signs as itself through signBlob (on its own account only)
+gcloud iam service-accounts add-iam-policy-binding $RUN \
+  --member=serviceAccount:$RUN --role=roles/iam.serviceAccountTokenCreator
+
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=$R \
+  --policy=labeler_app/deploy/ar_cleanup.json
+
+# In the Firebase console: Project settings > Your apps > labeler-web > link it to the
+# Hosting site grabar-ocr, so /__/firebase/init.json carries its apiKey and authDomain.
+
+uv run --extra dev python -m labeler_app.deploy.deploy db -- init-db
+# the maintainer's account: Firebase console > Authentication > Add user, then
+# "Set or reset my password" on the sign-in page; its uid from the console:
+uv run --extra dev python -m labeler_app.deploy.deploy db -- add-contributor UID Andy --role admin
+uv run --extra dev python -m labeler_app.deploy.deploy all
+
+CH=$(gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
+  --channel-labels=email_address=MAINTAINER_EMAIL --format='value(name)')
+# GCP makes the check's id from its display name; the policy filters on that id
+CHECK=$(gcloud monitoring uptime create "labeler health" --resource-type=uptime-url \
+  --resource-labels=host=ocr.andylitalo.com,project_id=$P --protocol=https \
+  --path=/api/health --period=15 --timeout=30 --regions=usa-iowa,usa-oregon,usa-virginia \
+  --matcher-type=contains-string --matcher-content='"ok":true' --format='value(name)')
+sed "s#CHECK_ID#${CHECK##*/}#" labeler_app/deploy/uptime_policy.json > "$TMPDIR/uptime_policy.json"
+gcloud monitoring policies create --policy-from-file="$TMPDIR/uptime_policy.json" \
+  --notification-channels="$CH"
+gcloud monitoring policies create --policy-from-file=labeler_app/deploy/alert_log_policy.json \
+  --notification-channels="$CH"
+```
+
+**After the first deploy works** (the cleanup the smoke test left for it):
+
+```sh
+gcloud artifacts docker images delete \
+  $R-docker.pkg.dev/$P/cloud-run-source-deploy/labeler-hello --delete-tags
+gcloud projects remove-iam-policy-binding $P \
+  --member=serviceAccount:$N-compute@developer.gserviceaccount.com \
+  --role=roles/cloudbuild.builds.builder
+gcloud projects remove-iam-policy-binding $P \
+  --member=serviceAccount:$N@cloudbuild.gserviceaccount.com \
+  --role=roles/cloudbuild.builds.builder
+gcloud services disable containerregistry.googleapis.com
+gcloud projects get-iam-policy $P | grep -n containerregistry   # expect nothing; else remove it
+uv run --extra dev python -m labeler_app.deploy.deploy app      # source deploys still work
+```
+
+**Page images and the seed**, each after the maintainer's yes: `deploy.py images BUNDLE
+dev/kraken_review/data`, then `deploy.py db -- load BUNDLE --seed
+../grabar-ocr-private/audit/review-2026/cycle1/seed.json` and `deploy.py db -- load-gold
+../grabar-ocr-private/transcriptions`.
+
+#### Cost a month
+
+| resource | cost |
+|---|---|
+| Cloud SQL `db-f1-micro` | ~$8 (from a third-party price list; confirm in Google's calculator) |
+| its 10 GB SSD; backups and the PITR logs | ~$1.70; under $0.50 |
+| Cloud Run, min 0, max 2 | $0 within the free tier (min 1: about $10) |
+| Cloud Build; Artifact Registry (5 images kept) | $0 (free minutes); under $0.10 |
+| Secret Manager, Hosting, Firebase Auth (email and password) | $0 (free tiers) |
+| the images bucket (~167 MB); its egress to browsers; the API's egress through Hosting | $0 (within Cloud Storage's free 5 GB and 100 GB egress in us-central1); $0; under $0.10 |
+| `signBlob` calls (one per page and half hour) | $0 (IAM Credentials has no charge) |
+| the uptime check; the two alert policies | $0 (free to 1M runs); $0 until September 2027 at the earliest, then ~$0.70 |
+| **total** | **about $10–11 at min 0; about $20 at min 1** |
+
+#### Checks after a deploy
+
+`deploy.py all` ends with `smoke`, from outside: `/api/health` through Hosting answers
+`{"ok": true}` with `Cache-Control: no-store`; `/api/me` without a token and with a bad
+one is 401, through Hosting and on the `run.app` URL; `/` carries the CSP; and
+`/__/firebase/init.json` names project `grabar-ocr` with an `apiKey` and `authDomain`.
+`smoke` checks the gcloud login first and fails if the service has no URL. By hand, the
+first time:
+`gcloud run services describe labeler` shows the runtime account, the Cloud SQL
+instance, the invoker check off, 1 CPU and 512 MiB, scale 0–2, the commit label, and no
+password among the settings; the build log shows `labeler-build`; the service's logs
+show a clean start (so `refuse_dev_data` passed) and no emails; the maintainer opens
+the password email's link, sets a password on Firebase's page (`/__/auth/action`, outside
+our CSP), signs in, and the home screen shows his name; the uptime check passes. A page
+and its image are checked once the seed and the images are loaded: the image route
+answers a signed URL, the page image shows, and the URL is refused once it has expired.
+
 ### Code layout
 
 - `labeler_app/`: the hosted app, a uv workspace member with its own `pyproject.toml`
   (FastAPI, psycopg 3 with plain SQL, and google-auth, which verifies Firebase ID tokens
   without the Firebase Admin SDK), so the container doesn't carry the repo's PDF, OpenCV
   and LLM dependencies. The server is in `src/labeler/`, the static frontend in `web/`,
-  the seed builder in `seed/` (`labeler_app/README.md`).
+  the seed builder in `seed/`, the container and the deploy script in `deploy/`, and
+  Hosting's config in `firebase.json` (`labeler_app/README.md`; see "Deploy").
 - `layout_app/`: `dev/line_review` moved, local only, layout review only.
 - **One shared module** for what both apps and the scoring use: the fold table, the
   allowlist, the record format and `line_crop`. Built as `grabar_shared/` (stdlib only)
