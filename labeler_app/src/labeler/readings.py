@@ -5,7 +5,8 @@ the pick screen is pass A's review screen; maintainer, 2026-12-04).
 corrector order); when that leaves fewer than two, one raw engine reading that differs
 from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own draw
 ``u_engine`` picks). A drop-cap capital the readers disagree on adds a variant of the
-agreed reading (the first trio reading, when they disagree) for each reader's letter at
+agreed reading (when the trio disagree, their majority reading, else one chosen by the
+line's draw ``u_engine``: ``capital_base``) for each reader's letter at
 its place. An engine reading with a character outside the allowlist isn't offered (the
 other engine's is, if it differs); a trio reading with one is, and picking it saves the
 line as ``invalid`` (unlisted character), for the admin list. A line with one option
@@ -27,6 +28,7 @@ from __future__ import annotations
 
 import difflib
 import random
+from collections import Counter
 
 from grabar_shared import text as tx
 
@@ -39,6 +41,19 @@ def capital_flagged(capital: dict | None) -> bool:
         return False
     letters = list(capital["letters"].values())
     return None in letters or len(set(letters)) > 1
+
+
+def capital_base(trio: dict, out: list[tuple[str, str]], u: float | None) -> str:
+    """The reading a capital's variants are built on: the trio's majority reading, else
+    (no majority) one of the distinct readings chosen by the line's draw ``u``, so it
+    isn't always the first corrector's."""
+    votes = Counter(t for t in trio.values() if t)
+    if votes:
+        best, n = votes.most_common(1)[0]
+        if n >= 2 or len(votes) == 1:
+            return best
+    texts = [t for t, _ in out]
+    return texts[min(len(texts) - 1, int((u or 0.0) * len(texts)))]
 
 
 def compose(
@@ -62,7 +77,7 @@ def compose(
     if not trio:
         add(prefill, "prefill")
     if capital_flagged(capital) and out:
-        base, pos = out[0][0], capital["pos"]
+        base, pos = capital_base(trio, out, u_engine), capital["pos"]
         if 0 <= pos < len(base):
             for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
                 add(base[:pos] + letter + base[pos + 1 :], f"capital:{letter}")
@@ -125,10 +140,19 @@ def planted_marks(
             return i + delta
         return p + min(i - p, len(planted))
 
-    return [
-        [[moved(a, p), moved(b, p)] for a, b in m if moved(a, p) < moved(b, p)]
-        for m, p in zip(marks(base), pos)
-    ]
+    out = []
+    for m, p, text in zip(marks(base), pos, shown):
+        spans: list[list[int]] = []
+        for a, b in m:
+            a, b = moved(a, p), moved(b, p)
+            if a >= b:  # the plant took the whole mark: mark its neighbours, as for a gap
+                a, b = max(0, a - 1), min(len(text), a + 1)
+            if spans and a <= spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], b)
+            elif a < b:
+                spans.append([a, b])
+        out.append(spans)
+    return out
 
 
 def key(rng: random.Random) -> str:

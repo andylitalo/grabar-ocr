@@ -126,13 +126,18 @@ def test_an_engine_reading_with_an_unlisted_character_isnt_offered() -> None:
 
 
 def test_capital_variants_also_when_the_trio_disagree() -> None:
-    trio = {"argon": "Չորս", "opus": "Չորք"}
     cap = {"pos": 0, "letters": {"argon": "Չ", "e": "Զ"}}
+    # built on the majority reading, not argon's
+    trio = {"argon": "Չորս", "opus": "Չորք", "gpt": "Չորք"}
     assert rd.compose({"trio": trio}, None, 0.1, cap) == [
         ("Չորս", "trio"),
         ("Չորք", "trio"),
-        ("Զորս", "capital:Զ"),
+        ("Զորք", "capital:Զ"),
     ]
+    # no majority: the line's draw chooses
+    trio = {"argon": "Չորս", "opus": "Չորք"}
+    assert rd.compose({"trio": trio}, None, 0.1, cap)[-1] == ("Զորս", "capital:Զ")
+    assert rd.compose({"trio": trio}, None, 0.9, cap)[-1] == ("Զորք", "capital:Զ")
 
 
 def test_a_plant_never_moves_a_mark() -> None:
@@ -143,6 +148,12 @@ def test_a_plant_never_moves_a_mark() -> None:
     # a plant that changes the length shifts the marks after it
     assert rd.planted_marks(["ի տէր", "ի Տէր"], [0, 0], "՚ի", "ի") == [[[2, 3]], [[2, 3]]]
     assert rd.planted_marks(["ա", "բ"], None) == rd.marks(["ա", "բ"])
+    # a plant that deletes a whole mark (a final ։ beside a gap) leaves a mark on its
+    # neighbour, never none
+    base = ["տէր։ա", "տէր։"]
+    assert rd.marks(base)[1] == [[3, 4]]  # the gap's neighbour: the ։ alone
+    got = rd.planted_marks(["տէրա", "տէր"], [3, 3], "։", "")
+    assert got == [[[3, 4]], [[2, 3]]]
 
 
 def test_every_differing_span_is_marked() -> None:
