@@ -715,10 +715,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 ## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
 
 - **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88) and D2 (#89) are merged.
-  Next is E: the per-reader capital reads (Phase 11, drop-cap step 4, the `orig` read
-  included) and each drop-cap line's `capital` field (D2-20, "Flagged capitals go with
-  the body text"), the per-stratum *c* in the audit correction (D2-17, "Audit: gold lines
-  and plants"), and the release export. Its split into PRs comes with E's design ("Order
+  Next is E (maintainer, 2026-12-04): the per-reader capital reads (Phase 11, drop-cap
+  step 4, the `orig` read included) and each drop-cap line's `capital` field ("Flagged
+  capitals go with the body text"), the per-stratum *c* in the audit correction ("Audit:
+  gold lines and plants"), and the release export. Its split into PRs comes with E's design ("Order
   of work", step 5). D3 is deferred.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
@@ -959,8 +959,9 @@ Both should have display lines and a drop cap, and no answers already in the pub
    typing, extra passes after a miss, contributor stats and known-answer traps.
    Step 4, the book-wide run, is done (2026-12-04, #90). Next: E, which is the per-reader
    capital reads (Phase 11, drop-cap step 4, the `orig` read included; maintainer,
-   2026-12-04, S-2) and the `capital` field (D2-20), the per-stratum *c* in the audit
-   correction (D2-17), and the release export. Its split into PRs comes with E's
+   2026-12-04) and the `capital` field ("Flagged capitals go with the body text"), the
+   per-stratum *c* in the audit correction ("Audit: gold lines and plants"), and the
+   release export. Its split into PRs comes with E's
    design.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
