@@ -421,8 +421,8 @@ truth before comparing, and in scoring). Armenian punctuation is canonical:
 | `—`, `–`, and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times |
 | a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`) |
 
-Also: Unicode NFC; zero-width characters and non-breaking spaces removed; runs of spaces
-collapsed.
+Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain spaces
+(removing one would join two words); runs of spaces collapsed and the ends trimmed.
 
 - The em dash was chosen as the one dash (it was typed more often). Phase 11 scoring
   folded `—` into `-`; scoring moves to this table, and the re-score records any change
