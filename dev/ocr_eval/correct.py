@@ -1066,10 +1066,13 @@ def book_pages() -> list[int]:
 
 def select_pages(set_name: str, pages: str | None, every_sampled: bool) -> list[int]:
     """The pages to correct. The ``book`` set: ``pages`` (``all``, the default, or
-    ``520,522``). The ceiling set: its sample's pages with typed lines (all its pages with
-    ``every_sampled``); ``pages`` is refused there."""
+    ``520,522``; ``every_sampled`` is refused). The ceiling set: its sample's pages with
+    typed lines (all its pages with ``every_sampled``); ``pages`` is refused there."""
     if pages is not None and set_name != common.BOOK:
         raise SystemExit(f"--pages is for --set {common.BOOK} only")
+    if every_sampled and set_name == common.BOOK:
+        raise SystemExit(f"--all is for the ceiling sample; --set {common.BOOK} corrects every "
+                         "page of the book unless --pages names some")
     if set_name == common.BOOK:
         pages = pages or "all"
         book = book_pages()

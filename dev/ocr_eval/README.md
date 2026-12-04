@@ -107,9 +107,19 @@ after the member's own page is published):
     uv run python -m dev.ocr_eval.bookwide publish <engines, conf-…, members>
     uv run python -m dev.ocr_eval.bookwide publish <members' +rules>
     uv run python -m dev.ocr_eval.bookwide signals
-    uv run python -m dev.ocr_eval.bookwide check     # what stops a freeze; --pages for a smoke run
+    uv run python -m dev.ocr_eval.bookwide check     # what stops a freeze
     uv run python -m dev.ocr_eval.bookwide freeze
     uv run python -m dev.ocr_eval.bookwide status
+
+`signals` always reads and republishes the whole book (routing runs across pages; an
+unchanged page adds nothing).
+
+**A smoke run** (e.g. pages 520 and 522): the engines and their confidence over the whole
+book (free, and `signals` needs both engines on every page), the trio with `--pages
+520,522`, `rules`, `publish`, then `signals --partial` (the other pages have no
+corrector) and `check --pages 520,522`. That check accepts the partial signals on its pages,
+and should print `2 pages, 0 problems`. `check` on the whole book lists every other page's
+problems, and `freeze` refuses: a smoke run is never frozen.
 
 Set `OCR_OUTPUTS_BUCKET=file:///…`, `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` for a dry
 run (`publish --from data/ocr_predictions/ceiling` publishes the committed ceiling files).

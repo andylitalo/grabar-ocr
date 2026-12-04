@@ -41,8 +41,8 @@ are unchanged adds nothing, and a changed one supersedes its current record.
 agree (``consensus.agreed``), no member fell back or gave no reading on it (maintainer,
 B5, 2026-12-03: a fallback line goes to the human pass) and no adopted routing rule fires;
 every other line is ``flagged``. The routing rules read the whole book (day rows run across
-pages, near-duplicates are counted book-wide), so ``signals`` always computes over every
-page and ``--pages`` only limits which pages it publishes. ``freeze`` pins the signals the
+pages, near-duplicates are counted book-wide), so ``signals`` always computes and publishes
+every page (an unchanged page adds nothing), and takes no ``--pages``. ``freeze`` pins the signals the
 groups came from (the manifest as of that moment) in ``data/ocr_outputs/freezes/``, before
 anyone reviews, and only when ``check`` finds nothing: every page's signals made from
 today's settings (not ``--partial``) and from the current page of both engines and the
@@ -55,10 +55,11 @@ rule 2).
 here, with ``audit_u``. ``bookwide seed`` makes the seed (``secrets.token_hex(32)``) before
 ``signals`` runs, in ``grabar-ocr-private/audit/review-2026/cycle1/seed.json``; the draw
 (``draw.jsonl``) goes beside it. Only ``seed_sha256``, sha256 of the seed's hex string,
-goes public, in the freeze file; the seed itself is never printed or logged. ``signals``
-refuses to run without the seed (but for a ``--partial`` dry run), and ``freeze`` refuses a
-seed made after the signals it pins. The freeze file also lists each page's signals file
-(path and sha256).
+goes public, in the freeze file; the seed itself is never printed or logged, and a seed
+path inside this repo is refused. ``signals`` refuses to run without the seed (but for a
+``--partial`` dry run) and writes its ``seed_sha256`` into every page's header, so a new
+seed means new signals; ``check`` and ``freeze`` require every page's to be the current
+seed's. The freeze file also lists each page's signals file (path and sha256).
 
 Publishing to ``gs://`` runs from the main checkout only (``outputs.in_worktree``);
 ``OCR_OUTPUTS_BUCKET=file:///…``, ``OCR_OUTPUTS_DIR`` and ``OCR_OUTPUTS_CACHE`` make a dry
@@ -144,14 +145,25 @@ def seed_path(cycle: str = CYCLE) -> Path:
     return tr.PRIVATE_ROOT / "audit" / LAYOUT / cycle / "seed.json"
 
 
+def resolve_seed(path: Path | None = None, cycle: str = CYCLE) -> Path:
+    """The seed file: ``path``, or ``seed_path(cycle)``. A path inside this repo is refused:
+    the repo is public."""
+    path = Path(path) if path is not None else seed_path(cycle)
+    if path.resolve().is_relative_to(common.REPO_ROOT.resolve()):
+        raise SystemExit(f"{path} is inside this public repo: the seed lives in grabar-ocr-private")
+    return path
+
+
 def seed_sha256(seed: str) -> str:
     """The public commitment to a seed: sha256 of its hex string."""
     return hashlib.sha256(seed.encode("ascii")).hexdigest()
 
 
-def make_seed(path: Path, cycle: str = CYCLE) -> dict:
-    """Write a new seed (``secrets.token_hex(32)``) to ``path`` (mode 0600), once: refused if
-    one is there. Returns its record without the seed (``seed_sha256`` and ``made_at``)."""
+def make_seed(path: Path | None = None, cycle: str = CYCLE) -> dict:
+    """Write a new seed (``secrets.token_hex(32)``) to ``path`` (``resolve_seed``; mode
+    0600), once: refused if one is there. Returns its record without the seed
+    (``seed_sha256`` and ``made_at``)."""
+    path = resolve_seed(path, cycle)
     if path.exists():
         raise SystemExit(f"{path} exists: the seed of {cycle} is made")
     seed = secrets.token_hex(32)
@@ -165,8 +177,9 @@ def make_seed(path: Path, cycle: str = CYCLE) -> dict:
     return {k: v for k, v in rec.items() if k != "seed"} | {"seed_sha256": seed_sha256(seed)}
 
 
-def load_seed(path: Path) -> dict:
-    """A seed file's record; ``SystemExit`` if there is none."""
+def load_seed(path: Path | None = None, cycle: str = CYCLE) -> dict:
+    """The seed file's record (``resolve_seed``); ``SystemExit`` if there is none."""
+    path = resolve_seed(path, cycle)
     if not path.exists():
         raise SystemExit(f"no seed at {path}: run `bookwide seed` before `signals`")
     rec = json.loads(path.read_text(encoding="utf-8"))
@@ -407,19 +420,24 @@ def signals_settings(partial: bool = False) -> dict:
             "drop_caps": common.drop_caps_settings(), "partial": partial}
 
 
-def signals(out: outputs.Outputs, publish_pages: Sequence[int] | None = None,
-            partial: bool = False, seed: Path | None = None) -> dict:
+def signals(out: outputs.Outputs, partial: bool = False, seed: Path | None = None) -> dict:
     """Compute every line's signals over the whole book, from the current published streams,
-    and publish them per page as ``signals-trio`` (only ``publish_pages`` when given: the
-    routing rules still read every page). Every page needs both engines; a member's page
-    missing stops it, and so does a page read with other drop-cap settings than today's
-    (``drop_caps_problems``), unless ``partial`` (a dry run on the files one has: a member's
-    missing page counts its lines as the member's ``missing``, and the signals are marked
-    ``partial`` in their settings). A ``+rules`` page not made from its member's current page
-    always stops it, and so does a missing audit seed (``seed``: its path, default
-    ``seed_path()``), which must be made first, unless ``partial``. Returns a summary."""
-    if not partial:
-        load_seed(seed or seed_path())
+    and publish them per page as ``signals-trio``: every page, since the routing rules read
+    the whole book (a page whose signals didn't change adds nothing). Every page needs both
+    engines; a member's page missing stops it, and so does a page read with other drop-cap
+    settings than today's (``drop_caps_problems``), unless ``partial`` (a dry run on the files
+    one has: a member's missing page counts its lines as the member's ``missing``, and the
+    signals are marked ``partial`` in their settings). A ``+rules`` page not made from its
+    member's current page always stops it, and so does a missing audit seed (``seed``: its
+    path, default ``seed_path()``), which must be made first, unless ``partial``. Each page's
+    header holds the seed's ``seed_sha256`` (null for a partial run without one). Returns a
+    summary."""
+    try:
+        commitment = seed_sha256(load_seed(seed)["seed"])
+    except SystemExit:
+        if not partial:
+            raise
+        commitment = None
     pages = book_pages()
     problems = provenance_problems(out, pages)
     if not partial:
@@ -461,13 +479,13 @@ def signals(out: outputs.Outputs, publish_pages: Sequence[int] | None = None,
     rows = line_signals(order, engines, members, fell_back, _drop_cap_regions())
     settings = signals_settings(partial)
     counts: Counter = Counter()
-    for page in publish_pages if publish_pages is not None else pages:
+    for page in pages:
         regions = _regions(page)
         before = out.current(LAYOUT, SIGNALS, page)
         rec = out.publish(
             layout=LAYOUT, engine=SIGNALS, settings=settings, page=page,
             lines={r: rows[r]["text"] for r in regions},
-            header={"sources": sources[page]},
+            header={"sources": sources[page], "seed_sha256": commitment},
             extras={r: {k: v for k, v in rows[r].items() if k != "text"} for r in regions})
         counts["queued" if rec is None else "unchanged" if rec == before else "published"] += 1
     full = {r for p in pages if len(sources[p]) == len(ENGINES) + len(RULED) for r in _regions(p)}
@@ -495,31 +513,46 @@ def freeze_path(out: outputs.Outputs, cycle: str) -> Path:
     return out.manifest_path.parent / "freezes" / f"{LAYOUT}-{cycle}.json"
 
 
-def check(out: outputs.Outputs, pages: Sequence[int] | None = None) -> list[str]:
-    """What stops a freeze, over ``pages`` (default the book; a smoke run checks its own):
+def check(out: outputs.Outputs, pages: Sequence[int] | None = None,
+          seed: Path | None = None) -> list[str]:
+    """What stops a freeze, over the whole book; with ``pages``, over those (a smoke run's,
+    whose signals are ``--partial``: their settings may be partial, nothing else changes):
 
+    - no audit seed (``seed``: its path, default ``seed_path()``), or a page whose signals
+      were made with another seed;
     - a page without signals, or with signals made with other settings than today's (a
       changed drop-cap list, or ``--partial``);
     - signals that didn't read both engines and the three ``+rules`` members, or read a
       page of theirs that has been superseded since;
     - a ``+rules`` page not made from its member's current page (``provenance_problems``);
     - a stream read with other drop-cap settings (``drop_caps_problems``);
-    - a page without confidence records;
+    - a page without confidence records, or whose records don't read as the engine's
+      current page does;
     - uploads still queued."""
+    smoke = pages is not None
     pages = book_pages() if pages is None else list(pages)
     problems = []
+    try:
+        commitment = seed_sha256(load_seed(seed)["seed"])
+    except SystemExit as e:
+        commitment = None
+        problems.append(str(e))
     want = out.settings_table()
-    settings = signals_settings()
+    settings = [signals_settings()] + ([signals_settings(partial=True)] if smoke else [])
     needed = (*ENGINES, *RULED)
     for page in pages:
         rec = out.current(LAYOUT, SIGNALS, page)
         if rec is None:
             problems.append(f"p{page}: no signals")
             continue
-        if want.get(rec.settings) != settings:
+        if want.get(rec.settings) not in settings:
             problems.append(f"p{page}: signals made with other settings (--partial, or the "
                             "drop-cap list changed since); run `signals` again")
-        sources = out.read(rec)[0]["sources"]
+        head = out.read(rec)[0]
+        if commitment is not None and head.get("seed_sha256") != commitment:
+            problems.append(f"p{page}: signals made with another audit seed (or none); "
+                            "run `signals` again")
+        sources = head["sources"]
         lacking = [s for s in needed if s not in sources]
         if lacking:
             problems.append(f"p{page}: signals made without {', '.join(lacking)}")
@@ -529,8 +562,17 @@ def check(out: outputs.Outputs, pages: Sequence[int] | None = None) -> list[str]
                 problems.append(f"p{page}: signals read {path}, but {stream}'s current page is "
                                 f"{cur.path if cur else None}; run `signals` again")
         for stream in CONFIDENCE:
-            if out.current(LAYOUT, stream, page) is None:
+            conf = out.current(LAYOUT, stream, page)
+            engine = out.current(LAYOUT, stream.removeprefix(CONF), page)
+            if conf is None:
                 problems.append(f"p{page}: no {stream}")
+            elif engine is not None:
+                read, texts = out.read(conf)[1], out.read(engine)[1]
+                differ = [r for r in texts if r not in read or common.reading(read[r] or "")
+                          != common.reading(texts[r] or "")]
+                if differ:
+                    problems.append(f"p{page}: {stream} reads {len(differ)} lines otherwise than "
+                                    f"{engine.engine}'s current page; read it again")
     problems += provenance_problems(out, pages)
     problems += drop_caps_problems(out, pages)
     if out.pending():
@@ -543,24 +585,21 @@ def freeze(out: outputs.Outputs, cycle: str = CYCLE, seed: Path | None = None) -
     of those lines), each page's signals file (path and sha256), the signals' settings, each
     group's size, and ``seed_sha256``, the commitment to the audit seed (``seed``: its
     path, default ``seed_path(cycle)``). Written once; refused if the cycle is frozen, while
-    ``check`` finds anything, without a seed, or with a seed made after any signals page."""
+    ``check`` finds anything (among it, signals made with another seed, or without one)."""
     path = freeze_path(out, cycle)
     if path.exists():
         raise SystemExit(f"{path} exists: the groups of {cycle} are frozen")
     pages = book_pages()
-    problems = check(out, pages)
+    problems = check(out, seed=seed)
     if problems:
         raise SystemExit(f"can't freeze ({len(problems)} problems):\n  " + "\n  ".join(problems[:20]))
-    seed_rec = load_seed(seed or seed_path(cycle))
+    seed_rec = load_seed(seed, cycle)
     text = out.manifest_path.read_text(encoding="utf-8")
     groups: Counter = Counter()
     sids = set()
     files = {}
     for page in pages:
         rec = out.current(LAYOUT, SIGNALS, page)
-        if rec.generated_at < seed_rec["made_at"]:
-            raise SystemExit(f"p{page}: signals made at {rec.generated_at}, before the seed "
-                             f"({seed_rec['made_at']}); run `signals` again")
         sids.add(rec.settings)
         files[str(page)] = {"path": rec.path, "sha256": rec.sha256}
         groups.update(row["group"] for row in out.read_rows(rec)[1].values())
@@ -653,7 +692,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--from", dest="source", type=Path, default=PREDICTIONS_DIR,
                    help=f"folder of predictions files (default {PREDICTIONS_DIR})")
     s = sub.add_parser("signals", help="every line's signals and group, from the published "
-                                       "streams (computed over the whole book)")
+                                       "streams (always the whole book)")
     s.add_argument("--partial", action="store_true",
                    help="dry run: a member's missing page counts its lines as missing, pages "
                         "read with other drop-cap settings are accepted, and the signals "
@@ -664,10 +703,10 @@ def main(argv: list[str] | None = None) -> None:
     st = sub.add_parser("status", help="pages published per stream")
     for x in (sd, f, st):
         x.add_argument("--cycle", default=CYCLE)
-    for x in (s, sd, f):
+    for x in (s, c, sd, f):
         x.add_argument("--seed", type=Path,
                        help="the seed file (default <private>/audit/review-2026/<cycle>/seed.json)")
-    for x in (e, p, s, c, st):
+    for x in (e, p, c, st):
         x.add_argument("--pages", help="comma-separated pages (default: the whole book)")
     a = ap.parse_args(argv)
     named = _pages(getattr(a, "pages", None))
@@ -688,7 +727,7 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     if a.cmd == "seed":
-        rec = make_seed(a.seed or seed_path(a.cycle), a.cycle)
+        rec = make_seed(a.seed, a.cycle)
         print(f"seed of {a.cycle} made at {rec['made_at']}; seed_sha256 {rec['seed_sha256']}")
         return
 
@@ -703,10 +742,10 @@ def main(argv: list[str] | None = None) -> None:
             bad = bad or bool(problems)
         sys.exit(1 if bad else 0)
     elif a.cmd == "signals":
-        summary = signals(out, named, partial=a.partial, seed=a.seed)
+        summary = signals(out, partial=a.partial, seed=a.seed)
         print(json.dumps(summary, ensure_ascii=False, indent=1))
     elif a.cmd == "check":
-        problems = check(out, pages)
+        problems = check(out, named, seed=a.seed)
         for line in problems:
             print(line)
         print(f"{len(pages)} pages, {len(problems)} problems")

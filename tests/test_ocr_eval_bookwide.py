@@ -100,9 +100,10 @@ TEXT = {"p600.001": "Տէր ողորմեա", "p600.002": "Շաբաթ. տօն է"
         "p601.001": "Ալէլուիա", "p601.002": "Փառք Հօր"}
 
 
-def write_conf(pred: Path, engine: str, region: dict, settings: dict | None = None) -> None:
+def write_conf(pred: Path, engine: str, region: dict, settings: dict | None = None,
+               texts: dict | None = None) -> None:
     recs = [{"region": region[k], "text": t, "chars": [[t[0], 0.9, None, 0.0]]}
-            for k, t in TEXT.items()]
+            for k, t in (texts or TEXT).items()]
     head = {"settings": settings or {"drop_caps": common.drop_caps_settings()}}
     (pred / "confidence").mkdir(exist_ok=True)
     (pred / "confidence" / f"{engine}.jsonl").write_text(
@@ -123,6 +124,15 @@ def publish_all(book, members: dict[str, dict] | None = None, **sections) -> Non
     for stream in (*bookwide.ENGINES, *bookwide.CONFIDENCE, *bookwide.TRIO, *RULED):
         counts, problems = bookwide.publish(out, stream, pred, [600, 601])
         assert not problems and counts["published"] + counts["unchanged"] == 2
+
+
+def reread(book, texts: dict) -> None:
+    """Tesseract read again, with its confidence records, and both published."""
+    region, out, pred = book
+    write(pred, "tess-calfa-n", texts, region)
+    write_conf(pred, "tess-calfa-n", region, texts=texts)
+    bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
+    bookwide.publish(out, "conf-tess-calfa-n", pred, [600, 601])
 
 
 def rows(out, page: int) -> dict[str, dict]:
@@ -256,14 +266,17 @@ def test_a_line_a_member_gave_no_reading_is_never_consensus(book):
     assert row["group"] == "flagged" and row["voters"] == [RULED[0], RULED[1]]
 
 
-def test_signals_read_the_whole_book_and_publish_only_the_pages_asked(book):
-    region, out, _ = book
+def test_signals_always_republish_the_whole_book(book):
+    """Routing reads the whole book, so a page left out could keep a stale route: signals
+    take no --pages, and an unchanged page adds nothing."""
+    region, out, pred = book
     publish_all(book)
-    assert bookwide.signals(out, [601])["pages"] == {"published": 1}
-    assert out.current(bookwide.LAYOUT, bookwide.SIGNALS, 600) is None
-    one = rows(out, 601)
     bookwide.signals(out)
-    assert rows(out, 601) == one and out.current(bookwide.LAYOUT, bookwide.SIGNALS, 600)
+    reread(book, {**TEXT, "p600.001": "Տեր ողորմեա"})
+    assert bookwide.signals(out)["pages"] == {"published": 1, "unchanged": 1}
+    assert bookwide.check(out) == []
+    with pytest.raises(SystemExit):
+        bookwide.main(["signals", "--pages", "600"])
 
 
 def test_signals_need_every_member_and_todays_drop_cap_list(book, tmp_path):
@@ -296,8 +309,7 @@ def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     with pytest.raises(SystemExit, match="--partial"):
         bookwide.freeze(out)
     bookwide.signals(out)
-    write(pred, "tess-calfa-n", {**TEXT, "p600.001": "Տեր ողորմեա"}, region)
-    bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
+    reread(book, {**TEXT, "p600.001": "Տեր ողորմեա"})
     with pytest.raises(SystemExit, match="run `signals` again"):
         bookwide.freeze(out)
     bookwide.signals(out)
@@ -313,34 +325,58 @@ def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     with pytest.raises(SystemExit, match="frozen"):
         bookwide.freeze(out)
     assert bookwide.check_freeze(out) == []
-    write(pred, "tess-calfa-n", TEXT, region)  # later records don't touch the freeze
-    bookwide.publish(out, "tess-calfa-n", pred, [600, 601])
+    reread(book, TEXT)  # later records don't touch the freeze
     assert bookwide.check_freeze(out) == []
     text = out.manifest_path.read_text().splitlines(keepends=True)
     out.manifest_path.write_text("".join([text[0], *text[2:]]))  # a record removed
     assert bookwide.check_freeze(out)
 
 
-def test_the_seed_is_private_made_once_and_before_the_signals(book, tmp_path, monkeypatch):
+def test_the_seed_is_private_made_once_and_signals_carry_its_commitment(book, tmp_path, monkeypatch):
     region, out, _ = book
     with pytest.raises(SystemExit, match="is made"):
-        bookwide.make_seed(bookwide.seed_path())
+        bookwide.make_seed()
     assert bookwide.seed_path().stat().st_mode & 0o077 == 0
+    with pytest.raises(SystemExit, match="public repo"):
+        bookwide.make_seed(common.REPO_ROOT / "runs" / "seed.json")
     publish_all(book)
     elsewhere = tmp_path / "other" / "seed.json"
     with pytest.raises(SystemExit, match="no seed"):
         bookwide.signals(out, seed=elsewhere)
     bookwide.signals(out)
-    rec = bookwide.make_seed(elsewhere)
+    head = out.read(out.current(bookwide.LAYOUT, bookwide.SIGNALS, 600))[0]
+    assert head["seed_sha256"] == bookwide.seed_sha256(bookwide.load_seed()["seed"])
+    rec = bookwide.make_seed(elsewhere)  # a new seed: the signals must be made again
     assert "seed" not in rec and len(rec["seed_sha256"]) == 64
-    seed = json.loads(elsewhere.read_text())
-    seed["made_at"] = "9999-01-01T00:00:00+00:00"  # as if made after the signals
-    elsewhere.write_text(json.dumps(seed))
-    with pytest.raises(SystemExit, match="before the seed"):
+    assert any("another audit seed" in x for x in bookwide.check(out, seed=elsewhere))
+    with pytest.raises(SystemExit, match="another audit seed"):
         bookwide.freeze(out, seed=elsewhere)
+    assert bookwide.signals(out, seed=elsewhere)["pages"] == {"published": 2}
+    assert bookwide.check(out, seed=elsewhere) == []
+    assert bookwide.freeze(out, seed=elsewhere)["seed_sha256"] == rec["seed_sha256"]
     monkeypatch.setattr(tr, "PRIVATE_ROOT", tmp_path / "missing")
     with pytest.raises(FileNotFoundError, match="no private checkout"):
         bookwide.seed_path()
+
+
+def test_a_smoke_runs_check_accepts_partial_signals_on_its_pages(book):
+    region, out, pred = book
+    publish_all(book)
+    bookwide.signals(out, partial=True)
+    assert any("--partial" in x for x in bookwide.check(out))
+    assert bookwide.check(out, [600]) == []
+
+
+def test_confidence_pages_must_read_as_their_engine_does(book):
+    region, out, pred = book
+    publish_all(book)
+    bookwide.signals(out)
+    write(pred, "paddle-calfa-tiny", {**TEXT, "p601.001": "Ալելուիա"}, region)  # re-read
+    bookwide.publish(out, "paddle-calfa-tiny", pred, [601])
+    bookwide.signals(out)
+    problems = bookwide.check(out)
+    assert problems == ["p601: conf-paddle-calfa-tiny reads 1 lines otherwise than "
+                        "paddle-calfa-tiny's current page; read it again"]
 
 
 def test_estimate_scales_the_measured_tokens_to_the_lines():
@@ -375,6 +411,8 @@ def test_correct_selects_every_book_page_for_the_book_set(test_layout):
         correct.select_pages(common.BOOK, "641", False)
     with pytest.raises(SystemExit, match="--set book only"):  # never the ceiling file
         correct.select_pages("ceiling", "all", False)
+    with pytest.raises(SystemExit, match="--all is for the ceiling sample"):
+        correct.select_pages(common.BOOK, None, True)
 
 
 def test_book_runs_are_logged_apart_and_left_out_of_the_ceiling_cost(tmp_path, monkeypatch):

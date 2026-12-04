@@ -498,19 +498,22 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   - **A row also holds:** `voters`, `engines_agree`, edit distances between the members,
     `fallback`, `routes` and `drop_cap`.
   - **Always over the whole book.** Day rows run across pages and near-duplicates are
-    counted book-wide, so `signals` reads every page; `--pages` only limits which pages it
-    publishes.
+    counted book-wide, so `signals` computes and republishes every page (an unchanged page
+    adds nothing) and takes no `--pages`: a page left out could keep a route that a
+    re-read elsewhere has changed.
   - **Stale inputs are refused:** `signals` refuses engine, confidence or corrector pages
     read with another drop-cap list or cut (a changed `list_sha256`; C2's widening will
     change it), and a `+rules` page not made from its member's current page. `publish`
     already refuses a `+rules` page whose lines aren't `apply_rules` of that page's.
   - `--partial` (a dry run) accepts missing member pages and other drop-cap settings, and
     marks the signals' settings `partial`, so they can't be frozen.
-- **Check and freeze.** `bookwide check` lists what stops a freeze (`--pages` for a smoke
-  run): a page without signals, or with partial or out-of-date ones; signals that didn't
-  read both engines and the three `+rules` members, or read a page superseded since; a
-  `+rules` page not made from its member's current page; any stream read with other
-  drop-cap settings; a page without confidence records; uploads still queued. `bookwide
+- **Check and freeze.** `bookwide check` lists what stops a freeze: no audit seed, or
+  signals made with another one; a page without signals, or with partial or out-of-date
+  ones; signals that didn't read both engines and the three `+rules` members, or read a
+  page superseded since; a `+rules` page not made from its member's current page; any
+  stream read with other drop-cap settings; a page without confidence records, or whose
+  records don't read as its engine's current page; uploads still queued. `check --pages`
+  checks a smoke run's pages, and accepts their `--partial` signals. `bookwide
   freeze` runs only when `check` finds nothing, over the whole book, once per cycle, and
   writes `data/ocr_outputs/freezes/review-2026-cycle1.json`:
   - the manifest's record count, and the sha256 of the manifest at that moment;
@@ -532,10 +535,12 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
     (`draw.jsonl`, written by the labeler's seed) goes beside it.
   - Only sha256 of the seed's hex string goes public: the freeze file's `seed_sha256`.
     No seed value is printed, logged or committed to this repo.
-  - `signals` refuses to run without the seed (but for `--partial`), and `freeze` refuses
-    without one, or with a seed made after any signals page it pins. The seed's path comes
-    from `--seed` or the private checkout, refused when the checkout is missing (as
-    `tr.transcriptions_dir()`).
+  - `signals` refuses to run without the seed (but for `--partial`) and writes its
+    `seed_sha256` into every signals page's header, so a new seed means new signals.
+    `check` and `freeze` require every page's `seed_sha256` to be the current seed's
+    (nothing trusts the seed file's own timestamp). The seed's path comes from `--seed` or
+    the private checkout, refused when the checkout is missing (as
+    `tr.transcriptions_dir()`) or when it resolves inside this repo.
 - **Costs** (`bookwide estimate`, from the measured tokens in Phase 11's "Book-wide cost
   of the trio", scaled to 14,127 lines, at `consensus.PRICE`):
 
