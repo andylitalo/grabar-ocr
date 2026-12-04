@@ -90,9 +90,10 @@ def test_a_reshaped_line_takes_its_pick_and_sets_its_text_aside(dirs):
     assert summary == {"ceiling": {"picks": {"moved": 1, "dropped": 0}, "set aside": {PAGE: 1}}}
     sample = tr.load_sample("ceiling")
     assert sample["picks"][0] == pick("p520.001", 100)  # unchanged: nothing moves
-    assert sample["picks"][1] == {**pick("p520.002", 205), "moved_from": region(200)}
+    assert sample["picks"][1] == {**pick("p520.002", 205),
+                                  "moved_from": {"region": region(200), "id": "p520.002"}}
     assert sample["selected"] == [{"region": region(205), "id": "p520.002", "reason": "rule"}]
-    assert sample["dropped"] == []
+    assert "dropped" not in sample  # written only when a pick is dropped
     assert set(tr.load_page(PAGE, "ceiling")) == {region(100)}
     [entry] = stale(dirs)
     assert {k: entry[k] for k in ("region", "typed_as", "reason", "replaced_by")} == {
@@ -115,7 +116,8 @@ def test_a_split_line_hands_its_pick_to_its_first_successor(dirs):
         retired={"p520.002": {"superseded_by": ["p520.004", "p520.003"]}})
     migrate.repair()
     [p] = tr.load_sample("ceiling")["picks"]
-    assert (p["id"], p["region"], p["moved_from"]) == ("p520.003", region(190), region(200))
+    assert (p["id"], p["region"], p["moved_from"]) == (
+        "p520.003", region(190), {"region": region(200), "id": "p520.002"})
     [entry] = stale(dirs)
     assert (entry["reason"], entry["replaced_by"]) == ("line split or merged", "p520.003")
 
@@ -191,10 +193,11 @@ def test_a_pick_list_task_keeps_its_answers_on_their_regions(dirs):
 
 def test_repair_waits_for_the_task_lock(dirs):
     """Another writer (here: another open file of the lock, as another process would hold
-    it) holds ceiling's lock and retypes the line; repair reads the task's files only once
-    it is released, so it doesn't save over the retyping."""
+    it) holds ceiling's lock and types a second line, since reshaped; repair reads the
+    task's files only once the lock is released, so it sets both aside, not only the one
+    it would have read before."""
     typed("p520.002", 200, "Բ")
-    lay([("p520.002", 205)])
+    lay([("p520.002", 205)])  # both earlier shapes, 200 and 300, are gone
     fd = os.open(dirs / "transcriptions" / "ceiling" / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
     fcntl.flock(fd, fcntl.LOCK_EX)
     done = threading.Event()
@@ -203,18 +206,19 @@ def test_repair_waits_for_the_task_lock(dirs):
         worker.start()
         time.sleep(0.3)
         assert not done.is_set()
-        typed("p520.002", 205, "Բ", at="t2")  # retyped on the new shape, under the lock
+        typed("p520.003", 300, "Գ", at="t2")  # written under the lock
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
     worker.join(5)
     assert done.is_set()
-    assert set(tr.load_page(PAGE, "ceiling")) == {region(205)}
-    assert [e["region"] for e in stale(dirs)] == [region(200)]
+    assert tr.load_page(PAGE, "ceiling") == {}
+    assert sorted(e["region"] for e in stale(dirs)) == sorted([region(200), region(300)])
 
 
 def test_a_retired_id_whose_successors_are_all_gone_is_removed(dirs):
-    """``superseded_by`` names only lines retired again since: no live successor."""
+    """Every path through ``superseded_by`` ends at a line superseded by nothing (a dead
+    end): no live successor, so the line counts as removed."""
     tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
     lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": ["p520.009"]},
                                       "p520.009": {"superseded_by": []}})
@@ -264,3 +268,31 @@ def test_each_task_reads_the_layout_under_its_own_lock(dirs, monkeypatch):
     assert migrate.repair() == {"testset": {"set aside": {PAGE: 1}}}
     assert tr.load_page(PAGE, "testset") == {}
     assert [e["region"] for e in stale(dirs, "testset")] == [region(200)]
+
+
+def test_a_pick_follows_a_line_split_twice(dirs):
+    """Re-verified twice before a repair: p520.002 split into .003 and .004, then .003 into
+    .005 and .006. ``mint_ids`` leaves the first retirement as it was, so the pick walks
+    ``superseded_by`` through both and lands on the first live line in reading order."""
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    lay([("p520.005", 180), ("p520.006", 195), ("p520.004", 230)],
+        retired={"p520.002": {"superseded_by": ["p520.003", "p520.004"]},
+                 "p520.003": {"superseded_by": ["p520.005", "p520.006"]}})
+    migrate.repair()
+    [p] = tr.load_sample("ceiling")["picks"]
+    assert (p["id"], p["region"]) == ("p520.005", region(180))
+    [entry] = stale(dirs)
+    assert (entry["reason"], entry["replaced_by"]) == ("line split or merged", "p520.005")
+
+
+def test_a_dropped_pick_takes_its_selected_entry_with_it(dirs):
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(100), "id": "p520.001", "reason": "rule"},
+                                 {"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": []}})
+    migrate.repair()
+    sample = tr.load_sample("ceiling")
+    assert [d["id"] for d in sample["dropped"]] == ["p520.002"]
+    assert sample["selected"] == [{"region": region(100), "id": "p520.001", "reason": "rule"}]

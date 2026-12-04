@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from dev.line_review import jsonfmt, migrate
+from dev.line_review import jsonfmt, layout, migrate
 from dev.line_review import transcribe as tr
 from dev.ocr_eval import common, confidence
 
@@ -45,10 +45,15 @@ def test_transcription_and_sample_writers(tmp_path, monkeypatch):
     assert _canonical(tmp_path / "ceiling" / "sample.json", jsonfmt.SAMPLE)
 
 
-def test_migrate_writer(tmp_path):
-    path = tmp_path / "stale.json"
-    migrate._write_json(path, [{"region": R1, "typed_as": "p520.001", "record": {"text": "Ա"}}])
-    assert _canonical(path)
+def test_migrate_writer(tmp_path, monkeypatch):
+    """`migrate repair` sets a transcription of a line the layout lost aside in stale/."""
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "t")
+    monkeypatch.setattr(layout, "LAYOUT_DIR", tmp_path / "layout")
+    (tmp_path / "layout").mkdir()
+    (tmp_path / "layout" / "page_520.json").write_text(json.dumps({"page": 520, "lines": []}))
+    tr._write_page(520, "ceiling", {R1: {"text": "Ա", "status": "done", "typed_as": "p520.001"}})
+    migrate.repair()
+    assert _canonical(tmp_path / "t" / "ceiling" / "stale" / "page_520.json")
 
 
 def test_confidence_writer(tmp_path, monkeypatch):
