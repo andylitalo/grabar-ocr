@@ -98,24 +98,84 @@ def draw(text: str, rng: random.Random) -> Plant | None:
     return Plant(kind, pos, original, rng.choice(options))
 
 
-def caught(shown: str, plant: Plant, submitted: str) -> bool:
-    """Whether ``submitted`` undid ``plant`` in ``shown`` (the planted prefill): the part
-    of the submission that aligns with the planted span reads as the original again."""
-    start, end = plant.pos, plant.pos + len(plant.planted)
-    seg = []
+def _aligned(shown: str, start: int, end: int, submitted: str) -> tuple[int, int] | None:
+    """The span of ``submitted`` that aligns with ``shown[start:end]`` (an empty span: the
+    insertion point), or None if nothing aligns."""
+    lo = hi = None
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
         None, shown, submitted, autojunk=False
     ).get_opcodes():
         if tag == "equal":
-            lo, hi = max(i1, start), min(i2, end)
-            if lo < hi:
-                seg.append(submitted[j1 + lo - i1 : j1 + hi - i1])
-        elif tag == "insert":
-            if start <= i1 <= end:
-                seg.append(submitted[j1:j2])
-        elif i1 < end and i2 > start or (start == end and i1 <= start < i2):
-            seg.append(submitted[j1:j2])
-    got = "".join(seg)
+            a, b = max(i1, start), min(i2, end)
+            if a < b or (start == end and i1 <= start <= i2):
+                a, b = (a, b) if a < b else (start, start)
+                lo = j1 + a - i1 if lo is None else min(lo, j1 + a - i1)
+                hi = j1 + b - i1 if hi is None else max(hi, j1 + b - i1)
+        elif (tag == "insert" and start <= i1 <= end) or (
+            tag != "insert" and (i1 < end and i2 > start or (start == end and i1 <= start < i2))
+        ):
+            lo = j1 if lo is None else min(lo, j1)
+            hi = j2 if hi is None else max(hi, j2)
+    return None if lo is None else (lo, hi)
+
+
+def caught(shown: str, plant: Plant, submitted: str) -> bool:
+    """Whether ``submitted`` undid ``plant`` in ``shown`` (the planted reading it started
+    from): the part of the submission that aligns with the planted span reads as the
+    original again."""
+    span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
+    got = "" if span is None else submitted[span[0] : span[1]]
     if plant.planted:
         return plant.original in got and plant.planted not in got
     return plant.original in got
+
+
+def revert(shown: str, plant: Plant, submitted: str) -> str:
+    """``submitted`` with a missed ``plant`` taken out again (its aligned span put back to
+    the original); unchanged if the plant was caught or can't be found."""
+    if caught(shown, plant, submitted):
+        return submitted
+    span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
+    if span is None or submitted[span[0] : span[1]] != plant.planted:
+        return submitted
+    return submitted[: span[0]] + plant.original + submitted[span[1] :]
+
+
+def shared_map(options: list[str]) -> list[dict[int, int]]:
+    """For each option, ``{position in options[0]: position in it}`` over the characters
+    every option shares with ``options[0]`` (difflib's equal blocks)."""
+    first = options[0]
+    maps = []
+    for o in options:
+        m: dict[int, int] = {}
+        for tag, i1, i2, j1, _ in difflib.SequenceMatcher(
+            None, first, o, autojunk=False
+        ).get_opcodes():
+            if tag == "equal":
+                m.update({i: j1 + i - i1 for i in range(i1, i2)})
+        maps.append(m)
+    return maps
+
+
+def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int]] | None:
+    """A plant in the part every option shares (maintainer, 2026-12-04): drawn on
+    ``options[0]`` among the places whose characters every option has in the same
+    alignment, with its position in each option. None if there is no such place."""
+    maps = shared_map(options)
+    shared = set.intersection(*(set(m) for m in maps))
+    places = {
+        kind: [pl for pl in v if all(i in shared for i in range(pl[0], pl[0] + len(pl[1])))]
+        for kind, v in _places(options[0]).items()
+    }
+    places = {k: v for k, v in places.items() if v}
+    if not places:
+        return None
+    kind = rng.choice(sorted(places))
+    pos, original, changes = rng.choice(places[kind])
+    plant = Plant(kind, pos, original, rng.choice(changes))
+    return plant, [m[pos] for m in maps]
+
+
+def apply_at(plant: Plant, text: str, pos: int) -> str:
+    """``plant`` applied to ``text`` at ``pos`` (its place in that option)."""
+    return Plant(plant.type, pos, plant.original, plant.planted).apply(text)

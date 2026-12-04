@@ -1,0 +1,112 @@
+"""What a pass-A line shows (docs/phase_12_hosted_labeler.md, "The labeling screen":
+the pick screen is pass A's review screen; maintainer, 2026-12-04).
+
+**Options.** One rule for every package line: the trio's distinct readings (folded, in
+corrector order); when that leaves fewer than two, one raw engine reading that differs
+from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own draw
+``u_engine`` picks). A drop-cap capital the readers disagree on adds a variant of the
+agreed reading for each reader's letter at its place. A line with one option shows that
+option alone; a line with none (no reading at all) is typed in the box.
+
+**Highlight.** Each option is marked wherever it differs from any other option: the
+union of difflib's differing spans against each of them.
+
+A region's ``readings`` (stored at ``load``) is ``{"trio": {reader: text|null},
+"engines": {engine: text|null}}``, folded; ``capital`` is ``{"pos": int, "letters":
+{reader: letter|null}}`` or null. Neither leaves the server whole: only the shown,
+shuffled options do, under opaque keys.
+"""
+
+from __future__ import annotations
+
+import difflib
+import random
+
+ENGINE_SPLIT = 0.5  # u_engine below this: the first engine with a differing reading
+
+
+def capital_flagged(capital: dict | None) -> bool:
+    """A capital the readers disagree on: their letters differ, or one has none."""
+    if not capital:
+        return False
+    letters = list(capital["letters"].values())
+    return None in letters or len(set(letters)) > 1
+
+
+def compose(
+    readings: dict,
+    prefill: str | None,
+    u_engine: float | None,
+    capital: dict | None = None,
+) -> list[tuple[str, str]]:
+    """The options of one line, before shuffling: ``(text, source)`` pairs, distinct.
+    ``source`` (private) is ``trio``, ``engine:<name>``, ``capital:<letter>`` or
+    ``prefill`` (a region with no stored readings: a bad-crop fix's successor)."""
+    out: list[tuple[str, str]] = []
+
+    def add(text: str | None, src: str) -> None:
+        if text and all(text != t for t, _ in out):
+            out.append((text, src))
+
+    trio = readings.get("trio") or {}
+    for t in trio.values():
+        add(t, "trio")
+    if not trio:
+        add(prefill, "prefill")
+    if capital_flagged(capital) and len(out) == 1:
+        base, pos = out[0][0], capital["pos"]
+        if 0 <= pos < len(base):
+            for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
+                add(base[:pos] + letter + base[pos + 1 :], f"capital:{letter}")
+    if len(out) < 2:
+        differ = [
+            (t, e)
+            for e, t in (readings.get("engines") or {}).items()
+            if t and all(t != o for o, _ in out)
+        ]
+        if differ:
+            i = 0 if len(differ) == 1 or u_engine is None or u_engine < ENGINE_SPLIT else 1
+            add(differ[i][0], f"engine:{differ[i][1]}")
+    return out
+
+
+def marks(texts: list[str]) -> list[list[list[int]]]:
+    """For each text, its differing spans ``[start, end)`` against every other text,
+    merged. A text with nothing in another's place (an insertion there) marks the
+    characters on either side of the gap."""
+    out = []
+    for i, a in enumerate(texts):
+        spans: list[tuple[int, int]] = []
+        for j, b in enumerate(texts):
+            if i == j:
+                continue
+            for tag, i1, i2, _, _ in difflib.SequenceMatcher(
+                None, a, b, autojunk=False
+            ).get_opcodes():
+                if tag == "equal":
+                    continue
+                if i1 == i2:  # b has more here
+                    i1, i2 = max(0, i1 - 1), min(len(a), i2 + 1)
+                if i1 < i2:
+                    spans.append((i1, i2))
+        merged: list[list[int]] = []
+        for s, e in sorted(spans):
+            if merged and s <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], e)
+            else:
+                merged.append([s, e])
+        out.append(merged)
+    return out
+
+
+def key(rng: random.Random) -> str:
+    """An opaque option key (it says nothing about where the option came from)."""
+    return f"{rng.getrandbits(48):012x}"
+
+
+def closest(options: list[dict], text: str) -> dict:
+    """The option a typed ``text`` is closest to (difflib's ratio; the first on a tie)."""
+    return max(
+        options,
+        key=lambda o: difflib.SequenceMatcher(None, o["text"], text, autojunk=False).ratio(),
+    )

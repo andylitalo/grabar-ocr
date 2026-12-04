@@ -1,5 +1,7 @@
 -- The labeler's database (docs/phase_12_hosted_labeler.md; slice 1 maintainer,
--- 2026-12-03; packages, plants, gold and alerts, D1, 2026-12-04). The database is the live source of truth for all human work.
+-- 2026-12-03; packages, plants, gold and alerts, D1, 2026-12-04; the pick screen,
+-- adjudication and reports, D2, 2026-12-04). The database is the live source of truth
+-- for all human work.
 -- Every statement is idempotent, so applying the schema twice changes nothing.
 
 -- People. Invite-only: the maintainer creates each row; `uid` is the Firebase user id.
@@ -44,6 +46,10 @@ CREATE TABLE IF NOT EXISTS region (
     grp             text NOT NULL DEFAULT 'flagged' CHECK (grp IN ('consensus', 'flagged')),
     u_audit         double precision,  -- grabar_shared.audit.audit_u, stream consensus-audit
     u_blank         double precision,  -- stream blank
+    u_engine        double precision,  -- stream engine: which raw reading is shown
+    readings        jsonb NOT NULL DEFAULT '{}',  -- {trio: {reader: text}, engines: {…}},
+                                                  -- folded (labeler.readings); private
+    capital         jsonb,         -- {pos, letters: {reader: letter|null}}, from E
     state           text NOT NULL DEFAULT 'live' CHECK (state IN ('live', 'retired')),
     successor       text REFERENCES region,
     retired_at      timestamptz
@@ -71,14 +77,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_page_pass ON claim (page, pass)
 CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_person ON claim (contributor)
     WHERE state = 'active';
 
--- The lines of a claim's package, with the prefill this claim shows (NULL: a blank
--- line). `kind` is private: it never leaves the server.
+-- The lines of a claim's package, with the readings this claim shows: `options`, in
+-- the shuffled order shown, `[{key, text, src}]` (text as shown, a plant included; `src`
+-- private), empty for a line typed in the box (a blank line, or one with no reading).
+-- `kind` is private: it never leaves the server.
 CREATE TABLE IF NOT EXISTS claim_line (
     claim    bigint NOT NULL REFERENCES claim,
     region   text NOT NULL REFERENCES region,
     ord      integer NOT NULL,
     kind     text NOT NULL CHECK (kind IN ('flagged', 'audit', 'flagged-audit')),
-    prefill  text,
+    options  jsonb NOT NULL DEFAULT '[]',
     blank    boolean NOT NULL DEFAULT false,  -- shown as an empty box ("Blank-typed lines")
     PRIMARY KEY (claim, region)
 );
@@ -98,7 +106,8 @@ CREATE TABLE IF NOT EXISTS submission (
     status       text NOT NULL CHECK (status IN ('done', 'illegible', 'bad-crop', 'invalid')),
     at           timestamptz NOT NULL DEFAULT now(),
     seconds      double precision,
-    needs_review boolean NOT NULL DEFAULT false  -- grabar_shared.text.needs_review, at save
+    needs_review boolean NOT NULL DEFAULT false,  -- grabar_shared.text.needs_review, at save
+    pick         text      -- the option key picked; NULL: typed in the box
 );
 CREATE INDEX IF NOT EXISTS submission_claim ON submission (claim, region, id);
 CREATE INDEX IF NOT EXISTS submission_review ON submission (id) WHERE needs_review;
@@ -113,22 +122,38 @@ CREATE TABLE IF NOT EXISTS config (
 INSERT INTO config (key, value) VALUES
     ('audit_share', '0.10'),   -- round 1 (maintainer, 2026-12-04)
     ('blank_rate', '0.03'),    -- under 5% of a reviewer's lines (maintainer, 2026-12-04)
-    ('plant_rate', '0.01')     -- 1% of checked lines (maintainer, 2026-11-30)
+    ('plant_rate', '0.01'),    -- 1% of checked lines (maintainer, 2026-11-30)
+    ('plant_rate_single', '0.04')  -- lines with one option (maintainer, 2026-12-04)
 ON CONFLICT (key) DO NOTHING;
 
--- A plant: a realistic corruption of one package line's prefill, applied when the claim
--- is made, so the browser sees only "prefill". `pos` is where `planted` replaced
--- `original` in the line; `caught` is scored when the claim is first done. Private.
+-- A plant: a realistic corruption of one package line, applied when the claim is made
+-- in the part every option shares, the same in each, so the browser sees only options.
+-- `at` is where `planted` replaced `original` in each option (`{key: pos}`); `caught`
+-- is scored when the claim is first done, against the option picked (or, for a typed
+-- line, the closest one): `shown` and `shown_pos`. Private.
 CREATE TABLE IF NOT EXISTS plant (
     claim      bigint NOT NULL REFERENCES claim,
     region     text NOT NULL REFERENCES region,
+    source     text NOT NULL DEFAULT 'claim',  -- drawn when the claim was made
+    stratum    text NOT NULL CHECK (stratum IN ('single', 'multi')),  -- options shown
     type       text NOT NULL,
-    pos        integer NOT NULL,
-    original   text NOT NULL,   -- the span as the prefill had it
+    at         jsonb NOT NULL,  -- {option key: pos}
+    original   text NOT NULL,   -- the span as the reading had it
     planted    text NOT NULL,   -- the span as shown
     caught     boolean,         -- NULL: not scored yet (scored_at NULL), or not checked
                                 -- (the line wasn't saved as done)
+    shown      text,            -- the option it was scored against
+    shown_pos  integer,
     scored_at  timestamptz,
+    PRIMARY KEY (claim, region)
+);
+
+-- A line drawn for a plant that had no place for one in the shared part: no plant, and
+-- the skip is counted per stratum beside the catch rate.
+CREATE TABLE IF NOT EXISTS plant_skip (
+    claim    bigint NOT NULL REFERENCES claim,
+    region   text NOT NULL REFERENCES region,
+    stratum  text NOT NULL CHECK (stratum IN ('single', 'multi')),
     PRIMARY KEY (claim, region)
 );
 
@@ -148,5 +173,47 @@ CREATE TABLE IF NOT EXISTS alert (
     contributor  bigint REFERENCES contributor,
     page         integer REFERENCES page,
     detail       jsonb NOT NULL DEFAULT '{}',
+    at           timestamptz NOT NULL DEFAULT now()
+);
+
+-- A correction reported on a line outside the package ("Report a line outside the
+-- package"): it becomes an adjudication item (the line's current text against it) and
+-- never counts toward the audit. `text` folded.
+CREATE TABLE IF NOT EXISTS report (
+    id           bigserial PRIMARY KEY,
+    claim        bigint NOT NULL REFERENCES claim,
+    region       text NOT NULL REFERENCES region,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    text         text NOT NULL,
+    raw_text     text NOT NULL,
+    at           timestamptz NOT NULL DEFAULT now()
+);
+
+-- Adjudication items are derived (labeler.adjudicate: a change on an audit line, a
+-- report); a lease holds one for a decider for 5 minutes, with its options in the
+-- shuffled order shown (`[{key, text, src}]`, `src` private). One row per item.
+CREATE TABLE IF NOT EXISTS pick_lease (
+    id           bigserial PRIMARY KEY,
+    item         text NOT NULL UNIQUE,     -- audit:<submission id> | report:<report id>
+    region       text NOT NULL REFERENCES region,
+    contributor  bigint REFERENCES contributor,
+    until        timestamptz,
+    options      jsonb NOT NULL DEFAULT '[]'
+);
+
+-- A decision on an adjudication item: the option picked, or a typed text. The first
+-- decision settles the item.
+CREATE TABLE IF NOT EXISTS decision (
+    id           bigserial PRIMARY KEY,
+    client_id    uuid NOT NULL UNIQUE,
+    item         text NOT NULL UNIQUE,
+    region       text NOT NULL REFERENCES region,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    pick         text,                     -- the option key; NULL: typed
+    choice       text NOT NULL,            -- the picked option's src, or 'typed'
+    text         text NOT NULL,            -- folded
+    raw_text     text NOT NULL,
+    capital      boolean NOT NULL DEFAULT false,  -- the change touches a drop cap's letter
+    seconds      double precision,
     at           timestamptz NOT NULL DEFAULT now()
 );

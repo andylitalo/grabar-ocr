@@ -130,16 +130,17 @@ def test_build_and_load(trio, groups, tmp_path: Path, pool, monkeypatch) -> None
     assert [ln["line_id"] for ln in pkg["lines"]] == [ids[0] + "x"] + ids[1:]  # the successor
 
 
-def test_load_refuses_another_format_and_v1(tmp_path: Path, pool, dev) -> None:
+def test_load_refuses_another_format_and_v1_or_v2(tmp_path: Path, pool, dev) -> None:
     (tmp_path / "page_1.jsonl").write_text('{"format": "other"}\n')
-    with pool.connection() as c, pytest.raises(cli.SeedError, match="not a labeler-seed v2"):
+    with pool.connection() as c, pytest.raises(cli.SeedError, match="not a labeler-seed v3"):
         cli.load(c, tmp_path, SEED)
-    (tmp_path / "page_1.jsonl").write_text('{"format": "labeler-seed", "version": 1}\n')
-    with (
-        pool.connection() as c,
-        pytest.raises(cli.SeedError, match="v1 bundle, which has no groups"),
-    ):
-        cli.load(c, tmp_path, SEED)
+    for v in (1, 2):
+        (tmp_path / "page_1.jsonl").write_text(f'{{"format": "labeler-seed", "version": {v}}}\n')
+        with (
+            pool.connection() as c,
+            pytest.raises(cli.SeedError, match=f"v{v} bundle, which has no raw engine.*rebuild"),
+        ):
+            cli.load(c, tmp_path, SEED)
 
 
 def test_seeding_refuses_answers_in_the_public_tree(tmp_path: Path) -> None:

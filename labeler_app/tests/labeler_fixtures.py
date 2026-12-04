@@ -15,3 +15,8 @@ def region(page: int, n: int) -> str:
 
 def as_(uid: str) -> dict:
     return {"X-Dev-User": uid}
+
+
+def texts(line: dict) -> list[str]:
+    """The texts a package line shows, in the order shown."""
+    return [o["text"] for o in line["options"]]

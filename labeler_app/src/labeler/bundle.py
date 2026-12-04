@@ -5,14 +5,19 @@ line, then one record per line. Scratch, never committed.
 v2: the header's ``groups`` says where the lines' groups came from, ``{"from": "freeze",
 "freeze": path, "freeze_sha256", "seed_sha256"}`` (the book-wide run's frozen
 ``signals-trio``) or ``{"from": "dev"}`` (the trio's agreement on the readings given, for
-local runs only); each line record has ``group``, ``consensus`` or ``flagged``."""
+local runs only); each line record has ``group``, ``consensus`` or ``flagged``.
+
+v3: the header's ``raw`` names the raw engines (``tess-calfa-n``, ``paddle-calfa-tiny``)
+whose readings each line's ``readings`` carries beside the correctors' (``engines``), for
+the pick screen (maintainer, 2026-12-04). A drop-cap line may carry ``capital``,
+``{"pos": int, "letters": {reader: letter|null}}``, once E supplies it."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-FORMAT, VERSION = "labeler-seed", 2  # v2 (2026-12-04): groups, and a group per line
+FORMAT, VERSION = "labeler-seed", 3  # v3 (2026-12-04): raw engine readings, capitals
 
 
 class SeedError(ValueError):
@@ -21,10 +26,10 @@ class SeedError(ValueError):
 
 def read_page(path: Path) -> tuple[dict, list[dict]]:
     header, *lines = (json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s)
-    if header.get("format") == FORMAT and header.get("version") == 1:
+    if header.get("format") == FORMAT and header.get("version") in (1, 2):
         raise SeedError(
-            f"{path}: a {FORMAT} v1 bundle, which has no groups: rebuild it with "
-            "labeler_app/seed/build.py"
+            f"{path}: a {FORMAT} v{header['version']} bundle, which has no raw engine "
+            "readings: rebuild it with labeler_app/seed/build.py"
         )
     if (header.get("format"), header.get("version")) != (FORMAT, VERSION):
         raise SeedError(f"{path}: not a {FORMAT} v{VERSION} bundle")

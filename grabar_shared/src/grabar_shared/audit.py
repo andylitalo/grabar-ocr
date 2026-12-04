@@ -11,6 +11,10 @@ import hashlib
 # the round's share; a package line shows an empty box when its u is below BLANK_RATE.
 CONSENSUS_AUDIT = "consensus-audit"
 BLANK = "blank"
+# Which raw engine reading a pass-A line shows when both differ from the correctors'
+# (the labeler, Phase 12 "The labeling screen"; maintainer, 2026-12-04): the first when
+# its u is below 0.5.
+ENGINE = "engine"
 
 
 def audit_u(seed: str, stream: str, region: str) -> float:

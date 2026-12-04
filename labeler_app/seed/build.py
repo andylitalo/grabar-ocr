@@ -16,21 +16,25 @@ It is labeled in the bundle, and needs ``LABELER_AUTH=dev`` here and in ``load``
 
 The prefill is the majority reading of the correctors given (compared folded), else the
 first corrector's (argon's; maintainer, 2026-12-03), else none (the line is typed
-blank). Every reading is kept in the bundle for later slices.
+blank). Every reading is kept in the bundle, the raw engines' too (``--raw``: by default
+the ceiling's ``tess-calfa-n`` and ``paddle-calfa-tiny``), for the pick screen; groups
+and prefills come from the correctors only.
 
 Bundle (scratch, gitignored under ``runs/``; format in ``labeler.bundle``): one
 ``page_<N>.jsonl`` per page with lines (pages with none are skipped), a header line, then
 one line record per line in reading order, plus ``seeding_report.jsonl``, the prefills
 that fail the check after folding. Refuses while answer files sit in the public tree::
 
-    {"format": "labeler-seed", "version": 2, "layout": "review-2026", "page": 520,
+    {"format": "labeler-seed", "version": 3, "layout": "review-2026", "page": 520,
      "page_number": "516", "render": {"width": 2192, "height": 3284},
      "section_titles": [...], "image": "page_520/render.png", "engines": ["argon", ...],
+     "raw": ["tess-calfa-n", "paddle-calfa-tiny"],
      "groups": {"from": "freeze", "freeze": "data/ocr_outputs/freezes/…json",
                 "freeze_sha256": "…", "seed_sha256": "…"}}       (or {"from": "dev"})
     {"region": "p520/…", "line_id": "p520.001", "order": 1, "boundary": [[x, y], …],
      "bbox": [x1, y1, x2, y2], "prefill_engine": "argon", "prefill": "…",
-     "readings": {"argon": "…", "opus": "…", "gpt": null}, "group": "flagged"}
+     "readings": {"argon": "…", "opus": "…", "gpt": null, "tess-calfa-n": "…",
+                  "paddle-calfa-tiny": "…"}, "group": "flagged"}
 
 Usage::
 
@@ -38,6 +42,7 @@ Usage::
         --readings argon=data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json \\
         --readings opus=data/ocr_predictions/ceiling/corr-opus-5.5-v4-all+rules.json \\
         --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json \\
+        [--raw tess-calfa-n=FILE --raw paddle-calfa-tiny=FILE] \\
         [--pages 520-530] [--all-pages] [--dev-groups]
 """
 
@@ -58,6 +63,11 @@ from labeler.bundle import FORMAT, VERSION, parse_pages, refuse_public_answers
 from dev.line_review import layout
 from dev.ocr_eval import bookwide, outputs
 from dev.ocr_eval.consensus import agreed
+
+RAW = {
+    e: layout.REPO_ROOT / "data" / "ocr_predictions" / "ceiling" / f"{e}.json"
+    for e in ("tess-calfa-n", "paddle-calfa-tiny")
+}
 
 
 def load_readings(path: Path) -> dict[str, str]:
@@ -151,8 +161,10 @@ def page_bundle(
     readings: dict[str, dict[str, str]],
     groups: Groups,
     layout_dir: Path | None = None,
+    raw: dict[str, dict[str, str]] | None = None,
 ) -> list[dict]:
-    """The header and line records of one page."""
+    """The header and line records of one page. ``raw``: the raw engines' readings."""
+    raw = raw or {}
     rec = layout.page_record(page, layout_dir)
     if rec is None:
         raise KeyError(f"page {page} is not in layout {layout.LAYOUT_ID}")
@@ -168,6 +180,7 @@ def page_bundle(
             "section_titles": rec.get("section_titles", []),
             "image": f"page_{page}/render.png",
             "engines": list(readings),
+            "raw": list(raw),
             "groups": groups.header,
         }
     ]
@@ -177,7 +190,7 @@ def page_bundle(
         raise SystemExit(f"page {page}: no group for {len(missing)} lines ({missing[0]}, …)")
     for line in rec["lines"]:
         texts = {e: r.get(line["region"]) for e, r in readings.items()}
-        engine, raw = prefill(texts)
+        engine, first = prefill(texts)
         out.append(
             {
                 "region": line["region"],
@@ -186,8 +199,8 @@ def page_bundle(
                 "boundary": line["boundary"],
                 "bbox": line["bbox"],
                 "prefill_engine": engine,
-                "prefill": raw,
-                "readings": texts,
+                "prefill": first,
+                "readings": texts | {e: r.get(line["region"]) for e, r in raw.items()},
                 "group": group[line["region"]],
             }
         )
@@ -200,6 +213,7 @@ def write_bundle(
     readings: dict[str, dict[str, str]],
     groups: Groups,
     layout_dir: Path | None = None,
+    raw: dict[str, dict[str, str]] | None = None,
 ) -> dict:
     """Write one file per page that has lines, and the seeding report; counts of pages,
     empty pages skipped, lines, lines with a prefill, and prefills that fail the check."""
@@ -208,7 +222,7 @@ def write_bundle(
     counts = Counter()
     failing: list[dict] = []
     for page in pages:
-        recs = page_bundle(page, readings, groups, layout_dir)
+        recs = page_bundle(page, readings, groups, layout_dir, raw)
         if len(recs) == 1:  # a page with no lines (a blank or a plate): nothing to label
             counts["empty"] += 1
             continue
@@ -253,6 +267,14 @@ def main(argv: list[str] | None = None) -> None:
         metavar="ENGINE=FILE",
         help="a corrector's region-keyed predictions file, first = fallback",
     )
+    ap.add_argument(
+        "--raw",
+        action="append",
+        metavar="ENGINE=FILE",
+        help="a raw engine's region-keyed predictions (default: the ceiling's "
+        + " and ".join(RAW)
+        + ")",
+    )
     ap.add_argument("--pages", help="e.g. 520-530,545 (default: the pages with readings)")
     ap.add_argument("--all-pages", action="store_true", help="every page of the layout")
     ap.add_argument(
@@ -265,6 +287,11 @@ def main(argv: list[str] | None = None) -> None:
     for spec in args.readings:
         engine, _, path = spec.partition("=")
         readings[engine] = load_readings(Path(path))
+    raw_specs = args.raw or [f"{e}={p}" for e, p in RAW.items()]
+    raw = {}
+    for spec in raw_specs:
+        engine, _, path = spec.partition("=")
+        raw[engine] = load_readings(Path(path))
     if args.pages:
         pages = parse_pages(args.pages)
     elif args.all_pages:
@@ -274,7 +301,7 @@ def main(argv: list[str] | None = None) -> None:
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
     groups = dev_groups(readings) if args.dev_groups else frozen_groups()
-    counts = write_bundle(args.out, pages, readings, groups)
+    counts = write_bundle(args.out, pages, readings, groups, raw=raw)
     print(json.dumps(counts))
     if args.dev_groups:
         print("DEV GROUPS: the readings' agreement, not the frozen run; local runs only")
