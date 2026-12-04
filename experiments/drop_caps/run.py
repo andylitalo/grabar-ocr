@@ -171,7 +171,10 @@ def op_cap(img, cap: dict, box, day_heading: bool = False) -> dict:
 def crop_op_box(page_ops: dict[str, dict], line: dict) -> list[int] | None:
     """``line``'s ``initial`` op box (``line_op``) in its crop's (``crops.line_crop``)
     pixels, or None."""
-    from sweep import crop_origin  # this directory: run.py runs as a script
+    try:
+        from sweep import crop_origin  # run.py run as a script: this directory is on the path
+    except ImportError:
+        from experiments.drop_caps.sweep import crop_origin
 
     op = line_op(page_ops, line)
     if not op or not op.get("box"):

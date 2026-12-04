@@ -276,6 +276,8 @@ today's rule (`drop_caps.capital`) on the same 443 lines (`run.py --list --cap
 list|op|widened`). **Neither was adopted** (maintainer, 2026-12-04): a simple rule that
 never takes body ink is worth more than the best score, because its failures are easy to
 understand. Missing part of a capital is easier to debug than missing a letter of the body.
+All the numbers here were measured on the cut at c340019: the grow rule's stroke bar at 0.5,
+before #87.
 
 - **The op cut** (`run.py`'s `op_cap`). Where review drew an `initial` op (214 of the lines
   read from `scaled`), the capital also takes every blob that box holds at least half of.
@@ -319,8 +321,9 @@ own box already spans it, so no simple setting separates the pieces from the bod
 
 The 50% threshold decides 7 blobs that are 40–60% inside the box: it takes 3 (`p498.051` and
 `p508.037` rightly, `p510.054` wrongly) and leaves out 4 body letters. (A day heading's `.`,
-`p614.051`, 53% inside, is kept out by the left-edge limit, not the threshold.) The cut would also act only where a person drew an `initial` box, so on a document
-without review it does nothing.
+`p614.051`, 53% inside, is kept out by the left-edge limit, not the threshold.) The cut
+would also act only where a person drew an `initial` box, so on a document without review it
+does nothing.
 
 `run.py boxes` measures each way against review's boxes on the 214 lines that have one.
 It counts the lines where review's box is still at least 1.4 times as wide or 1.3 times as
