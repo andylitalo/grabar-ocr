@@ -1,6 +1,6 @@
 # Phase 11 — OCR engine comparison on the Տօնացոյց
 
-**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04, its audit numbers recorded (#93) and the capital check built (#94) the same day ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
+**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04, its audit numbers recorded (#93), the capital check built (#94) and the audit plan checked with both stage-0 estimates (#97) the same day ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
 **Depends on:** Phase 10's test set (`data/transcriptions/testset/`) as planned; in practice
 the choice rests on the ceiling sample (160 typed lines over the whole book), because the
 test set can only grow as pages are verified (12 lines so far). The engine-comparison
@@ -1900,11 +1900,16 @@ How the capital's readings and status are recorded is decided in the next sectio
   recorded, with the plan file `data/audit/review-2026-cycle1.json` (#93). The capital
   check, drop-cap step 4 below, is built (#94, the labeler's E1), and the labeler's
   release export is merged (#95, E2).
-- **Next:** the follow-up that adds `dev/ocr_eval/audit_plan.py`, which reproduces the
-  audit numbers and checks the plan file, and the flagged group's stage-0 estimate
-  ("Fixed at the book-wide run"), before the machine draft is published. Then Phase 12
-  (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5): the labeler's seed and
-  `load` from the frozen run. Then human review of the output → v6 vs v4.
+- **Audit plan checked, stage-0 estimates from the frozen run (2026-12-04, #97).**
+  `dev/ocr_eval/audit_plan.py` checks `data/audit/review-2026-cycle1.json` and prints the
+  audit tables on the shared bound code. Both stage-0 estimates come from the frozen run
+  ("Fixed at the book-wide run"): consensus 3 of 166 wrong (1.81%, 95% upper 4.6%),
+  flagged 4 of 42 (9.52%, 95% upper 20.5%). At that consensus rate, scenario A (203 wrong
+  consensus lines) misses 0.5% in cycle 1; 0.5% stays the realistic top bar (maintainer,
+  2026-12-04).
+- **Next:** no Phase 11 step before R0. Phase 12 goes on (`docs/phase_12_hosted_labeler.md`,
+  "Deploy" and "Order of work"): the cloud setup and first deploy, the page images and the
+  seed `load` from the frozen run, then R0. Then human review of the output → v6 vs v4.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):

@@ -133,3 +133,15 @@ problems, and `freeze` refuses: a smoke run is never frozen.
 
 Set `OCR_OUTPUTS_BUCKET=file:///…`, `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` for a dry
 run (`publish --from data/ocr_predictions/ceiling` publishes the committed ceiling files).
+
+## The audit plan (`audit_plan.py`)
+
+Checks the hand-written audit plan `data/audit/review-2026-cycle1.json` against the frozen
+run and the labeler's bound rule, then prints Phase 11's audit tables ("What the rounds
+buy", "Projected bounds"). Free and local: it reads neither the audit seed nor an API.
+`--simulate RUNS` adds the simulated bars (`--seed`, default 0); `--bundle DIR` recounts the
+lines shown per stratum from a seed bundle; `--stage0 --bundle DIR` prints each group's
+stage-0 estimate from the typed ceiling lines (counts only, never a line id or text;
+it reads the answers in `grabar-ocr-private`).
+
+    uv run python -m dev.ocr_eval.audit_plan [--simulate 2000] [--bundle DIR] [--stage0]
