@@ -1766,6 +1766,12 @@ How the capital's readings and status are recorded is decided in the next sectio
      - The capital check (step 4) takes Tesseract's capital from a separate read of the
        `orig` crop, because `scaled` loses 21 of its capitals. The line's text still comes
        from `scaled`.
+     - **Decided (maintainer, 2026-12-04): the grow rule's stroke bar is 0.6, up from 0.5**
+       (`drop_caps.STROKE`). Under 0.5 a tall body letter (կ, ի) beside the capital joined it
+       as a capital stroke on 9 lines: `p458.063`, `p463.001`, `p470.057`, `p494.031`,
+       `p499.005`, `p518.061`, `p539.083`, `p545.036`, `p640.003`. Those letters reach 0.50–0.556 of the
+       capital's seed stroke, and the lowest real stroke (Վ's first) reaches 0.62. Only those 9 lines'
+       crops change, and the drop-cap settings id with them.
      - Widening the capital's box is a separate follow-up task, not part of this step. It
        will try the op's box where review drew one, and a widened grown mask, and keep
        whichever scores better, or neither.
