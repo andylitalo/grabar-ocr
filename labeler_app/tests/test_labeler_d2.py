@@ -132,6 +132,18 @@ def test_a_typed_capital_is_put_in_and_never_flagged() -> None:
     assert rd.put_typed("րկրորդ", cap) == "Երկրորդ"
     assert rd.put_typed("Երկ", cap) == "Երկ" and rd.put_typed(None, cap) is None
     assert rd.put_typed("Չորս", {"pos": 0, "letters": {"draft": "Չ"}}) == "Չորս"
+    # a typed capital the draft doesn't give is flagged, offered, and not written in
+    for draft, dletter, variant in (
+        ("1 Կիւրակէին", "Կ", "1 Իիւրակէին"),  # the capital read as a digit
+        ("յԱստուած", None, "ԻյԱստուած"),  # the capital missing
+    ):
+        cap = {"pos": 0, "letters": {"typed": "Ի", "draft": dletter}}
+        assert rd.capital_flagged(cap) and rd.put_typed(draft, cap) == draft
+        trio = {"argon": draft, "opus": draft}
+        assert rd.compose({"trio": trio}, None, 0.1, cap) == [
+            (draft, "trio"),
+            (variant, "capital:Ի"),
+        ]
 
 
 def test_an_engine_reading_with_an_unlisted_character_isnt_offered() -> None:
@@ -669,22 +681,38 @@ def test_load_puts_a_typed_capital_into_the_prefill_and_every_reading(
     line = {
         "boundary": [], "bbox": [0, 0, 1, 1], "prefill_engine": "argon",
         "region": "p601/" + "3" * 16, "line_id": "p601.001", "order": 1,
-        "prefill": "Չորս", "group": "consensus",
-        "readings": {"argon": "Չորս", "opus": "որս", "tess-calfa-n": "Ձորս"},
-        "capital": {"pos": 0, "letters": {"typed": "Ե"}},
+        "prefill": "Եորս", "group": "consensus",
+        "readings": {"argon": "Եորս", "opus": "որս", "tess-calfa-n": "Ձորս"},
+        "capital": {"pos": 0, "letters": {"typed": "Ե", "draft": "Ե"}},
+    }
+    # typed capitals the draft doesn't give: a digit in their place, and none at all
+    digit = {
+        **line, "region": "p601/" + "4" * 16, "line_id": "p601.002", "order": 2,
+        "prefill": "1 Կիւրակէին", "readings": {"argon": "1 Կիւրակէին", "opus": "1 Կիւրակէին"},
+        "capital": {"pos": 2, "letters": {"typed": "Ի", "draft": "Կ"}},
+    }
+    lost = {
+        **line, "region": "p601/" + "5" * 16, "line_id": "p601.003", "order": 3,
+        "prefill": "յԱստուած", "readings": {"argon": "յԱստուած", "opus": "յԱստուած"},
+        "capital": {"pos": 0, "letters": {"typed": "Ի", "draft": None}},
     }
     (tmp_path / "page_601.jsonl").write_text(
-        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, line])
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, line, digit, lost])
     )
     with pool.connection() as c:
         assert cli.load(c, tmp_path, cli.Seed.dev()) == {"added": 1, "unchanged": 0}
-        row = c.execute(
-            "SELECT grp, prefill, prefill_raw, readings FROM region WHERE page = 601"
-        ).fetchone()
+        row, digit_row, lost_row = c.execute(
+            "SELECT grp, prefill, prefill_raw, readings FROM region WHERE page = 601 "
+            "ORDER BY ord"
+        ).fetchall()
         assert cli.load(c, tmp_path, cli.Seed.dev()) == {"added": 0, "unchanged": 1}
-    assert row["prefill"] == "Եորս" and row["prefill_raw"] == "Չորս"
+    assert row["prefill"] == "Եորս" and row["prefill_raw"] == "Եորս"
     assert row["readings"] == {
         "trio": {"argon": "Եորս", "opus": "Եորս"},
         "engines": {"tess-calfa-n": "Եորս"},
     }
-    assert row["grp"] == "consensus"  # a typed capital isn't flagged
+    assert row["grp"] == "consensus"  # a typed capital the draft gives isn't flagged
+    # one the draft doesn't give: flagged, and nothing written in
+    assert digit_row["grp"] == "flagged" and digit_row["prefill"] == "1 Կիւրակէին"
+    assert digit_row["readings"]["trio"]["opus"] == "1 Կիւրակէին"
+    assert lost_row["grp"] == "flagged" and lost_row["prefill"] == "յԱստուած"

@@ -125,6 +125,11 @@ runs/
 !/data/ocr_outputs/freezes/
 /data/ocr_outputs/freezes/*
 !/data/ocr_outputs/freezes/*.json
+# Each audit cycle's plan (data/audit/<layout>-<cycle>.json): hand-written, the numbers
+# Phase 11 fixes before load draws any u ("Fixed at the book-wide run").
+!/data/audit/
+/data/audit/*
+!/data/audit/*.json
 *.pdf
 *.tiff
 *.tif

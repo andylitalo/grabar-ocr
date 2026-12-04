@@ -161,19 +161,12 @@ line, and they carry no plants.
 tests. A bar is passed when the book's bound (the consensus bound plus the flagged bound)
 is within it; no share is set aside for either group (Phase 11, "Release bars, on the
 book's total"). The book-wide run gave 11,235 consensus and 2,892 flagged lines (frozen,
-`cycle1`); `load` makes about 23 more flagged, the consensus lines whose drop-cap capital
-is flagged ("The labeling screen"), so about 11,212 and 2,915. By what pass A shows, the
-consensus lines are 7,235 with one option and 4,000 with several, the flagged lines 901
-and 1,991 (frozen groups). The scenarios below are still the planning projection (6,500
-consensus, ~7,900 flagged, 1% plants, a 90% catch rate; Phase 11, "Projected bounds")
-until Phase 11 recomputes it from these counts; the bars' line counts are the book's:
-
-| bar | book | first passed, by scenario (wrong lines left: consensus / flagged after pass B) |
-|---|--:|---|
-| machine draft | point estimate only | at once |
-| ≤1% | 141 | F1 in C (8 / 4), C3 in B (20 / 10), F3 in A (65 / 30) |
-| ≤0.5% | 70 | F2 in C, F3 in B, C6 in A |
-| ≤0.1% | 14 | F5 (the stretch rounds) in C only; B and A need a second audit cycle |
+`cycle1`); `load` makes 25 more flagged, the consensus lines whose drop-cap capital is
+flagged ("The labeling screen"; `reports/phase11_capitals.md`), so 11,210 and 2,917. By
+what pass A shows, the consensus lines are 7,235 with one option and 4,000 with several,
+the flagged lines 901 and 1,991 (frozen groups). The bars are 141, 70 and 14 lines of the
+book; when each is first passed, by scenario, is projected in Phase 11, "Projected bounds
+through the whole review".
 
 **Before pass B, no bar** (maintainer, 2026-11-30). The flagged lines get their bound only
 from the flagged audit, which follows pass B. Until then each release publishes the
@@ -373,15 +366,18 @@ the catchable ones, so weighting by them would make plants too easy. The realism
     (`grabar_shared.capitals`).
   - The readers are Tesseract on the plain crop, Paddle on the `scaled` crop, and the
     line's own prefill (`draft`), so agreeing engines against the draft also go to a
-    person. A typed capital (the layout review's `initial`) is `{typed: letter}` alone:
-    it wins, `load` puts it into the prefill and every reading, and it is never flagged.
-  - The status is derived: typed, else agreed when every reader gives the same letter,
-    else flagged.
+    person. A typed capital (the layout review's `initial`) is `{typed, draft}`. When
+    the draft gives the same letter, the typed one wins: `load` puts it into the other
+    readings, and it isn't flagged. When the draft gives another letter or none, the
+    line is flagged and joins the package as flagged (maintainer, 2026-12-04): the typed
+    letter is offered among the options, and nothing is written into the prefill, since
+    the text around the capital may be wrong too (p519.065's draft reads the Ի as `1`;
+    p550.003's lost it with its space). One rule, no special cases.
+  - The status is derived: typed (the draft agrees), else agreed when every reader
+    gives the same letter, else flagged.
   - A variant puts the reader's letter in place of the first letter when that is
-    uppercase, and in front of it otherwise. On the two typed lines whose draft capital
-    is wrong (p519.065, p550.003), this doesn't give the printed text: open for the
-    maintainer (Phase 11, drop-cap step 4).
-  - Book-wide: 122 typed, 279 agreed, 43 flagged of 444; 23 of the flagged are on
+    uppercase, and in front of it otherwise; the reviewer picks it or types the line.
+  - Book-wide: 120 typed, 279 agreed, 45 flagged of 444; 25 of the flagged are on
     frozen-consensus lines (`reports/phase11_capitals.md`).
 - **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
   (`dev/line_review/static/pick.html`): the line crop, the page around it, and two or
@@ -576,12 +572,11 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
     have none or several, so there is no count per page to rely on. About 3 per practice
-    page. Pass A with round 1 checks about 4,040 lines (2,915 flagged and ~1,120 audit
-    lines; ~1,625 with one option and ~2,415 with several), so with the 3% blank lines
-    left out that gives ~157 plants (~63 and ~94); at a 90% catch rate and α_c 0.0009 the
-    lower stratum's limit is ~0.74. Over every stage (~26,000 checked lines, Phase 11)
-    it is about 1,000 plants, and each stratum's limit nears ~0.85. The rate may change
-    later for workload, never because of what the plants showed.
+    page. Over the whole review (~19,957 checked lines; Phase 11, "Catch rate *c*") that
+    is ~774 plants, ~541 on single-option and ~233 on multi-option lines, and at a 90%
+    catch rate the strata's limits reach 0.85 and 0.83 (0.74 and 0.77 by the first
+    consensus bound). The rate may change later for workload, never because of what the
+    plants showed.
   - Planted prefills are kept out of the engine's own error figures.
   - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last
     20 scored plants (every source) alert the maintainer, again on each new miss while
@@ -1022,7 +1017,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
    **E1 is built** (see its README and "Flagged capitals go with the body text"): the
    capital check (`dev/ocr_eval/capitals.py`, its file and `reports/phase11_capitals.md`;
    no engine re-run, `run_tesseract` and `run_paddle` unchanged), the `capital` field in
-   the seed with typed capitals put into the text, `grabar_shared.capitals` and
+   the seed (a typed capital the draft gives is put into the other readings; one it
+   doesn't give flags the line), `grabar_shared.capitals` and
    `grabar_shared.bound` (the bound with the lowest stratum's *c*<sub>L</sub>, point
    estimates per stratum), the stratum `none` for lines shown an empty box, and plants at
    4% on both strata. The bundle stays v3 (its header gains `capitals`). E2, the release

@@ -10,9 +10,12 @@ no tuning: no script ranges, no page-specific cases, no thresholds.
   heading, ``6. ՀԻՆԳՇԱԲԱԹ``, whose capital follows the numeral.
 - **A reader's letter** is the character at that position when it is an uppercase letter
   (``str.isupper``), else None: the reader can't tell, or read something else there.
-- **Status,** from plain agreement: ``typed`` (a person typed the capital, which wins
-  over every reader) > ``agreed`` (every reader, the draft included, gives the same
-  letter) > ``flagged`` (they differ, or one gives none): a person decides.
+- **Status,** from plain agreement: ``typed`` (a person typed the capital and the draft
+  gives the same letter: it wins over every other reader) > ``agreed`` (every reader, the
+  draft included, gives the same letter) > ``flagged`` (they differ, or one gives none):
+  a person decides. A typed capital the draft doesn't give (another letter, or none) is
+  flagged too (maintainer, 2026-12-04): the text around it may be wrong as well (a
+  capital read as ``1``, or dropped with its space), so it isn't written in silently.
 
 Stdlib only.
 """
@@ -51,9 +54,11 @@ def put(text: str, capital: str) -> str:
 
 
 def status(letters: Mapping[str, str | None]) -> str:
-    """``typed``, ``agreed`` or ``flagged`` (module docstring)."""
-    if letters.get(TYPED):
-        return "typed"
+    """``typed``, ``agreed`` or ``flagged`` (module docstring). A typed letter is checked
+    against the draft's when ``letters`` has one (``DRAFT``)."""
+    typed = letters.get(TYPED)
+    if typed:
+        return "typed" if letters.get(DRAFT, typed) == typed else "flagged"
     values = [v for k, v in letters.items() if k != TYPED]
     if values and None not in values and len(set(values)) == 1:
         return "agreed"

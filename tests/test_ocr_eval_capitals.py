@@ -19,8 +19,12 @@ def test_capital_row_takes_each_readers_letter_and_the_status() -> None:
     assert row["status"] == "agreed" and row["typed"] is None
     lost = capitals.capital_row(entry, {"tess-calfa-n": "Երկ", "paddle-calfa-tiny": "րկ"})
     assert lost["letters"]["paddle-calfa-tiny"] is None and lost["status"] == "flagged"
-    typed = capitals.capital_row({**entry, "initial": "Ե"}, {"tess-calfa-n": "Բ"})
+    typed = capitals.capital_row({**entry, "initial": "Ե"}, {"tess-calfa-n": "Բ", "draft": "Եկ"})
     assert typed["status"] == "typed" and typed["typed"] == "Ե"
+    # a typed capital the draft doesn't give: a digit in its place, or none at all
+    for draft in ("1 Կիւրակէին", "յԱստուած"):
+        row = capitals.capital_row({**entry, "initial": "Ի"}, {"draft": draft})
+        assert row["status"] == "flagged"
 
 
 def test_the_committed_file_covers_the_list_with_the_rules_statuses() -> None:
@@ -31,7 +35,7 @@ def test_the_committed_file_covers_the_list_with_the_rules_statuses() -> None:
     assert [r["typed"] for r in rows] == [e.get("initial") or None for e in listed]
     for r in rows:
         assert r["status"] == caps.status({**r["letters"], caps.TYPED: r["typed"]})
-    assert Counter(r["status"] for r in rows) == {"typed": 122, "agreed": 279, "flagged": 43}
+    assert Counter(r["status"] for r in rows) == {"typed": 120, "agreed": 279, "flagged": 45}
     tess = header["readers"]["tess-calfa-n"]
     assert (
         tess["crop"] == "orig"
@@ -43,5 +47,5 @@ def test_the_score_reports_the_typed_capitals() -> None:
     header, rows = capitals.read()
     entries = {e["region"]: e for e in capitals.drop_cap_list()}
     text = capitals.score(rows, {}, entries, header)
-    assert "| all | 122 | 279 | 43 | 444 |" in text
+    assert "| all | 120 | 279 | 45 | 444 |" in text
     assert "**agreed** on 89, wrong on 0" in text

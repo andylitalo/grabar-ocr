@@ -90,7 +90,10 @@ def test_drop_cap_lines_carry_their_capital(trio, groups) -> None:
     for ln in with_cap:
         row, cap = rows[ln["region"]], ln["capital"]
         if row["typed"]:
-            assert cap["letters"] == {"typed": row["typed"]}
+            assert cap["letters"] == {
+                "typed": row["typed"],
+                "draft": caps.letter(fold(ln["prefill"] or "")),
+            }
         else:
             assert cap["letters"]["tess-calfa-n"] == row["letters"]["tess-calfa-n"]
             assert cap["letters"]["draft"] == caps.letter(ln["prefill"])

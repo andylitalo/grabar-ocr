@@ -73,8 +73,10 @@ engine reading with an unlisted character isn't offered, and picking a trio read
 one saves the line as `invalid`). A
 drop-cap capital the readers disagree on adds a variant of the agreed reading for each
 reader's letter (in place of its first letter when that is uppercase, else in front of
-it: `grabar_shared.capitals`), and makes the line flagged; a typed capital is put into
-the text at `load` and never flagged. A line with one option shows it alone; a
+it: `grabar_shared.capitals`), and makes the line flagged. A typed capital the draft
+gives is put into the other readings at `load` and isn't flagged; one the draft doesn't
+give (another letter, or none) flags the line and is offered as a variant, with nothing
+written into the prefill. A line with one option shows it alone; a
 line with no reading is typed. The options are shuffled under opaque keys, each marked
 wherever it differs from another (difflib's spans, merged, computed before any plant).
 A number key picks one;
@@ -160,8 +162,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   drop-cap line carries `capital` `{pos, letters: {reader: letter|null}}` from the
   capital check's file (`--capitals`, by default `data/drop_caps/capitals/review-2026.jsonl`,
   `dev/ocr_eval/capitals.py`; `--no-capitals` for none): `pos` is where the capital sits
-  in the prefill, `letters` the typed letter alone (`typed`), or else Tesseract's and
-  Paddle's letters and the prefill's own (`draft`). The header names the file and its
+  in the prefill, `letters` the typed letter (`typed`), or else Tesseract's and Paddle's
+  letters, each beside the prefill's own (`draft`). The header names the file and its
   sha256 (`capitals`).
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
   bundle (its fields, and each seeded region's line id, order, prefill, group, readings

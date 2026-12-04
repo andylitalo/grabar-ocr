@@ -24,9 +24,10 @@ and prefills come from the correctors only.
 text"): each line of the capital check's file (``--capitals``, by default
 ``data/drop_caps/capitals/review-2026.jsonl``, ``dev/ocr_eval/capitals.py``) gets
 ``capital: {pos, letters}``: ``pos`` is where the capital sits in the prefill
-(``grabar_shared.capitals.position``), ``letters`` the typed letter alone
-(``{"typed": "Ա"}``: it wins, and ``load`` puts it into the text), or else the engines'
-letters and the prefill's own (``draft``). The labeler derives the status from them.
+(``grabar_shared.capitals.position``), ``letters`` the typed letter and the prefill's own
+(``{"typed": "Ա", "draft": "Ա"}``: when they match it wins, and ``load`` puts it into
+the other readings; when they don't, the line is flagged), or else the engines' letters
+and the prefill's own (``draft``). The labeler derives the status from them.
 The header names the file and its sha256 (``capitals``).
 
 Bundle (scratch, gitignored under ``runs/``; format in ``labeler.bundle``): one
@@ -142,7 +143,7 @@ def capital(row: dict, prefill_text: str | None) -> dict:
     text = fold(prefill_text) if prefill_text else ""
     pos = caps.position(text)
     if row["typed"]:
-        letters = {caps.TYPED: row["typed"]}
+        letters = {caps.TYPED: row["typed"], caps.DRAFT: caps.letter(text)}
     else:
         letters = {e: row["letters"][e] for e in (capital_check.TESS, capital_check.PADDLE)}
         letters[caps.DRAFT] = caps.letter(text)
