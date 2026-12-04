@@ -298,6 +298,12 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   measuring how much readers differ. If the original labeler returns to their own lapsed
   page and nobody has claimed it, they resume with their lines. If someone else has
   claimed it, they see a warning that the page was released and is being labeled.
+- **A finished page** stays editable by its claimant until a second contributor claims
+  it (pass B) or a release including it is published (maintainer, 2026-12-04). The pass-B
+  half is enforced since the server was built (`labeler_app/`, 2026-12-04). "A release
+  including the page" means a release of the page's human-corrected text, not the
+  machine draft, which is independent of human review (maintainer, 2026-12-04). The
+  release half is enforced by PR E, the release export: no release is recorded yet.
 - **Pass B** can't be claimed by the person who did pass A on that page, never sees pass
   A's text, and has its own plants.
 - **A flagged-audit package** can't be claimed by the page's pass-A or pass-B reviewer.
@@ -852,7 +858,11 @@ Both should have display lines and a drop cap, and no answers already in the pub
    2026-12-03, built as stacked PRs: A, the text rules in `grabar_shared/` (a stdlib-only
    uv workspace member); B, the server, schema and save-race tests (psycopg 3 and plain
    SQL, tested on a local Postgres); C, the labeling screen and the local seed from the
-   ceiling data; D, packages, plants, the pick screen and flagged capitals.
+   ceiling data; D, packages, plants, the pick screen and flagged capitals. B is built
+   (`labeler_app/`, see its README): sign-in (Firebase ID tokens through google-auth, or
+   a local dev stub), claims, packages and saves, with the save race closed in the
+   database (a save takes the region's and the claim's row locks in the transaction that
+   writes it, and commits before the response).
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

@@ -1,0 +1,26 @@
+[project]
+name = "grabar-labeler"
+version = "0.1.0"
+description = "The hosted labeler at ocr.andylitalo.com (docs/phase_12_hosted_labeler.md)"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.11"
+# Only what the container needs: no PDF, OpenCV or LLM packages (Phase 12, "Code layout").
+dependencies = [
+    "grabar-shared",
+    "fastapi>=0.121",  # Depends(scope="function"): commit before the response
+    "uvicorn[standard]>=0.30",
+    "psycopg[binary,pool]>=3.2",
+    # Firebase ID tokens are verified with google-auth (verify_firebase_token), not the
+    # Firebase Admin SDK (maintainer, 2026-12-03)
+    "google-auth[requests]>=2.0",
+]
+
+[tool.uv.sources]
+grabar-shared = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "labeler"

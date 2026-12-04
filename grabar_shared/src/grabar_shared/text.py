@@ -16,8 +16,8 @@ canonical:
   the four cases in the OCR are misreads, and the check blocks them.
 
 Also Unicode NFC, zero-width characters (and the soft hyphen) removed, non-breaking
-spaces made plain spaces, runs of spaces collapsed and the ends trimmed. ``,`` is the Armenian comma and is never
-folded; ``՝`` (U+055D) is a different printed mark.
+spaces made plain spaces, runs of spaces collapsed and the ends trimmed. ``,`` is the
+Armenian comma and is never folded; ``՝`` (U+055D) is a different printed mark.
 
 Stdlib only.
 """

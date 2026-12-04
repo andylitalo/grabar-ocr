@@ -32,6 +32,11 @@ dev = [
     "black>=24.4",
     "ruff>=0.5",
     "pytest>=8.0",
+    # the hosted labeler (labeler_app/), so its tests run with the rest
+    "grabar-labeler",
+    # a throwaway local Postgres for the labeler's tests (no wheels for Python 3.13 yet;
+    # without it, and without LABELER_TEST_DATABASE_URL, those tests skip)
+    "pgserver>=0.1.4; python_version < '3.13'",
 ]
 # Heavyweight training env. Mirrors the training pins in ml_vision/requirements.txt
 # (torchaudio excluded; numpy/pillow/opencv are in
@@ -67,18 +72,20 @@ py-modules = []
 package = false
 
 [tool.uv.workspace]
-# Stdlib-only modules the hosted labeler, the layout tools and the scoring share
-# (docs/phase_12_hosted_labeler.md, "Code layout").
-members = ["grabar_shared"]
+# grabar_shared: stdlib-only modules the hosted labeler, the layout tools and the
+# scoring share; labeler_app: the hosted labeler (docs/phase_12_hosted_labeler.md,
+# "Code layout").
+members = ["grabar_shared", "labeler_app"]
 
 [tool.uv.sources]
 grabar-shared = { workspace = true }
+grabar-labeler = { workspace = true }
 
 [tool.pytest.ini_options]
 # package = false above means data_prep is not installed; put the repo root on
 # sys.path so `from data_prep.line_cropper import ...` resolves under pytest.
 pythonpath = ["."]
-testpaths = ["tests", "grabar_shared/tests"]
+testpaths = ["tests", "grabar_shared/tests", "labeler_app/tests"]
 
 [tool.black]
 line-length = 100
