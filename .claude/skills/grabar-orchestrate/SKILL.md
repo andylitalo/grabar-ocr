@@ -10,9 +10,9 @@ You are the **master** session. Workers (`grabar-worker`) build, reviewers (`gra
 
 ## The ledger
 
-`.claude/orchestrator/ledger.md` in the main checkout (gitignored) is your memory across summaries and restarts. It has one row per task: label, plan step and doc section, mode, base branch, branch, worktree, worker agent id, PRs (code, and data when split), reviewer agent id for each PR, the SHA of each PR's last full review, status, and the open decision text. A second section lists the maintainer's decisions, dated, with the task each one went to. Update it after every state change, before you do anything else, so a summary of the conversation loses nothing.
+`.claude/orchestrator/ledger.md` in the main checkout (gitignored) is your memory across summaries and restarts. It has one row per task: label, plan step and doc section, mode, base branch, branch, worktree, worker agent id, PRs (code, and data when split), reviewer agent id for each PR, the SHA of each PR's last full review, the head and `TESTS` result of its last `ready-to-merge` report, status, and the open decision text. A second section lists the maintainer's decisions, dated, with the task each one went to. Update it after every state change, before you do anything else, so a summary of the conversation loses nothing.
 
-Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decision-needed`, `in-review`, `fixing`, `preparing-merge`, `awaiting-merge-ok`, `merged`, `blocked`.
+Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decision-needed`, `in-review`, `fixing`, `preparing-merge`, `merge-review` (full pass asked for after `ready-to-merge`), `awaiting-merge-ok`, `merged`, `blocked`.
 
 ## Steps
 
@@ -33,10 +33,10 @@ Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decis
    - `design-proposed` or `decision-needed`: queue the decisions for the maintainer (step 5).
    - `pr-open`: start a fresh `grabar-reviewer` in the background for each PR, with the PR number, the task's brief and its ledger decisions. A data PR stacked on a code PR gets its own reviewer.
    - reviewer `review-done` or `recheck-done`: when it says `REVIEW: full`, record its `HEAD` as the PR's last full-review SHA. Queue the findings and the `[maintainer]` decisions for the maintainer. A `[minor]` decision needs no answer: record it in the ledger and report it with the merge. Then:
-     - if this is the full pass you asked for after `ready-to-merge`, go to step 6;
-     - otherwise, when the verdict is ready to merge and nothing is open (step 6 defines open), ask the worker to prepare the merge.
+     - when the verdict is ready to merge, no finding is still open or new, and every decision has an answer in the ledger: if the PR's status is `merge-review`, go to step 6; otherwise ask the worker to prepare the merge (`preparing-merge`). A full review after a change a decision asked for comes from the full pass that `ready-to-merge` triggers;
+     - otherwise wait for the maintainer's answers on the queued items (`decision-needed`), then relay them to the worker (step 5, `fixing`).
    - `fixes-pushed`: resume that PR's reviewer with the new head SHA for a recheck (incremental).
-   - `ready-to-merge`: when the report has `DECISIONS`, take them to step 5 first, and ask the worker to prepare again once they're answered. When its `HEAD` differs from the PR's last full-review SHA in the ledger, resume the reviewer with the words "full pass" and that head, and wait for its report. Otherwise go to step 6.
+   - `ready-to-merge`: record its head and `TESTS` result. When `TESTS` failed, send it back to the worker (`fixing`). When the report has `DECISIONS`, take them to step 5 first, and ask the worker to prepare again once they're answered. When its `HEAD` differs from the PR's last full-review SHA in the ledger, resume the reviewer with the words "full pass" and that head (`merge-review`), and wait for its report. Otherwise go to step 6.
    - `blocked`: bring it to the maintainer.
 
    To resume a worker or reviewer, send to its agent id from the ledger, so it keeps its context.
@@ -44,17 +44,18 @@ Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decis
 6. **Merge.** Merge a PR on your own when all of these hold, and otherwise only after the maintainer's OK for that PR:
    - the reviewer's latest report on the PR says `REVIEW: full`, and its `HEAD` is both the PR's current head and the worker's `ready-to-merge` head;
    - that report's verdict is ready to merge, with no finding still open or new (findings it marks fixed don't count);
-   - no decision is open on the PR. Every decision a worker raises counts as `[maintainer]`. A decision is open from the report that raised it until the maintainer's answer is in the ledger (for `[minor]`, your record of it) and, when the answer changed the PR, a full review at the merge head came after the change;
+   - no decision is open on the PR. Every decision a worker raises, and every reviewer decision without a tag, counts as `[maintainer]`. A decision is open from the report that raised it until the maintainer's answer is in the ledger (for `[minor]`, your record of it) and, when the answer changed the PR, a full review at the merge head came after the change;
    - the worker's `ready-to-merge` report for this head shows `TESTS: passed`, and `gh pr checks <N>` shows no failing or pending check ("no checks reported" counts as none: this repo has no CI);
-   - the PR lands in its `## Stack` order, and a data PR only after its code PR, with a clean full review of its own;
+   - the `ready-to-merge` report came after the last merge you ran into this PR's base, and after any retarget of it, so its tests ran on the current base;
+   - the PR lands in its `## Stack` order, and a data PR only after its code PR, with a clean full review of its own; its base is the one its `## Stack` names at this point;
    - it isn't your own status PR (step 7) or any PR without its own reviewer.
 
-   When any condition fails, ask the maintainer for the merge OK, naming the PR, its head SHA, the merge method and which condition failed (status `awaiting-merge-ok`).
+   When a condition fails that the PR's own loop can fix (a finding, failed tests, an outdated `ready-to-merge`, a wrong base), send it back through step 4: to the worker to fix or prepare again. Ask the maintainer for the merge OK (status `awaiting-merge-ok`) only when what fails is theirs to waive: a finding they chose not to fix, a status PR, a PR without its own reviewer. Name the PR, its head SHA, the merge method and the condition.
 
    When you merge on your own, record it in the ledger (`merged`, "auto: full review <reviewer id> on <sha>", and any `[minor]` decisions it carried). Tell the maintainer in your next message, whether or not any decisions are queued, under "Merged on my own": the PR and title, the merge SHA, the method, the `[minor]` decisions it carried, and how to undo it (`git revert <sha>` for a squash, `git revert -m 1 <sha>` for a merge commit).
    - Choose the method by step 5 of the `land-pr` skill: squash by default, a merge commit when anything rebuilds from the branch's commit SHAs (a code PR whose stacked data PR names its SHA, a `--previous <sha>` repair). Say which and why when asking for the OK, and in the "Merged on my own" entry.
    - Merge with `gh pr merge <N> --squash|--merge --match-head-commit <sha>`, using the head SHA the full review covered (or the maintainer approved), so nothing pushed since gets merged. Never pass `--admin` or `--delete-branch`.
-   - Merge in the order of the bottom PR's `## Stack` section, and a code PR before its data PR. When a merge moves a branch that other PRs stack on, ask their workers to prepare again before merging them. Retarget every PR stacked on the merged branch to its new base (`gh pr edit <child> --base main`) before deleting the branch.
+   - Merge in the order of the bottom PR's `## Stack` section, and a code PR before its data PR. After every merge, first retarget each PR stacked on the merged branch to its new base (`gh pr edit <child> --base main`), before deleting the branch. Then every open PR whose base just moved (those retargeted PRs, and any other PR into the same base) that is already `preparing-merge`, `merge-review` or `awaiting-merge-ok` goes back to its worker to prepare again (`preparing-merge`); the others prepare when their review is clean, as usual.
    - Delete the remote branch, remove the worker's worktree and local branch and the reviewer's `../grabar-ocr-rev<N>` worktree, unless the maintainer keeps them. Update the project memory for that line of work, then return to step 1 for the steps the merge unblocked.
 7. **Status.** You are the one editor of the docs' shared status: pick-up notes, "Next" lists, the staged order, and AGENTS.md's phase list and frozen paths. Workers update only their own step's status, in its subsection or its existing bullet; new bullets in a shared note are yours. Once a round's tasks are merged or parked, write the shared status in one PR from your own worktree (`git worktree add -b docs/status-<date> ../grabar-ocr-status origin/main`), with the merged PRs and SHAs, and what comes next. Clear a format change's frozen paths in the status PR after its last PR merges. It has no reviewer of its own, so it merges only with the maintainer's OK. Done when every shared status line agrees with git.
 
