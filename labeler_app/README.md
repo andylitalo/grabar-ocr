@@ -9,11 +9,15 @@ repo's PDF, OpenCV or LLM packages. The text rules come from `grabar_shared/`.
 src/labeler/
   app.py       the API (create_app); every route but health and text-rules checks the caller
   auth.py      Firebase ID tokens (google-auth's verify_firebase_token), or a local dev stub
-  claims.py    claims, packages, saves, Can't Finish, retiring a region: the save race
+  claims.py    claims, packages, saves, Can't Finish, retiring a region: the save race;
+               the reveal, my finished pages, alerts, the review queue
+  plants.py    plants: their types, drawing one, and whether a save undid it
+  limits.py    per-contributor rate limits (token buckets)
+  bundle.py    the seed bundle's format (labeler-seed v2)
   schema.sql   the database (plain SQL, idempotent)
   db.py        the connection pool and the schema
   config.py    settings from the environment
-  cli.py       dev-db, init-db, load (a seed bundle), add-contributor
+  cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS)
 tests/         API and save-race tests on a real Postgres
@@ -30,16 +34,31 @@ database. The bundle format is `labeler.bundle`.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, my active claim, and a notice if my lapsed page was taken over |
+| `GET /api/me` | name, role, my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, prefills, my saves |
-| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character) |
+| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character), 429 (rate limit) |
+| `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
+| `GET /api/admin/review` | admins: lines whose latest save needs the maintainer's review (a pativ) |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image (local files for now; cloud serving is decided at deploy) |
 
-Every `/api/` response is `Cache-Control: no-store`.
+Every `/api/` response is `Cache-Control: no-store`. Saves are limited to 10 a second per
+contributor (bursts of 30) and claims to 1 a second (bursts of 3), per instance: 429.
+
+**Packages** (Phase 12, "Progressive review"). A pass-A claim's package is the page's
+`flagged` lines and its audit lines: `consensus` lines whose *u* (stream
+`consensus-audit`) is below the round's share, 0.10 for round 1. A package line whose *u*
+for `blank` is below 0.03 shows an empty box and carries no plant. Every other package
+line carries a plant with probability 0.01, drawn when the claim is made (`plants.py`: a
+tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
+types that apply). The three numbers are in the `config` table. A plant is scored once,
+when the claim is first done, by whether the line's save undid it; the reveal then shows
+it. A line's kind, blank draw and plant never leave the server, and gold answers are
+never shown. A page with a gold line not yet typed (`gold.answer` null) isn't served. A
+page released twice writes an `alert` row and a log line.
 
 ## Run locally
 
@@ -47,15 +66,17 @@ From the repo root, against the committed ceiling readings. `--python 3.12` beca
 `pgserver` has no wheels for newer Pythons:
 
 ```sh
+export LABELER_AUTH=dev  # dev groups, a dev seed and dev sign-in
 export LABELER_DATABASE_URL=$(uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db)
 uv run --python 3.12 --extra dev python -m labeler.cli init-db
 uv run --python 3.12 --extra dev python -m labeler_app.seed.build runs/labeler_seed/ceiling \
   --readings argon=data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json \
   --readings opus=data/ocr_predictions/ceiling/corr-opus-5.5-v4-all+rules.json \
-  --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json
-uv run --python 3.12 --extra dev python -m labeler.cli load runs/labeler_seed/ceiling
+  --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json --dev-groups
+uv run --python 3.12 --extra dev python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed
+uv run --python 3.12 --extra dev python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions
 uv run --python 3.12 --extra dev python -m labeler.cli add-contributor maintainer Andy --role admin
-LABELER_AUTH=dev LABELER_IMAGES_DIR=dev/kraken_review/data \
+LABELER_IMAGES_DIR=dev/kraken_review/data \
   uv run --python 3.12 --extra dev uvicorn labeler.app:create_app --factory --port 8093
 # then open http://localhost:8093/ and sign in as "maintainer"
 uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --stop
@@ -67,13 +88,27 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   reading). The prefill is the majority reading, compared folded, else argon's. Pages
   with no lines are skipped. `seeding_report.jsonl` lists the prefills that still fail
   the check after folding (8 of the ceiling's), for text-rule fixes. Like `load`, it
-  refuses while answer files sit in `data/transcriptions/`. It reads the layout through `dev/line_review/layout.py` and
-  never reads `grabar-ocr-private`.
+  refuses while answer files sit in `data/transcriptions/`. It reads the layout through
+  `dev/line_review/layout.py` and never reads `grabar-ocr-private`. Each line has a
+  `group`, from the book-wide run's frozen `signals-trio` (`bookwide freeze`). Until the
+  run is frozen, `--dev-groups` makes a line `consensus` when the three readings agree
+  (no routing rules); it is labeled in the bundle and needs `LABELER_AUTH=dev`. A v1
+  bundle (no groups) is refused: rebuild it.
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
   bundle (its fields, and each seeded region's line id, order and prefill), and refused
   otherwise with the differences listed: the layout and prefill are frozen once seeded.
   A region added since by a bad-crop fix doesn't count as a difference. Pages are served
-  most-disagreed first (slice 1's stand-in for expected wrong lines).
+  most-disagreed first (slice 1's stand-in for expected wrong lines). It draws each line's
+  *u* (`grabar_shared.audit.audit_u`) from the audit seed, `--seed
+  ../grabar-ocr-private/audit/review-2026/cycle1/seed.json`, which must be the seed the
+  frozen groups were made with; *u* is stored only in the database. `--dev-seed` uses a
+  fixed one. A dev seed or dev groups are recorded in `config`, need `LABELER_AUTH=dev`
+  to load, and the app then refuses to start without dev sign-in. A database keeps the
+  seed and the groups it was first loaded with.
+- **`load-gold`** adds the typed ceiling and test-set lines of the private
+  transcriptions as gold (folded), leaving out the lines whose ids appear in the reports
+  that published answers (`reports/phase11_ceiling.md`, `_consensus`, `_routing`,
+  `_ocr_comparison`) or in test files: 218 typed lines, 36 of them published.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting
@@ -95,8 +130,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
 - ↑/↓ move between lines. Illegible, Bad crop and Unlisted character save the line with
-  that status; Can't finish waits for pending saves, then releases the page. The
-  page-done summary waits until every line is confirmed and gives this session's time.
+  that status; Can't finish waits for pending saves, then releases the page. A 429 is
+  retried like a 5xx;
+- the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
+  each hidden error found or slipped by, with the planted change and what to look for;
+- home lists my finished pages that I can still correct, and tells me once that pages
+  hold spot checks and planted errors.
 
 ## Tests
 

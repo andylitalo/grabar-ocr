@@ -872,7 +872,21 @@ Both should have display lines and a drop cap, and no answers already in the pub
    and the seed writes the seeding report: 8 ceiling prefills fail the check after
    folding (6 a mid-line `-`, one `*`, one Latin `o`). The screen keeps every unconfirmed
    save in the browser per contributor, retries on a network error, a 5xx or a 401, and
-   keeps a refused save's text on its line until it is saved again.
+   keeps a refused save's text on its line until it is saved again. D is split into D1
+   (packages, plants, the reveal, the gold gate, alerts, rate limits), D2 (the pick
+   screen, the adjudication queue, reports on lines outside a package, flagged capitals)
+   and E (the release export); decided 2026-12-04 (maintainer): groups from the frozen
+   `signals-trio` (a labeled `--dev-groups` stand-in until the run is frozen); *u* drawn
+   at `load` with `grabar_shared.audit.audit_u` and stored only in the database; round
+   1's audit share 0.10 and `BLANK_RATE` 0.03, both in a `config` table with the plant
+   rate 0.01; plants of uniform type for now (the measured mix of types 1–2 is computed
+   before R0); the reveal at `GET /api/claims/{id}/reveal`; the gold gate; alerts in a
+   table and the log; `needs_review` stored per save, listed at `GET /api/admin/review`;
+   rate limits of 10 saves a second (bursts of 30) and 1 claim a second; flagged
+   capitals (D2) offer the readers' letters with none pre-selected. D1 is built
+   (`labeler_app/`, see its README), with a contributor's way back to their finished
+   pages until pass B. Not yet: the gold picks (1–2 per page) and admin blank typing,
+   and the plant-miss and gold alerts (D2).
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
