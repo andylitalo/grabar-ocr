@@ -1,6 +1,7 @@
 """Maintainer commands for the labeler's database (``LABELER_DATABASE_URL``)::
 
     python -m labeler.cli dev-db runs/labeler_db      # local Postgres (pgserver), prints its URL
+    python -m labeler.cli dev-db runs/labeler_db --stop
     python -m labeler.cli init-db                     # apply the schema (idempotent)
     python -m labeler.cli load runs/labeler_seed/ceiling [--pages 520-530]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin]
@@ -56,25 +57,43 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool
         have = conn.execute(
             "SELECT region, line_id, ord FROM region WHERE page = %s ORDER BY ord", (page,)
         ).fetchall()
-        want = [{"region": ln["region"], "line_id": ln["line_id"], "ord": ln["order"]}
-                for ln in lines]
+        want = [
+            {"region": ln["region"], "line_id": ln["line_id"], "ord": ln["order"]} for ln in lines
+        ]
         if have != want:
             raise SeedError(f"page {page} is already loaded with other lines")
         return False
     conn.execute(
         "INSERT INTO page (page, page_number, layout, width, height, section_titles, image, "
         "priority) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-        (page, header["page_number"], header["layout"], header["render"]["width"],
-         header["render"]["height"], json.dumps(header["section_titles"]), header["image"],
-         _priority(lines)))
+        (
+            page,
+            header["page_number"],
+            header["layout"],
+            header["render"]["width"],
+            header["render"]["height"],
+            json.dumps(header["section_titles"]),
+            header["image"],
+            _priority(lines),
+        ),
+    )
     for ln in lines:
         raw = ln["prefill"]
         conn.execute(
             "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
             "prefill_raw, prefill) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (ln["region"], page, ln["line_id"], ln["order"], json.dumps(ln["boundary"]),
-             json.dumps(ln["bbox"]), ln["prefill_engine"], raw,
-             None if raw is None else fold(raw)))
+            (
+                ln["region"],
+                page,
+                ln["line_id"],
+                ln["order"],
+                json.dumps(ln["boundary"]),
+                json.dumps(ln["bbox"]),
+                ln["prefill_engine"],
+                raw,
+                None if raw is None else fold(raw),
+            ),
+        )
     return True
 
 
@@ -92,13 +111,19 @@ def load(conn: psycopg.Connection, bundle: Path, pages: set[int] | None = None) 
     return {"added": added, "unchanged": same}
 
 
-def add_contributor(conn: psycopg.Connection, uid: str, first_name: str,
-                    last_name: str | None = None, role: str = "contributor") -> dict:
+def add_contributor(
+    conn: psycopg.Connection,
+    uid: str,
+    first_name: str,
+    last_name: str | None = None,
+    role: str = "contributor",
+) -> dict:
     return conn.execute(
         "INSERT INTO contributor (uid, first_name, last_name, role) VALUES (%s, %s, %s, %s) "
         "ON CONFLICT (uid) DO UPDATE SET first_name = EXCLUDED.first_name, "
         "last_name = EXCLUDED.last_name, role = EXCLUDED.role RETURNING *",
-        (uid, first_name, last_name, role)).fetchone()
+        (uid, first_name, last_name, role),
+    ).fetchone()
 
 
 def _connect() -> psycopg.Connection:
@@ -120,6 +145,7 @@ def main(argv: list[str] | None = None) -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dev-db", help="start a local Postgres (pgserver) and print its URL")
     d.add_argument("dir", type=Path)
+    d.add_argument("--stop", action="store_true", help="stop the server instead")
     sub.add_parser("init-db", help="apply the schema")
     lo = sub.add_parser("load", help="load a seed bundle")
     lo.add_argument("bundle", type=Path)
@@ -128,13 +154,17 @@ def main(argv: list[str] | None = None) -> None:
     ac.add_argument("uid")
     ac.add_argument("first_name")
     ac.add_argument("--last-name")
-    ac.add_argument("--role", default="contributor",
-                    choices=("contributor", "trusted", "admin"))
+    ac.add_argument("--role", default="contributor", choices=("contributor", "trusted", "admin"))
     args = ap.parse_args(argv)
 
     if args.cmd == "dev-db":
         import pgserver  # dev only (the root env's dev extra)
 
+        if args.stop:
+            pgserver.get_server(args.dir.resolve(), cleanup_mode="stop").cleanup()
+            print("stopped")
+            return
+        args.dir.parent.mkdir(parents=True, exist_ok=True)
         server = pgserver.get_server(args.dir.resolve(), cleanup_mode=None)
         print(server.get_uri())
         return

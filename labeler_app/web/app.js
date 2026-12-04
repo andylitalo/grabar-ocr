@@ -75,6 +75,7 @@ function home(me) {
   $("notice").textContent = me.notice || "";
   const c = $("continue");
   c.hidden = !me.claim;
+  $("next-page").hidden = !!me.claim; // one page at a time
   if (me.claim) {
     c.textContent = `Continue page ${me.claim.page}`;
     c.onclick = () => openClaim(me.claim.id);

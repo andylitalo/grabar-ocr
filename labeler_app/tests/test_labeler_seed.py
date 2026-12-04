@@ -19,17 +19,23 @@ from labeler_app.seed import build
 
 REPO = Path(__file__).resolve().parents[2]
 CEILING = REPO / "data" / "ocr_predictions" / "ceiling"
-TRIO = {"argon": "corr-gemini-4-v4+rules", "opus": "corr-opus-5.5-v4-all+rules",
-        "gpt": "corr-gpt-6.2-v4+rules"}
+TRIO = {
+    "argon": "corr-gemini-4-v4+rules",
+    "opus": "corr-opus-5.5-v4-all+rules",
+    "gpt": "corr-gpt-6.2-v4+rules",
+}
 
 
-@pytest.mark.parametrize("readings, want", [
-    ({"argon": "Ա", "opus": "Բ", "gpt": "Բ"}, ("opus", "Բ")),         # majority
-    ({"argon": "Ա.", "opus": "Ա․", "gpt": "Բ"}, ("argon", "Ա.")),     # compared folded
-    ({"argon": "Ա", "opus": "Բ", "gpt": "Գ"}, ("argon", "Ա")),        # no majority: argon
-    ({"argon": None, "opus": "Բ", "gpt": "Գ"}, ("opus", "Բ")),        # argon has none
-    ({"argon": None, "opus": None, "gpt": None}, (None, None)),       # typed blank
-])
+@pytest.mark.parametrize(
+    "readings, want",
+    [
+        ({"argon": "Ա", "opus": "Բ", "gpt": "Բ"}, ("opus", "Բ")),  # majority
+        ({"argon": "Ա.", "opus": "Ա․", "gpt": "Բ"}, ("argon", "Ա.")),  # compared folded
+        ({"argon": "Ա", "opus": "Բ", "gpt": "Գ"}, ("argon", "Ա")),  # no majority: argon
+        ({"argon": None, "opus": "Բ", "gpt": "Գ"}, ("opus", "Բ")),  # argon has none
+        ({"argon": None, "opus": None, "gpt": None}, (None, None)),  # typed blank
+    ],
+)
 def test_prefill(readings, want) -> None:
     assert build.prefill(readings) == want
 
@@ -65,8 +71,9 @@ def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
         n = c.execute("SELECT count(*) AS n FROM region").fetchone()["n"]
         assert n == counts["lines"]
         # the prefill is stored raw and folded
-        rows = c.execute("SELECT prefill_raw, prefill FROM region "
-                         "WHERE prefill_raw IS NOT NULL").fetchall()
+        rows = c.execute(
+            "SELECT prefill_raw, prefill FROM region " "WHERE prefill_raw IS NOT NULL"
+        ).fetchall()
         assert rows and all(r["prefill"] == fold(r["prefill_raw"]) for r in rows)
         assert any(r["prefill"] != r["prefill_raw"] for r in rows)
         cli.add_contributor(c, "maintainer", "Andy", role="admin")

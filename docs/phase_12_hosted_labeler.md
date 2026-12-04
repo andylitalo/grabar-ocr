@@ -856,7 +856,9 @@ Both should have display lines and a drop cap, and no answers already in the pub
    (`labeler_app/`, see its README): sign-in (Firebase ID tokens through google-auth, or
    a local dev stub), claims, packages and saves, with the save race closed in the
    database (a save takes the region's and the claim's row locks in the transaction that
-   writes it, and commits before the response).
+   writes it, and commits before the response). C is built: the labeling screen
+   (`labeler_app/web/`) and the seed from the committed ceiling readings (103 pages,
+   8,556 lines, every one prefilled), run locally end to end.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

@@ -68,28 +68,51 @@ def prefill(readings: dict[str, str | None]) -> tuple[str | None, str | None]:
     return engine, have[engine]
 
 
-def page_bundle(page: int, readings: dict[str, dict[str, str]],
-                layout_dir: Path | None = None) -> list[dict]:
+def page_bundle(
+    page: int, readings: dict[str, dict[str, str]], layout_dir: Path | None = None
+) -> list[dict]:
     """The header and line records of one page."""
     rec = layout.page_record(page, layout_dir)
     if rec is None:
         raise KeyError(f"page {page} is not in layout {layout.LAYOUT_ID}")
     number = rec.get("page_number") or {}
-    out = [{"format": FORMAT, "version": VERSION, "layout": layout.LAYOUT_ID, "page": page,
-            "page_number": number.get("value"), "render": rec["render"],
+    out = [
+        {
+            "format": FORMAT,
+            "version": VERSION,
+            "layout": layout.LAYOUT_ID,
+            "page": page,
+            "page_number": number.get("value"),
+            "render": rec["render"],
             "section_titles": rec.get("section_titles", []),
-            "image": f"page_{page}/render.png", "engines": list(readings)}]
+            "image": f"page_{page}/render.png",
+            "engines": list(readings),
+        }
+    ]
     for line in rec["lines"]:
         texts = {e: r.get(line["region"]) for e, r in readings.items()}
         engine, raw = prefill(texts)
-        out.append({"region": line["region"], "line_id": line["id"], "order": line["order"],
-                    "boundary": line["boundary"], "bbox": line["bbox"],
-                    "prefill_engine": engine, "prefill": raw, "readings": texts})
+        out.append(
+            {
+                "region": line["region"],
+                "line_id": line["id"],
+                "order": line["order"],
+                "boundary": line["boundary"],
+                "bbox": line["bbox"],
+                "prefill_engine": engine,
+                "prefill": raw,
+                "readings": texts,
+            }
+        )
     return out
 
 
-def write_bundle(out_dir: Path, pages: list[int], readings: dict[str, dict[str, str]],
-                 layout_dir: Path | None = None) -> dict:
+def write_bundle(
+    out_dir: Path,
+    pages: list[int],
+    readings: dict[str, dict[str, str]],
+    layout_dir: Path | None = None,
+) -> dict:
     """Write one file per page that has lines; counts of pages, empty pages skipped,
     lines and lines with a prefill."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +123,8 @@ def write_bundle(out_dir: Path, pages: list[int], readings: dict[str, dict[str, 
             counts["empty"] += 1
             continue
         (out_dir / f"page_{page}.jsonl").write_text(
-            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs), encoding="utf-8")
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in recs), encoding="utf-8"
+        )
         counts["pages"] += 1
         counts["lines"] += len(recs) - 1
         counts["prefilled"] += sum(1 for r in recs[1:] if r["prefill"] is not None)
@@ -119,8 +143,13 @@ def parse_pages(spec: str) -> list[int]:
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out", type=Path, help="bundle directory (under runs/: gitignored)")
-    ap.add_argument("--readings", action="append", required=True, metavar="ENGINE=FILE",
-                    help="a corrector's region-keyed predictions file, first = fallback")
+    ap.add_argument(
+        "--readings",
+        action="append",
+        required=True,
+        metavar="ENGINE=FILE",
+        help="a corrector's region-keyed predictions file, first = fallback",
+    )
     ap.add_argument("--pages", help="e.g. 520-530,545 (default: the pages with readings)")
     ap.add_argument("--all-pages", action="store_true", help="every page of the layout")
     args = ap.parse_args(argv)
@@ -133,8 +162,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.all_pages:
         pages = layout.pages()
     else:
-        pages = sorted({layout.page_of(r) for rs in readings.values() for r in rs}
-                       & set(layout.pages()))
+        pages = sorted(
+            {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
+        )
     print(json.dumps(write_bundle(args.out, pages, readings)))
 
 
