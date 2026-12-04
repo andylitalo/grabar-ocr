@@ -1,0 +1,51 @@
+{
+  "format": "grabar-ocr audit plan",
+  "version": 1,
+  "layout": "review-2026",
+  "cycle": "cycle1",
+  "recorded": "2026-12-04",
+  "decided": "maintainer, 2026-12-04",
+  "doc": "docs/phase_11_ocr_comparison.md, \"Fixed at the book-wide run\"",
+  "freeze": {
+    "path": "data/ocr_outputs/freezes/review-2026-cycle1.json",
+    "sha256": "36dd62ebee2ed24954a75d04df07c448ac77970a4738ad612b238e5804a2671f"
+  },
+  "alpha": 0.05,
+  "groups": {
+    "consensus": {
+      "n": 11212,
+      "n_frozen": 11235,
+      "rounds": [0.10, 0.20, 0.35, 0.50, 0.70, 1.00],
+      "alpha": 0.025
+    },
+    "flagged": {
+      "n": 2915,
+      "n_frozen": 2892,
+      "rounds": [0.10, 0.25, 0.50, 0.70, 1.00],
+      "stretch": [0.70, 1.00],
+      "alpha": 0.015
+    }
+  },
+  "n_basis": "estimate before the labeler's capital check",
+  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (~23 lines estimated). PR #94 (the capital check) sets the exact n and n_basis from its check, after this file lands and before any load; the round shares and alphas don't depend on them. That change moves this file's sha256, which the release export pins at export time.",
+  "catch_rate": {
+    "alpha": 0.01,
+    "looks": 11,
+    "strata": ["single", "multi"],
+    "bound_uses": "lowest over all strata"
+  },
+  "plants": {
+    "rates": {"single": 0.04, "multi": 0.04},
+    "changes": []
+  },
+  "stage0": {
+    "consensus": {
+      "wrong_rate": 0.0120,
+      "upper95": 0.037,
+      "source": "reports/phase11_consensus.md, trio + adopted routing rules: error rate in skipped, 2 of 167 typed ceiling lines"
+    },
+    "flagged": null
+  },
+  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate. A follow-up PR, stacked after PR #94 and before the machine draft is published, supplies it with dev/ocr_eval/audit_plan.py.",
+  "reading": "alpha per look is a group's alpha / len(rounds), and catch_rate.alpha / looks for each stratum's c_L; every bound, consensus and flagged, uses the lowest c_L over all strata at that look. plants.changes is append-only: {date, rates, reason}, for reviewers' workload only."
+}
