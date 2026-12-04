@@ -1839,7 +1839,7 @@ How the capital's readings and status are recorded is decided in the next sectio
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Not built: the book-wide run (2026-12-04) has no per-reader capital
      stream. The 2026-12-03 decision stands: Tesseract's capital comes from a separate
-     read of the `orig` crop. **Decided 2026-12-04 (maintainer):** the labeler's E builds
+     read of the `orig` crop. **Decided (maintainer, 2026-12-04, S-2):** the labeler's E builds
      this step, the per-reader capital reads with that `orig` read included, and supplies
      each drop-cap line's `capital` field from them. The labeler reviews a flagged capital
      with its line (Phase 12, "Flagged capitals go with the body text", 2026-12-04).

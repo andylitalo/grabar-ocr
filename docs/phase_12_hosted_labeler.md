@@ -715,8 +715,11 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 ## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
 
 - **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88) and D2 (#89) are merged.
-  Next is E: each drop-cap line's `capital` field, the audit correction per stratum, and
-  the release export ("Order of work", step 5). D3 is deferred.
+  Next is E: the per-reader capital reads (Phase 11, drop-cap step 4, the `orig` read
+  included) and each drop-cap line's `capital` field (D2-20, "Flagged capitals go with
+  the body text"), the per-stratum *c* in the audit correction (D2-17, "Audit: gold lines
+  and plants"), and the release export. Its split into PRs comes with E's design ("Order
+  of work", step 5). D3 is deferred.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -934,7 +937,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
    keeps a refused save's text on its line until it is saved again. D is split into D1
    (packages, plants, the reveal, the gold gate, alerts, rate limits), D2 (the pick
    screen, the adjudication queue, reports on lines outside a package, flagged capitals)
-   and E (the release export); decided 2026-12-04 (maintainer): groups from the frozen
+   and E (the release export, with the capital reads and the per-stratum *c* added
+   since: see the end of this step); decided 2026-12-04 (maintainer): groups from the frozen
    `signals-trio` (a labeled `--dev-groups` stand-in until the run is frozen); *u* drawn
    at `load` with `grabar_shared.audit.audit_u` and stored only in the database; round
    1's audit share 0.10 and `BLANK_RATE` 0.03, both in a `config` table with the plant
@@ -953,7 +957,11 @@ Both should have display lines and a drop cap, and no answers already in the pub
    package, the admin queue, the catch-rate route, and the plant-miss and
    gold-disagreement alerts. Deferred to D3: gold picks (1–2 per page), admin blank
    typing, extra passes after a miss, contributor stats and known-answer traps.
-   Step 4, the book-wide run, is done (2026-12-04, #90). Next: E.
+   Step 4, the book-wide run, is done (2026-12-04, #90). Next: E, which is the per-reader
+   capital reads (Phase 11, drop-cap step 4, the `orig` read included; maintainer,
+   2026-12-04, S-2) and the `capital` field (D2-20), the per-stratum *c* in the audit
+   correction (D2-17), and the release export. Its split into PRs comes with E's
+   design.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
