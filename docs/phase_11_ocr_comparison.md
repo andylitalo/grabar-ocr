@@ -1473,14 +1473,14 @@ change. The one exception is the plant rate, which may change for reviewers' wor
 - **Machine-readable:** `data/audit/review-2026-cycle1.json` (hand-written; pins the
   freeze by sha256). Setting the exact sizes changes the file's sha256; the release
   export pins the sha at export time, not before.
-- **Stage-0 estimates, from the frozen book-wide run** (maintainer, 2026-12-04, "Fixed at
-  the book-wide run"): each group's share of wrong prefills before any review, on the
-  typed ceiling lines, scored on the prefill the labeler shows and the group after
-  `load`, unweighted, with a one-sided 95% Clopper–Pearson upper bound. **Consensus:** 3
-  of 166 wrong, 1.81% (95% upper 4.6%), ~203 of its 11,210 lines. **Flagged:** 4 of 42
-  wrong, 9.52% (95% upper 20.5%), ~278 of its 2,917. The plan file holds both; the
-  export's point estimates start from them (`audit_plan.py --stage0 --bundle DIR`
-  prints the counts, never a line id or text: a typed line's group stays private).
+- **Stage-0 estimates, from the frozen book-wide run** (maintainer, 2026-12-04): each
+  group's share of wrong prefills before any review, on the typed ceiling lines, scored on
+  the prefill the labeler shows and the group after `load`, unweighted, with a one-sided
+  95% Clopper–Pearson upper bound. **Consensus:** 3 of 166 wrong, 1.81% (95% upper 4.6%),
+  ~203 of its 11,210 lines. **Flagged:** 4 of 42 wrong, 9.52% (95% upper 20.5%), ~278 of
+  its 2,917. The plan file holds both; the export's point estimates start from them
+  (`audit_plan.py --stage0 --bundle DIR` prints the counts, never a line id or text: a
+  typed line's group stays private).
   - **The consensus figure was 1.20%** (95% upper 3.7%; 2 of 167 typed lines;
     `reports/phase11_consensus.md`, trio + adopted routing rules), from the ceiling-era
     correction runs. The book-wide run re-ran the correctors, and its frozen draft is
