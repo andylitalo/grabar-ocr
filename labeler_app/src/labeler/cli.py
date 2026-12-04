@@ -122,7 +122,8 @@ def _priority(header: dict, lines: list[dict]) -> float:
 
 
 def group(line: dict) -> str:
-    """A line's group: the bundle's, but ``flagged`` when its capital is (D2-14: a line
+    """A line's group: the bundle's, but ``flagged`` when its capital is (maintainer,
+    2026-12-04, Phase 12 "Flagged capitals go with the body text": a line
     whose body the trio agree on, with only its capital flagged, is flagged)."""
     return "flagged" if capital_flagged(line.get("capital")) else line["group"]
 

@@ -18,8 +18,8 @@ first the lines the machines aren't sure of, then a growing random sample of the
 ("Progressive review"). The goal (maintainer, 2026-11-26) is as few wrong lines as the
 reviewers' time allows, counted as wrong lines in this book (14,127 lines on 183 pages,
 the book-wide run's count, 2026-12-04; ~400k characters). A release is published at each
-**release bar** the book's 95% upper bound passes: **≤1%** (~141 lines), **≤0.5%** (~71)
-and **≤0.1%** (~14). The
+**release bar** the book's 95% upper bound passes: **≤1%** (141 lines), **≤0.5%** (70)
+and **≤0.1%** (14). The
 review stops at 0.1% or when contributors run out. 0.5% is the realistic top bar; 0.1%
 stays the goal as a stretch, which likely needs more review and more contributors than
 are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
@@ -172,7 +172,7 @@ until Phase 11 recomputes it from these counts; the bars' line counts are the bo
 |---|--:|---|
 | machine draft | point estimate only | at once |
 | ≤1% | 141 | F1 in C (8 / 4), C3 in B (20 / 10), F3 in A (65 / 30) |
-| ≤0.5% | 71 | F2 in C, F3 in B, C6 in A |
+| ≤0.5% | 70 | F2 in C, F3 in B, C6 in A |
 | ≤0.1% | 14 | F5 (the stretch rounds) in C only; B and A need a second audit cycle |
 
 **Before pass B, no bar** (maintainer, 2026-11-30). The flagged lines get their bound only
@@ -365,7 +365,7 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   capital's place, and a line whose body the trio agree on, with only its capital
   flagged, joins the package as flagged. A change to the first letter counts as a
   capital fix. Built in `labeler_app/` (D2). **The capital field** (E, decided
-  2026-12-04: E-2 to E-8, kept simple so the rule carries to other texts): the seed gives
+  2026-12-04, kept simple so the rule carries to other texts): the seed gives
   each drop-cap line `capital: {pos, letters: {reader: letter|null}}` from the capital
   check's file (`data/drop_caps/capitals/review-2026.jsonl`, `dev/ocr_eval/capitals.py`).
   - The capital is the line's first letter after any leading non-letters (a day
@@ -378,7 +378,9 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   - The status is derived: typed, else agreed when every reader gives the same letter,
     else flagged.
   - A variant puts the reader's letter in place of the first letter when that is
-    uppercase, and in front of it otherwise (the draft lost a stem-cut Ի on p550.003).
+    uppercase, and in front of it otherwise. On the two typed lines whose draft capital
+    is wrong (p519.065, p550.003), this doesn't give the printed text: open for the
+    maintainer (Phase 11, drop-cap step 4).
   - Book-wide: 122 typed, 279 agreed, 43 flagged of 444; 23 of the flagged are on
     frozen-consensus lines (`reports/phase11_capitals.md`).
 - **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
@@ -450,7 +452,7 @@ the catchable ones, so weighting by them would make plants too easy. The realism
     too low, a pick fills the box and Enter confirms the whole line.
 - **Pass B shows no readings** (maintainer, 2026-12-02): blind, from the prefill, as
   under "How 99.9% is reached".
-- **Which screen each stage uses** (S1-6, maintainer, 2026-12-04): the consensus audit's
+- **Which screen each stage uses** (maintainer, 2026-12-04): the consensus audit's
   later rounds (C2 on) use the pick screen, like round 1. Pass B and the flagged audit
   show one text, the prefill, so their lines count in the `single` stratum of *c*.
 
@@ -543,13 +545,14 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 - **Strata of the catch rate** (maintainer, 2026-12-04): pass A shows each line's
   readings ("The labeling screen"), and a line with one option is read differently from
   a line with several, so *c* is measured apart for the two strata, each with its own
-  lower limit. Plants go on both strata at 4% (`plant_rate` and `plant_rate_single`; S1-1
-  a, 2026-12-04, up from 1% on multi-option lines). **The audit correction per stratum**
-  (E-9 a = S1-2 a, maintainer, 2026-12-04; `grabar_shared.bound`): the bound uses one
-  catch-rate limit per group, the lowest of the strata's at the existing α_c, which needs
-  no α split (every line's own *c* is at least the lowest stratum's); the point estimates
-  use each stratum's own ĉ, and finds on lines shown an empty box (stratum `none`: a
-  blank-typed line or one with no reading) the pooled ĉ. Lines drawn for a plant with no
+  lower limit. Plants go on both strata at 4% (`plant_rate` and `plant_rate_single`;
+  maintainer, 2026-12-04, up from 1% on multi-option lines). **The audit correction per
+  stratum** (maintainer, 2026-12-04; `grabar_shared.bound`): every bound uses the same
+  limit for both groups: the lowest over all strata (`single`, `multi`), at the existing
+  α_c, which needs no α split (every line's own *c* is at least the lowest stratum's);
+  `none` (lines shown an empty box: a blank-typed line or one with no reading) has no
+  plants and is covered by that minimum. The point estimates use each stratum's own ĉ,
+  and finds on `none` lines the pooled ĉ. Lines drawn for a plant with no
   place in the shared part are
   counted per stratum, and the realized rate is reported beside *c*
   (`GET /api/admin/catch-rate?alpha=`, with `grabar_shared.stats.clopper_pearson_lower`).
@@ -569,7 +572,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   errors (a tone-code letter, a confusable letter pair, a dropped `՚`, a missing `։`).
   Applied on the server, so the browser sees just "prefill". Scored by whether that
   change was undone, so a plant needs no typed answer and can go on any line.
-  - **4% of checked lines** (S1-1 a, maintainer, 2026-12-04; 1% from 2026-11-30): every
+  - **4% of checked lines** (maintainer, 2026-12-04; 1% from 2026-11-30): every
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
     have none or several, so there is no count per page to rely on. About 3 per practice
@@ -994,8 +997,9 @@ Both should have display lines and a drop cap, and no answers already in the pub
    `signals-trio` (a labeled `--dev-groups` stand-in until the run is frozen); *u* drawn
    at `load` with `grabar_shared.audit.audit_u` and stored only in the database; round
    1's audit share 0.10 and `BLANK_RATE` 0.03, both in a `config` table with the plant
-   rate 0.01 (0.04 since E1, S1-1 a); plants of uniform type for now (the measured mix of types 1–2 is computed
-   before R0); the reveal at `GET /api/claims/{id}/reveal`; the gold gate; alerts in a
+   rate 0.01 (0.04 since 2026-12-04, maintainer); plants of uniform type for now (the
+   measured mix of types 1–2 is computed before R0); the reveal at
+   `GET /api/claims/{id}/reveal`; the gold gate; alerts in a
    table and the log; `needs_review` stored per save, listed at `GET /api/admin/review`;
    rate limits of 10 saves a second (bursts of 30) and 1 claim a second; flagged
    capitals (D2) offer the readers' letters with none pre-selected. D1 is built
@@ -1014,7 +1018,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
    2026-12-04) and the `capital` field ("Flagged capitals go with the body text"), the
    per-stratum *c* in the audit correction ("Audit: gold lines and plants"), and the
    release export. Its split into PRs comes with E's
-   design. **E's design decided 2026-12-04** (maintainer, E-1 to E-20): two stacked PRs.
+   design. **E's design decided 2026-12-04** (maintainer): two stacked PRs.
    **E1 is built** (see its README and "Flagged capitals go with the body text"): the
    capital check (`dev/ocr_eval/capitals.py`, its file and `reports/phase11_capitals.md`;
    no engine re-run, `run_tesseract` and `run_paddle` unchanged), the `capital` field in
@@ -1023,7 +1027,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
    estimates per stratum), the stratum `none` for lines shown an empty box, and plants at
    4% on both strata. The bundle stays v3 (its header gains `capitals`). E2, the release
    export with the release lock and `certainty.json`, stacks on E1 and lands after
-   Phase 11's audit numbers are recorded (S1, `data/audit/review-2026-cycle1.json`).
+   Phase 11's audit numbers are recorded (`data/audit/review-2026-cycle1.json`).
    **E2 is built** (`labeler_app/src/labeler/export.py`, `labeler.cli export`; "Seed and
    export", maintainer, 2026-12-04): the public files per page, `certainty.json`, the
    private export, the credits list, the release lock, and each contributor's random

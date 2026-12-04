@@ -127,25 +127,25 @@ def load_capitals(path: Path | None) -> Capitals:
     if head["list"]["sha256"] != have:
         raise SystemExit(f"{path}: made from another drop-cap list; rebuild it "
                          "(python -m dev.ocr_eval.capitals build)")
-    rel = (
-        path.resolve().relative_to(layout.REPO_ROOT.resolve())
-        if path.resolve().is_relative_to(layout.REPO_ROOT.resolve())
-        else path
-    )
     return Capitals(
-        {"file": str(rel), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()},
+        {
+            "file": capital_check._rel(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        },
         {r["region"]: r for r in rows},
     )
 
 
 def capital(row: dict, prefill_text: str | None) -> dict:
-    """A line's ``capital`` from its capital-check row and its prefill."""
-    pos = caps.position(fold(prefill_text)) if prefill_text else None
+    """A line's ``capital`` from its capital-check row and its prefill: ``pos`` and the
+    draft's letter both from the prefill as stored (folded)."""
+    text = fold(prefill_text) if prefill_text else ""
+    pos = caps.position(text)
     if row["typed"]:
         letters = {caps.TYPED: row["typed"]}
     else:
         letters = {e: row["letters"][e] for e in (capital_check.TESS, capital_check.PADDLE)}
-        letters[caps.DRAFT] = caps.letter(prefill_text)
+        letters[caps.DRAFT] = caps.letter(text)
     return {"pos": pos or 0, "letters": letters}
 
 

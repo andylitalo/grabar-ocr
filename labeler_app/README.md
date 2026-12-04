@@ -84,20 +84,21 @@ server.
 **Plants** go in the part every option shares, the same change in each (`plants.py`: a
 tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
 types that apply), on a line with probability 0.04, on lines with several options
-(`plant_rate`) and with one (`plant_rate_single`) alike (S1-1 a, 2026-12-04; it was 0.01
-on lines with several); these have `source` `rate`, and only they count in the catch
-rate. A line drawn for a plant with no shared place gets none, and the
-skip is logged and counted (`plant_skip`). The rates are in the `config` table, with the
-audit share and the blank rate. A plant is scored once, when the claim is first done, by
-whether the line's save undid it, against the option picked, or for a typed line the
-option it is closest to; the reveal then shows it, with the changed span marked. A plant
-on a line marked illegible, bad crop or unlisted isn't checked: it is scored with
-`caught` null and left out of the catch rate. `GET /api/admin/catch-rate` reports *c* per
-stratum (`single`, `multi`) with its lower limit, the lines that could carry a plant,
-the plants placed (the realized rate) and the skips. The audit's bound takes the lower of
-the two limits, and its point estimates each stratum's *c* (`grabar_shared.bound`;
-E-9 a). Two misses among a person's last 20
-scored plants alert the maintainer, again on each new miss while that holds.
+(`plant_rate`) and with one (`plant_rate_single`) alike (maintainer, 2026-12-04, Phase
+12 "Audit: gold lines and plants"; it was 0.01 on lines with several); these have
+`source` `rate`, and only they count in the catch rate. A line drawn for a plant with no
+shared place gets none, and the skip is logged and counted (`plant_skip`). The rates are
+in the `config` table, with the audit share and the blank rate. A plant is scored once,
+when the claim is first done, by whether the line's save undid it, against the option
+picked, or for a typed line the option it is closest to; the reveal then shows it, with
+the changed span marked. A plant on a line marked illegible, bad crop or unlisted isn't
+checked: it is scored with `caught` null and left out of the catch rate. `GET
+/api/admin/catch-rate` reports *c* per stratum (`single`, `multi`) with its lower limit,
+the lines that could carry a plant, the plants placed (the realized rate) and the skips.
+Every bound takes the same limit, the lowest over all strata (`single`, `multi`), and
+the point estimates each stratum's *c* (`grabar_shared.bound`; maintainer, 2026-12-04,
+Phase 12 "Audit: gold lines and plants"). Two misses among a person's last 20 scored
+plants alert the maintainer, again on each new miss while that holds.
 
 **Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
 line whose done pass-A save differs from the machine text (a missed plant put back
@@ -126,6 +127,8 @@ From the repo root, against the committed ceiling readings. `--python 3.12` beca
 ```sh
 export LABELER_AUTH=dev  # dev groups, a dev seed and dev sign-in
 # a database made before slice 2 (D1) has no groups, u or config: make a new one
+# a database made before E1 keeps the old stratum check (no `none`) and plant_rate 0.01:
+# make a new one
 export LABELER_DATABASE_URL=$(uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db)
 uv run --python 3.12 --extra dev python -m labeler.cli init-db
 uv run --python 3.12 --extra dev python -m labeler_app.seed.build runs/labeler_seed/ceiling \
