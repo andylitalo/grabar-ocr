@@ -148,3 +148,18 @@ def test_one_person_claiming_twice_at_once_holds_one_page(pool, seeded) -> None:
     with pool.connection() as c:
         n = c.execute("SELECT count(*) AS n FROM claim WHERE state = 'active'").fetchone()["n"]
     assert n == 1
+
+
+def test_a_save_waits_for_a_lapse_and_is_refused(pool, seeded) -> None:
+    me = _me(pool, "alice")
+    cid = _claim(pool, me)
+    with pool.connection() as c:  # the lease runs out and the claim lapses ...
+        c.execute(
+            "UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,)
+        )
+        claims.lapse_expired(c)
+        t, out = _save_in_thread(pool, me, cid)
+        assert _blocked(t)  # ... while the save waits on the claim's lock
+    t.join(5)
+    assert isinstance(out.get("error"), Conflict)
+    assert "lapsed" in str(out["error"])

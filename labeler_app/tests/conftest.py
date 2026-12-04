@@ -25,6 +25,7 @@ from labeler_fixtures import PAGES, PEOPLE, region
 def pg_url() -> Iterator[str]:
     url = os.environ.get("LABELER_TEST_DATABASE_URL")
     if url:
+        _refuse_unless_throwaway(url)
         yield url
         return
     pgserver = pytest.importorskip(
@@ -36,6 +37,20 @@ def pg_url() -> Iterator[str]:
     yield server.get_uri()
     server.cleanup()
     shutil.rmtree(data, ignore_errors=True)
+
+
+def _refuse_unless_throwaway(url: str) -> None:
+    """Every test drops the database's ``public`` schema: refuse a database whose name
+    doesn't end in ``_test``, or the app's own (``LABELER_DATABASE_URL``)."""
+    if url == os.environ.get("LABELER_DATABASE_URL"):
+        pytest.fail("LABELER_TEST_DATABASE_URL is LABELER_DATABASE_URL: refusing to wipe it")
+    with psycopg.connect(url) as c:
+        name = c.execute("SELECT current_database()").fetchone()[0]
+    if not name.endswith("_test"):
+        pytest.fail(
+            f"LABELER_TEST_DATABASE_URL names database {name!r}: the tests wipe it, "
+            "so its name must end in _test"
+        )
 
 
 @pytest.fixture
