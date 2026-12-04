@@ -34,8 +34,12 @@ Low-priority follow-ups:
 
 Parked:
 
-- P1: `migrate repair` restores a stale entry.
-- The Gemini rerun on the new crops.
+- `migrate repair` doesn't restore a `stale/` entry whose region is live again (the line
+  restored to its old shape). Maintainer, 2026-12-03: fix when appropriate. Owner: the
+  next `migrate.py` task.
+- Rerun the ceiling's Gemini (argon) correction on the drop-cap crops as #87 made them
+  final (~$0.60), so the ceiling comparison uses the same crops as the book-wide run.
+  Parked in #82's review.
 
 | Item | What it is | Blocked by | Notes |
 |---|---|---|---|
