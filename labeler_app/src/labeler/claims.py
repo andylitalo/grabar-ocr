@@ -203,8 +203,8 @@ def _add_line(
     )
     if plant is not None:
         conn.execute(
-            "INSERT INTO plant (claim, region, stratum, type, at, original, planted) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted) "
+            "VALUES (%s, %s, 'rate', %s, %s, %s, %s, %s)",
             (
                 claim_id,
                 r["region"],
@@ -350,9 +350,11 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
                   cl.region IS NOT NULL AS in_package, cl.options,
-                  s.client_id, s.text, s.status, s.at, s.pick
+                  s.client_id, s.text, s.status, s.at, s.pick,
+                  pl.at AS plant_at, pl.original AS plant_original, pl.planted
            FROM region r
            LEFT JOIN claim_line cl ON cl.claim = %(c)s AND cl.region = r.region
+           LEFT JOIN plant pl ON pl.claim = %(c)s AND pl.region = r.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = %(c)s
                               AND s.region = r.region ORDER BY s.id DESC LIMIT 1) s ON true
            WHERE r.page = %(page)s AND r.state = 'live'
@@ -370,7 +372,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
             "in_package": r["in_package"],
         }
         if r["in_package"]:
-            line["options"] = shown_options(r["options"])
+            line["options"] = shown_options(r["options"], r)
             line["saved"] = (
                 None
                 if r["client_id"] is None
@@ -398,9 +400,16 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     }
 
 
-def shown_options(options: list[dict]) -> list[dict]:
-    """Options as the browser gets them: key, text and marks, never the source."""
-    marks = rd.marks([o["text"] for o in options])
+def shown_options(options: list[dict], plant: dict | None = None) -> list[dict]:
+    """Options as the browser gets them: key, text and marks, never the source. With the
+    line's ``plant`` (``plant_at``, ``plant_original``, ``planted``), the marks are those
+    of the options as read, so a plant never moves one."""
+    texts = [o["text"] for o in options]
+    if plant is not None and plant.get("plant_at"):
+        pos = [plant["plant_at"][o["key"]] for o in options]
+        marks = rd.planted_marks(texts, pos, plant["plant_original"], plant["planted"])
+    else:
+        marks = rd.marks(texts)
     return [{"key": o["key"], "text": o["text"], "marks": m} for o, m in zip(options, marks)]
 
 
@@ -506,6 +515,8 @@ def save(
         text = next((o["text"] for o in cl["options"] if o["key"] == key), None)
         if text is None:
             raise Invalid(f"no option {key!r} on this line")
+        if tx.unlisted(tx.fold(text)):  # a trio reading with an unlisted character
+            status = "invalid"
     folded = tx.fold(text)
     if status == "done" and not folded:
         raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")

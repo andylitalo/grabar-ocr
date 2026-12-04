@@ -9,10 +9,16 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 - ``report:<report>``: a correction reported on a line outside a package, against the
   line's current text. It never counts toward the audit; once confirmed it is a fix.
 
+An audit line's change counts whether the line was shown blank or with options (Phase
+12, "Audit": any confirmed change on an audit line is a find).
+
 A decider (trusted or admin) takes the next item with a 5-minute lease (``pick_lease``,
 ``FOR UPDATE SKIP LOCKED``), sees the two texts shuffled under opaque keys, and picks one
-or types the line. The first decision settles the item. Nobody decides an item they made,
-nor one on a page whose pass-A or pass-B claim they hold or held.
+or types the line. The first decision settles the item, if it is still open (a later
+save may have changed or closed it: 409). Nobody decides an item they made, nor one on a
+page whose pass-A or pass-B claim they hold or held. A decision records whether a
+confirmed change is a fix or an audit find, and the line's stratum in pass A (one option
+or several), for the audit correction per stratum.
 """
 
 from __future__ import annotations
@@ -50,12 +56,15 @@ def _current(conn: psycopg.Connection, region: str) -> str | None:
 
 
 def items(conn: psycopg.Connection) -> list[dict]:
-    """Every open item, oldest first: ``{item, region, page, by, fix, options}`` with
-    ``options`` ``[(text, src)]`` before shuffling and ``fix`` whether a confirmed change
-    counts as a fix rather than an audit find."""
+    """Every open item, oldest first: ``{item, region, page, by, fix, stratum, options}``
+    with ``options`` ``[(text, src)]`` before shuffling, ``fix`` whether a confirmed
+    change counts as a fix rather than an audit find, and ``stratum`` the line's options
+    in pass A (``single``, ``multi``; None for a report)."""
     out = []
     rows = conn.execute("""SELECT s.id, s.region, s.text, s.contributor, r.page, r.prefill,
-                  p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught
+                  p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
+                  CASE WHEN jsonb_array_length(cl.options) = 1 THEN 'single'
+                       ELSE 'multi' END AS stratum
            FROM claim c
            JOIN claim_line cl ON cl.claim = c.id AND cl.kind IN ('audit', 'flagged-audit')
            JOIN region r ON r.region = cl.region AND r.state = 'live'
@@ -82,6 +91,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "page": r["page"],
                 "by": r["contributor"],
                 "fix": fix,
+                "stratum": r["stratum"],
                 "options": [(r["prefill"], "machine"), (text, "change")],
             }
         )
@@ -101,6 +111,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "page": r["page"],
                 "by": r["contributor"],
                 "fix": True,
+                "stratum": None,
                 "options": ([(current, "current")] if current else []) + [(r["text"], "report")],
             }
         )
@@ -108,13 +119,10 @@ def items(conn: psycopg.Connection) -> list[dict]:
 
 
 def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
-    """Who holds or held the page's pass-A or pass-B claim."""
+    """Who holds or held a pass-A or pass-B claim on the page (released or lapsed too)."""
     return {
         r["contributor"]
-        for r in conn.execute(
-            "SELECT contributor FROM claim WHERE page = %s AND state IN ('active', 'done')",
-            (page,),
-        )
+        for r in conn.execute("SELECT contributor FROM claim WHERE page = %s", (page,))
     }
 
 
@@ -223,6 +231,9 @@ def decide(
     lease = held(conn, me, lease_id, for_update=True)
     if conn.execute("SELECT 1 FROM decision WHERE item = %s", (lease["item"],)).fetchone():
         raise Conflict("this item is already decided")
+    item = next((it for it in items(conn) if it["item"] == lease["item"]), None)
+    if item is None:
+        raise Conflict("this item changed since it was shown: take the next one")
     if key is not None:
         o = next((o for o in lease["options"] if o["key"] == key), None)
         if o is None:
@@ -246,8 +257,8 @@ def decide(
             before = o["text"]
     row = conn.execute(
         "INSERT INTO decision (client_id, item, region, contributor, pick, choice, text, "
-        "raw_text, capital, seconds) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "RETURNING *",
+        "raw_text, capital, fix, stratum, seconds) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
         (
             client_id,
             lease["item"],
@@ -258,6 +269,8 @@ def decide(
             folded,
             raw,
             capital_change(region["capital"], before, folded),
+            item["fix"],
+            item["stratum"],
             seconds,
         ),
     ).fetchone()
@@ -312,6 +325,12 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
         raise Invalid(f"not in the allowlist: {chars}")
     if folded == _current(conn, region):
         raise Invalid("that is the line's text already")
+    if conn.execute(
+        """SELECT 1 FROM report rp WHERE rp.region = %s AND rp.text = %s
+             AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)""",
+        (region, folded),
+    ).fetchone():
+        raise Conflict("this correction is already reported and waiting to be checked")
     row = conn.execute(
         "INSERT INTO report (claim, region, contributor, text, raw_text) "
         "VALUES (%s, %s, %s, %s, %s) RETURNING id, at",
@@ -323,7 +342,8 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
 def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at
-    ``alpha`` (Phase 11, "Catch rate"). Only plants scored ``caught`` not null count.
+    ``alpha`` (Phase 11, "Catch rate"). Only plants drawn at the rate (``source`` 'rate')
+    and scored ``caught`` not null count.
     Beside each: the package lines on done pass-A claims that could carry a plant, the
     plants placed on them (the realized rate) and the lines drawn but skipped for want of
     a shared place."""
@@ -341,7 +361,7 @@ def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
                       count(*) FILTER (WHERE caught IS NOT NULL) AS checked,
                       count(*) FILTER (WHERE caught) AS caught
                FROM plant p JOIN claim c ON c.id = p.claim
-               WHERE c.state = 'done' AND p.stratum = %s""",
+               WHERE c.state = 'done' AND p.stratum = %s AND p.source = 'rate'""",
             (stratum,),
         ).fetchone()
         skipped = conn.execute(

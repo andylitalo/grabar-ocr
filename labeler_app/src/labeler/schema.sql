@@ -134,7 +134,7 @@ ON CONFLICT (key) DO NOTHING;
 CREATE TABLE IF NOT EXISTS plant (
     claim      bigint NOT NULL REFERENCES claim,
     region     text NOT NULL REFERENCES region,
-    source     text NOT NULL DEFAULT 'claim',  -- drawn when the claim was made
+    source     text NOT NULL,  -- 'rate': drawn at plant_rate(_single) when the claim was made
     stratum    text NOT NULL CHECK (stratum IN ('single', 'multi')),  -- options shown
     type       text NOT NULL,
     at         jsonb NOT NULL,  -- {option key: pos}
@@ -214,6 +214,9 @@ CREATE TABLE IF NOT EXISTS decision (
     text         text NOT NULL,            -- folded
     raw_text     text NOT NULL,
     capital      boolean NOT NULL DEFAULT false,  -- the change touches a drop cap's letter
+    fix          boolean NOT NULL,         -- a confirmed change is a fix, not an audit find
+    stratum      text CHECK (stratum IN ('single', 'multi')),  -- the line's options in
+                                           -- pass A; NULL: not in a package (a report)
     seconds      double precision,
     at           timestamptz NOT NULL DEFAULT now()
 );

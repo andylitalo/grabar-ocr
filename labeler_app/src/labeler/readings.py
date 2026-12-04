@@ -5,8 +5,14 @@ the pick screen is pass A's review screen; maintainer, 2026-12-04).
 corrector order); when that leaves fewer than two, one raw engine reading that differs
 from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own draw
 ``u_engine`` picks). A drop-cap capital the readers disagree on adds a variant of the
-agreed reading for each reader's letter at its place. A line with one option shows that
-option alone; a line with none (no reading at all) is typed in the box.
+agreed reading (the first trio reading, when they disagree) for each reader's letter at
+its place. An engine reading with a character outside the allowlist isn't offered (the
+other engine's is, if it differs); a trio reading with one is, and picking it saves the
+line as ``invalid`` (unlisted character), for the admin list. A line with one option
+shows that option alone; a line with none (no reading at all) is typed in the box.
+
+Marks are computed on the options as read, before any plant, and shifted by the plant's
+edit, so a plant never moves a mark (``planted_marks``).
 
 **Highlight.** Each option is marked wherever it differs from any other option: the
 union of difflib's differing spans against each of them.
@@ -21,6 +27,8 @@ from __future__ import annotations
 
 import difflib
 import random
+
+from grabar_shared import text as tx
 
 ENGINE_SPLIT = 0.5  # u_engine below this: the first engine with a differing reading
 
@@ -53,7 +61,7 @@ def compose(
         add(t, "trio")
     if not trio:
         add(prefill, "prefill")
-    if capital_flagged(capital) and len(out) == 1:
+    if capital_flagged(capital) and out:
         base, pos = out[0][0], capital["pos"]
         if 0 <= pos < len(base):
             for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
@@ -62,7 +70,7 @@ def compose(
         differ = [
             (t, e)
             for e, t in (readings.get("engines") or {}).items()
-            if t and all(t != o for o, _ in out)
+            if t and all(t != o for o, _ in out) and not tx.unlisted(t)
         ]
         if differ:
             i = 0 if len(differ) == 1 or u_engine is None or u_engine < ENGINE_SPLIT else 1
@@ -97,6 +105,30 @@ def marks(texts: list[str]) -> list[list[list[int]]]:
                 merged.append([s, e])
         out.append(merged)
     return out
+
+
+def planted_marks(
+    shown: list[str], pos: list[int] | None, original: str = "", planted: str = ""
+) -> list[list[list[int]]]:
+    """The marks of options as shown, a plant included: computed on the options as read
+    (``planted`` at ``pos[i]`` of option i put back to ``original``), then shifted by the
+    plant's edit. Without a plant (``pos`` None), plain ``marks``."""
+    if pos is None:
+        return marks(shown)
+    base = [t[:p] + original + t[p + len(planted) :] for t, p in zip(shown, pos)]
+    delta = len(planted) - len(original)
+
+    def moved(i: int, p: int) -> int:
+        if i <= p:
+            return i
+        if i >= p + len(original):
+            return i + delta
+        return p + min(i - p, len(planted))
+
+    return [
+        [[moved(a, p), moved(b, p)] for a, b in m if moved(a, p) < moved(b, p)]
+        for m, p in zip(marks(base), pos)
+    ]
 
 
 def key(rng: random.Random) -> str:
