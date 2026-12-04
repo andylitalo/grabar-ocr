@@ -41,12 +41,12 @@ def entry(region: str, rule: str = "A", cap_box=(5, 5, 35, 115), lid: str = "p50
 
 @pytest.mark.parametrize("height, joins", [(60, False), (68, True)])
 def test_a_tall_blob_beside_the_capital_joins_it_only_from_the_stroke_bar(height, joins):
-    """A tall body letter (կ, ի: 0.50-0.556 of the capital's height) stays in the body; a
+    """A tall body letter (կ, ի: 0.506-0.556 of the capital's height) stays in the body; a
     second stroke of the capital (Վ's first: 0.62 and up) joins it (drop_caps.STROKE)."""
     a = np.asarray(line_with_capital()).copy()
     a[100 - height:100, 60:74] = 0  # the first body letter, 60 or 68 px of the capital's 110
     cap = drop_caps.find_cap(Image.fromarray(a))
-    assert height / 110 < drop_caps.STROKE if not joins else height / 110 >= drop_caps.STROKE
+    assert (height / 110 >= drop_caps.STROKE) == joins
     assert cap["cap_box"][2] == (74 if joins else 35)
 
 

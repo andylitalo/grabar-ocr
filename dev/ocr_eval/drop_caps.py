@@ -32,8 +32,10 @@ INK = 140      # grey level below which a pixel is ink
 PAD = 6        # px kept around the body text
 GAP = 8        # px left where the capital's empty columns are closed up
 SEEDS = 3      # the left quarter's tallest blobs each tried as the capital's seed
-STROKE = 0.6   # a tall blob is a capital stroke at this share of the seed's height: body
-               # letters (կ, ի) reach 0.50-0.556 of it, the lowest real stroke (Վ's) 0.62
+STROKE = 0.6   # a tall blob is a capital stroke at this share of the seed's height. Body
+               # letters (կ, ի) reach 0.506-0.556 of it; the lowest stroke only this clause
+               # joins (Վ's first) 0.62. Չ's hook (p469.016, 0.50) joins as off-band ink
+               # once the foot has joined.
 
 
 class StaleCapital(ValueError):
