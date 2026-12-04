@@ -62,7 +62,7 @@ The master merges; you never do. When the orchestrator asks you to prepare a PR:
 2. Run `uv run --extra dev pytest`.
 3. Refresh the body to match the diff, and recheck every number in it against the committed files.
 
-Return `STATUS: ready-to-merge` with the head SHA and a `REBASE:` line: `none`, `clean`, `base merged`, `conflicts resolved` or `data regenerated`.
+Return `STATUS: ready-to-merge` with the head SHA, a `REBASE:` line (`none`, `clean`, `base merged`, `conflicts resolved` or `data regenerated`), and a `TESTS:` line with step 2's result on that head. Put anything still undecided under `DECISIONS`: the orchestrator won't merge until it's answered.
 
 ## Report
 
@@ -74,6 +74,7 @@ TASK: <label> — <one line>
 PR: #<N> (<branch>, <worktree>)[, data #<M> (<branch>)] | none yet
 HEAD: <sha>   (ready-to-merge only)
 REBASE: none | clean | base merged | conflicts resolved | data regenerated   (ready-to-merge only)
+TESTS: passed (<N> passed, <M> skipped) | failed: <which>   (ready-to-merge only)
 DONE: <1–3 lines>
 EVIDENCE: <each number, with the file it comes from>
 DECISIONS:
