@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, SEED_FORMAT, audit_u
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, region, texts
 
 from labeler import claims, cli, plants
 from labeler.app import create_app
@@ -111,24 +111,24 @@ def test_the_package_is_flagged_and_audit_lines_and_hides_their_kind(client, poo
 
 
 def test_blank_lines_show_an_empty_box_and_carry_no_plant(client, pool) -> None:
-    set_lines(pool, plant_rate=1.0)
+    set_lines(pool, plant_rate=1.0, plant_rate_single=1.0)
     with pool.connection() as c:
         c.execute("UPDATE region SET u_blank = 0.01 WHERE region = %s", (R1,))
     pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
     line = next(ln for ln in pkg["lines"] if ln["region"] == R1)
-    assert line["prefill"] is None
+    assert line["options"] == []
     with pool.connection() as c:
         planted = {r["region"] for r in c.execute("SELECT region FROM plant")}
     assert R1 not in planted
 
 
 def test_plants_are_scored_once_and_revealed_when_the_page_is_done(client, pool) -> None:
-    set_lines(pool, plant_rate=1.0)
+    set_lines(pool, plant_rate=1.0, plant_rate_single=1.0)
     with pool.connection() as c:
         c.execute("UPDATE region SET prefill = 'Չորս տէր։' WHERE region IN (%s, %s)", (R1, R3))
     pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
     cid = pkg["claim"]["id"]
-    shown = {ln["region"]: ln["prefill"] for ln in pkg["lines"] if ln["in_package"]}
+    shown = {ln["region"]: texts(ln)[0] for ln in pkg["lines"] if ln["in_package"]}
     assert all(t != "Չորս տէր։" for t in shown.values())  # both planted
     assert client.get(f"/api/claims/{cid}/reveal", headers=as_("alice")).status_code == 409
     save(client, cid, R1, "Չորս տէր։")  # undone
@@ -173,7 +173,7 @@ def test_a_retired_package_line_brings_in_its_successor_and_no_other(client, poo
 
 
 def test_a_plant_on_a_line_marked_illegible_isnt_counted(client, pool) -> None:
-    set_lines(pool, plant_rate=1.0)
+    set_lines(pool, plant_rate=1.0, plant_rate_single=1.0)
     with pool.connection() as c:
         c.execute("UPDATE region SET prefill = 'Չորս տէր։' WHERE region IN (%s, %s)", (R1, R3))
     pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
@@ -316,11 +316,11 @@ def test_needs_review_is_stored_and_listed_for_admins(client, pool) -> None:
     cid = client.post("/api/claims", json={"page": 521}, headers=as_("alice")).json()["claim"]["id"]
     assert save(client, cid, region(521, 1), "Ա՟").json()["needs_review"] is True
     save(client, cid, region(521, 2), "Բ")
-    assert client.get("/api/admin/review", headers=as_("alice")).status_code == 403
-    queue = client.get("/api/admin/review", headers=as_("carol")).json()
+    assert client.get("/api/admin/queue", headers=as_("alice")).status_code == 403
+    queue = client.get("/api/admin/queue", headers=as_("carol")).json()
     assert [(q["line_id"], q["text"]) for q in queue] == [("p521.001", "Ա՟")]
     save(client, cid, region(521, 1), "Ա")  # corrected: off the queue
-    assert client.get("/api/admin/review", headers=as_("carol")).json() == []
+    assert client.get("/api/admin/queue", headers=as_("carol")).json() == []
 
 
 # ---------------------------------------------------------------------------- rate limits

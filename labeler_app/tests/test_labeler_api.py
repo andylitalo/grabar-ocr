@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, region, texts
 
 from labeler import auth
 from labeler.app import create_app
@@ -113,7 +113,7 @@ def test_claim_serves_the_next_free_page(client: TestClient) -> None:
     assert claim(client, "carol", 999).status_code == 404
 
 
-def test_package_shows_prefill_and_never_the_kind(client: TestClient) -> None:
+def test_package_shows_the_readings_and_never_the_kind(client: TestClient) -> None:
     pkg = claim(client, "alice", 520).json()
     assert pkg["page"] == {
         "page": 520,
@@ -124,7 +124,8 @@ def test_package_shows_prefill_and_never_the_kind(client: TestClient) -> None:
     }
     lines = pkg["lines"]
     assert [ln["line_id"] for ln in lines] == ["p520.001", "p520.002", "p520.003"]
-    assert [ln["prefill"] for ln in lines] == ["Սկիզբն աւետա֊", "Ս․ Ղուկ․ Բ․ 8․", None]
+    # no stored readings here: the prefill is the one option; a line with none is typed
+    assert [texts(ln) for ln in lines] == [["Սկիզբն աւետա֊"], ["Ս․ Ղուկ․ Բ․ 8․"], []]
     assert all(ln["in_package"] and ln["saved"] is None for ln in lines)
     assert "kind" not in str(pkg)
     assert client.get(f"/api/claims/{pkg['claim']['id']}", headers=as_("bob")).status_code == 403
@@ -321,8 +322,9 @@ def test_save_request_is_validated(client: TestClient) -> None:
     url = f"/api/claims/{cid}/lines/{region(521, 1)}"
     key = str(uuid.uuid4())
     for body in (
-        {"client_id": key, "status": "done"},
-        {"client_id": key, "text": "Ա"},
+        {"client_id": key, "status": "done"},  # neither text nor a key
+        {"client_id": key, "text": "Ա", "key": "x"},  # both
+        {"client_id": key, "text": "Ա", "status": "fine"},
         {"client_id": key, "text": "Ա", "status": "done", "seconds": -1},
     ):
         assert client.put(url, json=body, headers=as_("alice")).status_code == 422
