@@ -298,13 +298,14 @@ are in `labeler_app/README.md`, "Deploy".
   before R0's data matters.
 - **The page images' bucket:** the renders the layout's line polygons are drawn on
   (`page_<N>/render.png`, PNG, about 2190×3280 pixels, about 0.91 MB each, about 167 MB
-  for the 183 pages; MB = 10⁶ bytes) go in a private bucket `grabar-ocr-labeler-images` (uniform access, public access
-  prevented), named exactly as each page's `image`. `deploy.py images BUNDLE IMAGES_DIR`
-  uploads the ones a seed bundle names, create-only, then checks every object's md5
-  against its local render: a page image is frozen with the layout, so one that differs
-  is an error, never overwritten. Each object gets `Cache-Control: private, max-age=3600`
-  at upload. No manifest is committed: the renders aren't committed outputs. Uploading is
-  publishing, so it runs from the main checkout after the maintainer's yes.
+  for the 183 pages; MB = 10⁶ bytes) go in a private bucket `grabar-ocr-labeler-images`
+  (uniform access, public access prevented), named exactly as each page's `image`.
+  `deploy.py images BUNDLE IMAGES_DIR` uploads the ones a seed bundle names, create-only,
+  then checks every object's md5 against its local render: a page image is frozen with the
+  layout, so one that differs is an error, never overwritten. Each object gets
+  `Cache-Control: private, max-age=3600` at upload. No manifest is committed: the renders
+  aren't committed outputs. Uploading is publishing, so it runs from the main checkout
+  after the maintainer's yes.
 - **Serving the page images: V4 signed URLs** (maintainer, 2026-12-04). The maintainer
   plans to accept user PDFs later, and uploads that size need signed upload URLs anyway
   (Cloud Run refuses requests over 32 MiB), so this is one pattern; no app compute per
@@ -339,12 +340,12 @@ are in `labeler_app/README.md`, "Deploy".
   `/__/firebase/init.json` (its API key is public by design, but a committed one would
   trip GitHub's secret scanning), and the Firebase JS SDK, pinned, from gstatic (Hosting's
   own SDK URLs serve only version 8 and older). Email and password, with "Set or reset my
-  password" sending Firebase's email; no popup or redirect, so no Google iframe loads.
-  The ID token goes in `Authorization` on every call. A local run on localhost or
-  127.0.0.1 has no `init.json`, and the dev stub signs in; anywhere else a missing
-  `init.json` is an error, never the dev stub. `init.json` carries the web app's keys only
-  once the Hosting site is linked to the `labeler-web` app (a console step in the setup);
-  `smoke` checks for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
+  password" sending Firebase's email; no popup or redirect, so no Google iframe loads. The
+  ID token goes in `Authorization` on every call. A local run on localhost or 127.0.0.1
+  has no `init.json`, and the dev stub signs in; anywhere else a missing `init.json` is an
+  error, never the dev stub. `init.json` carries the web app's keys only once the Hosting
+  site is linked to the `labeler-web` app (a console step in the setup); `smoke` checks
+  for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
   note, `LABELER_CONTACT_EMAIL`) and an invite command come before R2; for R0 the
   maintainer's account is made in the console and added with `add-contributor`.
 - **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the

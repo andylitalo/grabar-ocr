@@ -59,9 +59,9 @@ database. The bundle format is `labeler.bundle`.
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
-Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Saves are limited to 10 a second per
-contributor (bursts of 30) and claims to 1 a second (bursts of 3), per instance: 429.
-Reports and the pick routes share the saves' limit.
+Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+Saves are limited to 10 a second per contributor (bursts of 30) and claims to 1 a second
+(bursts of 3), per instance: 429. Reports and the pick routes share the saves' limit.
 
 **Packages** (Phase 12, "Progressive review"). A pass-A claim's package is the page's
 `flagged` lines and its audit lines: `consensus` lines whose *u* (stream
@@ -309,10 +309,11 @@ $D db -- add-contributor UID Andy --role admin
 - `hosting` deploys `web/`, `firebase.json` and `.firebaserc` as committed at HEAD
   (`git archive` into a temporary folder, never the working tree); it needs the service
   to exist.
-- `db` runs `python -m labeler.cli` through the Cloud SQL Auth Proxy
-  (`brew install cloud-sql-proxy`; it signs in with your gcloud login, not Application
-  Default Credentials) with the password from Secret Manager. It refuses `dev-db`,
-  `--dev-seed`, `LABELER_AUTH=dev`, and a taken 127.0.0.1:5434. The book seed's `load` needs the maintainer's yes.
+- `db` runs `python -m labeler.cli` through the Cloud SQL Auth Proxy (`brew install
+  cloud-sql-proxy`; it signs in with your gcloud login, not Application Default
+  Credentials) with the password from Secret Manager. It refuses `dev-db`, `--dev-seed`,
+  `LABELER_AUTH=dev`, and a taken 127.0.0.1:5434. The book seed's `load` needs the
+  maintainer's yes.
 
 ## Tests
 

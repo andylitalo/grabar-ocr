@@ -364,7 +364,10 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     (rule,) = cfg["headers"]
     # our files only: never Firebase's pages under /__/ (the password-reset page's scripts)
     served = re.compile(rule["regex"])
-    for path in ("/", "/index.html", "/app.js", "/auth.js", "/app.css"):
+    web = LABELER_APP / cfg["public"]
+    ours = ["/" + p.relative_to(web).as_posix() for p in web.rglob("*") if p.is_file()]
+    assert "/index.html" in ours
+    for path in ["/", *ours]:
         assert served.match(path), path
     for path in ("/__/auth/action", "/__/auth/handler", "/__/firebase/init.json", "/api/me"):
         assert not served.match(path), path
