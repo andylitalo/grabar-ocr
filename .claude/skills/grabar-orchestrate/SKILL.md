@@ -10,7 +10,7 @@ You are the **master** session. Workers (`grabar-worker`) build, reviewers (`gra
 
 ## The ledger
 
-`.claude/orchestrator/ledger.md` in the main checkout (gitignored) is your memory across summaries and restarts. It has one row per task: label, plan step and doc section, mode, base branch, branch, worktree, worker agent id, PRs (code, and data when split), reviewer agent id for each PR, the head SHA the maintainer OK'd for merging (once they have), status, and the open decision text. A second section lists the maintainer's decisions, dated, with the task each one went to. Update it after every state change, before you do anything else, so a summary of the conversation loses nothing.
+`.claude/orchestrator/ledger.md` in the main checkout (gitignored) is your memory across summaries and restarts. It has one row per task: label, plan step and doc section, mode, base branch, branch, worktree, worker agent id, PRs (code, and data when split), reviewer agent id for each PR, the last `ready-to-merge` head with its `REBASE` and `TESTS`, the head each reviewer last reviewed with its `REVIEW` kind, the head SHA the maintainer OK'd for merging (once they have), status, and the open decision text. A second section lists the maintainer's decisions, dated, with the task each one went to. Update it after every state change, before you do anything else, so a summary of the conversation loses nothing.
 
 Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decision-needed`, `in-review`, `fixing`, `preparing-merge`, `awaiting-merge-ok`, `merged`, `blocked`.
 
@@ -33,9 +33,9 @@ Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decis
    - `design-proposed` or `decision-needed`: queue the decisions for the maintainer (step 5).
    - `pr-open`: start a fresh `grabar-reviewer` in the background for each PR, with the PR number, the task's brief and its ledger decisions. A data PR stacked on a code PR gets its own reviewer.
    - reviewer `review-done` or `recheck-done`: queue the findings and decisions for the maintainer. When the verdict is ready to merge and nothing is open: if the task is `preparing-merge` and the report's `HEAD` is the worker's `ready-to-merge` head, go on to the merge OK request below; otherwise ask the worker to prepare the merge.
-   - `fixes-pushed`: resume that PR's reviewer with the new head SHA for a recheck.
+   - `fixes-pushed`: resume that PR's reviewer with the new head SHA for a recheck, or a "full pass" when the ledger notes the failed prepare resolved conflicts or regenerated data (below).
    - `ready-to-merge`:
-     - when `TESTS` failed, send it back to the worker to fix, and stop: the fix returns as `fixes-pushed`;
+     - when `TESTS` failed, send it back to the worker to fix, and stop: the fix returns as `fixes-pushed`. When its `REBASE` was `conflicts resolved` or `data regenerated`, note that in the ledger, and resume the reviewer on the `fixes-pushed` head with the words "full pass";
      - when `REBASE` is `conflicts resolved` or `data regenerated`, resume the reviewer with the words "full pass" and the new head; when it is `base merged`, resume it for a recheck. Wait for its report (above);
      - otherwise (`REBASE` is `none` or `clean`): when the ledger holds the maintainer's merge OK for this PR, the OK carries over (step 6): run the base check and merge. Otherwise go on to the merge OK request.
    - `blocked`: bring it to the maintainer.
