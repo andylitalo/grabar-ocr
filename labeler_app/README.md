@@ -53,3 +53,25 @@ from the `pgserver` package (dev only; it has no wheels for Python 3.13 yet, hen
 `--python`), or uses `LABELER_TEST_DATABASE_URL`, a database the tests wipe: each test
 drops and recreates its `public` schema, so its name must end in `_test` and it can't be
 `LABELER_DATABASE_URL`. Without either, the tests skip.
+
+**Python 3.13 and later** (2026-12-04): `pgserver` 0.1.4 (June 2024) ships wheels for
+Python 3.9–3.12 only; its repo has had no commits since then, and its "support python
+3.13" issue (Dec 2024) is open. When 3.12 reaches end of life (October 2028) these tests
+would skip. The alternatives:
+
+| option | Python | needs | maintained |
+|---|---|---|---|
+| `pgserver` (now) | ≤ 3.12 | nothing else | no release since 2024-06 |
+| `postgresql-binaries` + a small fixture (`initdb`, `pg_ctl start` on a socket in a temp dir) | ≥ 3.12, `py3-none` platform wheels (macOS, Linux, Windows) | nothing else | PostgreSQL 18.6 published 2026-09-20; one maintainer |
+| `pytest-postgresql` | 3.11–3.15 | `pg_ctl` on PATH, from Homebrew or the system, or from `postgresql-binaries` | 10.0.0, 2026-11-04 |
+| `testcontainers` | 3.10–3.14 | Docker running | 4.15.0, 2026-07-24 |
+| Homebrew or system Postgres on PATH | any | a system install | the OS's |
+| `testing.postgresql`, `postgresql-wheel` | ≤ 3.5, < 3.10 | — | dead (2016, 2021) |
+| `py-pglite` | 3.10–3.14 | Node | PGlite serves one connection, so the race tests can't run |
+
+**Recommended:** `postgresql-binaries` with a ~20-line fixture in `conftest.py`. It's a
+drop-in for `pgserver`: one dev dependency, no Docker, no system install, a real
+server, so the race tests run as now. Tried 2026-12-04 on Python 3.13 (macOS arm64):
+`initdb`, `pg_ctl start` and a psycopg connection to PostgreSQL 18.6 worked. Its risk is
+a single maintainer. The fallback is the same fixture pointed at a `pg_ctl` on PATH,
+which `pytest-postgresql` also uses. Not switched yet (a maintainer decision).
