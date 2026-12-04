@@ -121,8 +121,8 @@ would skip. The alternatives:
 | `testing.postgresql`, `postgresql-wheel` | ≤ 3.5, < 3.10 | — | dead (2016, 2021) |
 | `py-pglite` | 3.10–3.14 | Node | PGlite serves one connection, so the race tests can't run |
 
-**Recommended:** `postgresql-binaries` with a ~20-line fixture in `conftest.py`. It's a
-drop-in for `pgserver`: one dev dependency, no Docker, no system install, a real
+**Recommended:** `postgresql-binaries` with a ~20-line fixture in `conftest.py`. From Python
+3.12 it replaces `pgserver`: one dev dependency, no Docker, no system install, a real
 server, so the race tests run as now. Tried 2026-12-04 on Python 3.13 (macOS arm64):
 `initdb`, `pg_ctl start` and a psycopg connection to PostgreSQL 18.6 worked. Its risk is
 a single maintainer. The fallback is the same fixture pointed at a `pg_ctl` on PATH,
