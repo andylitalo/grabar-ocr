@@ -105,7 +105,8 @@ def _failing(corrector: str) -> dict[str, list[str]]:
 
 def test_ceiling_argon() -> None:
     """The seeding report's check on argon's ceiling output (v4 + `՚ի` rule), the prefill
-    for a flagged line with no majority: both failures are misreads."""
+    for a flagged line with no majority: both are misreads or an unlisted printed mark
+    (p487 ``*``, not yet checked against the page)."""
     assert _failing("corr-gemini-4-v4+rules") == {
         "p487/807b85a7b8f72740": ["*"],   # *Աղօթք
         "p520/7fc301fa05ea6632": ["o"],   # Latin o in ծoն
