@@ -115,6 +115,14 @@ runs/
 /reports/.*.json.lock
 /data/ocr_predictions/**/.*.json.tmp
 /data/ocr_predictions/**/.*.jsonl.tmp
+# Book-wide OCR outputs: the manifest and settings table of what is in
+# gs://grabar-ocr-outputs, and each audit cycle's freeze (dev/ocr_eval/outputs.py,
+# bookwide.py). The page files themselves live in the bucket, never here.
+!/data/ocr_outputs/
+!/data/ocr_outputs/manifest.jsonl
+!/data/ocr_outputs/settings.jsonl
+!/data/ocr_outputs/freezes/
+!/data/ocr_outputs/freezes/*.json
 *.pdf
 *.tiff
 *.tif
