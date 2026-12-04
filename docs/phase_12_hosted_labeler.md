@@ -823,8 +823,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
   Phase 11 before its random numbers are drawn).
-- The plant rate (4% on both strata), round shares and α were set at the book-wide run
-  and recorded in Phase 11 (#93, "Fixed at the book-wide run").
+- **Audit numbers set:** the plant rate (4% on both strata), round shares and α were set
+  at the book-wide run and recorded in Phase 11 (#93, "Fixed at the book-wide run").
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
