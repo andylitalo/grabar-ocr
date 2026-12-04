@@ -265,10 +265,11 @@ def load_gold(
     """Gold lines from the private transcriptions (``<task>/page_<N>.json`` for each of
     ``tasks``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
     typed blank on a loaded live region, its answer folded, but lines whose ids were
-    published; gold rows the exclusion now leaves out are removed. A pick between machine readings (a record with a ``choice``, as the GPT
-    check's) or a line typed over a prefill isn't independent of the OCR, so it isn't
-    gold. Counts added, kept out as published, kept out as not typed blank, and not loaded
-    (their region isn't in the database)."""
+    published; gold rows the exclusion now leaves out are removed. A pick between machine
+    readings (a record with a ``choice``, as the GPT check's) or a line typed over a
+    prefill isn't independent of the OCR, so it isn't gold. Counts added, kept out as
+    published, kept out as not typed blank, not loaded (their region isn't in the
+    database), and removed."""
     missing = [t for t in tasks if not (transcriptions / t).is_dir()]
     if missing:
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
