@@ -739,3 +739,22 @@ def test_a_raw_text_the_plant_cant_be_reverted_in_takes_the_reverted_text() -> N
         shown_pos=2,
     )
     assert ex._unplant(s, None) == ("ա․։", "ա․։")
+
+
+def test_a_failed_private_export_leaves_the_public_folder_as_it_was(
+    client, pool, planned: Path, monkeypatch
+) -> None:
+    _, out, _ = run(pool, planned)
+    before = {f.name: f.read_bytes() for f in out.iterdir()}
+    done_page_520(client, pool)
+
+    def fail(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(ex, "_private", fail)
+    with pytest.raises(OSError, match="disk full"):
+        run(pool, planned, release="r1")
+    assert {f.name: f.read_bytes() for f in out.iterdir()} == before
+    assert [p.name for p in out.parent.iterdir()] == [out.name]  # no staged folder left
+    with pool.connection() as c:  # the transaction rolled back: no release
+        assert c.execute("SELECT count(*) AS n FROM release").fetchone()["n"] == 0

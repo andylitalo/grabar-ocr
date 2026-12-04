@@ -434,6 +434,9 @@ def bar(book_bound: int | None, lines: int) -> str | None:
 
 def _planted(conn: psycopg.Connection) -> set[str]:
     """Lines that carry a plant drawn at the rate in a done pass-A claim."""
+    # `adjudicate.items` (whose audit finds this share divides) and this function must
+    # count the same plants: if a plant source other than 'rate' ever reaches a package
+    # line, give both the same source filter.
     return {
         r["region"]
         for r in conn.execute(
@@ -625,13 +628,18 @@ def _refuse_others(out: Path) -> None:
 
 
 def _swap_in(staged: Path, out: Path) -> None:
-    """Put the staged export in place of ``out``: a crash before the swap leaves the old
-    export intact (and the staged one beside it)."""
+    """Put the staged export in place of ``out``. If the swap fails, the old export is put
+    back; the caller removes the staged folder."""
     old = None
     if out.exists():
         old = out.with_name(f".{out.name}.old-{os.getpid()}")
         out.rename(old)
-    staged.rename(out)
+    try:
+        staged.rename(out)
+    except BaseException:
+        if old is not None:
+            old.rename(out)
+        raise
     if old is not None:
         shutil.rmtree(old)
 
@@ -714,39 +722,43 @@ def export(
     _refuse_others(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
-    by_page: dict[int, list[dict]] = defaultdict(list)
-    for r in st.regions:
-        by_page[r["page"]].append(r)
-    for p in st.pages:
-        header = {
-            "format": FORMAT,
-            "version": VERSION,
-            "layout": p["layout"],
-            "page": p["page"],
-            "page_number": p["page_number"],
-            "release": rel,
-            "geometry": f"data/regions/page_{p['page']}.json",
-            "notes": {"final": FINAL_NOTE, "plants": PLANT_NOTE},
-        }
-        if dev:
-            header["dev"] = True
-        rows = [_record(r, st, finals, final_release) for r in by_page[p["page"]]]
-        _write_jsonl(staged / f"page_{p['page']}.jsonl", header, rows)
-    cert["release"] = rel
-    (staged / "certainty.json").write_text(
-        json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
-    _swap_in(staged, out)
-
-    _private(conn, st, private, rel, final_release)
-    people = _contributed(st)
-    if credits is not None:
-        named = sorted(_credit_name(c) for c in people if c["credit"])
-        anon = sum(1 for c in people if not c["credit"])
-        body = [f"Credits ({release or 'dry run'})", ""] + [f"- {n}" for n in named]
-        body += ["", f"and {anon} anonymous contributor{'s' if anon != 1 else ''}"]
-        credits.parent.mkdir(parents=True, exist_ok=True)
-        credits.write_text("\n".join(body) + "\n", encoding="utf-8")
+    try:
+        by_page: dict[int, list[dict]] = defaultdict(list)
+        for r in st.regions:
+            by_page[r["page"]].append(r)
+        for p in st.pages:
+            header = {
+                "format": FORMAT,
+                "version": VERSION,
+                "layout": p["layout"],
+                "page": p["page"],
+                "page_number": p["page_number"],
+                "release": rel,
+                "geometry": f"data/regions/page_{p['page']}.json",
+                "notes": {"final": FINAL_NOTE, "plants": PLANT_NOTE},
+            }
+            if dev:
+                header["dev"] = True
+            rows = [_record(r, st, finals, final_release) for r in by_page[p["page"]]]
+            _write_jsonl(staged / f"page_{p['page']}.jsonl", header, rows)
+        cert["release"] = rel
+        (staged / "certainty.json").write_text(
+            json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+        # the private export and the credits first: the public folder goes in last
+        _private(conn, st, private, rel, final_release)
+        people = _contributed(st)
+        if credits is not None:
+            named = sorted(_credit_name(c) for c in people if c["credit"])
+            anon = sum(1 for c in people if not c["credit"])
+            body = [f"Credits ({release or 'dry run'})", ""] + [f"- {n}" for n in named]
+            body += ["", f"and {anon} anonymous contributor{'s' if anon != 1 else ''}"]
+            credits.parent.mkdir(parents=True, exist_ok=True)
+            credits.write_text("\n".join(body) + "\n", encoding="utf-8")
+        _swap_in(staged, out)
+    finally:
+        if staged.exists():  # not swapped in: a failure left it
+            shutil.rmtree(staged)
     return {
         "pages": len(st.pages),
         "lines": cert["book"]["lines"],

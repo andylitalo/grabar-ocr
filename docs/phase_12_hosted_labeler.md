@@ -735,10 +735,12 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     Missed plants are reverted in the final text, and in every public submission's
     `text` and `raw_text` that kept one; the header says so.
   - **`final.status` shows which past lines were audited** (accepted, maintainer,
-    2026-12-04, "Seed and export"): a consensus line that is `single` or `resolved` before
-    the final release was an audit line. That doesn't reveal the next package's audit
-    lines: each line's *u* is drawn on its own, so the lines audited so far say nothing
-    about which others fall below the next round's share.
+    2026-12-04, "Seed and export"). The group isn't public, but two signs are: a line
+    whose pass-A save differs from its prefill and still shows `machine` (an audit line's
+    change awaiting its decision), and a line `resolved` after a pass-A save. That doesn't
+    reveal the next package's audit lines: each line's *u* is drawn on its own, so the
+    lines audited so far say nothing about which others fall below the next round's
+    share.
   - Also `certainty.json`: counts per status, and per group the lines, audited lines,
     errors found, point estimate and 95% bound (`grabar_shared.bound`), with the release
     bar the book's bound passes. Beside them (accepted, maintainer, 2026-12-04, "Seed and
