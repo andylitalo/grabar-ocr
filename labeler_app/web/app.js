@@ -256,7 +256,7 @@ async function enter(pkg) {
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
   S.mode = "label";
-  $("release").hidden = false;
+  lineButtons(true);
   $("report-msg").textContent = "";
   fillReport();
   show("label");
@@ -582,7 +582,7 @@ async function nextItem() {
   $("line-id").textContent = it.line_id;
   $("line-error").textContent = "";
   $("report").hidden = true;
-  $("release").hidden = true;
+  lineButtons(false);
   $("text").value = "";
   $("text").placeholder = "or type the line if neither is right";
   options(it.options, null, (o) => pick(o));
@@ -603,6 +603,11 @@ async function decide(choice) {
     seconds: (Date.now() - S.shownAt) / 1000, ...choice } });
   if (r.status !== 200) { $("line-error").textContent = detail(r); if (r.status !== 409) return; }
   nextItem();
+}
+
+function lineButtons(on) {
+  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision.
+  for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
 }
 
 // --- reports on lines outside the package -------------------------------------------

@@ -66,18 +66,22 @@ for `blank` is below 0.03 is typed in an empty box and carries no plant.
 **The pick screen** is pass A's review screen (maintainer, 2026-12-04; `readings.py`).
 Every other package line shows its options: the trio's distinct readings, plus one raw
 engine reading that differs when that leaves fewer than two (tess-calfa-n or
-paddle-calfa-tiny; when both differ, the line's draw *u* in stream `engine` picks). A
+paddle-calfa-tiny; when both differ, the line's draw *u* in stream `engine` picks; an
+engine reading with an unlisted character isn't offered, and picking a trio reading with
+one saves the line as `invalid`). A
 drop-cap capital the readers disagree on adds a variant of the agreed reading for each
 reader's letter, and makes the line flagged. A line with one option shows it alone; a
 line with no reading is typed. The options are shuffled under opaque keys, each marked
-wherever it differs from another (difflib's spans, merged). A number key picks one;
+wherever it differs from another (difflib's spans, merged, computed before any plant).
+A number key picks one;
 otherwise the line is typed in the box. Which option came from where never leaves the
 server.
 
 **Plants** go in the part every option shares, the same change in each (`plants.py`: a
 tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
 types that apply), on a line with probability 0.01, or 0.04 on a line with one option
-(`plant_rate_single`). A line drawn for a plant with no shared place gets none, and the
+(`plant_rate_single`); these have `source` `rate`, and only they count in the catch
+rate. A line drawn for a plant with no shared place gets none, and the
 skip is logged and counted (`plant_skip`). The rates are in the `config` table, with the
 audit share and the blank rate. A plant is scored once, when the claim is first done, by
 whether the line's save undid it, against the option picked, or for a typed line the
@@ -94,8 +98,11 @@ first; a planted line's change is a fix, not an audit find), and a report agains
 line's current text. A trusted labeler or admin takes one with a 5-minute lease (`FOR
 UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
 decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
-held. The first decision settles it; a change touching a drop cap's letter is marked
-`capital`.
+held (released or lapsed claims included). The first decision settles it, if the item
+is still open (409 otherwise), and records whether it is a fix or an audit find, the
+line's stratum, and whether it touches a drop cap's letter (`capital`). An audit change
+counts whether the line was shown blank or with options. A report identical to an open
+one on the same line is refused (409).
 
 A line's kind, blank draw, readings' sources and plant never leave the server, and gold
 answers are never shown. A done save on a gold line that differs from the answer alerts

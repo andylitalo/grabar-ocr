@@ -150,8 +150,9 @@ on the pick screen with its options, shuffled and with their differences marked 
 trio's distinct readings, plus a differing engine reading when that leaves fewer than
 two; maintainer, 2026-12-04, "The labeling screen", "Readings in pass A"). Audit lines
 come only from the same page: a line from another page would give itself away by the
-jump. A few lines show an empty box instead of options ("Audit", blank-typed lines). They are drawn from both audit and
-flagged lines, so an empty box doesn't mark an audit line, and they carry no plants.
+jump. A few lines show an empty box instead of options ("Audit", blank-typed lines).
+They are drawn from both audit and flagged lines, so an empty box doesn't mark an audit
+line, and they carry no plants.
 
 **Release bars** are labels on the book's 95% bound at the end of a round, not separate
 tests. A bar is passed when the book's bound (the consensus bound plus the flagged bound)
@@ -401,6 +402,8 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   - **The options:** the trio's distinct readings; when that leaves fewer than two, one
     raw engine reading (tess-calfa-n or paddle-calfa-tiny) that differs from them. When
     both engines differ, the line's own draw picks one (sha256 of `seed:engine:region`).
+    An engine reading with a character outside the allowlist isn't offered; a trio
+    reading with one is, and picking it saves the line as "unlisted character".
     So flagged lines show the trio's 2–3 readings, and audit lines the agreed reading
     plus an engine's, which keeps audit lines from standing out. A line with one option
     (the engines agree too) shows that option alone: key 1 confirms it, or the line is
@@ -410,7 +413,8 @@ the catchable ones, so weighting by them would make plants too easy. The realism
     saves it. The readings travel only as the shown, shuffled texts under opaque keys;
     the seed bundle (`labeler-seed` v3) carries both raw engine readings.
   - **Plants** go in the part every option shares, the same change in each; a line with
-    no shared place gets none, and the skip is logged. A plant is scored against the
+    no shared place gets none, and the skip is logged. The marks are those of the
+    readings before the plant, so a plant never moves one. A plant is scored against the
     reading picked, or for a typed line the closest reading. *c* is measured apart for
     single-option and multi-option lines ("Audit").
   - **Attention** may still go to the highlight and away from the agreed part of the
@@ -503,7 +507,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   uses its lower limit (Phase 11, "Catch rate"). A change on an audit line counts as a
   found error only once a trusted labeler confirms it. A missed plant on an audit line
   is put back before its change is judged, and the line goes to adjudication only if
-  more changed, as a fix, not an audit find (maintainer, 2026-12-04).
+  more changed, as a fix, not an audit find (maintainer, 2026-12-04). A change counts
+  whether the audit line was shown blank or with options. Each decision records whether
+  it is a fix or an audit find, and the line's stratum.
 - **Strata of the catch rate** (maintainer, 2026-12-04): pass A shows each line's
   readings ("The labeling screen"), and a line with one option is read differently from
   a line with several, so *c* is measured apart for the two strata, each with its own
