@@ -1,13 +1,18 @@
 """The seed bundle's format, shared by its writer (``labeler_app/seed/build.py``, root
 env) and its reader (``labeler.cli load``): one ``page_<N>.jsonl`` per page, a header
-line, then one record per line. Scratch, never committed."""
+line, then one record per line. Scratch, never committed.
+
+v2: the header's ``groups`` says where the lines' groups came from, ``{"from": "freeze",
+"freeze": path, "freeze_sha256", "seed_sha256"}`` (the book-wide run's frozen
+``signals-trio``) or ``{"from": "dev"}`` (the trio's agreement on the readings given, for
+local runs only); each line record has ``group``, ``consensus`` or ``flagged``."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-FORMAT, VERSION = "labeler-seed", 1
+FORMAT, VERSION = "labeler-seed", 2  # v2 (2026-12-04): groups, and a group per line
 
 
 class SeedError(ValueError):
@@ -16,6 +21,11 @@ class SeedError(ValueError):
 
 def read_page(path: Path) -> tuple[dict, list[dict]]:
     header, *lines = (json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s)
+    if header.get("format") == FORMAT and header.get("version") == 1:
+        raise SeedError(
+            f"{path}: a {FORMAT} v1 bundle, which has no groups: rebuild it with "
+            "labeler_app/seed/build.py"
+        )
     if (header.get("format"), header.get("version")) != (FORMAT, VERSION):
         raise SeedError(f"{path}: not a {FORMAT} v{VERSION} bundle")
     return header, lines

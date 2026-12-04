@@ -9,18 +9,31 @@ a retire (or a release) are serialized: either the save commits first and its li
 on the old region, where the doc wants it ("Lines and pages"), or the save waits, sees
 the region retired or the claim gone, and is refused (409). There is no window between
 the check and the write.
+
+**Packages** ("Progressive review"): a pass-A claim's package is its page's flagged lines
+and its audit lines (consensus lines whose *u* is below the round's share), a few shown
+blank (*u* for blank below ``blank_rate``), and plants on 1% of the rest, drawn when the
+claim is made. A line's kind, blank draw and plant never leave the server; the end-of-page
+reveal shows only the plants, once the page is done.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import random
 import uuid
 from datetime import timedelta
 
 import psycopg
 from grabar_shared import text as tx
 
+from . import plants
 from .config import LEASE
 from .errors import Conflict, Forbidden, Invalid, NotFound
+
+log = logging.getLogger("labeler")
+_RNG = random.SystemRandom()
 
 PASS_A, PASS_B = "A", "B"
 STATUSES = ("done", "illegible", "bad-crop", "invalid")
@@ -68,8 +81,17 @@ def _taken_since(conn: psycopg.Connection, c: dict) -> bool:
     )
 
 
+def config(conn: psycopg.Connection) -> dict:
+    """The settings fixed at seeding (``config`` table)."""
+    return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
+
+
 def claim(
-    conn: psycopg.Connection, me: dict, page: int | None = None, lease: timedelta = LEASE
+    conn: psycopg.Connection,
+    me: dict,
+    page: int | None = None,
+    lease: timedelta = LEASE,
+    rng: random.Random | None = None,
 ) -> dict:
     """Claim ``page``, or the next free page, for pass A; my active claim if I already
     hold that page. One page at a time per person. Returning to my own lapsed or
@@ -92,6 +114,8 @@ def claim(
         held = _held(conn, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
+        if not _gold_ready(conn, page):
+            raise Conflict(f"page {page} isn't ready yet")
     last = conn.execute(
         "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
     ).fetchone()
@@ -99,7 +123,7 @@ def claim(
         conn.execute(
             "UPDATE claim SET state = 'active', ended_at = NULL WHERE id = %s", (last["id"],)
         )
-        _refresh_package(conn, last["id"], page)
+        refresh_package(conn, last["id"])
         return _renew(conn, last["id"], lease)
     try:
         new = conn.execute(
@@ -109,26 +133,91 @@ def claim(
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own claim from another tab, at the same time
         raise Conflict("you already hold a page: reload") from None
-    _refresh_package(conn, new["id"], page)
+    build_package(conn, new["id"], page, rng or _RNG)
     return new
 
 
-def _refresh_package(conn: psycopg.Connection, claim_id: int, page: int) -> None:
-    """Slice 1: the package is every live line of the page, prefilled with its reading.
-    On a resume, lines whose regions were retired meanwhile drop out (their saves stay)
-    and their successors come in. PR D replaces this once a package is a subset of the
-    page (flagged, audit and blank lines, plants): it must not add every live line."""
+def build_package(conn: psycopg.Connection, claim_id: int, page: int, rng: random.Random) -> None:
+    """A new pass-A claim's package (module docstring): the page's flagged lines and its
+    audit lines, some blank, and plants on the rest at ``plant_rate``."""
+    cfg = config(conn)
+    rows = conn.execute(
+        "SELECT region, ord, grp, u_audit, u_blank, prefill FROM region "
+        "WHERE page = %s AND state = 'live' ORDER BY ord",
+        (page,),
+    ).fetchall()
+    for r in rows:
+        if r["grp"] == "flagged":
+            kind = "flagged"
+        elif r["u_audit"] is not None and r["u_audit"] < cfg["audit_share"]:
+            kind = "audit"
+        else:
+            continue
+        blank = r["u_blank"] is not None and r["u_blank"] < cfg["blank_rate"]
+        shown, plant = None if blank else r["prefill"], None
+        if shown and rng.random() < cfg["plant_rate"]:
+            plant = plants.draw(shown, rng)
+            if plant is not None:
+                shown = plant.apply(shown)
+        _add_line(conn, claim_id, r["region"], r["ord"], kind, shown, blank, plant)
+
+
+def _add_line(
+    conn: psycopg.Connection,
+    claim_id: int,
+    region: str,
+    ord_: int,
+    kind: str,
+    prefill: str | None,
+    blank: bool,
+    plant: plants.Plant | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO claim_line (claim, region, ord, kind, prefill, blank) "
+        "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+        (claim_id, region, ord_, kind, prefill, blank),
+    )
+    if plant is not None:
+        conn.execute(
+            "INSERT INTO plant (claim, region, type, pos, original, planted) "
+            "VALUES (%s, %s, %s, %s, %s, %s)",
+            (claim_id, region, plant.type, plant.pos, plant.original, plant.planted),
+        )
+
+
+def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
+    """On a resume or a reopen: a package line whose region was retired meanwhile (a
+    bad-crop fix) drops out, its saves kept, and its successor comes in as the same kind
+    and blank draw, prefilled with its own reading and with no plant. Lines that were
+    never in the package stay out."""
+    gone = conn.execute(
+        "SELECT cl.kind, cl.blank, r.successor FROM claim_line cl JOIN region r USING (region) "
+        "WHERE cl.claim = %s AND r.state <> 'live'",
+        (claim_id,),
+    ).fetchall()
+    if not gone:
+        return
     conn.execute(
         "DELETE FROM claim_line cl USING region r WHERE cl.claim = %s AND r.region = cl.region "
         "AND r.state <> 'live'",
         (claim_id,),
-    )
-    conn.execute(
-        "INSERT INTO claim_line (claim, region, ord, kind, prefill) "
-        "SELECT %s, region, ord, 'flagged', prefill FROM region "
-        "WHERE page = %s AND state = 'live' ON CONFLICT DO NOTHING",
-        (claim_id, page),
-    )
+    )  # a plant on it stays, unscored
+    for g in gone:
+        if g["successor"] is None:
+            continue
+        s = conn.execute(
+            "SELECT region, ord, prefill, state FROM region WHERE region = %s", (g["successor"],)
+        ).fetchone()
+        if s is not None and s["state"] == "live":
+            _add_line(
+                conn,
+                claim_id,
+                s["region"],
+                s["ord"],
+                g["kind"],
+                None if g["blank"] else s["prefill"],
+                g["blank"],
+            )
 
 
 def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta) -> dict:
@@ -162,6 +251,8 @@ def _next_free(conn: psycopg.Connection, me: dict) -> int:
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state = 'released' AND c.contributor = %(me)s)
                  AND p.page <> ALL(%(skip)s)
+                 AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
+                                 WHERE r.page = p.page AND g.answer IS NULL)
                ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
                LIMIT 1 FOR UPDATE SKIP LOCKED""",
             {"pass": PASS_A, "me": me["id"], "skip": skip},
@@ -171,6 +262,18 @@ def _next_free(conn: psycopg.Connection, me: dict) -> int:
         if _held(conn, row["page"]) is None:
             return row["page"]
         skip.append(row["page"])
+
+
+def _gold_ready(conn: psycopg.Connection, page: int) -> bool:
+    """A page is served only once its gold lines are typed ("Claims")."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM gold g JOIN region r USING (region) "
+            "WHERE r.page = %s AND g.answer IS NULL",
+            (page,),
+        ).fetchone()
+        is None
+    )
 
 
 def own(conn: psycopg.Connection, me: dict, claim_id: int, for_update: bool = False) -> dict:
@@ -196,7 +299,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     lapse_expired(conn)
     c = own(conn, me, claim_id)
     if c["state"] == "active":
-        _refresh_package(conn, claim_id, c["page"])
+        refresh_package(conn, claim_id)
         c = _renew(conn, claim_id, lease)
     p = conn.execute("SELECT * FROM page WHERE page = %s", (c["page"],)).fetchone()
     rows = conn.execute(
@@ -270,7 +373,25 @@ def release(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
         (claim_id,),
     ).fetchone()
     conn.execute("UPDATE page SET requeued_at = now() WHERE page = %s", (c["page"],))
+    n = conn.execute(
+        "SELECT count(*) AS n FROM claim WHERE page = %s AND pass = %s AND state = 'released'",
+        (c["page"], c["pass"]),
+    ).fetchone()["n"]
+    if n >= 2:
+        alert(conn, "page released twice", me["id"], c["page"], {"pass": c["pass"], "releases": n})
     return summary(c)
+
+
+def alert(
+    conn: psycopg.Connection, kind: str, contributor: int | None, page: int | None, detail: dict
+) -> None:
+    """An alert to the maintainer ("Contributors"): a row, and a log line with ids only
+    (no names or emails)."""
+    conn.execute(
+        "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
+        (kind, contributor, page, json.dumps(detail)),
+    )
+    log.warning(json.dumps({"alert": kind, "contributor": contributor, "page": page, **detail}))
 
 
 def save(
@@ -333,9 +454,20 @@ def save(
         )
     row = conn.execute(
         "INSERT INTO submission (client_id, claim, region, contributor, pass, text, raw_text, "
-        "status, seconds) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "status, seconds, needs_review) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (client_id) DO NOTHING RETURNING *",
-        (client_id, claim_id, region, me["id"], c["pass"], folded, text, status, seconds),
+        (
+            client_id,
+            claim_id,
+            region,
+            me["id"],
+            c["pass"],
+            folded,
+            text,
+            status,
+            seconds,
+            tx.needs_review(folded),
+        ),
     ).fetchone()
     if row is None:  # the same client_id committed meanwhile
         return _retry(_by_client_id(conn, client_id), me, claim_id, region)
@@ -353,7 +485,108 @@ def save(
             "WHERE id = %s RETURNING *",
             (lease, left, left, claim_id),
         ).fetchone()
+        if c["state"] == "done":
+            score_plants(conn, claim_id)
     return _record(row, c["state"])
+
+
+def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
+    """When a claim is first done: each plant on a package line is caught or not, by its
+    line's latest save. Later edits don't change it (the reveal has shown it)."""
+    rows = conn.execute(
+        """SELECT p.*, cl.prefill AS shown, s.text AS submitted, s.status
+           FROM plant p
+           JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
+           JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
+                         AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
+           WHERE p.claim = %s AND p.scored_at IS NULL""",
+        (claim_id,),
+    ).fetchall()
+    for r in rows:
+        plant = plants.Plant(r["type"], r["pos"], r["original"], r["planted"])
+        got = r["status"] == "done" and plants.caught(r["shown"], plant, r["submitted"])
+        conn.execute(
+            "UPDATE plant SET caught = %s, scored_at = now() WHERE claim = %s AND region = %s",
+            (got, claim_id, r["region"]),
+        )
+
+
+def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
+    """The end-of-page reveal ("Audit: gold lines and plants"), once the claim is done:
+    lines done, time taken, and each plant found or slipped by, with its change and a
+    note on what to look for. Gold answers are never revealed."""
+    c = own(conn, me, claim_id)
+    if c["state"] != "done":
+        raise Conflict("the page isn't done yet")
+    t = conn.execute(
+        """SELECT count(*) AS lines, coalesce(sum(s.seconds), 0) AS seconds
+           FROM claim_line cl JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = cl.claim
+                AND s.region = cl.region ORDER BY s.id DESC LIMIT 1) s ON true
+           WHERE cl.claim = %s""",
+        (claim_id,),
+    ).fetchone()
+    found = []
+    for p in conn.execute(
+        "SELECT p.*, r.line_id, cl.prefill AS shown FROM plant p JOIN region r USING (region) "
+        "JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region "
+        "WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord",
+        (claim_id,),
+    ):
+        plant = plants.Plant(p["type"], p["pos"], p["original"], p["planted"])
+        found.append(
+            {
+                "line_id": p["line_id"],
+                "found": p["caught"],
+                "shown": p["shown"],
+                "original": _undo(p["shown"], plant),
+                "note": plants.NOTES[p["type"]],
+            }
+        )
+    return {"claim": summary(c), "lines": t["lines"], "seconds": t["seconds"], "plants": found}
+
+
+def _undo(shown: str, plant: plants.Plant) -> str:
+    return shown[: plant.pos] + plant.original + shown[plant.pos + len(plant.planted) :]
+
+
+def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
+    """My done pass-A pages I can still correct: until pass B claims the page ("Claims";
+    the release half comes with PR E)."""
+    rows = conn.execute(
+        """SELECT c.* FROM claim c WHERE c.contributor = %s AND c.pass = %s AND c.state = 'done'
+             AND NOT EXISTS (SELECT 1 FROM claim b WHERE b.page = c.page AND b.pass = %s)
+           ORDER BY c.ended_at DESC""",
+        (me["id"], PASS_A, PASS_B),
+    ).fetchall()
+    return [summary(r) for r in rows]
+
+
+def review_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
+    """Admins: each line whose latest save in a claim needs the maintainer's review
+    (stored at save: ``grabar_shared.text.needs_review``, a pativ), newest first."""
+    rows = conn.execute(
+        """SELECT x.*, r.line_id, r.page, k.first_name FROM (
+               SELECT DISTINCT ON (claim, region) * FROM submission
+               WHERE (claim, region) IN (SELECT claim, region FROM submission WHERE needs_review)
+               ORDER BY claim, region, id DESC) x
+           JOIN region r USING (region) JOIN contributor k ON k.id = x.contributor
+           WHERE x.needs_review ORDER BY x.at DESC LIMIT %s""",
+        (limit,),
+    ).fetchall()
+    return [
+        {
+            "line_id": r["line_id"],
+            "region": r["region"],
+            "page": r["page"],
+            "claim": r["claim"],
+            "pass": r["pass"],
+            "text": r["text"],
+            "status": r["status"],
+            "contributor": r["first_name"],
+            "at": r["at"].isoformat(),
+        }
+        for r in rows
+    ]
 
 
 def _now(conn: psycopg.Connection):
@@ -383,7 +616,7 @@ def _record(s: dict, claim_state: str) -> dict:
         "status": s["status"],
         "at": s["at"].isoformat(),
         "seconds": s["seconds"],
-        "needs_review": tx.needs_review(s["text"]),
+        "needs_review": s["needs_review"],
         "claim_state": claim_state,
     }
 

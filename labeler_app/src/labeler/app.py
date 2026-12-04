@@ -6,7 +6,8 @@ Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
         uv run uvicorn labeler.app:create_app --factory --port 8093
 
 Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking; every
-``/api/`` response carries ``Cache-Control: no-store``.
+``/api/`` response carries ``Cache-Control: no-store``. Saves and claims are rate-limited
+per contributor (``limits``: 429).
 """
 
 # No `from __future__ import annotations`: FastAPI must see the Annotated dependencies
@@ -26,6 +27,7 @@ from . import claims, db
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
+from .limits import CLAIMS, SAVES, Limiter
 
 
 class ClaimRequest(BaseModel):
@@ -47,8 +49,11 @@ def create_app(
     settings = settings or Settings.from_env()
     auth = auth or authenticator(settings.auth, settings.firebase_project)
     pool = pool or db.pool(settings.database_url)
+    if settings.auth != "dev":
+        refuse_dev_data(pool)
     app = FastAPI(title="grabar-ocr labeler")
     app.state.pool = pool
+    limiter = Limiter()
 
     @app.exception_handler(LabelerError)
     def _error(request: Request, e: LabelerError) -> JSONResponse:
@@ -105,6 +110,7 @@ def create_app(
             "role": who["role"],
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
+            "editable": claims.editable(c, who),
         }
 
     @app.get("/api/pages")
@@ -113,6 +119,8 @@ def create_app(
 
     @app.post("/api/claims")
     def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
+        if settings.rate_limits:
+            limiter.take("claim", who["id"], CLAIMS)
         new = claims.claim(c, who, req.page, settings.lease)
         return claims.package(c, who, new["id"], settings.lease)
 
@@ -129,6 +137,8 @@ def create_app(
     def put_line(
         claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
     ) -> dict:
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
         return claims.save(
             c,
             who,
@@ -140,6 +150,16 @@ def create_app(
             seconds=req.seconds,
             lease=settings.lease,
         )
+
+    @app.get("/api/claims/{claim_id}/reveal")
+    def get_reveal(claim_id: int, c: Conn, who: Me) -> dict:
+        return claims.reveal(c, who, claim_id)
+
+    @app.get("/api/admin/review")
+    def admin_review(c: Conn, who: Me) -> list[dict]:
+        if who["role"] != "admin":
+            raise Forbidden("admins only")
+        return claims.review_queue(c)
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:
@@ -163,3 +183,18 @@ def create_app(
         app.mount("/", StaticFiles(directory=screen, html=True), name="web")
 
     return app
+
+
+def refuse_dev_data(pool: ConnectionPool) -> None:
+    """A database loaded with dev groups or a dev audit seed (``config``: ``groups_from``,
+    ``seed``) runs only with dev sign-in, so it can't be mistaken for a frozen one."""
+    with pool.connection() as c:
+        dev = c.execute(
+            "SELECT key FROM config WHERE key IN ('groups_from', 'seed') AND value = '\"dev\"'"
+        ).fetchall()
+    if dev:
+        keys = ", ".join(r["key"] for r in dev)
+        raise RuntimeError(
+            f"this database was loaded for development ({keys}): "
+            "it runs only with LABELER_AUTH=dev"
+        )

@@ -3,22 +3,35 @@
     python -m labeler.cli dev-db runs/labeler_db      # local Postgres (pgserver), prints its URL
     python -m labeler.cli dev-db runs/labeler_db --stop
     python -m labeler.cli init-db                     # apply the schema (idempotent)
-    python -m labeler.cli load runs/labeler_seed/ceiling [--pages 520-530]
+    python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530]
+    python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
+    python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin]
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
 already loaded is left as it is if its lines are the same, and refused otherwise: the
-layout is frozen once seeded, and a bad-crop fix retires a region instead.
+layout is frozen once seeded, and a bad-crop fix retires a region instead. It draws each
+line's audit numbers *u* (``grabar_shared.audit.audit_u``) from the audit seed in
+``grabar-ocr-private`` (``bookwide seed``) and stores them only in the database. A bundle
+grouped for development (``--dev-groups``) or a ``--dev-seed`` is recorded as such in
+``config`` and loads only with ``LABELER_AUTH=dev``; the app then refuses any other sign-in.
+
+``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
+out every line whose answer was published beside its id ("Seed and export").
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
+from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, audit_u
 from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
@@ -26,6 +39,58 @@ from . import db
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
+SEED_FORMAT = "grabar-ocr audit seed"  # dev/ocr_eval/bookwide.py
+DEV = "dev"
+# Where answers were published beside their line ids ("Seed and export"): gold leaves
+# these lines out. Test fixtures are scanned too.
+PUBLISHED = (
+    "reports/phase11_ceiling.md",
+    "reports/phase11_consensus.md",
+    "reports/phase11_routing.md",
+    "reports/phase11_ocr_comparison.md",
+)
+# The typed lines reused as gold ("Audit: gold lines and plants"): the ceiling and the test
+# set, typed blank. The GPT check's picks chose between readings, so they aren't gold.
+GOLD_TASKS = ("ceiling", "testset")
+LINE_ID = re.compile(r"\bp\d{3}\.\d{3}\b")
+
+
+@dataclass(frozen=True)
+class Seed:
+    """The audit seed: its value, and what ``config`` records (its sha256, or "dev")."""
+
+    value: str
+    label: str
+
+    @classmethod
+    def from_file(cls, path: Path) -> "Seed":
+        if (REPO / "labeler_app").is_dir() and path.resolve().is_relative_to(REPO.resolve()):
+            raise SeedError(
+                f"{path} is inside this public repo: the seed lives in " "grabar-ocr-private"
+            )
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        if rec.get("format") != SEED_FORMAT:
+            raise SeedError(f"{path} is not an audit seed")
+        return cls(rec["seed"], hashlib.sha256(rec["seed"].encode("ascii")).hexdigest())
+
+    @classmethod
+    def dev(cls) -> "Seed":
+        return cls("dev", DEV)
+
+
+def _require_dev(what: str) -> None:
+    if os.environ.get("LABELER_AUTH") != DEV:
+        raise SeedError(f"{what} loads only with LABELER_AUTH=dev")
+
+
+def _config_once(conn: psycopg.Connection, key: str, value: str) -> None:
+    """Record ``key`` at the first load, and refuse a later load that differs: the u and
+    the groups are fixed once seeded."""
+    have = conn.execute("SELECT value FROM config WHERE key = %s", (key,)).fetchone()
+    if have is None:
+        conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(value)))
+    elif have["value"] != value:
+        raise SeedError(f"this database was loaded with {key} {have['value']!r}, " f"not {value!r}")
 
 
 def _priority(lines: list[dict]) -> float:
@@ -60,7 +125,8 @@ def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> l
     have = {
         r["region"]: r
         for r in conn.execute(
-            "SELECT region, line_id, ord, prefill_engine, prefill_raw FROM region WHERE page = %s",
+            "SELECT region, line_id, ord, prefill_engine, prefill_raw, grp FROM region "
+            "WHERE page = %s",
             (page,),
         ).fetchall()
     }
@@ -78,15 +144,15 @@ def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> l
     ]
     for ln in lines:
         r = have.get(ln["region"])
-        want = (ln["line_id"], ln["order"], ln["prefill_engine"], ln["prefill"])
+        want = (ln["line_id"], ln["order"], ln["prefill_engine"], ln["prefill"], ln["group"])
         if r is None:
             out.append(f"{ln['region']} ({ln['line_id']}): not loaded")
-        elif (r["line_id"], r["ord"], r["prefill_engine"], r["prefill_raw"]) != want:
-            out.append(f"{ln['region']} ({ln['line_id']}): line id, order or prefill differ")
+        elif (r["line_id"], r["ord"], r["prefill_engine"], r["prefill_raw"], r["grp"]) != want:
+            out.append(f"{ln['region']} ({ln['line_id']}): line id, order, prefill or group differ")
     return out
 
 
-def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool:
+def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: Seed) -> bool:
     """Add one page; False if it was already loaded the same. A page loaded differently
     is refused (the layout and prefill are frozen once seeded): the error lists what
     differs."""
@@ -118,9 +184,11 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool
     )
     for ln in lines:
         raw = ln["prefill"]
+        consensus = ln["group"] == "consensus"
         conn.execute(
             "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
-            "prefill_raw, prefill) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "prefill_raw, prefill, grp, u_audit, u_blank) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 ln["region"],
                 page,
@@ -131,26 +199,93 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool
                 ln["prefill_engine"],
                 raw,
                 None if raw is None else fold(raw),
+                ln["group"],
+                audit_u(seed.value, CONSENSUS_AUDIT, ln["region"]) if consensus else None,
+                audit_u(seed.value, BLANK, ln["region"]),
             ),
         )
     return True
 
 
-def load(conn: psycopg.Connection, bundle: Path, pages: set[int] | None = None) -> dict:
-    """Load a bundle directory; counts of pages added and pages already there. Refuses
-    while answer files sit in a checkout's public tree."""
+def load(conn: psycopg.Connection, bundle: Path, seed: Seed, pages: set[int] | None = None) -> dict:
+    """Load a bundle directory with the audit ``seed``; counts of pages added and pages
+    already there. Refuses while answer files sit in a checkout's public tree, a seed or
+    groups other than the ones the database was first loaded with, a dev seed or dev
+    groups without ``LABELER_AUTH=dev``, and frozen groups made with another seed."""
     if (REPO / "labeler_app").is_dir():
         refuse_public_answers(REPO)
-    added = same = 0
+    if seed.label == DEV:
+        _require_dev("a dev seed")
+    todo = []
     for path in sorted(bundle.glob("page_*.jsonl")):
         header, lines = read_page(path)
         if pages is not None and header["page"] not in pages:
             continue
-        if load_page(conn, header, lines):
+        groups = header["groups"]
+        if groups["from"] == DEV:
+            _require_dev("a bundle with dev groups")
+        elif groups.get("seed_sha256") != seed.label:
+            raise SeedError(f"{path}: its groups were frozen with another audit seed")
+        todo.append((header, lines))
+    _config_once(conn, "seed", seed.label)
+    added = same = 0
+    for header, lines in todo:
+        groups = header["groups"]
+        _config_once(conn, "groups_from", DEV if groups["from"] == DEV else groups["freeze_sha256"])
+        if load_page(conn, header, lines, seed):
             added += 1
         else:
             same += 1
     return {"added": added, "unchanged": same}
+
+
+def published_line_ids(repo: Path = REPO) -> set[str]:
+    """Line ids printed in the reports that published answers, and in test files."""
+    texts = [(repo / f).read_text(encoding="utf-8") for f in PUBLISHED if (repo / f).exists()]
+    for d in ("tests", "labeler_app/tests", "grabar_shared/tests"):
+        texts += [
+            f.read_text(encoding="utf-8", errors="replace")
+            for f in sorted((repo / d).rglob("*"))
+            if f.is_file() and f.suffix in (".py", ".json", ".jsonl", ".md", ".txt")
+        ]
+    return {m for t in texts for m in LINE_ID.findall(t)}
+
+
+def load_gold(conn: psycopg.Connection, transcriptions: Path, repo: Path = REPO) -> dict:
+    """Gold lines from the private transcriptions (``<task>/page_<N>.json`` of
+    ``GOLD_TASKS``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
+    on a loaded live region,
+    its answer folded, but lines whose ids were published. Counts added, kept out as
+    published, and not loaded (their region isn't in the database)."""
+    if not (repo / "labeler_app").is_dir():
+        raise SeedError("load-gold runs from a checkout (it reads reports/ for published ids)")
+    if transcriptions.resolve().is_relative_to(repo.resolve()):
+        raise SeedError(
+            f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
+        )
+    published = published_line_ids(repo)
+    counts = {"added": 0, "published": 0, "not_loaded": 0}
+    paths = [p for t in GOLD_TASKS for p in sorted((transcriptions / t).glob("page_*.json"))]
+    for path in paths:
+        for region, rec in json.loads(path.read_text(encoding="utf-8")).items():
+            if rec.get("status") != "done":
+                continue
+            r = conn.execute(
+                "SELECT line_id FROM region WHERE region = %s AND state = 'live'", (region,)
+            ).fetchone()
+            if r is None:
+                counts["not_loaded"] += 1
+            elif r["line_id"] in published or rec.get("typed_as") in published:
+                counts["published"] += 1
+            else:
+                conn.execute(
+                    "INSERT INTO gold (region, answer, source) VALUES (%s, %s, %s) "
+                    "ON CONFLICT (region) DO UPDATE SET answer = EXCLUDED.answer, "
+                    "source = EXCLUDED.source",
+                    (region, fold(rec["text"]), path.parent.name),
+                )
+                counts["added"] += 1
+    return counts
 
 
 def add_contributor(
@@ -186,6 +321,11 @@ def main(argv: list[str] | None = None) -> None:
     lo = sub.add_parser("load", help="load a seed bundle")
     lo.add_argument("bundle", type=Path)
     lo.add_argument("--pages")
+    sd = lo.add_mutually_exclusive_group(required=True)
+    sd.add_argument("--seed", type=Path, help="the audit seed (grabar-ocr-private)")
+    sd.add_argument("--dev-seed", action="store_true", help="a fixed dev seed (LABELER_AUTH=dev)")
+    lg = sub.add_parser("load-gold", help="load gold lines from the private transcriptions")
+    lg.add_argument("transcriptions", type=Path)
     ac = sub.add_parser("add-contributor", help="add (or update) an invited contributor")
     ac.add_argument("uid")
     ac.add_argument("first_name")
@@ -209,7 +349,20 @@ def main(argv: list[str] | None = None) -> None:
             db.apply_schema(conn)
             print("schema applied")
         elif args.cmd == "load":
-            print(json.dumps(load(conn, args.bundle, _pages(args.pages))))
+            seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed)
+            counts = load(conn, args.bundle, seed, _pages(args.pages))
+            if (
+                seed.label == DEV
+                or conn.execute(
+                    "SELECT 1 FROM config WHERE key = 'groups_from' AND value = '\"dev\"'"
+                ).fetchone()
+            ):
+                counts["dev"] = (
+                    "DEV LOAD: dev groups or a dev seed; runs only with LABELER_AUTH=dev"
+                )
+            print(json.dumps(counts))
+        elif args.cmd == "load-gold":
+            print(json.dumps(load_gold(conn, args.transcriptions)))
         elif args.cmd == "add-contributor":
             row = add_contributor(conn, args.uid, args.first_name, args.last_name, args.role)
             print(f"contributor {row['id']}: {row['uid']} ({row['role']})")
