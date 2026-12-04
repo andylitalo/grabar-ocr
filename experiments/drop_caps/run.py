@@ -27,6 +27,8 @@ the heading capitals among them (Phase 11, "Drop-cap work before the book-wide r
     .venv_ml/bin/python experiments/drop_caps/run.py tess --list
     dev/lineseg_survey/.venv-hyocr/bin/python experiments/drop_caps/run.py paddle --list
     uv run python experiments/drop_caps/run.py score --list
+
+``boxes`` compares each way of finding the capital with review's ``initial`` boxes.
 """
 
 from __future__ import annotations
@@ -125,9 +127,105 @@ def cmd_crops() -> None:
           f"initial op, {sum(not f['op'] for f in found)} without); initial ops not found: {missed}")
 
 
-def cmd_list_crops() -> None:
-    """The four crops of every line of the drop-cap list, the capital grown as the list
-    records it (``drop_caps.capital``, which refuses a stale entry)."""
+CAPS = ("list", "op", "widened")  # --cap: how the capital's pixels are found
+
+
+def with_pieces(lab, cap: dict, labels) -> dict:
+    """``cap`` with the blobs ``labels`` of the label image ``lab`` (``blobs_of``) moved from
+    the body to the capital: masks, box and the body's rows recomputed. Unchanged if that
+    would leave no body."""
+    import numpy as np
+
+    add = np.isin(lab, list(labels))
+    cap_mask = cap["cap_mask"] | add
+    body_mask = cap["body_mask"] & ~add
+    if not body_mask.any():
+        return cap
+    rows = np.nonzero(body_mask.any(axis=1))[0]
+    ys, xs = np.nonzero(cap_mask)
+    return {**cap, "cap_mask": cap_mask, "body_mask": body_mask,
+            "cap_box": (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1),
+            "body_rows": (int(rows.min()), int(rows.max()) + 1)}
+
+
+# The op cut (``op_cap``, tried 2026-12-04, measured and not adopted): where review drew an
+# ``initial`` box, the capital also takes every blob that box holds at least half of; on a
+# day heading only blobs from the grown capital's left edge on, since its box can hold the
+# `6.` before the capital. It took the body's first letter on 11 of the 52 lines it changed.
+def op_cap(img, cap: dict, box, day_heading: bool = False) -> dict:
+    """``cap`` with the blobs review's ``initial`` box (``box``, crop pixels) holds at least
+    half of (see the comment above)."""
+    import numpy as np
+
+    lab, blobs, _, _ = blobs_of(img)
+    x1, y1, x2, y2 = (int(v) for v in box)
+    inside = np.zeros(lab.shape, bool)
+    inside[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] = True
+    caps = {int(i) for i in np.unique(lab[cap["cap_mask"]])} - {0}
+    left = cap["cap_box"][0] if day_heading else -1
+    added = {i for i in blobs if i not in caps and blobs[i][0] + blobs[i][2] / 2 >= left
+             and (inside & (lab == i)).sum() >= 0.5 * (lab == i).sum()}
+    return with_pieces(lab, cap, added) if added else cap
+
+
+def crop_op_box(page_ops: dict[str, dict], line: dict) -> list[int] | None:
+    """``line``'s ``initial`` op box (``line_op``) in its crop's (``crops.line_crop``)
+    pixels, or None."""
+    from dev.line_review import crops
+
+    op = line_op(page_ops, line)
+    if not op or not op.get("box"):
+        return None
+    x0 = max(0, round(line["bbox"][0]) - crops.PAD)
+    y0 = max(0, round(line["bbox"][1]) - crops.PAD)
+    b = [int(v) for v in op["box"]]
+    return [b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0]
+
+
+# Widening (``widen_cap``, tried 2026-12-04 and not adopted): a capital grown from its
+# tallest stroke can leave out a piece the grow rule doesn't take, because it sits in the
+# text band beside the stem (Ի's bowl, Ե's middle stroke). A blob is taken in if it starts
+# within WIDEN_GAP of the capital's width past its right edge, overlaps its rows, and is
+# either off the text band or at least WIDEN_AREA times the line's median blob in ink (a
+# bold capital stroke, not a letter).
+WIDEN_GAP = 0.75
+WIDEN_AREA = 2.0
+
+
+def widen_cap(img, cap: dict, gap: float = WIDEN_GAP, area: float = WIDEN_AREA) -> dict:
+    """``cap`` widened by the pieces beside it the grow rule left out (see ``WIDEN_GAP``)."""
+    import numpy as np
+
+    from dev.ocr_eval import drop_caps
+
+    lab, blobs, mt, mb = drop_caps.blobs_of(img)
+    band = mb - mt
+    ink = {i: int((lab == i).sum()) for i in blobs}
+    med = statistics.median(ink.values())
+    caps = {int(i) for i in np.unique(lab[cap["cap_mask"]])} - {0}
+    cw = max((blobs[i][2] for i in caps if i in blobs), default=0)
+    added: set[int] = set()
+    changed = True
+    while changed:
+        changed = False
+        ys, xs = np.nonzero(cap["cap_mask"] | np.isin(lab, list(added)))
+        cx1, cx2, cy1, cy2 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+        for i, (x, y, w, h) in blobs.items():
+            if i in caps or i in added or x < cx1 or x > cx2 + gap * cw:
+                continue
+            off_band = not (mt - 0.3 * band <= y + h / 2 <= mb + 0.3 * band)
+            if y < cy2 and y + h > cy1 and (off_band or ink[i] >= area * med):
+                added.add(i)
+                changed = True
+    return with_pieces(lab, cap, added) if added else cap
+
+
+def cmd_list_crops(how: str = "list") -> None:
+    """The four crops of every line of the drop-cap list. ``how``: ``list``, the capital as
+    the OCR step cuts it (``drop_caps.capital``, which refuses a stale entry); ``op``, with
+    the pieces review's ``initial`` box holds (``op_cap``); ``widened``, with the pieces
+    beside it the grow rule left out (``widen_cap``). The last two were tried 2026-12-04
+    and not adopted."""
     from PIL import Image
 
     from dev.line_review import crops, layout, storage
@@ -136,6 +234,7 @@ def cmd_list_crops() -> None:
     for v in VARIANTS:
         (OUT / v).mkdir(parents=True, exist_ok=True)
     entries = common.drop_cap_entries()
+    ops = review_ops()
     rows = []
     for page in sorted({layout.page_of(r) for r in entries}):
         render = Image.open(storage.render_path(page)).convert("L")
@@ -145,11 +244,17 @@ def cmd_list_crops() -> None:
                 continue
             img = crops.line_crop(render, line)
             cap = drop_caps.capital(img, e)
+            box = crop_op_box(ops.get(page, {}), line)
+            if how == "op" and box:
+                cap = op_cap(img, cap, box, day_heading=e["kind"] == "day_heading")
+            if how == "widened":
+                cap = widen_cap(img, cap)
             blank, body, scaled = variants(img, cap)
             for v, im in zip(VARIANTS, (img, blank, body, scaled)):
                 im.save(OUT / v / f"{line['id']}.png")
             rows.append({"id": line["id"], "kind": e["kind"], "rule": e["rule"],
-                         "initial": e["initial"], "crop_h": img.height, "body_h": body.height})
+                         "initial": e["initial"], "crop_h": img.height, "body_h": body.height,
+                         "cap_box": list(cap["cap_box"]), "cap_from": e["cap_from"]})
     (OUT / "lines.json").write_text(json.dumps({"found": rows}, ensure_ascii=False, indent=1))
     print(f"{len(rows)} of {len(entries)} listed lines cut into {OUT}")
 
@@ -285,6 +390,51 @@ def cmd_score() -> None:
                                           for v in VARIANTS))
 
 
+PAST = 8  # px: a capital box this far past the op box's right edge has taken body text
+
+
+def cmd_boxes() -> None:
+    """How well each way of finding the capital matches review's ``initial`` boxes, on the
+    listed lines that have one: the lines where review's box is still at least 1.4 times
+    as wide or 1.3 times as tall as the capital found (cut in part), and the lines where
+    the capital found reaches more than ``PAST`` px past review's box on the right (body
+    text taken in). For today's capital (``drop_caps.capital``), the op cut (``op_cap``)
+    and the widened mask at each setting tried. Lists today's lines past review's box."""
+    from PIL import Image
+
+    from dev.line_review import crops, layout, storage
+    from dev.ocr_eval import common, drop_caps
+
+    entries = common.drop_cap_entries()
+    ops = review_ops()
+    caps: dict[str, list] = {}
+    for page in sorted({layout.page_of(r) for r in entries}):
+        render = None
+        for line in layout.page_record(page)["lines"]:
+            e = entries.get(line["region"])
+            box = e and crop_op_box(ops.get(page, {}), line)
+            if not box:
+                continue
+            render = render or Image.open(storage.render_path(page)).convert("L")
+            img = crops.line_crop(render, line)
+            g = drop_caps.capital(img, e)
+            caps[e["id"]] = [box, ("today", g["cap_box"]),
+                             ("op cut", op_cap(img, g, box, e["kind"] == "day_heading")["cap_box"])] + [
+                (f"widened {gap} {area}", widen_cap(img, g, gap, area)["cap_box"])
+                for gap in (0.5, 0.75) for area in (2.0, 2.5, 3.0)]
+    print(f"{len(caps)} listed lines with an op box | cut in part | past the op box")
+    for k, (name, _) in enumerate(next(iter(caps.values()))[1:], 1):
+        partial = past = 0
+        for op, *found in caps.values():
+            x1, y1, x2, y2 = found[k - 1][1]
+            partial += (op[2] - op[0] >= 1.4 * (x2 - x1)) or (op[3] - op[1] >= 1.3 * (y2 - y1))
+            past += x2 > op[2] + PAST
+        print(f"  {name:<18} | {partial:3d} | {past:3d}")
+    past = {i: c[1][1][2] - c[0][2] for i, c in caps.items() if c[1][1][2] > c[0][2] + PAST}
+    print("today's capital past review's box (px):",
+          ", ".join(f"{i} {d}" for i, d in sorted(past.items())))
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     """95% Wilson interval of the share ``k`` of ``n``."""
     if not n:
@@ -363,13 +513,19 @@ def cmd_list_score() -> None:
 def main() -> None:
     global OUT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("step", choices=["crops", "tess", "paddle", "score"])
+    ap.add_argument("step", choices=["crops", "tess", "paddle", "score", "boxes"])
     ap.add_argument("--list", action="store_true",
                     help="the drop-cap list's lines (runs/drop_caps/list/), cut as the OCR step cuts them")
+    ap.add_argument("--cap", choices=CAPS, default="list",
+                    help="with --list: the capital as the OCR step cuts it (list), with the "
+                         "pieces review's box holds (op), or widened (runs/drop_caps/list-<cap>/)")
     a = ap.parse_args()
+    if a.step == "boxes":
+        cmd_boxes()
+        return
     if a.list:
-        OUT = OUT / "list"
-        {"crops": cmd_list_crops, "tess": cmd_tess, "paddle": cmd_paddle,
+        OUT = OUT / ("list" if a.cap == "list" else f"list-{a.cap}")
+        {"crops": lambda: cmd_list_crops(a.cap), "tess": cmd_tess, "paddle": cmd_paddle,
          "score": cmd_list_score}[a.step]()
     else:
         {"crops": cmd_crops, "tess": cmd_tess, "paddle": cmd_paddle, "score": cmd_score}[a.step]()
