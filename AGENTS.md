@@ -59,6 +59,12 @@ tests/              pytest suite (`uv run pytest`)
 - Secrets (API keys) go in a gitignored `.env` — never in code or git
 - GPU device selection via `CUDA_VISIBLE_DEVICES` env var — no hardcoded device indices
 - All training runs log to Weights & Biases; evaluation reports CER via `jiwer`
+- **Scratch: make a new directory, don't wipe one.** Every `rm -rf` stops for the
+  maintainer's approval. For each scratch run, make a fresh directory in your session's
+  scratchpad, `S=$(mktemp -d <scratchpad>/<name>.XXXX)`, and copy into it what you need
+  (`cp -R ../grabar-ocr-private "$S/priv"`). To start over, make another one. Leave old ones
+  in place: the scratchpad is cleaned up on its own. To change a venv's Python, run
+  `uv sync --python 3.11`: uv replaces the venv itself.
 
 ## Parallel work and stacked PRs
 Several sessions work at once, usually dispatched by `/grabar-orchestrate`. These rules keep
