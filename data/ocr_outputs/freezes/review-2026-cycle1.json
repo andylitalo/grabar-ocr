@@ -1,0 +1,761 @@
+{
+ "format": "grabar-ocr bookwide freeze",
+ "version": 1,
+ "layout": "review-2026",
+ "cycle": "cycle1",
+ "frozen_at": "2026-12-04T18:27:55+00:00",
+ "commit": "0e1c116c94c79c5b9026656d22b1df293951c7ab",
+ "dirty": false,
+ "bucket": "gs://grabar-ocr-outputs",
+ "manifest": {
+  "records": 2013,
+  "sha256": "534f477ce7164c0a69e964228109a33bda4c68a7c9e23d1e79d44f7a83263945"
+ },
+ "signals": {
+  "engine": "signals-trio",
+  "settings": [
+   "53e61cd3cc90"
+  ],
+  "pages": 183,
+  "files": {
+   "453": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_453/b200a8df3ac06e43.jsonl",
+    "sha256": "b200a8df3ac06e43f087b845f2f11591491c9b4661e2e371d131d9c431c0a5f7"
+   },
+   "454": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_454/4b28d1f0513d27a1.jsonl",
+    "sha256": "4b28d1f0513d27a114fd05e3dcca6fac33a6ccadd24bd241a1deaa880d5d0792"
+   },
+   "456": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_456/1910ad38f9aade08.jsonl",
+    "sha256": "1910ad38f9aade08f2585994142b0c20dea4dd07b1a5655e7450311727b70132"
+   },
+   "457": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_457/392211feee4cd2a7.jsonl",
+    "sha256": "392211feee4cd2a777c44efbf3c6564ba52987ccfa60e05740f5dce27255f622"
+   },
+   "458": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_458/2125f2e4303b0f76.jsonl",
+    "sha256": "2125f2e4303b0f76fd0b0ed425aeb4b48c1bf713d25af27721a0fcd65e70cd63"
+   },
+   "459": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_459/5760cadfada6c351.jsonl",
+    "sha256": "5760cadfada6c35148b626d5dcea268f6f0915bb8af7aebb2134d53c1f91aef0"
+   },
+   "460": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_460/1661a90574a593c6.jsonl",
+    "sha256": "1661a90574a593c66e528d4f1fb4050c2bbef1c9dc27a08a8c57e6f86d96cad1"
+   },
+   "461": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_461/47fd56cfdd30d2c9.jsonl",
+    "sha256": "47fd56cfdd30d2c9c0464c45ec20d3219659b8ca19a0efa1eb217398fcf3f070"
+   },
+   "462": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_462/e98e7466bd7d3b0b.jsonl",
+    "sha256": "e98e7466bd7d3b0b783bc33ccdc53e50875f1991e70b156909e16489d8b23e9d"
+   },
+   "463": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_463/3b0a07a5a8a95e32.jsonl",
+    "sha256": "3b0a07a5a8a95e32e37eefad0c4369f8cf264abd68705f0679686504e0d677be"
+   },
+   "464": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_464/03c470483bb03f5c.jsonl",
+    "sha256": "03c470483bb03f5cca4ffffae5de360290f5cd82d9030fa1a697e14c37942ba5"
+   },
+   "465": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_465/b444d8a196e7fc74.jsonl",
+    "sha256": "b444d8a196e7fc7422de6f3c9c60ebb791505e34d23e8dfc097a1507c5ba9be3"
+   },
+   "466": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_466/c7eb8e73ff0ee3d1.jsonl",
+    "sha256": "c7eb8e73ff0ee3d1887a7831615d76ff98345b5186a7b254ca833c29a9599fc7"
+   },
+   "467": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_467/a83525de5a4e5719.jsonl",
+    "sha256": "a83525de5a4e5719755578e38849981aa4637c794a2752989fa338d27769e61c"
+   },
+   "468": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_468/863ff4b30bae3675.jsonl",
+    "sha256": "863ff4b30bae3675ecc390caca0a2e6b84d88de99f2e49654cada1faa2b3a89a"
+   },
+   "469": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_469/0e41e8b07f65cd45.jsonl",
+    "sha256": "0e41e8b07f65cd45b9bf809bfe97bd2dd5aafbe404f38bbf998c20785c28a8b2"
+   },
+   "470": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_470/97304d546cd6773e.jsonl",
+    "sha256": "97304d546cd6773e4b3d12e1e750eb5bc3506016c96e69a7ab5e2f89d36e0257"
+   },
+   "471": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_471/f6b4718159c1800d.jsonl",
+    "sha256": "f6b4718159c1800df5a18083206f16fa0c60204ed72de5a2ce3240a480b3214a"
+   },
+   "472": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_472/641ee0cf63cefae1.jsonl",
+    "sha256": "641ee0cf63cefae1ce5efe28d25944484ad672436d3a23c992212f1327b1410c"
+   },
+   "473": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_473/3d186e92854747b6.jsonl",
+    "sha256": "3d186e92854747b6f47815e221a2e3daed1b98e8df201853105918b7594deec6"
+   },
+   "474": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_474/2a170c75686180b9.jsonl",
+    "sha256": "2a170c75686180b9521a3879e91356660b66e93199d84ebbff21a38c3743dff4"
+   },
+   "475": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_475/edca8fb15f527409.jsonl",
+    "sha256": "edca8fb15f52740987cc853b5617fa1f140ed286c8278d22699c3af301575ba1"
+   },
+   "476": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_476/1ff53fe89e680b1e.jsonl",
+    "sha256": "1ff53fe89e680b1e81aee5f090085d132640b45dc8dcdd332e616f7204d78838"
+   },
+   "477": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_477/1422165e3a2f400c.jsonl",
+    "sha256": "1422165e3a2f400ccb7aa59edfffef0e8e8bd29d5aad3e70baf0a44d3206d6d8"
+   },
+   "478": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_478/eb6d7e76c0301ff0.jsonl",
+    "sha256": "eb6d7e76c0301ff0f1743eccf6eb345d7f04eb57ad58e0de5cb3cc97befe9eaa"
+   },
+   "479": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_479/d6bab1588e532ce2.jsonl",
+    "sha256": "d6bab1588e532ce2ee6d738dbc2c073c65f12ff211453a711bfdfd59335e394d"
+   },
+   "480": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_480/09b2181323d79880.jsonl",
+    "sha256": "09b2181323d79880892a482883a72645cc00ed405a2cc2a6b76b3fbf564627fd"
+   },
+   "482": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_482/195538fe36e45e81.jsonl",
+    "sha256": "195538fe36e45e81a9ca20569e19bf35498c4b2eb95349e49dce58ef915385ca"
+   },
+   "483": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_483/7649377ba335bc52.jsonl",
+    "sha256": "7649377ba335bc520ba84e73ba7ecbcf65fb70b04488442720b9c79e161be7bf"
+   },
+   "484": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_484/9ee9c53ac543a2b2.jsonl",
+    "sha256": "9ee9c53ac543a2b2b0bfe2f16b8296c45c837798af3dce8094549c49b8a05ad7"
+   },
+   "485": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_485/53505f22e4b14ec8.jsonl",
+    "sha256": "53505f22e4b14ec8f4c37875ed6396686d7fdbf1951975932e1804155a658e0c"
+   },
+   "486": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_486/4724fcd1c2bc14f2.jsonl",
+    "sha256": "4724fcd1c2bc14f23882151c2cf3134fe3eff6024f8048029373db6e6da578f9"
+   },
+   "487": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_487/0b8bf7fe560086ea.jsonl",
+    "sha256": "0b8bf7fe560086ea98b25c0928abfa4129ff21d51906b163d110ed663f3bba34"
+   },
+   "488": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_488/6a8cd3d910047ace.jsonl",
+    "sha256": "6a8cd3d910047ace70d50142b85d2a3a0ad265f9ce543db222f7ec69a5608d46"
+   },
+   "489": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_489/c0881a032455c2d0.jsonl",
+    "sha256": "c0881a032455c2d0afd9609cc30f836471d3911a1571d6270c1ce4137019025e"
+   },
+   "490": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_490/22765408c5433867.jsonl",
+    "sha256": "22765408c5433867a905e10957b6d23e69167ac7a7eea865ba6d259d292e101d"
+   },
+   "491": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_491/e7713c4ba8ee1e95.jsonl",
+    "sha256": "e7713c4ba8ee1e95424983c806333f822f5f14221b5b650d503ef91f45a85a32"
+   },
+   "492": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_492/816bbb4dfd4142f6.jsonl",
+    "sha256": "816bbb4dfd4142f689133bd0d72669e779bf9ac2d3b8eb7b0040bcfc49204a39"
+   },
+   "493": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_493/3737867abcf10f69.jsonl",
+    "sha256": "3737867abcf10f699d6521c864662fa24ac574513ea0373bd7cb64d42950012a"
+   },
+   "494": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_494/2bc49035593d5c27.jsonl",
+    "sha256": "2bc49035593d5c27bee698fb88beffff50e743a3026dc986571190ed6478f043"
+   },
+   "496": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_496/5c096e0afc60cbb1.jsonl",
+    "sha256": "5c096e0afc60cbb14042ad956c14409c8950ea5a383960b3c134e13dbd396baf"
+   },
+   "497": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_497/5a0a0304a3b33608.jsonl",
+    "sha256": "5a0a0304a3b336085c2ae1950fe488fd6e756ce8e0f41dd843020eb3c546d34e"
+   },
+   "498": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_498/0b35f523773e6593.jsonl",
+    "sha256": "0b35f523773e65937bd9fa79423a9c3c7e31165ac810753d54964ef1627a3f41"
+   },
+   "499": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_499/df20ea291be718a4.jsonl",
+    "sha256": "df20ea291be718a4781a78b3cbb60a0d90b54a35e538691396b6eb6d335e7593"
+   },
+   "500": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_500/a02f3e0f1712920b.jsonl",
+    "sha256": "a02f3e0f1712920b91e98122ec0dacb9febc41a539828fd4e1124345b4e2684e"
+   },
+   "502": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_502/56b9460e085746e0.jsonl",
+    "sha256": "56b9460e085746e047d543f6a5078010dfc70a6ef9c91bf10bba551dff721ae9"
+   },
+   "503": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_503/761f93709f513f44.jsonl",
+    "sha256": "761f93709f513f44f01c0e51bb8e61ad8132ac28fb9ec0ecdaf059fb15858915"
+   },
+   "504": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_504/ec4dd421625a6a48.jsonl",
+    "sha256": "ec4dd421625a6a480188c57cdd08c870c66c34baa2219e06348093577e90197a"
+   },
+   "505": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_505/57d49c8d5bd2d9b0.jsonl",
+    "sha256": "57d49c8d5bd2d9b0770d57c5d867356d26f651b39b3952075571db009c8a85d7"
+   },
+   "506": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_506/8c4663da1d576cff.jsonl",
+    "sha256": "8c4663da1d576cff2ce5b73429bb67a7354c7b17fa21b9cb6b745ce7b46e8bb5"
+   },
+   "507": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_507/fae93b9bd711e629.jsonl",
+    "sha256": "fae93b9bd711e6298b1a898d592a7a0652a361d15313bc6b28dbe5e67481879b"
+   },
+   "508": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_508/eaf545e50a66866d.jsonl",
+    "sha256": "eaf545e50a66866d4209ee7e1df6b609405bac6a26469a56412bada7337c9229"
+   },
+   "509": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_509/f8d704a7447f998d.jsonl",
+    "sha256": "f8d704a7447f998d3c1229addfabc6990e8db867c9d76fe4b6f6fd135691a7f3"
+   },
+   "510": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_510/715dba153303b2de.jsonl",
+    "sha256": "715dba153303b2de28348e7c848e859845c605255037187d91a3efff6a5cef0b"
+   },
+   "511": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_511/6854ee81005cba28.jsonl",
+    "sha256": "6854ee81005cba28b3b7b3e1070f42e2c309302eac14aefbce49b9661db583d8"
+   },
+   "512": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_512/5cad7212cbf0c6c1.jsonl",
+    "sha256": "5cad7212cbf0c6c1dc3f53c342336e22c53a27f97749bee1aaa21b3f3cd67e79"
+   },
+   "513": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_513/39181d6ed63e97e7.jsonl",
+    "sha256": "39181d6ed63e97e77fc98f783a16f4208c78b29a7010c0d3c43be5328867b900"
+   },
+   "514": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_514/eb0b6fc326f93c77.jsonl",
+    "sha256": "eb0b6fc326f93c7790b20dd6bf7ab7b88b5b0652457ced42e5c9d90a52b7a133"
+   },
+   "515": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_515/4051093b4e28effb.jsonl",
+    "sha256": "4051093b4e28effb46bfbf8d670e73920d7e876be24a241bdd1a55defdff5ff3"
+   },
+   "516": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_516/fe13f18438d9aefc.jsonl",
+    "sha256": "fe13f18438d9aefc25e750ccbc4da211d9d4d5172486c9be12338556e67b1e6b"
+   },
+   "517": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_517/faecd6023e51f83e.jsonl",
+    "sha256": "faecd6023e51f83eaf81d91d13a3145da8590b2b813f025cc4149d53b607a5bf"
+   },
+   "518": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_518/1f3f4218d9c903fe.jsonl",
+    "sha256": "1f3f4218d9c903feee48467b1a11221516e1531cb2ddefc77fd110577664c4d9"
+   },
+   "519": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_519/3036e52e1d04583d.jsonl",
+    "sha256": "3036e52e1d04583db06b9eb44d7b828c49d60e527820a4904b8574485ea8f097"
+   },
+   "520": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_520/1ad138dbad237607.jsonl",
+    "sha256": "1ad138dbad23760703502218dda2e48f13fa2745106d8705ee7903c7e85402b3"
+   },
+   "522": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_522/a9df2b2134dbb200.jsonl",
+    "sha256": "a9df2b2134dbb200c2fbae129afd301f58aeeecd3662ac83c27015d68e9ba3ab"
+   },
+   "523": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_523/05babd1310a572bb.jsonl",
+    "sha256": "05babd1310a572bb2bb341f6d4fcca56a954a1e079c593105a9c3c08674fd542"
+   },
+   "524": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_524/0952ce5195cb05a7.jsonl",
+    "sha256": "0952ce5195cb05a7c38bf7a7d877374891f42f2040b8add568efa72bd23f9ca9"
+   },
+   "525": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_525/964d030a401776b6.jsonl",
+    "sha256": "964d030a401776b6a6915426e53efca429ab4ec0c78dd34f7ad5776eb9d12262"
+   },
+   "526": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_526/43ccc32d02f9935f.jsonl",
+    "sha256": "43ccc32d02f9935f6d1e89d0299a5eddd3fa75d54c9941cda1f871a07cd5331c"
+   },
+   "527": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_527/10297ed08189724b.jsonl",
+    "sha256": "10297ed08189724bb2ac330180d739fd552a483b76634d636d7ae884aeaae22d"
+   },
+   "528": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_528/3e4bba26cc8a2765.jsonl",
+    "sha256": "3e4bba26cc8a276564275d62d4a170efd016d5f98a6ad26b6f888326c9d61eed"
+   },
+   "530": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_530/f7765eb0f9250960.jsonl",
+    "sha256": "f7765eb0f9250960138953e30e1d8af0823b25d9d5be5669c1c39a2dfb0be4d1"
+   },
+   "531": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_531/3cddcae26d2d880e.jsonl",
+    "sha256": "3cddcae26d2d880efdfe07306b58c9f89dfd58b7d164f59fa8b4f069b0ff4b60"
+   },
+   "532": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_532/27fcdbb05563dcc3.jsonl",
+    "sha256": "27fcdbb05563dcc32927aeec3b76e34910d89f15bf69aafec237cf6b1866f073"
+   },
+   "533": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_533/f410bc58af2ba423.jsonl",
+    "sha256": "f410bc58af2ba423337fc75f45eccab8755d3c28d07d663fe051cd0309577033"
+   },
+   "534": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_534/daaa53661d47129c.jsonl",
+    "sha256": "daaa53661d47129c73ce804f3f5779c357ce6ca7641a8372fc8e357a0a3b59fc"
+   },
+   "535": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_535/6ff63b6f5b1de7ff.jsonl",
+    "sha256": "6ff63b6f5b1de7ff86975374efc4f403000d2a9d7e958fb9fdd25c7e71c36f10"
+   },
+   "536": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_536/659baf75996876ff.jsonl",
+    "sha256": "659baf75996876ffec10795e97586bdd5a337a44d8ef1f9667c66e542375dfe0"
+   },
+   "537": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_537/8cf6acf1590dbb70.jsonl",
+    "sha256": "8cf6acf1590dbb70f6fa383f03aba38bab1059b54f8689c146c4c6ff9cac432f"
+   },
+   "538": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_538/940fa4e158381620.jsonl",
+    "sha256": "940fa4e158381620cc1f8c2835951e9c0be837733c41bdb5f53ef48f7087902f"
+   },
+   "539": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_539/692be3120b74f0e2.jsonl",
+    "sha256": "692be3120b74f0e29131fbea4bce5bdac29fcbd24eafaae24a281fb3101d8765"
+   },
+   "540": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_540/30e4de9021a82b11.jsonl",
+    "sha256": "30e4de9021a82b110129dcdf16c92876fecd88d00b1050dcbe2d62b7caabd21c"
+   },
+   "541": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_541/76a487dd241d74b4.jsonl",
+    "sha256": "76a487dd241d74b4522713306cb44265c300c232ed5063328c917d696f14edf0"
+   },
+   "542": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_542/5eef88ccf4b2a120.jsonl",
+    "sha256": "5eef88ccf4b2a12075eadcee22688de5193a29378597a4614c4ce79cc160be64"
+   },
+   "543": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_543/082b889f11d47b70.jsonl",
+    "sha256": "082b889f11d47b70ef28846c334162b6084fe51d0e3c0a4849712c33fb1effdf"
+   },
+   "544": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_544/abf18e8b7efa4fd7.jsonl",
+    "sha256": "abf18e8b7efa4fd7d41a3511cac9d0857411600f86ffd3646790ca70a2632685"
+   },
+   "545": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_545/3c3612fbcc64b43a.jsonl",
+    "sha256": "3c3612fbcc64b43a26d4de52e9fc0253287e765afcc665d8d885d180e5b714d0"
+   },
+   "546": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_546/da911054f4a9aacc.jsonl",
+    "sha256": "da911054f4a9aacc79707ccedc700745c8819ea30a4e4e3b2c296812cc3d6131"
+   },
+   "547": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_547/f9193fefa53b98bd.jsonl",
+    "sha256": "f9193fefa53b98bd47cef6b8e6c81022d075600fbf23863ed28c80bb2390c66b"
+   },
+   "548": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_548/5656a654afcef881.jsonl",
+    "sha256": "5656a654afcef881107456c5f0d573dcb469ecaf90c7625e1bd236d2722b103b"
+   },
+   "549": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_549/49a8dbf4b5fddadb.jsonl",
+    "sha256": "49a8dbf4b5fddadb26d25619a3eacd5a5cacb5bc866fd4618f3662f946056b5a"
+   },
+   "550": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_550/319cea4eb8f0d39f.jsonl",
+    "sha256": "319cea4eb8f0d39f3a42fbb90337290f92df8700a108a1ccc80b6e182f24ba31"
+   },
+   "551": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_551/2f747c390bb50d6c.jsonl",
+    "sha256": "2f747c390bb50d6ce9fc0166d911a9e9a8c9b290e8883e9488b026d6ee79df9d"
+   },
+   "553": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_553/c347baf679acf394.jsonl",
+    "sha256": "c347baf679acf394d247df7ca04d44e43118dcbb8b866f80db75079d870df2d6"
+   },
+   "554": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_554/fec1e55efaa23c45.jsonl",
+    "sha256": "fec1e55efaa23c4529ec84072d452debf3dbe04f94c0d92b3b0261b6833ce17b"
+   },
+   "555": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_555/2584f068d88587dd.jsonl",
+    "sha256": "2584f068d88587dd44be4672221bdf0a555c1743f60153b446cddfd9a83ed68b"
+   },
+   "556": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_556/90f8600a1d79cb80.jsonl",
+    "sha256": "90f8600a1d79cb80e68949bf85c57c59a0328f037448cbda3e419df40ce7b810"
+   },
+   "557": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_557/5f598d2fec87386c.jsonl",
+    "sha256": "5f598d2fec87386c1b37881ad00037e7aa74ab877f49fde4f519f02b0c65bb5d"
+   },
+   "558": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_558/a90e27c9f67c3fca.jsonl",
+    "sha256": "a90e27c9f67c3fca9e23abd2101fb51aea078459d0d0182b515dee02973f5df0"
+   },
+   "559": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_559/232e97117dff91de.jsonl",
+    "sha256": "232e97117dff91def31b5c497e3481e1e7f8fb3b6217c933fbeb1a1e78e089bb"
+   },
+   "560": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_560/c1ba3ae38563ffcb.jsonl",
+    "sha256": "c1ba3ae38563ffcb93fe95836da512913ab925b84144901ba6f7300583e499da"
+   },
+   "561": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_561/9d74e0da22acb6fb.jsonl",
+    "sha256": "9d74e0da22acb6fbc2e421ff28e213d8a8f9021b30a521feaa1b99d6a38ed625"
+   },
+   "562": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_562/6279106f861fc20f.jsonl",
+    "sha256": "6279106f861fc20ffd0263bd8ceffbc29ca2d81c3f9503c7bc503940067b99a7"
+   },
+   "563": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_563/4595d1d4de5904d0.jsonl",
+    "sha256": "4595d1d4de5904d091ef28e5ea9decf1e678e9f8e553991cc7bae79bc9618966"
+   },
+   "564": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_564/b4bbd977d6d21799.jsonl",
+    "sha256": "b4bbd977d6d2179947935f866b508398d7e88b1f5fe2ebb2f9b444be11833ef6"
+   },
+   "565": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_565/8afaa551ea67bfc6.jsonl",
+    "sha256": "8afaa551ea67bfc683313e17728dc5d80d621315b202aab96abcf1bdd761d0ec"
+   },
+   "566": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_566/9969307cc5a754f9.jsonl",
+    "sha256": "9969307cc5a754f9f2d443ff28ab3e26985025eaf2b5ff019f79098e12a5e7de"
+   },
+   "567": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_567/cdf356c347e5b4a6.jsonl",
+    "sha256": "cdf356c347e5b4a6924855332679adf28967a2070fb98f964b370e91d2768d81"
+   },
+   "568": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_568/cde029802d3fe3a5.jsonl",
+    "sha256": "cde029802d3fe3a55649c832801eb1a13c204805b396abe9fabc1bb998b37c8a"
+   },
+   "569": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_569/725d4d748b898bfd.jsonl",
+    "sha256": "725d4d748b898bfdc31e8a95c93eb5c98daa951170482053639c696181b90a17"
+   },
+   "570": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_570/68e54b4b6ab176c4.jsonl",
+    "sha256": "68e54b4b6ab176c4b5711f87e84451308c97f4f423a9899ba24231d21532b8db"
+   },
+   "571": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_571/87d9856697960742.jsonl",
+    "sha256": "87d98566979607425e004180aa2652076be313f6d4f5cd8e3075976163a52147"
+   },
+   "572": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_572/c67c6fa2f5a87352.jsonl",
+    "sha256": "c67c6fa2f5a8735223b3931d586fce0ea960e5febe8516cce47121cb712184ed"
+   },
+   "573": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_573/56e6610b7811f1f2.jsonl",
+    "sha256": "56e6610b7811f1f2673a9e423569169c969b3c44505fc051e92abd0fde1962e7"
+   },
+   "574": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_574/acf8feab375c7ad4.jsonl",
+    "sha256": "acf8feab375c7ad467092b9004e6f42fd3b1842a0243b9ec6e4d8fe6d9f2355a"
+   },
+   "575": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_575/fbb73e91796d1847.jsonl",
+    "sha256": "fbb73e91796d184775b66c7c7e49543d9a67a7bad6ac457e2ff8c37db1a93be0"
+   },
+   "576": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_576/c394f83ddb6221f1.jsonl",
+    "sha256": "c394f83ddb6221f19e7023bf522bffb35e1ceff68d78e67cc77f1cfff69279c7"
+   },
+   "577": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_577/f044db70f556515d.jsonl",
+    "sha256": "f044db70f556515dee5099688e04d05d42c4b2cd97099ed54110ecc62c1ac1dc"
+   },
+   "578": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_578/baf8fcc1c67b623a.jsonl",
+    "sha256": "baf8fcc1c67b623a07c60abf4476a3c602fab2423efaaaa6b26e967fe119ab41"
+   },
+   "579": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_579/f2d306e5136469ee.jsonl",
+    "sha256": "f2d306e5136469ee2aa70ba0815166db439594d5f4be20d84e9626fa9782dc2f"
+   },
+   "580": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_580/f9e5119a5f394083.jsonl",
+    "sha256": "f9e5119a5f3940836139b39e6b9688d710b62cd41c8a43228ed968746f345108"
+   },
+   "581": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_581/0d36bfe662329184.jsonl",
+    "sha256": "0d36bfe662329184bca0da524512140a124ab8c4f78a98edcaa54d0046a45dcb"
+   },
+   "582": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_582/0ac5163ee1bdb2ab.jsonl",
+    "sha256": "0ac5163ee1bdb2ab939963759d024ae0f96b46af1445118d77aae28aeeceeba0"
+   },
+   "583": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_583/0821092e18f991f6.jsonl",
+    "sha256": "0821092e18f991f6ceb412b7ed3d5e0909ee1232c9f549a1626db36fda8e8110"
+   },
+   "584": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_584/e8e0f5960b7f2bb9.jsonl",
+    "sha256": "e8e0f5960b7f2bb9a0cc410e0df8436023be1aa5515b3d5cb5e0f49671b1f441"
+   },
+   "585": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_585/72cb8da182802ed6.jsonl",
+    "sha256": "72cb8da182802ed6abeba2c14d1385dbe61d28c600340edb614782ac165e4f7e"
+   },
+   "586": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_586/a407163b82296f30.jsonl",
+    "sha256": "a407163b82296f309552604a49cfb9b1cc1556831d796aa151a3b1f464927267"
+   },
+   "587": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_587/5c3785e11907d65f.jsonl",
+    "sha256": "5c3785e11907d65f11feac7afb5e9e6e46f0500ff442f7c7625fe0607a58d7ac"
+   },
+   "588": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_588/debd23a9b00c4f55.jsonl",
+    "sha256": "debd23a9b00c4f55bcd96e749c4e84defb42f9912b439a1b14d8c0e9cabda79a"
+   },
+   "589": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_589/87e7c1c14889507f.jsonl",
+    "sha256": "87e7c1c14889507f384c1f480783c5938e149d723ba0cda737d020c9642b2b57"
+   },
+   "590": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_590/6275a0c260ad0d0a.jsonl",
+    "sha256": "6275a0c260ad0d0a90e5f7e6df2ec072cd039064045659800c59b9f0f9b6fc91"
+   },
+   "591": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_591/1e02837a20956427.jsonl",
+    "sha256": "1e02837a209564272c081eb72f8a87a4ace0f73e881358e72b95beefa5cdef5d"
+   },
+   "592": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_592/f212664101de4ee1.jsonl",
+    "sha256": "f212664101de4ee18ad2d07f8c950184dd268a29aacf0d2c1ee6c826a0a965cf"
+   },
+   "593": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_593/203e595c106807e1.jsonl",
+    "sha256": "203e595c106807e128e1a773d349aa487ac12f06bdcbc8cff818d259f0809146"
+   },
+   "594": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_594/28ff624a3e3f044f.jsonl",
+    "sha256": "28ff624a3e3f044fa3440c719ac5019e70bc6e45b7812cd362b88b27aa043cc1"
+   },
+   "595": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_595/04ce881c705f4fc7.jsonl",
+    "sha256": "04ce881c705f4fc7bd1da49119b342d4f16fb033f166a2fe8b10458d648804d5"
+   },
+   "596": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_596/de3109f34581ccf8.jsonl",
+    "sha256": "de3109f34581ccf8f36682737b962e28ab74705ecad1c5c82d3102f9e7afdaee"
+   },
+   "597": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_597/957c32f6eaf3cbed.jsonl",
+    "sha256": "957c32f6eaf3cbed4c7622c3bb1efcd5552dad1f70b088ce711f30a3cdcaf64a"
+   },
+   "598": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_598/382559e8ff5ef2b1.jsonl",
+    "sha256": "382559e8ff5ef2b1cc0ec00ce3d54eb4e0237b9c2b4f0f786786ddb233b50915"
+   },
+   "599": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_599/171dce2bac5de949.jsonl",
+    "sha256": "171dce2bac5de9490086f6020c828ace5b4926cbce969cacb81f2f669d0b888c"
+   },
+   "600": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_600/9fde8b258807b5df.jsonl",
+    "sha256": "9fde8b258807b5dfba500b8831169ba956a6dc4d1b88638379dfd113b73d4b59"
+   },
+   "601": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_601/bb36102b75fec4eb.jsonl",
+    "sha256": "bb36102b75fec4ebd97d51f85b51c8f38395cb82b89003b8ba37cdf56b87643a"
+   },
+   "602": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_602/375ee456c56b363a.jsonl",
+    "sha256": "375ee456c56b363a1e120c3b7a8d8755b2d722b35e9964a4ea781607bf4ada85"
+   },
+   "603": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_603/2c81d122a8665db9.jsonl",
+    "sha256": "2c81d122a8665db9473e68a40682c0c8f93ab9c786ae7e64904d37703401db04"
+   },
+   "604": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_604/24f5b65210730bae.jsonl",
+    "sha256": "24f5b65210730bae39c23f55aa9c9f9dcae2544e4140ae173ca06b0007e72b9b"
+   },
+   "605": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_605/005bc59283cfd2d5.jsonl",
+    "sha256": "005bc59283cfd2d5587533c723c1514695835eaf79c7740e5136a80b4d963400"
+   },
+   "606": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_606/abc9f8c664ab1b13.jsonl",
+    "sha256": "abc9f8c664ab1b1304e2635380a0b17ec9a9c5638a6d8efd70c3ef881c3c71c2"
+   },
+   "607": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_607/42dc0a697a14d486.jsonl",
+    "sha256": "42dc0a697a14d486ae224174c3908876bc2a8cbe999a2102723060c84f50c076"
+   },
+   "608": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_608/2497c913d498676c.jsonl",
+    "sha256": "2497c913d498676cbeaa9f04b6bb3bd6f517089891531fdc79186e08e6389ec6"
+   },
+   "609": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_609/1ee078efef6bffff.jsonl",
+    "sha256": "1ee078efef6bffff072b1189fa01500c97e645bebfa06e64d71fbd46a0d059f9"
+   },
+   "610": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_610/c29f03abb3a7e13f.jsonl",
+    "sha256": "c29f03abb3a7e13f0fd5dbbf2655ebc1ba9a8a423a69006e0661783050efe184"
+   },
+   "611": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_611/8de1eecf58a48ecc.jsonl",
+    "sha256": "8de1eecf58a48ecc264ec1f9f2b1671e3b08a6778db0b0740f83c6d7116d6655"
+   },
+   "612": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_612/9c7c9b2b383bfd7b.jsonl",
+    "sha256": "9c7c9b2b383bfd7b3927714894f49c7861925626d06fcd5f14c8bf371ba5d689"
+   },
+   "613": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_613/64fb1fc810b034d6.jsonl",
+    "sha256": "64fb1fc810b034d62b58bb7064959f0a950f8d873b31953305ba13ec92b022bb"
+   },
+   "614": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_614/42bf544650b120b0.jsonl",
+    "sha256": "42bf544650b120b027aca91b62abb70064c792840e2a3b7cc180213c2a8a2f53"
+   },
+   "615": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_615/3f647a8a1bec4e45.jsonl",
+    "sha256": "3f647a8a1bec4e45d3df46a29d7ad943cdbd74f6920d46343abde41f4cf503c0"
+   },
+   "616": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_616/e86bc0f365fb2c8d.jsonl",
+    "sha256": "e86bc0f365fb2c8dbf2d62cb3497fafda56e2d97e7f501c74d9c0e5d8dfc9960"
+   },
+   "617": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_617/0bcf948e9d90451e.jsonl",
+    "sha256": "0bcf948e9d90451ed003aaca44153d1f818657699c705776373865cf338203ee"
+   },
+   "618": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_618/7ffdab6c3299b609.jsonl",
+    "sha256": "7ffdab6c3299b609847d77620297415775698439fe2dc6588c06fedad161f5ef"
+   },
+   "619": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_619/c178ae85bc8e9e58.jsonl",
+    "sha256": "c178ae85bc8e9e585a270e6b2707f0ef00aa52c732d6946e61841aeab6b01a9d"
+   },
+   "620": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_620/de255a3d29d78070.jsonl",
+    "sha256": "de255a3d29d78070f8a3655221121b33ffb434816e7dfe2380ba85b6486dc5c7"
+   },
+   "621": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_621/37ca0f2837de4d51.jsonl",
+    "sha256": "37ca0f2837de4d517e1f2b2ed3c87d9fe05fe4d585d9c2a3bd3346ec176d4646"
+   },
+   "622": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_622/d2c6d88ecf4e478e.jsonl",
+    "sha256": "d2c6d88ecf4e478ec56c3faecdb81c354ce89e83a0bf4df2b92bedd63cd0a415"
+   },
+   "623": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_623/8e0c1abcd86fa2ae.jsonl",
+    "sha256": "8e0c1abcd86fa2ae7b187b6ccd8af3aa32d4cd14d93ed9e0a0fb0f8c3fdbbd2b"
+   },
+   "624": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_624/396f31c1dc47a848.jsonl",
+    "sha256": "396f31c1dc47a84807e30a08f8cf1d072d5f92c29f732faf1101db758687a363"
+   },
+   "625": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_625/a431e38e9c2ee9e8.jsonl",
+    "sha256": "a431e38e9c2ee9e8a303ec1d43de7446bdc03da1bf0f36eebf72477e1b6ce9b1"
+   },
+   "626": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_626/8c9be9527cbe6065.jsonl",
+    "sha256": "8c9be9527cbe606538a0e87cb2955206e924d9cd5231030c5b65945b6116bf5c"
+   },
+   "627": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_627/8da5d055436bcac8.jsonl",
+    "sha256": "8da5d055436bcac8d02f604a0a50bcaf470be864a20168c051d27b02d120f383"
+   },
+   "628": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_628/36d493683db59fac.jsonl",
+    "sha256": "36d493683db59facb7caebec8478f991201449518055769ed9965c430a8045e6"
+   },
+   "629": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_629/d56a9d0c5935d555.jsonl",
+    "sha256": "d56a9d0c5935d55568e99b67e2d3a3a7cb9c912c93abd81d8d9062f13c3df7e4"
+   },
+   "630": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_630/18252dcae80880da.jsonl",
+    "sha256": "18252dcae80880dad250f59925e165ffc5f3f16b7dce6f394108c8d93743ee57"
+   },
+   "631": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_631/1c3b7aa99a8d0a90.jsonl",
+    "sha256": "1c3b7aa99a8d0a90ea789350d2d5620c6d60a258d56b71c62c60d87e601b1421"
+   },
+   "632": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_632/23f65a693500d0af.jsonl",
+    "sha256": "23f65a693500d0afd936f749f2e0df7e0e72d867447982c194ed5f59da402368"
+   },
+   "633": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_633/36f43d28929784f2.jsonl",
+    "sha256": "36f43d28929784f26439ab559271c31bd7a0f1ed6592cb71f279087ba80575b7"
+   },
+   "634": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_634/e1ce9ae3018bbf68.jsonl",
+    "sha256": "e1ce9ae3018bbf68b23537ca73a5efa45ce24d69091f04356955f0b452aa25d8"
+   },
+   "635": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_635/6de5f59a869a78d6.jsonl",
+    "sha256": "6de5f59a869a78d61f3a4c02764ca69a82879694b77dcc22db2b4d3db1288589"
+   },
+   "636": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_636/48adee7d90aaea57.jsonl",
+    "sha256": "48adee7d90aaea577e3a088e79f56b4d00a8151067c52c0de1b1c030578a0b80"
+   },
+   "637": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_637/77baa55000e7e5cd.jsonl",
+    "sha256": "77baa55000e7e5cde623421c74e6e4891bcf74a28cd288108dbd222a07213b00"
+   },
+   "638": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_638/1f6176ecfa9df005.jsonl",
+    "sha256": "1f6176ecfa9df005da39466ff2a450e6bba2240aa3330810b9cec223613253e1"
+   },
+   "639": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_639/d32406cc5ae819b0.jsonl",
+    "sha256": "d32406cc5ae819b0323b71e1a61210d80e900367e22de19e5c97e2d848047bc7"
+   },
+   "640": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_640/19f47e595bbedbf0.jsonl",
+    "sha256": "19f47e595bbedbf01524c0eaae0c06269932ad71af46312a17cdf53cf225fc5a"
+   },
+   "642": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_642/44612c14a0cad815.jsonl",
+    "sha256": "44612c14a0cad815b067ba9f869d0f740ba6d4e27f77662253e5e27860b5cf79"
+   },
+   "643": {
+    "path": "review-2026/signals-trio/53e61cd3cc90/page_643/2f3926b99cfbba5d.jsonl",
+    "sha256": "2f3926b99cfbba5d68941d21d82c29fc1f556b7bd43e635bb652ae3957fef8b3"
+   }
+  }
+ },
+ "lines": 14127,
+ "groups": {
+  "consensus": 11235,
+  "flagged": 2892
+ },
+ "seed_sha256": "462fab948ef7ea65b60ca98f4b43c0608926c6318e09edd989ff20189beb3bde"
+}
