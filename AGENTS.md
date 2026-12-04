@@ -13,8 +13,9 @@ first corpus (`corpus/`) was made by `pipeline/`: projection line slicing → Te
 human-verified line boxes (`dev/line_review/`, `data/verified_lines/`), reads them with
 the Calfa engines (`hye-calfa-n`, `paddle-calfa-tiny`) and corrects them with a consensus
 of LLM correctors (one per maker; `dev/ocr_eval/`): the first human pass skips the lines
-they all agree on. The book-wide run's outputs will live in GCS, and contributors
-will correct them in a hosted labeler (`docs/phase_12_hosted_labeler.md`).
+they all agree on. The book-wide run's outputs live in GCS (`gs://grabar-ocr-outputs`,
+tracked by `data/ocr_outputs/`), and contributors will correct them in a hosted labeler
+(`labeler_app/`, `docs/phase_12_hosted_labeler.md`).
 
 ## Gated-Phase Development Model
 All implementation is guided by phase documents in `docs/` (version-controlled — shared planning + findings). Each phase has a measurable **gate condition**. We do not write code for Phase N+1 until Phase N's gate is passed and its findings are recorded in the phase doc.
@@ -22,11 +23,11 @@ All implementation is guided by phase documents in `docs/` (version-controlled �
 This matters because early phases test assumptions (e.g., "does off-the-shelf TrOCR work at all on Bolorgir?"). If an assumption fails, the next phase changes — often significantly. Building ahead of validation wastes effort and obscures where the real problem is.
 
 **Current phase docs** (all phases: `docs/phase_*.md`; the staged order: `docs/backlog/README.md`):
-- `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); region-keyed migration steps 1–5 on `main` 2026-12-03 (#51, #59, #52 with step 4b and step 5; answers in `grabar-ocr-private`), step 6 to do (`docs/backlog/region_keyed_data.md`, "Where the migration stands")
-- `docs/phase_11_ocr_comparison.md` — **decided 2026-12-02**: the first pass skips lines a consensus of correctors agrees on (one per maker, `՚ի` rule): the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed ceiling lines it skips 94.1% (baseline 62.3%), residual 0.95% of the book (95% upper 3.2%); the 99.9% screen fails. The GPT check (B) kept the trio over the pair (GPT right, pair wrong on 17 of 157); argon beat 3.1 Pro 5 to 10 wrong; the image-only veto isn't adopted; a word-initial `ըղ` rule is a candidate. Next: the book-wide OCR run (~$56 for the trio)
+- `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); region-keyed migration steps 1–5 on `main` 2026-12-03 (#51, #59, #52 with step 4b and step 5; answers in `grabar-ocr-private`), step 6 done (#75, 2026-12-03; `docs/backlog/region_keyed_data.md`, "Where the migration stands")
+- `docs/phase_11_ocr_comparison.md` — **decided 2026-12-02**: the first pass skips lines a consensus of correctors agrees on (one per maker, `՚ի` rule): the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed ceiling lines it skips 94.1% (baseline 62.3%), residual 0.95% of the book (95% upper 3.2%); the 99.9% screen fails. The GPT check (B) kept the trio over the pair (GPT right, pair wrong on 17 of 157); argon beat 3.1 Pro 5 to 10 wrong; the image-only veto isn't adopted; a word-initial `ըղ` rule is a candidate. **Book-wide run done 2026-12-04** (code `0e1c116`, published to `gs://grabar-ocr-outputs`; manifest, settings and the `cycle1` freeze in #90): 183 pages, 14,127 lines, 11 streams; the trio agrees on 13,358 (94.6%); consensus 11,235 (79.5%), flagged 2,892 (20.5%); 3 fallback lines, all flagged. Spend $55.82 (estimate $58.24). Next: Phase 12
 - `docs/phase_10_ocr_test_set.md` — built 2026-10-04 (12 lines typed), not scheduled: Phase 11 chose on the ceiling sample instead. The layout review it waited for is done; the 300-line set would check that choice on the display and drop-cap strata, which the ceiling sample under-covers
 - `docs/phase_8_line_segmentation_survey.md` — done: the `paddle-filled` line baseline
-- `docs/phase_12_hosted_labeler.md` — **planned, not built**: contributors correct the book-wide OCR at `ocr.andylitalo.com`, uncertain lines first with a random audit of the rest ("Progressive review"); starts after the region-keyed migration and the book-wide run
+- `docs/phase_12_hosted_labeler.md` — **building** (`labeler_app/`): contributors correct the book-wide OCR at `ocr.andylitalo.com`, uncertain lines first with a random audit of the rest ("Progressive review"). A–C (#79, #83, #85), D1 (#88) and D2 (#89) merged; next E (maintainer, 2026-12-04): the per-reader capital reads (Phase 11 drop-cap step 4, the `orig` read included) and each drop-cap line's `capital` field ("Flagged capitals go with the body text"), the per-stratum *c* in the audit correction ("Audit: gold lines and plants"), and the release export; its split into PRs comes with E's design ("Order of work", step 5)
 
 **Workflow:** read the current phase doc before touching any code. Update the doc with findings before moving on.
 
@@ -43,6 +44,10 @@ dev/line_review/    Phase 9 review UI: fix and verify line boxes, mint line ids,
 dev/lineseg_survey/ Phase 8 segmenter runners and scoring
 dev/ocr_eval/       Phase 10–11 engine runners, ceiling sample, LLM corrector, scoring
 dev/kraken_review/  The older review UI that dev/line_review grew from
+labeler_app/        Phase 12 hosted labeler: FastAPI, psycopg 3 and plain SQL, a uv workspace
+                    member with its own dependencies (see labeler_app/README.md)
+grabar_shared/      Stdlib-only package the labeler, the layout tools and the scoring share:
+                    the Phase 12 text rules, the audit draw, stats
 data_prep/          Pre-processing: PDF → pages → column crops → line crops
 ml_vision/          TrOCR / Tesseract fine-tuning, evaluation, LLM-correction scripts
 labeling_ui/        FastAPI app for human region-labeling / ground-truth (the crop=human path)

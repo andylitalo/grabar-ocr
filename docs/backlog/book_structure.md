@@ -1,7 +1,8 @@
 # Book structure: volumes, sections, entries and dates
 
-**Status: planned (maintainer, 2026-11-23), nothing built.** This is the "cite" step of the
-staged order (`README.md`) and the plan for roadmap §5 W1 (`citable_corpus_roadmap.md`): every
+**Status: planned (maintainer, 2026-11-23); every verified line's volume and section built
+2026-12-03 (#63, "Assigning lines to sections"); entries and dates not built.** This is the
+"cite" step of the staged order (`README.md`) and the plan for roadmap §5 W1 (`citable_corpus_roadmap.md`): every
 line gets a volume and a section, and after the book-wide engine run, every dated entry gets
 its month and day. Sections are marked by hand and don't need OCR; entries and dates do.
 Ids and the outline of sections without entries are below; W1's content hashes and

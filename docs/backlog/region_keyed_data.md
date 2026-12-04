@@ -2,7 +2,8 @@
 
 **Status:** planned 2026-11-13 (maintainer); migration steps 1–5 on `main` 2026-12-03
 (code #51 and #59; #52, merge commit `da7ca21`: the converted data, step 4b's move of the
-answers to `grabar-ocr-private` and step 5); step 6 to do ("Where the migration stands" below)
+answers to `grabar-ocr-private` and step 5); step 6 on `main` (#75, 2026-12-03); the
+book-wide run done 2026-12-04 (#90; "The book-wide run's driver" below)
 · **Do before:** the book-wide OCR run (`docs/phase_11_ocr_comparison.md`, "Where this stands")
 
 ## Why
@@ -167,8 +168,10 @@ line id.
 
 ### Where the migration stands (pick-up note, 2026-12-03)
 
-Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03); what's left is under **Next**, at the
-end of this note. The step notes below record each branch as it was built; all of it
+Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03). Of the items under **Next**, at the
+end of this note, step 6 (#75) and the fallback lines (#74) are done, and the book's crops
+were re-exported at the book-wide run (2026-12-04). The test set's crops (`export_crops`)
+are still to re-export before its runners run again. The step notes below record each branch as it was built; all of it
 merged in #52. The one-time commands, from the repo root (all done; `inventory` refuses
 region-keyed files, so don't run them again):
 
@@ -341,7 +344,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   3. **Before any runner or corrector runs again:** re-export the crops under region
      names (`common.crop_path`): `uv run python -m dev.ocr_eval.ceiling export` (every line
      of the book) and `uv run python -m dev.ocr_eval.export_crops` (the test set). The
-     runners refuse a crops dir of only id-named crops. Local, free.
+     runners refuse a crops dir of only id-named crops. Local, free. The book's crops were
+     re-exported at the book-wide run (2026-12-04, `dev/ocr_eval/README.md`, "The book-wide
+     run"); the test set's are still to do.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
@@ -660,8 +665,8 @@ Step 5 rewrites the OCR tools anyway; these only matter once OCR runs again.
   `fcntl.flock`. Done (step 5c): every write of a task's page files and sample holds
   `transcribe.locked(task)`, an exclusive `fcntl.flock` on `<task>/.lock` (re-entrant in
   a thread), held across the read-modify-write; the app's top-up holds it across load
-  and save. Not yet: `ceiling restrata` holds it only for the save, and `migrate.py`
-  writes without it (step 6).
+  and save. `ceiling restrata` holds it from reading the sample to saving it (step 5c), and
+  `migrate.py` takes it in its writes (step 6, #75).
 - **Transcribe page banner:** ~~build its pool from every page with a verified file, so
   picks on a page back under review aren't listed as missing~~ done (step 5c); top-up
   and the "available" counts still draw only from pages currently verified.
