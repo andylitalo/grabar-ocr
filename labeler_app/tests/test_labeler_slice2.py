@@ -181,29 +181,41 @@ def test_a_page_with_an_untyped_gold_line_isnt_served(client, pool) -> None:
     assert client.post("/api/claims", json={"page": 520}, headers=as_("bob")).status_code == 200
 
 
-def test_load_gold_leaves_out_published_lines(pool, seeded, tmp_path: Path) -> None:
+def test_load_gold_leaves_out_published_lines_and_picks(pool, seeded, tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     (repo / "labeler_app").mkdir(parents=True)
     (repo / "reports").mkdir()
     (repo / "reports" / "phase11_ceiling.md").write_text("- p520.002: wrong, ref: Բ\n")
-    private = tmp_path / "private" / "ceiling"
-    private.mkdir(parents=True)
-    (private / "page_520.json").write_text(
-        json.dumps(
-            {
-                region(520, 1): {"text": "Ս. Ղուկ.", "status": "done", "typed_as": "p520.001"},
-                region(520, 2): {"text": "Բ", "status": "done", "typed_as": "p520.002"},
-                region(520, 3): {"text": "", "status": "skipped"},
-                "p520/" + "f" * 16: {"text": "Գ", "status": "done"},
-            }
-        )
-    )
+    (repo / "docs").mkdir()
+    (repo / "docs" / "phase_11.md").write_text("`p521.001` reads Ա\n")
+    private = tmp_path / "private"
+    for task, recs in {
+        "ceiling": {
+            region(520, 1): {"text": "Ս. Ղուկ.", "status": "done", "typed_as": "p520.001"},
+            region(520, 2): {"text": "Բ", "status": "done", "typed_as": "p520.002"},
+            region(520, 3): {"text": "", "status": "skipped"},
+            "p520/" + "f" * 16: {"text": "Գ", "status": "done"},
+        },
+        "testset": {},
+        "gold": {region(521, 1): {"text": "Ա", "status": "done", "prefill": None}},
+        "gpt-check": {region(521, 2): {"text": "Բ", "status": "done", "choice": "2"}},
+    }.items():
+        (private / task).mkdir(parents=True)
+        (private / task / "page_520.json").write_text(json.dumps(recs))
     with pool.connection() as c:
-        counts = cli.load_gold(c, tmp_path / "private", repo)
-        assert counts == {"added": 1, "published": 1, "not_loaded": 1}
+        counts = cli.load_gold(c, private, repo)
+        assert counts == {"added": 1, "published": 1, "not_blank_typed": 0, "not_loaded": 1}
         assert c.execute("SELECT region, answer, source FROM gold").fetchall() == [
             {"region": region(520, 1), "answer": "Ս․ Ղուկ․", "source": "ceiling"}
         ]
+        # a newly typed task loads without a code change; a pick never is gold; ids named
+        # in docs/ are left out unless asked
+        counts = cli.load_gold(c, private, repo, tasks=("gold", "gpt-check"))
+        assert counts == {"added": 0, "published": 1, "not_blank_typed": 1, "not_loaded": 0}
+        counts = cli.load_gold(c, private, repo, tasks=("gold",), exclude_docs=False)
+        assert counts == {"added": 1, "published": 0, "not_blank_typed": 0, "not_loaded": 0}
+        with pytest.raises(cli.SeedError, match="no task"):
+            cli.load_gold(c, private, repo, tasks=("nope",))
         with pytest.raises(cli.SeedError):  # answers never come from inside the repo
             cli.load_gold(c, repo, repo)
 

@@ -5,7 +5,7 @@
     python -m labeler.cli init-db                     # apply the schema (idempotent)
     python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530]
     python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
-    python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions
+    python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin]
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
@@ -49,8 +49,9 @@ PUBLISHED = (
     "reports/phase11_routing.md",
     "reports/phase11_ocr_comparison.md",
 )
-# The typed lines reused as gold ("Audit: gold lines and plants"): the ceiling and the test
-# set, typed blank. The GPT check's picks chose between readings, so they aren't gold.
+# The typed tasks read as gold by default ("Audit: gold lines and plants"; maintainer,
+# 2026-12-04): the ceiling and the test set, typed blank. More gold is typed as another
+# task (say ``gold``) and loaded with ``--tasks``.
 GOLD_TASKS = ("ceiling", "testset")
 LINE_ID = re.compile(r"\bp\d{3}\.\d{3}\b")
 
@@ -239,9 +240,12 @@ def load(conn: psycopg.Connection, bundle: Path, seed: Seed, pages: set[int] | N
     return {"added": added, "unchanged": same}
 
 
-def published_line_ids(repo: Path = REPO) -> set[str]:
-    """Line ids printed in the reports that published answers, and in test files."""
+def published_line_ids(repo: Path = REPO, docs: bool = True) -> set[str]:
+    """Line ids printed in the reports that published answers, in test files, and (with
+    ``docs``) in ``docs/``, whose findings quote lines beside their ids."""
     texts = [(repo / f).read_text(encoding="utf-8") for f in PUBLISHED if (repo / f).exists()]
+    if docs:
+        texts += [f.read_text(encoding="utf-8") for f in sorted((repo / "docs").rglob("*.md"))]
     for d in ("tests", "labeler_app/tests", "grabar_shared/tests"):
         texts += [
             f.read_text(encoding="utf-8", errors="replace")
@@ -251,24 +255,38 @@ def published_line_ids(repo: Path = REPO) -> set[str]:
     return {m for t in texts for m in LINE_ID.findall(t)}
 
 
-def load_gold(conn: psycopg.Connection, transcriptions: Path, repo: Path = REPO) -> dict:
-    """Gold lines from the private transcriptions (``<task>/page_<N>.json`` of
-    ``GOLD_TASKS``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
-    on a loaded live region,
-    its answer folded, but lines whose ids were published. Counts added, kept out as
-    published, and not loaded (their region isn't in the database)."""
+def load_gold(
+    conn: psycopg.Connection,
+    transcriptions: Path,
+    repo: Path = REPO,
+    tasks: tuple[str, ...] = GOLD_TASKS,
+    exclude_docs: bool = True,
+) -> dict:
+    """Gold lines from the private transcriptions (``<task>/page_<N>.json`` for each of
+    ``tasks``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
+    typed blank on a loaded live region, its answer folded, but lines whose ids were
+    published. A pick between machine readings (a record with a ``choice``, as the GPT
+    check's) or a line typed over a prefill isn't independent of the OCR, so it isn't
+    gold. Counts added, kept out as published, kept out as not typed blank, and not loaded
+    (their region isn't in the database)."""
+    missing = [t for t in tasks if not (transcriptions / t).is_dir()]
+    if missing:
+        raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
     if not (repo / "labeler_app").is_dir():
         raise SeedError("load-gold runs from a checkout (it reads reports/ for published ids)")
     if transcriptions.resolve().is_relative_to(repo.resolve()):
         raise SeedError(
             f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
         )
-    published = published_line_ids(repo)
-    counts = {"added": 0, "published": 0, "not_loaded": 0}
-    paths = [p for t in GOLD_TASKS for p in sorted((transcriptions / t).glob("page_*.json"))]
+    published = published_line_ids(repo, docs=exclude_docs)
+    counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0}
+    paths = [p for t in tasks for p in sorted((transcriptions / t).glob("page_*.json"))]
     for path in paths:
         for region, rec in json.loads(path.read_text(encoding="utf-8")).items():
             if rec.get("status") != "done":
+                continue
+            if "choice" in rec or rec.get("prefill") is not None:
+                counts["not_blank_typed"] += 1
                 continue
             r = conn.execute(
                 "SELECT line_id FROM region WHERE region = %s AND state = 'live'", (region,)
@@ -326,6 +344,17 @@ def main(argv: list[str] | None = None) -> None:
     sd.add_argument("--dev-seed", action="store_true", help="a fixed dev seed (LABELER_AUTH=dev)")
     lg = sub.add_parser("load-gold", help="load gold lines from the private transcriptions")
     lg.add_argument("transcriptions", type=Path)
+    lg.add_argument(
+        "--tasks",
+        default=",".join(GOLD_TASKS),
+        help="the typed tasks to read, comma-separated (default: %(default)s)",
+    )
+    lg.add_argument(
+        "--exclude-docs",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="also leave out line ids named in docs/ (default: on)",
+    )
     ac = sub.add_parser("add-contributor", help="add (or update) an invited contributor")
     ac.add_argument("uid")
     ac.add_argument("first_name")
@@ -362,7 +391,11 @@ def main(argv: list[str] | None = None) -> None:
                 )
             print(json.dumps(counts))
         elif args.cmd == "load-gold":
-            print(json.dumps(load_gold(conn, args.transcriptions)))
+            tasks = tuple(t for t in args.tasks.split(",") if t)
+            counts = load_gold(
+                conn, args.transcriptions, tasks=tasks, exclude_docs=args.exclude_docs
+            )
+            print(json.dumps(counts))
         elif args.cmd == "add-contributor":
             row = add_contributor(conn, args.uid, args.first_name, args.last_name, args.role)
             print(f"contributor {row['id']}: {row['uid']} ({row['role']})")

@@ -464,6 +464,14 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 - **Gold lines:** 1–2 per page, typed blank by the maintainer and verified by Claude,
   drawn from engine disagreements first. The ceiling and test-set lines already typed
   are reused as gold. A page with no disagreement line gets a plant instead.
+  - **Gold can grow** (maintainer, 2026-12-04): more lines are typed blank as a task of
+    their own in `grabar-ocr-private/transcriptions/` (say `gold/`, with the
+    `/transcribe` page's records), then loaded with `labeler.cli load-gold
+    --tasks ceiling,testset,gold`. A pick between machine readings (the GPT check's
+    records) is never gold: it isn't independent of the OCR. `load-gold` leaves out lines
+    whose ids appear beside answers in `reports/`, in test files and, by default
+    (`--exclude-docs`), in `docs/`: of the 218 typed ceiling and test-set lines, 46 are
+    named there, leaving 172 (182 without the `docs/` rule).
   - **Consensus gold:** ceiling lines in the `consensus` group whose reading is wrong
     (the three correctors give the same wrong string and no routing rule fires) go into
     audit packages on their pages, unmarked. They are real consensus errors with a known
