@@ -317,9 +317,9 @@ own box already spans it, so no simple setting separates the pieces from the bod
 - **Gap from the grown capital:** 0 px for 8 of the 12 wrong blobs.
 - **Blob area:** the ranges overlap (wrong 77–560 px, right 168–1,173 px).
 
-The 50% threshold decides 8 blobs that are 40–60% inside the box: it takes 3 (`p498.051` and
-`p508.037` rightly, `p510.054` wrongly) and leaves out 5 (4 body letters and a day heading's
-`.`). The cut would also act only where a person drew an `initial` box, so on a document
+The 50% threshold decides 7 blobs that are 40–60% inside the box: it takes 3 (`p498.051` and
+`p508.037` rightly, `p510.054` wrongly) and leaves out 4 body letters. (A day heading's `.`,
+`p614.051`, 53% inside, is kept out by the left-edge limit, not the threshold.) The cut would also act only where a person drew an `initial` box, so on a document
 without review it does nothing.
 
 `run.py boxes` measures each way against review's boxes on the 214 lines that have one.

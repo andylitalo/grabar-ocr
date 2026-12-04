@@ -171,13 +171,12 @@ def op_cap(img, cap: dict, box, day_heading: bool = False) -> dict:
 def crop_op_box(page_ops: dict[str, dict], line: dict) -> list[int] | None:
     """``line``'s ``initial`` op box (``line_op``) in its crop's (``crops.line_crop``)
     pixels, or None."""
-    from dev.line_review import crops
+    from sweep import crop_origin  # this directory: run.py runs as a script
 
     op = line_op(page_ops, line)
     if not op or not op.get("box"):
         return None
-    x0 = max(0, round(line["bbox"][0]) - crops.PAD)
-    y0 = max(0, round(line["bbox"][1]) - crops.PAD)
+    x0, y0 = crop_origin(line)
     b = [int(v) for v in op["box"]]
     return [b[0] - x0, b[1] - y0, b[2] - x0, b[3] - y0]
 
@@ -244,8 +243,8 @@ def cmd_list_crops(how: str = "list") -> None:
                 continue
             img = crops.line_crop(render, line)
             cap = drop_caps.capital(img, e)
-            box = crop_op_box(ops.get(page, {}), line)
-            if how == "op" and box:
+            box = crop_op_box(ops.get(page, {}), line) if how == "op" else None
+            if box:
                 cap = op_cap(img, cap, box, day_heading=e["kind"] == "day_heading")
             if how == "widened":
                 cap = widen_cap(img, cap)
