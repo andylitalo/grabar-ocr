@@ -23,7 +23,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from . import claims, db
+from . import adjudicate, claims, db
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
@@ -36,9 +36,22 @@ class ClaimRequest(BaseModel):
 
 class SaveRequest(BaseModel):
     client_id: str
-    text: str
-    status: str
+    text: str | None = None  # typed in the box; or
+    key: str | None = None  # an option picked
+    status: str = "done"
     seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
+
+
+class PickRequest(BaseModel):
+    client_id: str
+    text: str | None = None
+    key: str | None = None
+    seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
+
+
+class ReportRequest(BaseModel):
+    region: str
+    text: str
 
 
 def create_app(
@@ -146,20 +159,61 @@ def create_app(
             f"{page_key}/{geom}",
             client_id=req.client_id,
             text=req.text,
+            key=req.key,
             status=req.status,
             seconds=req.seconds,
             lease=settings.lease,
+        )
+
+    @app.post("/api/claims/{claim_id}/reports")
+    def post_report(claim_id: int, req: ReportRequest, c: Conn, who: Me) -> dict:
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return adjudicate.report(c, who, claim_id, req.region, req.text)
+
+    @app.get("/api/pick/next")
+    def pick_next(c: Conn, who: Me, queue: str = "adjudication") -> dict:
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return {"item": adjudicate.next_item(c, who, queue)}
+
+    @app.get("/api/pick/{lease_id}/image")
+    def pick_image(lease_id: int, c: Conn, who: Me) -> FileResponse:
+        region = adjudicate.held(c, who, lease_id)["region"]
+        page = c.execute("SELECT page FROM region WHERE region = %s", (region,)).fetchone()
+        return _image(c, page["page"])
+
+    @app.post("/api/pick/{lease_id}")
+    def post_pick(lease_id: int, req: PickRequest, c: Conn, who: Me) -> dict:
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return adjudicate.decide(
+            c,
+            who,
+            lease_id,
+            client_id=req.client_id,
+            key=req.key,
+            text=req.text,
+            seconds=req.seconds,
         )
 
     @app.get("/api/claims/{claim_id}/reveal")
     def get_reveal(claim_id: int, c: Conn, who: Me) -> dict:
         return claims.reveal(c, who, claim_id)
 
-    @app.get("/api/admin/review")
-    def admin_review(c: Conn, who: Me) -> list[dict]:
+    def admin(who: dict) -> None:
         if who["role"] != "admin":
             raise Forbidden("admins only")
-        return claims.review_queue(c)
+
+    @app.get("/api/admin/queue")
+    def admin_queue(c: Conn, who: Me) -> list[dict]:
+        admin(who)
+        return claims.admin_queue(c)
+
+    @app.get("/api/admin/catch-rate")
+    def catch_rate(c: Conn, who: Me, alpha: float) -> dict:
+        admin(who)
+        return adjudicate.catch_rate(c, alpha)
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:
@@ -169,7 +223,9 @@ def create_app(
     def get_image(claim_id: int, c: Conn, who: Me) -> FileResponse:
         """The page image, from ``LABELER_IMAGES_DIR`` (local runs; how the cloud serves
         it is decided at deploy)."""
-        page = claims.own(c, who, claim_id)["page"]
+        return _image(c, claims.own(c, who, claim_id)["page"])
+
+    def _image(c: psycopg.Connection, page: int) -> FileResponse:
         image = c.execute("SELECT image FROM page WHERE page = %s", (page,)).fetchone()["image"]
         if settings.images_dir is None:
             raise NotFound("no images dir configured (LABELER_IMAGES_DIR)")

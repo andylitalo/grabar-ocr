@@ -12,9 +12,12 @@ the check and the write.
 
 **Packages** ("Progressive review"): a pass-A claim's package is its page's flagged lines
 and its audit lines (consensus lines whose *u* is below the round's share), a few shown
-blank (*u* for blank below ``blank_rate``), and plants on 1% of the rest, drawn when the
-claim is made. A line's kind, blank draw and plant never leave the server; the end-of-page
-reveal shows only the plants, once the page is done.
+blank (*u* for blank below ``blank_rate``). Every other package line shows its readings
+on the pick screen (``readings``: the options, shuffled, under opaque keys), and carries a
+plant with probability ``plant_rate`` (``plant_rate_single`` on a line with one option),
+drawn when the claim is made and put in the part every option shares. A line's kind,
+blank draw, readings' sources and plant never leave the server; the end-of-page reveal
+shows only the plants, once the page is done.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ import psycopg
 from grabar_shared import text as tx
 
 from . import plants
+from . import readings as rd
 from .config import LEASE
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
@@ -139,14 +143,16 @@ def claim(
     return new
 
 
+# what a package line is built from
+_LINE = "SELECT region, ord, grp, u_audit, u_blank, u_engine, readings, capital, prefill"
+
+
 def build_package(conn: psycopg.Connection, claim_id: int, page: int, rng: random.Random) -> None:
     """A new pass-A claim's package (module docstring): the page's flagged lines and its
-    audit lines, some blank, and plants on the rest at ``plant_rate``."""
+    audit lines, some blank, the rest with their options and plants."""
     cfg = config(conn)
     rows = conn.execute(
-        "SELECT region, ord, grp, u_audit, u_blank, prefill FROM region "
-        "WHERE page = %s AND state = 'live' ORDER BY ord",
-        (page,),
+        _LINE + " FROM region WHERE page = %s AND state = 'live' ORDER BY ord", (page,)
     ).fetchall()
     for r in rows:
         if r["grp"] == "flagged":
@@ -156,34 +162,58 @@ def build_package(conn: psycopg.Connection, claim_id: int, page: int, rng: rando
         else:
             continue
         blank = r["u_blank"] is not None and r["u_blank"] < cfg["blank_rate"]
-        shown, plant = None if blank else r["prefill"], None
-        if shown and rng.random() < cfg["plant_rate"]:
-            plant = plants.draw(shown, rng)
-            if plant is not None:
-                shown = plant.apply(shown)
-        _add_line(conn, claim_id, r["region"], r["ord"], kind, shown, blank, plant)
+        _add_line(conn, claim_id, r, kind, blank, rng, cfg)
 
 
 def _add_line(
     conn: psycopg.Connection,
     claim_id: int,
-    region: str,
-    ord_: int,
+    r: dict,
     kind: str,
-    prefill: str | None,
     blank: bool,
-    plant: plants.Plant | None = None,
+    rng: random.Random,
+    cfg: dict | None = None,
 ) -> None:
+    """One package line: its options (none if blank), with a plant drawn at the
+    stratum's rate when ``cfg`` is given, then shuffled under opaque keys."""
+    opts = [] if blank else rd.compose(r["readings"], r["prefill"], r["u_engine"], r["capital"])
+    texts = [t for t, _ in opts]
+    stratum = "single" if len(texts) == 1 else "multi"
+    plant = at = None
+    if texts and cfg is not None:
+        rate = cfg["plant_rate_single"] if stratum == "single" else cfg["plant_rate"]
+        if rng.random() < rate:
+            drawn = plants.draw_shared(texts, rng)
+            if drawn is None:  # no place in the shared part: logged, counted per stratum
+                conn.execute(
+                    "INSERT INTO plant_skip (claim, region, stratum) VALUES (%s, %s, %s)",
+                    (claim_id, r["region"], stratum),
+                )
+                log.info(json.dumps({"plant_skip": r["region"], "stratum": stratum}))
+            else:
+                plant, at = drawn
+                texts = [plants.apply_at(plant, t, i) for t, i in zip(texts, at)]
+    shown = [{"key": rd.key(rng), "text": t, "src": s} for t, (_, s) in zip(texts, opts)]
+    pos = {o["key"]: i for o, i in zip(shown, at or [])}
+    rng.shuffle(shown)
     conn.execute(
-        "INSERT INTO claim_line (claim, region, ord, kind, prefill, blank) "
+        "INSERT INTO claim_line (claim, region, ord, kind, options, blank) "
         "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-        (claim_id, region, ord_, kind, prefill, blank),
+        (claim_id, r["region"], r["ord"], kind, json.dumps(shown), blank),
     )
     if plant is not None:
         conn.execute(
-            "INSERT INTO plant (claim, region, type, pos, original, planted) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
-            (claim_id, region, plant.type, plant.pos, plant.original, plant.planted),
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted) "
+            "VALUES (%s, %s, 'rate', %s, %s, %s, %s, %s)",
+            (
+                claim_id,
+                r["region"],
+                stratum,
+                plant.type,
+                json.dumps(pos),
+                plant.original,
+                plant.planted,
+            ),
         )
 
 
@@ -191,7 +221,7 @@ def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
     """On a resume or a reopen (an active claim, or my done page reopened to correct): a
     package line whose region was retired meanwhile (a bad-crop fix) drops out, its saves
     kept, and the live end of its chain of successors comes in as the same kind and blank
-    draw, prefilled with its own reading and with no plant. Lines that were never in the
+    draw, showing its own readings and with no plant. Lines that were never in the
     package stay out."""
     gone = conn.execute(
         "SELECT cl.kind, cl.blank, r.successor FROM claim_line cl JOIN region r USING (region) "
@@ -211,20 +241,11 @@ def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
         while nxt is not None and nxt not in seen:  # a line fixed twice: follow the chain
             seen.add(nxt)
             s = conn.execute(
-                "SELECT region, ord, prefill, state, successor FROM region WHERE region = %s",
-                (nxt,),
+                _LINE + ", state, successor FROM region WHERE region = %s", (nxt,)
             ).fetchone()
             nxt = s["successor"] if s is not None and s["state"] != "live" else None
         if s is not None and s["state"] == "live":
-            _add_line(
-                conn,
-                claim_id,
-                s["region"],
-                s["ord"],
-                g["kind"],
-                None if g["blank"] else s["prefill"],
-                g["blank"],
-            )
+            _add_line(conn, claim_id, s, g["kind"], g["blank"], _RNG)
 
 
 def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta) -> dict:
@@ -314,9 +335,11 @@ def own(conn: psycopg.Connection, me: dict, claim_id: int, for_update: bool = Fa
 
 def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta = LEASE) -> dict:
     """What the labeling screen shows for a claim: the page, and its lines in reading
-    order. Package lines carry this claim's prefill and its latest save; the others show
-    their text in grey. A line's kind (flagged, audit) never leaves the server. Opening
-    an active claim renews its lease."""
+    order. Package lines carry this claim's options (``[{key, text, marks}]``, in the
+    shuffled order shown, each marked where it differs from the others; none for a line
+    typed in the box) and its latest save; the others show their text in grey. A line's
+    kind (flagged, audit) and its options' sources never leave the server. Opening an
+    active claim renews its lease."""
     lapse_expired(conn)
     c = own(conn, me, claim_id)
     if c["state"] in ("active", "done"):
@@ -326,10 +349,12 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     p = conn.execute("SELECT * FROM page WHERE page = %s", (c["page"],)).fetchone()
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
-                  cl.region IS NOT NULL AS in_package, cl.prefill,
-                  s.client_id, s.text, s.status, s.at
+                  cl.region IS NOT NULL AS in_package, cl.options,
+                  s.client_id, s.text, s.status, s.at, s.pick,
+                  pl.at AS plant_at, pl.original AS plant_original, pl.planted
            FROM region r
            LEFT JOIN claim_line cl ON cl.claim = %(c)s AND cl.region = r.region
+           LEFT JOIN plant pl ON pl.claim = %(c)s AND pl.region = r.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = %(c)s
                               AND s.region = r.region ORDER BY s.id DESC LIMIT 1) s ON true
            WHERE r.page = %(page)s AND r.state = 'live'
@@ -347,7 +372,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
             "in_package": r["in_package"],
         }
         if r["in_package"]:
-            line["prefill"] = r["prefill"]
+            line["options"] = shown_options(r["options"], r)
             line["saved"] = (
                 None
                 if r["client_id"] is None
@@ -355,6 +380,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
                     "client_id": str(r["client_id"]),
                     "text": r["text"],
                     "status": r["status"],
+                    "pick": r["pick"],
                     "at": r["at"].isoformat(),
                 }
             )
@@ -372,6 +398,19 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
         },
         "lines": lines,
     }
+
+
+def shown_options(options: list[dict], plant: dict | None = None) -> list[dict]:
+    """Options as the browser gets them: key, text and marks, never the source. With the
+    line's ``plant`` (``plant_at``, ``plant_original``, ``planted``), the marks are those
+    of the options as read, so a plant never moves one."""
+    texts = [o["text"] for o in options]
+    if plant is not None and plant.get("plant_at"):
+        pos = [plant["plant_at"][o["key"]] for o in options]
+        marks = rd.planted_marks(texts, pos, plant["plant_original"], plant["planted"])
+    else:
+        marks = rd.marks(texts)
+    return [{"key": o["key"], "text": o["text"], "marks": m} for o, m in zip(options, marks)]
 
 
 def summary(c: dict) -> dict:
@@ -425,17 +464,24 @@ def save(
     region: str,
     *,
     client_id: str,
-    text: str,
-    status: str,
+    text: str | None = None,
+    status: str = "done",
+    key: str | None = None,
     seconds: float | None = None,
     lease: timedelta = LEASE,
 ) -> dict:
-    """Save one line of a claim (module docstring: the save race). ``text`` is folded
-    (``grabar_shared.text.fold``) and kept raw beside it; a ``done`` line with a
-    character outside the allowlist is refused (422, naming it). A retry with the same
-    ``client_id`` returns the first save."""
+    """Save one line of a claim (module docstring: the save race): an option picked
+    (``key``, saved ``done`` with its text as shown) or ``text`` typed in the box.
+    ``text`` is folded (``grabar_shared.text.fold``) and kept raw beside it; a ``done``
+    line with a character outside the allowlist is refused (422, naming it). A retry with
+    the same ``client_id`` returns the first save. A done save on a gold line that differs
+    from its answer alerts the maintainer (the answer is never shown)."""
     if status not in STATUSES:
         raise Invalid(f"unknown status {status!r}; expected one of {STATUSES}")
+    if (key is None) == (text is None):
+        raise Invalid("send either key (an option picked) or text (typed)")
+    if key is not None and status != "done":
+        raise Invalid("a picked option is saved as done")
     try:
         client_id = str(uuid.UUID(client_id))
     except ValueError:
@@ -460,13 +506,17 @@ def save(
         ).fetchone()
     ):
         raise Conflict("pass B has started on this page: it can't be changed now")
-    if (
-        conn.execute(
-            "SELECT 1 FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
-        ).fetchone()
-        is None
-    ):
+    cl = conn.execute(
+        "SELECT options FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
+    ).fetchone()
+    if cl is None:
         raise NotFound(f"{region} is not a line of this page's package")
+    if key is not None:
+        text = next((o["text"] for o in cl["options"] if o["key"] == key), None)
+        if text is None:
+            raise Invalid(f"no option {key!r} on this line")
+        if tx.unlisted(tx.fold(text)):  # a trio reading with an unlisted character
+            status = "invalid"
     folded = tx.fold(text)
     if status == "done" and not folded:
         raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")
@@ -478,7 +528,8 @@ def save(
         )
     row = conn.execute(
         "INSERT INTO submission (client_id, claim, region, contributor, pass, text, raw_text, "
-        "status, seconds, needs_review) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "status, seconds, needs_review, pick) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "ON CONFLICT (client_id) DO NOTHING RETURNING *",
         (
             client_id,
@@ -491,10 +542,13 @@ def save(
             status,
             seconds,
             tx.needs_review(folded),
+            key,
         ),
     ).fetchone()
     if row is None:  # the same client_id committed meanwhile
         return _retry(_by_client_id(conn, client_id), me, claim_id, region)
+    if status == "done":
+        _check_gold(conn, me, c, region, folded)
     if c["state"] == "active":
         left = conn.execute(
             "SELECT count(*) AS n FROM claim_line cl JOIN region r USING (region) "
@@ -516,11 +570,13 @@ def save(
 
 def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     """When a claim is first done: each plant on a package line is caught or not, by its
-    line's latest save. Later edits don't change it (the reveal has shown it). A plant on
-    a line not saved as ``done`` (illegible, bad crop, unlisted) stays ``caught`` NULL:
-    scored, but out of the catch rate and of plant-miss alerts."""
+    line's latest save, against the option picked or, for a typed line, the option it is
+    closest to. Later edits don't change it (the reveal has shown it). A plant on a line
+    not saved as ``done`` (illegible, bad crop, unlisted) stays ``caught`` NULL: scored,
+    but out of the catch rate and of plant-miss alerts. A miss may alert the maintainer
+    (``_plant_misses``)."""
     rows = conn.execute(
-        """SELECT p.*, cl.prefill AS shown, s.text AS submitted, s.status
+        """SELECT p.*, cl.options, s.text AS submitted, s.status, s.pick, s.contributor
            FROM plant p
            JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
            JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
@@ -528,21 +584,65 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
            WHERE p.claim = %s AND p.scored_at IS NULL""",
         (claim_id,),
     ).fetchall()
+    missed = None
     for r in rows:
-        plant = plants.Plant(r["type"], r["pos"], r["original"], r["planted"])
-        # a line marked illegible or bad-crop wasn't checked: scored, but not counted
-        got = plants.caught(r["shown"], plant, r["submitted"]) if r["status"] == "done" else None
-        conn.execute(
-            "UPDATE plant SET caught = %s, scored_at = now() WHERE claim = %s AND region = %s",
-            (got, claim_id, r["region"]),
+        opts = r["options"]
+        o = next((o for o in opts if o["key"] == r["pick"]), None) or rd.closest(
+            opts, r["submitted"]
         )
+        pos = r["at"][o["key"]]
+        plant = plants.Plant(r["type"], pos, r["original"], r["planted"])
+        # a line marked illegible or bad-crop wasn't checked: scored, but not counted
+        got = plants.caught(o["text"], plant, r["submitted"]) if r["status"] == "done" else None
+        conn.execute(
+            "UPDATE plant SET caught = %s, shown = %s, shown_pos = %s, scored_at = now() "
+            "WHERE claim = %s AND region = %s",
+            (got, o["text"], pos, claim_id, r["region"]),
+        )
+        if got is False:
+            missed = r["contributor"]
+    if missed is not None:
+        _plant_misses(conn, missed, claim_id)
+
+
+# Plant-miss alert (maintainer, 2026-12-04): 2 or more misses among a person's last 20
+# scored plants (caught not null, every source), on each new miss while that holds.
+MISS_WINDOW, MISS_ALERT = 20, 2
+
+
+def _plant_misses(conn: psycopg.Connection, contributor: int, claim_id: int) -> None:
+    last = conn.execute(
+        """SELECT p.caught FROM plant p JOIN claim c ON c.id = p.claim
+           WHERE c.contributor = %s AND p.caught IS NOT NULL
+           ORDER BY p.scored_at DESC, p.claim DESC, p.region LIMIT %s""",
+        (contributor, MISS_WINDOW),
+    ).fetchall()
+    misses = sum(1 for r in last if r["caught"] is False)
+    if misses >= MISS_ALERT:
+        page = conn.execute("SELECT page FROM claim WHERE id = %s", (claim_id,)).fetchone()
+        alert(
+            conn,
+            "plant misses",
+            contributor,
+            page["page"],
+            {"claim": claim_id, "misses": misses, "of": len(last)},
+        )
+
+
+def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: str) -> None:
+    """A done save on a gold line whose text differs from the answer: an alert (the
+    answer stays private; the reference could be wrong)."""
+    g = conn.execute("SELECT answer FROM gold WHERE region = %s", (region,)).fetchone()
+    if g is not None and g["answer"] is not None and g["answer"] != text:
+        alert(conn, "gold disagreement", me["id"], c["page"], {"claim": c["id"], "region": region})
 
 
 def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     """The end-of-page reveal ("Audit: gold lines and plants"), once the claim is done:
     lines done, time taken, and each plant found, slipped by, or not checked (its line
-    marked illegible, bad crop or unlisted), with its change (and where it is) and a note
-    on what to look for. Gold answers are never revealed."""
+    marked illegible, bad crop or unlisted), with its change (and where it is, in the
+    reading it was scored against) and a note on what to look for. Gold answers are never
+    revealed."""
     c = own(conn, me, claim_id)
     if c["state"] != "done":
         raise Conflict("the page isn't done yet")
@@ -555,15 +655,14 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     ).fetchone()
     found = []
     for p in conn.execute(
-        "SELECT p.*, r.line_id, cl.prefill AS shown, s.status FROM plant p "
+        "SELECT p.*, r.line_id, s.status FROM plant p "
         "JOIN region r USING (region) "
-        "JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region "
         "LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim "
         "AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true "
         "WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord",
         (claim_id,),
     ):
-        plant = plants.Plant(p["type"], p["pos"], p["original"], p["planted"])
+        plant = plants.Plant(p["type"], p["shown_pos"], p["original"], p["planted"])
         found.append(
             {
                 "line_id": p["line_id"],
@@ -572,7 +671,7 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
                 "shown": p["shown"],
                 "original": _undo(p["shown"], plant),
                 # the changed span, to mark: shown[pos:pos+len(planted)] was original
-                "pos": p["pos"],
+                "pos": p["shown_pos"],
                 "planted": p["planted"],
                 "was": p["original"],
                 "note": plants.NOTES[p["type"]],
@@ -597,26 +696,31 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
     return [summary(r) for r in rows]
 
 
-def review_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
-    """Admins: each line whose latest save in a claim needs the maintainer's review
-    (stored at save: ``grabar_shared.text.needs_review``, a pativ), newest first."""
+def admin_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
+    """Admins: each line whose latest save in a claim needs the maintainer, newest first,
+    with why: ``needs-review`` (stored at save: ``grabar_shared.text.needs_review``, a
+    pativ), ``bad-crop`` or ``invalid`` (an unlisted character)."""
     rows = conn.execute(
         """SELECT x.*, r.line_id, r.page, k.first_name FROM (
                SELECT DISTINCT ON (claim, region) * FROM submission
-               WHERE (claim, region) IN (SELECT claim, region FROM submission WHERE needs_review)
+               WHERE (claim, region) IN (SELECT claim, region FROM submission
+                                         WHERE needs_review OR status IN ('bad-crop', 'invalid'))
                ORDER BY claim, region, id DESC) x
            JOIN region r USING (region) JOIN contributor k ON k.id = x.contributor
-           WHERE x.needs_review ORDER BY x.at DESC LIMIT %s""",
+           WHERE x.needs_review OR x.status IN ('bad-crop', 'invalid')
+           ORDER BY x.at DESC LIMIT %s""",
         (limit,),
     ).fetchall()
     return [
         {
+            "why": "needs-review" if r["needs_review"] else r["status"],
             "line_id": r["line_id"],
             "region": r["region"],
             "page": r["page"],
             "claim": r["claim"],
             "pass": r["pass"],
             "text": r["text"],
+            "raw_text": r["raw_text"],
             "status": r["status"],
             "contributor": r["first_name"],
             "at": r["at"].isoformat(),

@@ -1,5 +1,8 @@
 // The labeling screen (docs/phase_12_hosted_labeler.md, "The labeling screen").
-// Plain JS, no build step. The server is authoritative: it folds the text, checks the
+// Plain JS, no build step. Each package line shows its readings (the pick screen): a
+// number key picks one and advances; otherwise the line is typed in the box (where
+// number keys type digits) and Enter saves it. Trusted labelers also get the
+// adjudication queue on the same screen. The server is authoritative: it folds the text, checks the
 // allowlist and refuses a save on a retired region or a lost claim. The browser applies
 // the context-free folds as the labeler types and keeps unconfirmed saves in
 // localStorage, retrying until the server answers ("Optimistic submit").
@@ -37,6 +40,8 @@ const S = {
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
   refresh: null,        // the one timer for refreshing after another tab's change
+  mode: "label",        // "label" (a claim's package) or "pick" (the adjudication queue)
+  item: null,           // the adjudication item shown
 };
 
 // --- the server ------------------------------------------------------------------
@@ -118,9 +123,11 @@ async function flush() {
       const item = queue()[0];
       let r;
       try {
-        r = await api(`/api/claims/${item.claim}/lines/${item.region}`, { method: "PUT",
-          body: { client_id: item.client_id, text: item.text, status: item.status,
-            seconds: item.seconds } });
+        const body = item.key
+          ? { client_id: item.client_id, key: item.key, seconds: item.seconds }
+          : { client_id: item.client_id, text: item.text, status: item.status,
+            seconds: item.seconds };
+        r = await api(`/api/claims/${item.claim}/lines/${item.region}`, { method: "PUT", body });
       } catch (e) {
         r = null; // offline
       }
@@ -179,6 +186,9 @@ async function start() {
 
 function home(me) {
   show("home");
+  S.mode = "label";
+  $("decide").hidden = !["trusted", "admin"].includes(me.role);
+  $("admin-wrap").hidden = me.role !== "admin";
   $("told").hidden = localStorage.getItem("labeler.told") === "1";
   const ed = $("editable");
   ed.innerHTML = "";
@@ -245,6 +255,10 @@ async function enter(pkg) {
   const p = pkg.page;
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
+  S.mode = "label";
+  lineButtons(true);
+  $("report-msg").textContent = "";
+  fillReport();
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
   S.img = null;
@@ -257,10 +271,14 @@ async function enter(pkg) {
 }
 
 async function loadImage(claimId) {
+  return loadImageFrom(`/api/claims/${claimId}/image`);
+}
+
+async function loadImageFrom(url) {
   // Loaded once per claim; the line views are cut from it in the canvas. Without it the
   // line can still be typed.
   try {
-    const r = await fetch(`/api/claims/${claimId}/image`, { headers: headers(false) });
+    const r = await fetch(url, { headers: headers(false) });
     if (!r.ok) return null;
     const img = new Image();
     img.src = URL.createObjectURL(await r.blob());
@@ -284,28 +302,68 @@ function status(l) {
   return l.saved ? "saved" : "";
 }
 
-function textFor(l) {
-  // What the box shows: the latest unsent save, else a refused one, else the saved
-  // text, else the prefill.
+function latest(l) {
+  // The line's latest save as {text, key}: unsent, else refused, else saved; or null.
   const id = S.pkg.claim.id;
   const pending = queue().filter((q) => q.claim === id && q.region === l.region);
-  if (pending.length) return pending[pending.length - 1].text;
+  if (pending.length) return pending[pending.length - 1];
   const rej = rejected()[lineKey(id, l.region)];
-  if (rej) return rej.text;
-  if (l.saved) return l.saved.text;
-  return l.prefill || "";
+  if (rej) return rej;
+  if (l.saved) return { text: l.saved.text, key: l.saved.pick };
+  return null;
+}
+
+function textFor(l) {
+  // What the box shows: the latest typed text; empty when an option was picked or
+  // nothing is saved yet (the readings show above it).
+  const last = latest(l);
+  return last && !last.key ? last.text : "";
+}
+
+function options(opts, picked, onPick) {
+  // The readings, numbered, each with every span where it differs from the others
+  // marked. Which one came from where isn't shown, and the order is the server's shuffle.
+  const ol = $("options");
+  ol.innerHTML = "";
+  opts.forEach((o, i) => {
+    const li = document.createElement("li");
+    li.className = o.key === picked ? "picked" : "";
+    const n = document.createElement("span");
+    n.className = "n";
+    n.textContent = `${i + 1}`;
+    const t = document.createElement("span");
+    t.className = "reading";
+    let at = 0;
+    for (const [a, b] of o.marks) {
+      t.append(o.text.slice(at, a));
+      const m = document.createElement("mark");
+      m.textContent = o.text.slice(a, b);
+      t.append(m);
+      at = b;
+    }
+    t.append(o.text.slice(at));
+    li.append(n, t);
+    li.onclick = () => onPick(o);
+    ol.appendChild(li);
+  });
+  $("options-wrap").hidden = !opts.length;
 }
 
 function go(i) {
-  if (!S.lines.length) return;
+  if (S.mode !== "label" || !S.lines.length) return;
   S.idx = Math.max(0, Math.min(S.lines.length - 1, i));
   const l = line();
   $("line-id").textContent = l.line_id;
   const box = $("text");
   box.value = textFor(l);
-  box.placeholder = l.prefill === null ? "type the line" : "";
-  box.focus();
-  box.setSelectionRange(box.value.length, box.value.length);
+  const last = latest(l);
+  options(l.options, last && last.key, (o) => pick(o));
+  box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
+  if (l.options.length && !box.value) $("options").focus();
+  else {
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
   S.shownAt = Date.now();
   resetView();
   hint();
@@ -380,7 +438,25 @@ function insert(c) {
 
 // --- saving (optimistic) ---------------------------------------------------------------
 
+async function pick(o) {
+  // A reading picked: saved as shown, done; the next line shows at once.
+  if (S.mode === "pick") return decide({ key: o.key });
+  const l = line();
+  const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
+    key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
+  if (S.idx < S.lines.length - 1) go(S.idx + 1);
+  else options(l.options, o.key, (x) => pick(x));
+  await enqueue(item);
+  pills();
+  flush();
+}
+
 async function submit(status_) {
+  if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
+  if (status_ === "done" && !$("text").value.trim() && line().options.length) {
+    $("line-error").textContent = "Pick a reading (its number) or type the line.";
+    return;
+  }
   if (status_ === "done" && unlistedNow().length) {
     $("line-error").textContent = "This line has characters outside the allowlist (above).";
     return;
@@ -482,6 +558,92 @@ function signOut() {
   location.reload();
 }
 
+// --- the adjudication queue (trusted labelers) ---------------------------------------
+
+async function nextItem() {
+  // The next item, leased to me for 5 minutes: two readings, shuffled, differences marked.
+  const r = await api("/api/pick/next?queue=adjudication");
+  if (r.status !== 200) { $("home-error").textContent = detail(r); return; }
+  if (!r.data.item) {
+    S.mode = "label";
+    await goHome();
+    $("home-error").textContent = "Nothing to decide right now.";
+    return;
+  }
+  const it = r.data.item;
+  S.mode = "pick";
+  S.item = it;
+  S.pkg = null;
+  show("label");
+  banner(null);
+  $("page-title").textContent = `Decide: ${it.line_id} (page ${it.page.page})`;
+  $("progress").textContent = "";
+  $("pills").innerHTML = "";
+  $("line-id").textContent = it.line_id;
+  $("line-error").textContent = "";
+  $("report").hidden = true;
+  lineButtons(false);
+  $("text").value = "";
+  $("text").placeholder = "or type the line if neither is right";
+  options(it.options, null, (o) => pick(o));
+  $("options").focus();
+  S.shownAt = Date.now();
+  S.img = null;
+  resetView();
+  const img = await loadImageFrom(`/api/pick/${it.id}/image`);
+  if (S.item !== it) return;
+  S.img = img;
+  draw();
+}
+
+async function decide(choice) {
+  const it = S.item;
+  if (!it) return;
+  const r = await api(`/api/pick/${it.id}`, { method: "POST", body: { client_id: crypto.randomUUID(),
+    seconds: (Date.now() - S.shownAt) / 1000, ...choice } });
+  if (r.status !== 200) { $("line-error").textContent = detail(r); if (r.status !== 409) return; }
+  nextItem();
+}
+
+function lineButtons(on) {
+  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision.
+  for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
+}
+
+// --- reports on lines outside the package -------------------------------------------
+
+function fillReport() {
+  // The grey lines of this page (not in the package), to report a correction on.
+  const sel = $("report-line");
+  sel.innerHTML = "";
+  for (const l of S.pkg.lines.filter((x) => !x.in_package)) {
+    const o = document.createElement("option");
+    o.value = l.region;
+    o.textContent = `${l.line_id}: ${l.text || ""}`;
+    sel.appendChild(o);
+  }
+  $("report").hidden = !sel.options.length;
+  $("report-text").value = sel.options.length ? S.pkg.lines.find((x) => x.region === sel.value).text || "" : "";
+}
+
+async function sendReport() {
+  const r = await api(`/api/claims/${S.pkg.claim.id}/reports`, { method: "POST",
+    body: { region: $("report-line").value, text: $("report-text").value } });
+  $("report-msg").textContent = r.status === 200
+    ? "Sent: a second person will check it. Thank you." : detail(r);
+}
+
+async function adminQueue() {
+  const r = await api("/api/admin/queue");
+  const ul = $("admin-queue");
+  ul.innerHTML = "";
+  for (const q of r.data || []) {
+    const li = document.createElement("li");
+    li.textContent = `${q.line_id} (${q.why}, pass ${q.pass}, ${q.contributor}): ${q.raw_text}`;
+    ul.appendChild(li);
+  }
+}
+
 // --- the context view --------------------------------------------------------------
 
 function canvas() {
@@ -491,10 +653,15 @@ function canvas() {
   return c;
 }
 
+function focus() {
+  // What the view shows: the package line, or the adjudication item.
+  return S.mode === "pick" ? S.item : line();
+}
+
 function resetView() {
   // Opens on the full line, legible, with some page around it.
   const c = canvas();
-  const [x1, y1, x2, y2] = line().bbox;
+  const [x1, y1, x2, y2] = focus().bbox;
   const s = Math.min((c.width - 40) / (x2 - x1), (c.height * 0.4) / Math.max(1, y2 - y1));
   S.view = { s, ox: (x1 + x2) / 2 - c.width / 2 / s, oy: (y1 + y2) / 2 - c.height / 2 / s };
   draw();
@@ -509,7 +676,7 @@ function draw() {
   g.strokeStyle = "rgba(255, 140, 0, 0.9)";
   g.lineWidth = 2;
   g.beginPath();
-  line().boundary.forEach(([x, y], i) => {
+  focus().boundary.forEach(([x, y], i) => {
     const px = (x - v.ox) * v.s, py = (y - v.oy) * v.s;
     if (i) g.lineTo(px, py); else g.moveTo(px, py);
   });
@@ -564,10 +731,28 @@ function wire() {
   $("told-ok").onclick = () => { localStorage.setItem("labeler.told", "1"); $("told").hidden = true; };
   $("next-page").onclick = () => claim(null);
   $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value); };
-  $("home-btn").onclick = goHome;
+  $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
   $("text").addEventListener("input", applyCharMap);
+  $("options").addEventListener("keydown", (e) => {
+    // A number key picks that reading; any other key goes to the box.
+    const opts = S.mode === "pick" ? S.item.options : line().options;
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
+      e.preventDefault();
+      if (!e.repeat) pick(opts[n - 1]);
+    } else if (e.key === "ArrowUp" && S.mode === "label") { e.preventDefault(); go(S.idx - 1); }
+    else if (e.key === "ArrowDown" && S.mode === "label") { e.preventDefault(); go(S.idx + 1); }
+    else if (e.key === "Escape") { e.preventDefault(); resetView(); }
+    else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
+  });
+  $("decide").onclick = nextItem;
+  $("admin-load").onclick = adminQueue;
+  $("report-line").onchange = () => {
+    $("report-text").value = S.pkg.lines.find((x) => x.region === $("report-line").value).text || "";
+  };
+  $("report-send").onclick = sendReport;
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }

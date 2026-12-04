@@ -30,12 +30,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
-from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, audit_u, check_seed, seed_sha256
+from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
 from . import db
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
+from .readings import capital_flagged
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
 LAYOUT = "review-2026"  # the frozen layout (dev/line_review/layout.py, LAYOUT_ID)
@@ -94,19 +95,43 @@ def _config_once(conn: psycopg.Connection, key: str, value: str) -> None:
         raise SeedError(f"this database was loaded with {key} {have['value']!r}, " f"not {value!r}")
 
 
-def _priority(lines: list[dict]) -> float:
-    """Slice 1's stand-in for the expected wrong lines: lines whose readings aren't
-    unanimous (folded), or have none."""
+def _priority(header: dict, lines: list[dict]) -> float:
+    """Slice 1's stand-in for the expected wrong lines: lines whose correctors' readings
+    aren't unanimous (folded), or have none."""
     n = 0
     for line in lines:
-        texts = {None if t is None else fold(t) for t in line["readings"].values()}
+        texts = {
+            None if t is None else fold(t)
+            for e, t in line["readings"].items()
+            if e in header["engines"]
+        }
         n += len(texts) != 1 or None in texts
     return float(n)
 
 
+def group(line: dict) -> str:
+    """A line's group: the bundle's, but ``flagged`` when its capital is (D2-14: a line
+    whose body the trio agree on, with only its capital flagged, is flagged)."""
+    return "flagged" if capital_flagged(line.get("capital")) else line["group"]
+
+
+def stored_readings(header: dict, line: dict) -> dict:
+    """``region.readings``: the correctors' and the raw engines' readings, folded."""
+
+    def f(t: str | None) -> str | None:
+        return None if t is None else fold(t)
+
+    rs = line["readings"]
+    return {
+        "trio": {e: f(rs.get(e)) for e in header["engines"]},
+        "engines": {e: f(rs.get(e)) for e in header["raw"]},
+    }
+
+
 def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> list[str]:
     """What the database holds differently from the bundle for an already loaded page:
-    the page's fields, each seeded region's line id, order and prefill, and regions the
+    the page's fields, each seeded region's line id, order, prefill, group, readings and
+    capital, and regions the
     bundle lacks. A region added since as a bad-crop fix's successor isn't compared, and a
     retired seeded region still is."""
     page = header["page"]
@@ -126,7 +151,8 @@ def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> l
     have = {
         r["region"]: r
         for r in conn.execute(
-            "SELECT region, line_id, ord, prefill_engine, prefill_raw, grp FROM region "
+            "SELECT region, line_id, ord, prefill_engine, prefill_raw, grp, readings, capital "
+            "FROM region "
             "WHERE page = %s",
             (page,),
         ).fetchall()
@@ -145,11 +171,23 @@ def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> l
     ]
     for ln in lines:
         r = have.get(ln["region"])
-        want = (ln["line_id"], ln["order"], ln["prefill_engine"], ln["prefill"], ln["group"])
+        want = (
+            ln["line_id"],
+            ln["order"],
+            ln["prefill_engine"],
+            ln["prefill"],
+            group(ln),
+            stored_readings(header, ln),
+            ln.get("capital"),
+        )
+        have_ = ("line_id", "ord", "prefill_engine", "prefill_raw", "grp", "readings", "capital")
         if r is None:
             out.append(f"{ln['region']} ({ln['line_id']}): not loaded")
-        elif (r["line_id"], r["ord"], r["prefill_engine"], r["prefill_raw"], r["grp"]) != want:
-            out.append(f"{ln['region']} ({ln['line_id']}): line id, order, prefill or group differ")
+        elif tuple(r[k] for k in have_) != want:
+            out.append(
+                f"{ln['region']} ({ln['line_id']}): line id, order, prefill, group, readings "
+                "or capital differ"
+            )
     return out
 
 
@@ -180,16 +218,16 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
             header["render"]["height"],
             json.dumps(header["section_titles"]),
             header["image"],
-            _priority(lines),
+            _priority(header, lines),
         ),
     )
     for ln in lines:
         raw = ln["prefill"]
-        consensus = ln["group"] == "consensus"
+        consensus = group(ln) == "consensus"
         conn.execute(
             "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
-            "prefill_raw, prefill, grp, u_audit, u_blank) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "prefill_raw, prefill, grp, u_audit, u_blank, u_engine, readings, capital) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 ln["region"],
                 page,
@@ -200,9 +238,12 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
                 ln["prefill_engine"],
                 raw,
                 None if raw is None else fold(raw),
-                ln["group"],
+                group(ln),
                 audit_u(seed.value, CONSENSUS_AUDIT, ln["region"]) if consensus else None,
                 audit_u(seed.value, BLANK, ln["region"]),
+                audit_u(seed.value, ENGINE, ln["region"]),
+                json.dumps(stored_readings(header, ln)),
+                None if ln.get("capital") is None else json.dumps(ln["capital"]),
             ),
         )
     return True
@@ -265,10 +306,11 @@ def load_gold(
     """Gold lines from the private transcriptions (``<task>/page_<N>.json`` for each of
     ``tasks``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
     typed blank on a loaded live region, its answer folded, but lines whose ids were
-    published; gold rows the exclusion now leaves out are removed. A pick between machine readings (a record with a ``choice``, as the GPT
-    check's) or a line typed over a prefill isn't independent of the OCR, so it isn't
-    gold. Counts added, kept out as published, kept out as not typed blank, and not loaded
-    (their region isn't in the database)."""
+    published; gold rows the exclusion now leaves out are removed. A pick between machine
+    readings (a record with a ``choice``, as the GPT check's) or a line typed over a
+    prefill isn't independent of the OCR, so it isn't gold. Counts added, kept out as
+    published, kept out as not typed blank, not loaded (their region isn't in the
+    database), and removed."""
     missing = [t for t in tasks if not (transcriptions / t).is_dir()]
     if missing:
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
