@@ -97,6 +97,8 @@ def seeded(pool, tmp_path: Path) -> Path:
             img = tmp_path / f"page_{page}" / "render.png"
             img.parent.mkdir()
             img.write_bytes(b"\x89PNG fake")
+        # slice 1's tests: every line is flagged (the default group) and none is planted
+        c.execute("UPDATE config SET value = '0' WHERE key = 'plant_rate'")
         for uid in PEOPLE:
             c.execute(
                 "INSERT INTO contributor (uid, first_name) VALUES (%s, %s)", (uid, uid.title())
@@ -107,5 +109,5 @@ def seeded(pool, tmp_path: Path) -> Path:
 @pytest.fixture
 def client(pool, seeded: Path, monkeypatch) -> TestClient:
     monkeypatch.delenv("K_SERVICE", raising=False)
-    settings = Settings(database_url="unused", auth="dev", images_dir=seeded)
+    settings = Settings(database_url="unused", auth="dev", images_dir=seeded, rate_limits=False)
     return TestClient(create_app(settings, pool=pool))

@@ -22,11 +22,19 @@
 
   <section id="home" hidden>
     <p id="notice" class="notice" hidden></p>
+    <p id="told" class="notice" hidden>Some pages hide planted OCR mistakes. Finding them
+      measures how many errors are left in the book, so check every line against the
+      page. <button id="told-ok">Got it</button></p>
     <p><button id="continue" hidden></button> <button id="next-page">Label the next page</button></p>
     <h3>Find a page</h3>
     <form id="search-form"><input id="search-q" placeholder="page, printed number or title">
       <button>Search</button></form>
     <ul id="search-results"></ul>
+    <div id="editable-wrap" hidden>
+      <h3>Your finished pages</h3>
+      <p>You can still correct these until a second reviewer starts on them.</p>
+      <ul id="editable"></ul>
+    </div>
     <p id="home-error" class="error"></p>
   </section>
 
@@ -69,6 +77,7 @@
   <section id="done" hidden>
     <h2>Page done</h2>
     <p id="done-summary"></p>
+    <ul id="done-plants"></ul>
     <button id="done-home">Home</button>
   </section>
 </main>

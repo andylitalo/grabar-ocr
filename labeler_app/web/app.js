@@ -34,7 +34,6 @@ const S = {
   img: null,            // the page image
   view: null,           // {s, ox, oy}: canvas = (page - o) * s
   shownAt: 0,
-  sessionSeconds: 0,    // time spent on this page's lines in this session
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
   refresh: null,        // the one timer for refreshing after another tab's change
@@ -125,8 +124,9 @@ async function flush() {
       } catch (e) {
         r = null; // offline
       }
-      if (!r || r.status >= 500 || r.status === 401) {
-        // Kept, and retried: a network error, the server, or a sign-in that ran out.
+      if (!r || r.status >= 500 || r.status === 401 || r.status === 429) {
+        // Kept, and retried: a network error, the server, a sign-in that ran out, or the
+        // rate limit.
         if (r && r.status === 401) {
           banner(SIGNED_OUT);
           S.signedOut = true;
@@ -179,6 +179,17 @@ async function start() {
 
 function home(me) {
   show("home");
+  $("told").hidden = localStorage.getItem("labeler.told") === "1";
+  const ed = $("editable");
+  ed.innerHTML = "";
+  $("editable-wrap").hidden = !(me.editable || []).length;
+  for (const e of me.editable || []) {
+    const li = document.createElement("li");
+    li.className = "free";
+    li.textContent = `Page ${e.page}`;
+    li.onclick = () => openClaim(e.id);
+    ed.appendChild(li);
+  }
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
@@ -231,7 +242,6 @@ async function search(q) {
 async function enter(pkg) {
   S.pkg = pkg;
   S.lines = pkg.lines.filter((l) => l.in_package);
-  S.sessionSeconds = 0;
   const p = pkg.page;
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
@@ -377,7 +387,6 @@ async function submit(status_) {
   }
   const l = line();
   const seconds = (Date.now() - S.shownAt) / 1000;
-  S.sessionSeconds += seconds;
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     text: $("text").value, status: status_, seconds };
   // The next line shows at once, before anything is awaited, so a second Enter saves
@@ -400,10 +409,46 @@ function answered(item, r) {
       && S.lines.every((x) => status(x) === "saved")) finished();
 }
 
-function finished() {
-  $("done-summary").textContent = `${S.lines.length} lines saved. Time on this page in this `
-    + `session: ${Math.round(S.sessionSeconds / 60)} min. Thank you.`;
+function marked(text, pos, span) {
+  // `text` with the changed span marked (a caret where something was left out).
+  const out = document.createElement("span");
+  const m = document.createElement("mark");
+  m.textContent = span || "‸";
+  out.append(text.slice(0, pos), m, text.slice(pos + span.length));
+  return out;
+}
+
+async function finished() {
+  // The end-of-page reveal: lines done, time taken, and each hidden error found or not.
   show("done");
+  const ul = $("done-plants");
+  ul.innerHTML = "";
+  const r = await api(`/api/claims/${S.pkg.claim.id}/reveal`);
+  if (r.status !== 200) {
+    $("done-summary").textContent = `${S.lines.length} lines saved. Thank you.`;
+    return;
+  }
+  const d = r.data;
+  const found = d.plants.filter((p) => p.found === true).length;
+  const slipped = d.plants.filter((p) => p.found === false).length;
+  let text = `${d.lines} lines done in ${Math.max(1, Math.round(d.seconds / 60))} min. Thank you.`;
+  if (found + slipped) {
+    text += ` Hidden errors: ${found} found` + (slipped ? `, ${slipped} slipped by.` : " ✓");
+  }
+  $("done-summary").textContent = text;
+  for (const p of d.plants) {
+    const li = document.createElement("li");
+    if (p.found === true) {
+      li.textContent = `${p.line_id}: found ✓`;
+    } else if (p.found === null) {
+      li.textContent = `${p.line_id}: not checked (marked ${p.status}).`;
+    } else {
+      li.append(`${p.line_id}: slipped by. It showed “`, marked(p.shown, p.pos, p.planted),
+        "”; before the planted change it read “", marked(p.original, p.pos, p.was),
+        `”. ${p.note}`);
+    }
+    ul.appendChild(li);
+  }
 }
 
 async function refreshFromServer() {
@@ -516,6 +561,7 @@ function wire() {
     start();
   };
   $("sign-out").onclick = signOut;
+  $("told-ok").onclick = () => { localStorage.setItem("labeler.told", "1"); $("told").hidden = true; };
   $("next-page").onclick = () => claim(null);
   $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value); };
   $("home-btn").onclick = goHome;

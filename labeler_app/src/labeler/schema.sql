@@ -1,5 +1,5 @@
--- The labeler's database, slice 1 (docs/phase_12_hosted_labeler.md; maintainer,
--- 2026-12-03). The database is the live source of truth for all human work.
+-- The labeler's database (docs/phase_12_hosted_labeler.md; slice 1 maintainer,
+-- 2026-12-03; packages, plants, gold and alerts, D1, 2026-12-04). The database is the live source of truth for all human work.
 -- Every statement is idempotent, so applying the schema twice changes nothing.
 
 -- People. Invite-only: the maintainer creates each row; `uid` is the Firebase user id.
@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS region (
     prefill_engine  text,          -- the machine reading shown as the prefill
     prefill_raw     text,          -- as the engine wrote it
     prefill         text,          -- folded (grabar_shared.text.fold); NULL: no reading
+    grp             text NOT NULL DEFAULT 'flagged' CHECK (grp IN ('consensus', 'flagged')),
+    u_audit         double precision,  -- grabar_shared.audit.audit_u, stream consensus-audit
+    u_blank         double precision,  -- stream blank
     state           text NOT NULL DEFAULT 'live' CHECK (state IN ('live', 'retired')),
     successor       text REFERENCES region,
     retired_at      timestamptz
@@ -60,7 +63,8 @@ CREATE TABLE IF NOT EXISTS claim (
     claimed_at      timestamptz NOT NULL DEFAULT now(),
     last_active_at  timestamptz NOT NULL DEFAULT now(),
     lease_until     timestamptz NOT NULL,
-    ended_at        timestamptz
+    ended_at        timestamptz,
+    releases        integer NOT NULL DEFAULT 0  -- Can't Finish, counted (resumes reuse the row)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_page_pass ON claim (page, pass)
     WHERE state = 'active';
@@ -75,6 +79,7 @@ CREATE TABLE IF NOT EXISTS claim_line (
     ord      integer NOT NULL,
     kind     text NOT NULL CHECK (kind IN ('flagged', 'audit', 'flagged-audit')),
     prefill  text,
+    blank    boolean NOT NULL DEFAULT false,  -- shown as an empty box ("Blank-typed lines")
     PRIMARY KEY (claim, region)
 );
 
@@ -92,6 +97,56 @@ CREATE TABLE IF NOT EXISTS submission (
     raw_text     text NOT NULL,
     status       text NOT NULL CHECK (status IN ('done', 'illegible', 'bad-crop', 'invalid')),
     at           timestamptz NOT NULL DEFAULT now(),
-    seconds      double precision
+    seconds      double precision,
+    needs_review boolean NOT NULL DEFAULT false  -- grabar_shared.text.needs_review, at save
 );
 CREATE INDEX IF NOT EXISTS submission_claim ON submission (claim, region, id);
+CREATE INDEX IF NOT EXISTS submission_review ON submission (id) WHERE needs_review;
+
+-- Settings fixed at seeding, before any package is served: the round's audit share, the
+-- blank and plant rates, and where the groups and the u came from (a dev load is
+-- labeled here, and the app refuses to run on it without dev sign-in).
+CREATE TABLE IF NOT EXISTS config (
+    key    text PRIMARY KEY,
+    value  jsonb NOT NULL
+);
+INSERT INTO config (key, value) VALUES
+    ('audit_share', '0.10'),   -- round 1 (maintainer, 2026-12-04)
+    ('blank_rate', '0.03'),    -- under 5% of a reviewer's lines (maintainer, 2026-12-04)
+    ('plant_rate', '0.01')     -- 1% of checked lines (maintainer, 2026-11-30)
+ON CONFLICT (key) DO NOTHING;
+
+-- A plant: a realistic corruption of one package line's prefill, applied when the claim
+-- is made, so the browser sees only "prefill". `pos` is where `planted` replaced
+-- `original` in the line; `caught` is scored when the claim is first done. Private.
+CREATE TABLE IF NOT EXISTS plant (
+    claim      bigint NOT NULL REFERENCES claim,
+    region     text NOT NULL REFERENCES region,
+    type       text NOT NULL,
+    pos        integer NOT NULL,
+    original   text NOT NULL,   -- the span as the prefill had it
+    planted    text NOT NULL,   -- the span as shown
+    caught     boolean,         -- NULL: not scored yet (scored_at NULL), or not checked
+                                -- (the line wasn't saved as done)
+    scored_at  timestamptz,
+    PRIMARY KEY (claim, region)
+);
+
+-- Gold lines: a region with a known answer (folded). `answer` NULL: picked as gold but
+-- not typed yet, and the page isn't served until it is ("Claims"). Never revealed.
+CREATE TABLE IF NOT EXISTS gold (
+    region     text PRIMARY KEY REFERENCES region,
+    answer     text,
+    source     text,
+    loaded_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Alerts to the maintainer ("Contributors"); nothing happens to the person automatically.
+CREATE TABLE IF NOT EXISTS alert (
+    id           bigserial PRIMARY KEY,
+    kind         text NOT NULL,
+    contributor  bigint REFERENCES contributor,
+    page         integer REFERENCES page,
+    detail       jsonb NOT NULL DEFAULT '{}',
+    at           timestamptz NOT NULL DEFAULT now()
+);

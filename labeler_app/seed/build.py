@@ -7,6 +7,13 @@ region-keyed predictions files (``{"lines": {region: text}}``). Slice 1 builds f
 committed ceiling files; the book-wide outputs will come through
 ``dev/ocr_eval/outputs.py``. Nothing here reads ``grabar-ocr-private``.
 
+**Groups** (Phase 12, "Progressive review"): each line is ``consensus`` or ``flagged``,
+read from the book-wide run's frozen ``signals-trio`` (``bookwide freeze``: the pinned
+signals file of each page, checked against the manifest). Until the run is frozen,
+``--dev-groups`` stands in for local runs: a line is ``consensus`` when every reading
+given agrees (``consensus.agreed``, the ``՚ի`` rule's comparison), with no routing rules.
+It is labeled in the bundle, and needs ``LABELER_AUTH=dev`` here and in ``load``.
+
 The prefill is the majority reading of the correctors given (compared folded), else the
 first corrector's (argon's; maintainer, 2026-12-03), else none (the line is typed
 blank). Every reading is kept in the bundle for later slices.
@@ -16,12 +23,14 @@ Bundle (scratch, gitignored under ``runs/``; format in ``labeler.bundle``): one
 one line record per line in reading order, plus ``seeding_report.jsonl``, the prefills
 that fail the check after folding. Refuses while answer files sit in the public tree::
 
-    {"format": "labeler-seed", "version": 1, "layout": "review-2026", "page": 520,
+    {"format": "labeler-seed", "version": 2, "layout": "review-2026", "page": 520,
      "page_number": "516", "render": {"width": 2192, "height": 3284},
-     "section_titles": [...], "image": "page_520/render.png", "engines": ["argon", ...]}
+     "section_titles": [...], "image": "page_520/render.png", "engines": ["argon", ...],
+     "groups": {"from": "freeze", "freeze": "data/ocr_outputs/freezes/…json",
+                "freeze_sha256": "…", "seed_sha256": "…"}}       (or {"from": "dev"})
     {"region": "p520/…", "line_id": "p520.001", "order": 1, "boundary": [[x, y], …],
      "bbox": [x1, y1, x2, y2], "prefill_engine": "argon", "prefill": "…",
-     "readings": {"argon": "…", "opus": "…", "gpt": null}}
+     "readings": {"argon": "…", "opus": "…", "gpt": null}, "group": "flagged"}
 
 Usage::
 
@@ -29,20 +38,26 @@ Usage::
         --readings argon=data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json \\
         --readings opus=data/ocr_predictions/ceiling/corr-opus-5.5-v4-all+rules.json \\
         --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json \\
-        [--pages 520-530] [--all-pages]
+        [--pages 520-530] [--all-pages] [--dev-groups]
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from grabar_shared.text import fold, unlisted
 from labeler.bundle import FORMAT, VERSION, parse_pages, refuse_public_answers
 
 from dev.line_review import layout
+from dev.ocr_eval import bookwide, outputs
+from dev.ocr_eval.consensus import agreed
 
 
 def load_readings(path: Path) -> dict[str, str]:
@@ -69,8 +84,73 @@ def prefill(readings: dict[str, str | None]) -> tuple[str | None, str | None]:
     return engine, have[engine]
 
 
+@dataclass(frozen=True)
+class Groups:
+    """Where the groups come from (the header's ``groups``) and each line's group."""
+
+    header: dict
+    of: Callable[[int], dict[str, str]]  # page -> {region: group}
+
+
+def dev_groups(readings: dict[str, dict[str, str]]) -> Groups:
+    """For local runs only: consensus where every reading given agrees."""
+    if os.environ.get("LABELER_AUTH") != "dev":
+        raise SystemExit("--dev-groups is for local runs only: set LABELER_AUTH=dev")
+    members = list(readings.values())
+
+    def of(page: int) -> dict[str, str]:
+        return {
+            r: "consensus" if agreed(r, members) is not None else "flagged"
+            for _, r in layout.lines(page)
+        }
+
+    return Groups({"from": "dev"}, of)
+
+
+def frozen_groups(out: outputs.Outputs | None = None) -> Groups:
+    """The groups the book-wide run froze: each page's pinned ``signals-trio`` file."""
+    out = out or outputs.Outputs.from_env()
+    path = bookwide.freeze_path(out)
+    if not path.exists():
+        raise SystemExit(
+            f"no freeze at {path}: the book-wide run isn't frozen yet "
+            "(--dev-groups for local runs)"
+        )
+    problems = bookwide.check_freeze(out)
+    if problems:
+        raise SystemExit(f"{path}: " + "; ".join(problems))
+    data = path.read_bytes()
+    rec = json.loads(data)
+    records = {(r.path, r.sha256): r for r in out.records() if r.engine == bookwide.SIGNALS}
+
+    def of(page: int) -> dict[str, str]:
+        f = rec["signals"]["files"].get(str(page))
+        if f is None:
+            raise SystemExit(f"page {page} is not in the freeze {path}")
+        rows = out.read_rows(records[(f["path"], f["sha256"])])[1]
+        return {r: row["group"] for r, row in rows.items()}
+
+    rel = (
+        path.resolve().relative_to(layout.REPO_ROOT.resolve())
+        if path.resolve().is_relative_to(layout.REPO_ROOT.resolve())
+        else path
+    )
+    return Groups(
+        {
+            "from": "freeze",
+            "freeze": str(rel),
+            "freeze_sha256": hashlib.sha256(data).hexdigest(),
+            "seed_sha256": rec["seed_sha256"],
+        },
+        of,
+    )
+
+
 def page_bundle(
-    page: int, readings: dict[str, dict[str, str]], layout_dir: Path | None = None
+    page: int,
+    readings: dict[str, dict[str, str]],
+    groups: Groups,
+    layout_dir: Path | None = None,
 ) -> list[dict]:
     """The header and line records of one page."""
     rec = layout.page_record(page, layout_dir)
@@ -88,8 +168,13 @@ def page_bundle(
             "section_titles": rec.get("section_titles", []),
             "image": f"page_{page}/render.png",
             "engines": list(readings),
+            "groups": groups.header,
         }
     ]
+    group = groups.of(page) if rec["lines"] else {}
+    missing = [ln["region"] for ln in rec["lines"] if ln["region"] not in group]
+    if missing:
+        raise SystemExit(f"page {page}: no group for {len(missing)} lines ({missing[0]}, …)")
     for line in rec["lines"]:
         texts = {e: r.get(line["region"]) for e, r in readings.items()}
         engine, raw = prefill(texts)
@@ -103,6 +188,7 @@ def page_bundle(
                 "prefill_engine": engine,
                 "prefill": raw,
                 "readings": texts,
+                "group": group[line["region"]],
             }
         )
     return out
@@ -112,6 +198,7 @@ def write_bundle(
     out_dir: Path,
     pages: list[int],
     readings: dict[str, dict[str, str]],
+    groups: Groups,
     layout_dir: Path | None = None,
 ) -> dict:
     """Write one file per page that has lines, and the seeding report; counts of pages,
@@ -121,7 +208,7 @@ def write_bundle(
     counts = Counter()
     failing: list[dict] = []
     for page in pages:
-        recs = page_bundle(page, readings, layout_dir)
+        recs = page_bundle(page, readings, groups, layout_dir)
         if len(recs) == 1:  # a page with no lines (a blank or a plate): nothing to label
             counts["empty"] += 1
             continue
@@ -131,6 +218,7 @@ def write_bundle(
         counts["pages"] += 1
         counts["lines"] += len(recs) - 1
         counts["prefilled"] += sum(1 for r in recs[1:] if r["prefill"] is not None)
+        counts["consensus"] += sum(1 for r in recs[1:] if r["group"] == "consensus")
         failing += [
             {
                 "line_id": r["line_id"],
@@ -167,6 +255,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     ap.add_argument("--pages", help="e.g. 520-530,545 (default: the pages with readings)")
     ap.add_argument("--all-pages", action="store_true", help="every page of the layout")
+    ap.add_argument(
+        "--dev-groups",
+        action="store_true",
+        help="groups from the readings' agreement, for local runs (LABELER_AUTH=dev)",
+    )
     args = ap.parse_args(argv)
     readings = {}
     for spec in args.readings:
@@ -180,8 +273,11 @@ def main(argv: list[str] | None = None) -> None:
         pages = sorted(
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
-    counts = write_bundle(args.out, pages, readings)
+    groups = dev_groups(readings) if args.dev_groups else frozen_groups()
+    counts = write_bundle(args.out, pages, readings, groups)
     print(json.dumps(counts))
+    if args.dev_groups:
+        print("DEV GROUPS: the readings' agreement, not the frozen run; local runs only")
     for r in map(json.loads, (args.out / "seeding_report.jsonl").read_text().splitlines()):
         print(f"fails the check: {r['line_id']} ({r['engine']}) {r['unlisted']}: {r['prefill']}")
 

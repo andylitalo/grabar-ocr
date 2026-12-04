@@ -122,8 +122,10 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 2. **Hidden audit lines, from the first page on.** Each consensus line is an audit line
    of the first round with probability 10%, by its own random number *u*, drawn at the
    book-wide run (Phase 11, "The model behind the bound"). Each package hides its page's
-   audit lines. Once every page has been claimed, round 1 is done, and its lines are a
-   random sample of the consensus lines across the whole book.
+   audit lines. Once every page with a package has been claimed, round 1 is done, and
+   its lines are a random sample of the consensus lines across the whole book. A page
+   with no flagged and no audit line has no package and isn't served (`labeler_app/`,
+   D1).
 3. **More audit rounds over the consensus lines.** Each round raises the share (20%, 35%,
    50%, 70%, 100%; Phase 11, "Looks and α") and covers every page, in random page
    order. The bound is recomputed at the end of each round, never in between.
@@ -464,6 +466,15 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 - **Gold lines:** 1–2 per page, typed blank by the maintainer and verified by Claude,
   drawn from engine disagreements first. The ceiling and test-set lines already typed
   are reused as gold. A page with no disagreement line gets a plant instead.
+  - **Gold can grow** (maintainer, 2026-12-04): more lines are typed blank as a task of
+    their own in `grabar-ocr-private/transcriptions/` (say `gold/`, with the
+    `/transcribe` page's records), then loaded with `labeler.cli load-gold
+    --tasks ceiling,testset,gold`. A pick between machine readings (the GPT check's
+    records) is never gold: it isn't independent of the OCR. `load-gold` leaves out lines
+    whose ids appear beside answers in `reports/`, in test files and in `docs/`
+    (maintainer, 2026-12-04: the `docs/` rule is decided; `--exclude-docs`, on by
+    default): of the 218 typed ceiling and test-set lines, 46 are named there, leaving
+    172 gold lines.
   - **Consensus gold:** ceiling lines in the `consensus` group whose reading is wrong
     (the three correctors give the same wrong string and no routing rule fires) go into
     audit packages on their pages, unmarked. They are real consensus errors with a known
@@ -628,8 +639,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     the move in step 4b has happened).
   - Gold excludes every line whose answer was published beside its id: the lists of wrong
     lines in `reports/` written before step 5 (`phase11_ceiling.md`, `phase11_consensus.md`,
-    `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), and test
-    fixtures.
+    `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), test
+    fixtures, and the line ids `docs/` names beside answers (maintainer, 2026-12-04; see
+    "Gold can grow").
 - **Export:**
   - Public: `data/corrections/page_<N>.json`, one record per region (not under
     `data/transcriptions/`, which `.gitignore` excludes so that no answer file is committed):
@@ -872,13 +884,27 @@ Both should have display lines and a drop cap, and no answers already in the pub
    and the seed writes the seeding report: 8 ceiling prefills fail the check after
    folding (6 a mid-line `-`, one `*`, one Latin `o`). The screen keeps every unconfirmed
    save in the browser per contributor, retries on a network error, a 5xx or a 401, and
-   keeps a refused save's text on its line until it is saved again.
+   keeps a refused save's text on its line until it is saved again. D is split into D1
+   (packages, plants, the reveal, the gold gate, alerts, rate limits), D2 (the pick
+   screen, the adjudication queue, reports on lines outside a package, flagged capitals)
+   and E (the release export); decided 2026-12-04 (maintainer): groups from the frozen
+   `signals-trio` (a labeled `--dev-groups` stand-in until the run is frozen); *u* drawn
+   at `load` with `grabar_shared.audit.audit_u` and stored only in the database; round
+   1's audit share 0.10 and `BLANK_RATE` 0.03, both in a `config` table with the plant
+   rate 0.01; plants of uniform type for now (the measured mix of types 1–2 is computed
+   before R0); the reveal at `GET /api/claims/{id}/reveal`; the gold gate; alerts in a
+   table and the log; `needs_review` stored per save, listed at `GET /api/admin/review`;
+   rate limits of 10 saves a second (bursts of 30) and 1 claim a second; flagged
+   capitals (D2) offer the readers' letters with none pre-selected. D1 is built
+   (`labeler_app/`, see its README), with a contributor's way back to their finished
+   pages until pass B. Not yet: the gold picks (1–2 per page) and admin blank typing,
+   and the plant-miss and gold alerts (D2).
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate.
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
-    F → the first consensus bound once every page has been claimed.
+    F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.
 12. Further consensus audit rounds, until the 0.1% bar or contributors run out, with a
     release at each bar passed (after pass B, the next round is the one projected to lower

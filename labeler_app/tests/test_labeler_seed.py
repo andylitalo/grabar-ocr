@@ -45,8 +45,21 @@ def trio() -> dict[str, dict[str, str]]:
     return {e: build.load_readings(CEILING / f"{f}.json") for e, f in TRIO.items()}
 
 
-def test_page_bundle_follows_the_layout(trio) -> None:
-    header, *lines = build.page_bundle(520, trio)
+@pytest.fixture
+def dev(monkeypatch) -> None:
+    monkeypatch.setenv("LABELER_AUTH", "dev")
+
+
+@pytest.fixture
+def groups(trio, dev) -> build.Groups:
+    return build.dev_groups(trio)
+
+
+SEED = cli.Seed.dev()
+
+
+def test_page_bundle_follows_the_layout(trio, groups) -> None:
+    header, *lines = build.page_bundle(520, trio, groups)
     assert header["format"] == "labeler-seed" and header["page_number"] == "516"
     assert header["image"] == "page_520/render.png" and header["engines"] == list(TRIO)
     assert [(ln["line_id"], ln["region"]) for ln in lines] == layout.lines(520)
@@ -60,14 +73,14 @@ def test_readings_must_be_region_keyed(tmp_path: Path) -> None:
         build.load_readings(f)
 
 
-def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
-    counts = build.write_bundle(tmp_path / "b", [520, 521, 522], trio)
+def test_build_and_load(trio, groups, tmp_path: Path, pool, monkeypatch) -> None:
+    counts = build.write_bundle(tmp_path / "b", [520, 521, 522], trio, groups)
     assert (counts["pages"], counts["empty"]) == (2, 1)  # p521 has no lines
     assert counts["lines"] == len(layout.lines(520)) + len(layout.lines(522))
     with pool.connection() as c:
-        assert cli.load(c, tmp_path / "b") == {"added": 2, "unchanged": 0}
-        assert cli.load(c, tmp_path / "b") == {"added": 0, "unchanged": 2}  # idempotent
-        assert cli.load(c, tmp_path / "b", {520}) == {"added": 0, "unchanged": 1}
+        assert cli.load(c, tmp_path / "b", SEED) == {"added": 2, "unchanged": 0}
+        assert cli.load(c, tmp_path / "b", SEED) == {"added": 0, "unchanged": 2}  # idempotent
+        assert cli.load(c, tmp_path / "b", SEED, {520}) == {"added": 0, "unchanged": 1}
         n = c.execute("SELECT count(*) AS n FROM region").fetchone()["n"]
         assert n == counts["lines"]
         # the prefill is stored raw and folded
@@ -91,7 +104,7 @@ def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
             changed[0]["page_number"] = "999"
         path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in changed))
         with pool.connection() as c, pytest.raises(cli.SeedError):
-            cli.load(c, tmp_path / "b", {520})
+            cli.load(c, tmp_path / "b", SEED, {520})
     path.write_text(original, encoding="utf-8")
     # a bad-crop fix since (a region retired, its successor added) doesn't refuse it
     first = recs[1]
@@ -105,7 +118,7 @@ def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
 
         claims.retire_region(c, first["region"], "p520/ffffffffffffffff")
     with pool.connection() as c:
-        assert cli.load(c, tmp_path / "b", {520}) == {"added": 0, "unchanged": 1}
+        assert cli.load(c, tmp_path / "b", SEED, {520}) == {"added": 0, "unchanged": 1}
     # the seeding report: prefills that still fail the check after folding
     report = (tmp_path / "b" / "seeding_report.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(report) == counts["failing"]
@@ -117,10 +130,16 @@ def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
     assert [ln["line_id"] for ln in pkg["lines"]] == [ids[0] + "x"] + ids[1:]  # the successor
 
 
-def test_load_refuses_another_format(tmp_path: Path, pool) -> None:
+def test_load_refuses_another_format_and_v1(tmp_path: Path, pool, dev) -> None:
     (tmp_path / "page_1.jsonl").write_text('{"format": "other"}\n')
-    with pool.connection() as c, pytest.raises(cli.SeedError):
-        cli.load(c, tmp_path)
+    with pool.connection() as c, pytest.raises(cli.SeedError, match="not a labeler-seed v2"):
+        cli.load(c, tmp_path, SEED)
+    (tmp_path / "page_1.jsonl").write_text('{"format": "labeler-seed", "version": 1}\n')
+    with (
+        pool.connection() as c,
+        pytest.raises(cli.SeedError, match="v1 bundle, which has no groups"),
+    ):
+        cli.load(c, tmp_path, SEED)
 
 
 def test_seeding_refuses_answers_in_the_public_tree(tmp_path: Path) -> None:

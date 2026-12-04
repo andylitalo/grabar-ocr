@@ -21,6 +21,7 @@ class Settings:
     firebase_project: str = "grabar-ocr"
     images_dir: Path | None = None  # local page images; cloud serving is decided at deploy
     lease: timedelta = LEASE
+    rate_limits: bool = True  # per-contributor token buckets (limits.py)
     web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
 
     def screen_dir(self) -> Path | None:

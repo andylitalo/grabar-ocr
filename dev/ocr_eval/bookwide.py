@@ -54,7 +54,7 @@ upload queued. A later re-read supersedes readings but not the frozen groups (Ph
 rule 2).
 
 **Audit numbers** (maintainer, 2026-12-03/04): *u* is drawn by the labeler's seed, not
-here, with ``audit_u``. ``bookwide seed`` makes the seed (``secrets.token_hex(32)``) before
+here, with ``grabar_shared.audit.audit_u``. ``bookwide seed`` makes the seed (``secrets.token_hex(32)``) before
 ``signals`` runs, in ``grabar-ocr-private/audit/review-2026/cycle1/seed.json``; the draw
 (``draw.jsonl``) goes beside it. Only ``seed_sha256``, sha256 of the seed's hex string,
 goes public, in the freeze file; the seed itself is never printed or logged, and a seed
@@ -81,6 +81,8 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+
+from grabar_shared.audit import SEED_FORMAT, audit_u, check_seed, seed_sha256  # noqa: F401
 
 from dev.line_review import layout as layouts
 from dev.line_review import transcribe as tr
@@ -112,7 +114,6 @@ ROUTING = ("hymn tone codes", "day rows", "near-duplicates")
 PREDICTIONS_DIR = common.BOOK_PREDICTIONS_DIR
 FREEZE_FORMAT = "grabar-ocr bookwide freeze"
 FREEZE_VERSION = 1
-SEED_FORMAT = "grabar-ocr audit seed"
 CYCLE = "cycle1"
 
 
@@ -120,19 +121,6 @@ def regions_sha256(regions: Sequence[str]) -> str:
     """The page's region list a correction was made with: sha256 of its regions in
     reading order, one per line, first 16 hex characters."""
     return hashlib.sha256("\n".join(regions).encode("utf-8")).hexdigest()[:16]
-
-
-def audit_u(seed: str, stream: str, region: str) -> float:
-    """A line's audit number *u* in [0, 1) for one ``stream`` of draws (``consensus-audit``,
-    ``blank``, …): the first 13 hex digits (52 bits) of sha256(``seed:stream:region``).
-    Each line gets its own number, whatever the other lines are (Poisson sampling, Phase 11,
-    "The model behind the bound"), and ``stream`` keeps the draws independent.
-
-    The labeler's seed draws with it, from the seed in ``grabar-ocr-private``. It moves to
-    the stdlib-only ``grabar_shared`` package (``grabar_shared.audit.audit_u``, same
-    signature) once that exists; ``tests/test_ocr_eval_bookwide.py`` pins its values."""
-    digest = hashlib.sha256(f"{seed}:{stream}:{region}".encode()).hexdigest()
-    return int(digest[:13], 16) / 16 ** 13
 
 
 # ---------------------------------------------------------------------------- the audit seed
@@ -155,11 +143,6 @@ def resolve_seed(path: Path | None = None) -> Path:
     if path.resolve().is_relative_to(common.REPO_ROOT.resolve()):
         raise SystemExit(f"{path} is inside this public repo: the seed lives in grabar-ocr-private")
     return path
-
-
-def seed_sha256(seed: str) -> str:
-    """The public commitment to a seed: sha256 of its hex string."""
-    return hashlib.sha256(seed.encode("ascii")).hexdigest()
 
 
 def make_seed(path: Path | None = None) -> dict:
@@ -186,8 +169,10 @@ def load_seed(path: Path | None = None) -> dict:
     if not path.exists():
         raise SystemExit(f"no seed at {path}: run `bookwide seed` before `signals`")
     rec = json.loads(path.read_text(encoding="utf-8"))
-    if rec.get("format") != SEED_FORMAT or rec.get("layout") != LAYOUT:
-        raise SystemExit(f"{path} is not a seed of layout {LAYOUT}")
+    try:
+        check_seed(rec, LAYOUT)
+    except ValueError:
+        raise SystemExit(f"{path} is not a seed of layout {LAYOUT}") from None
     return rec
 
 
