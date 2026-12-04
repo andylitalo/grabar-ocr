@@ -17,6 +17,8 @@ def test_the_upper_limit_at_zero_is_the_closed_form(n, alpha) -> None:
 def test_known_values() -> None:
     # 0 of n: the "rule of three" region; the exact one-sided 95% limit is 1 - 0.05**(1/n)
     assert clopper_pearson_upper(0, 30, 0.05) == pytest.approx(1 - 0.05 ** (1 / 30))
+    # k > 0: 3 of 10, the exact one-sided 95% limit
+    assert clopper_pearson_upper(3, 10, 0.05) == pytest.approx(0.606624, abs=1e-6)
     # n of n: the lower limit is 0.05**(1/n)
     assert clopper_pearson_lower(30, 30, 0.05) == pytest.approx(0.05 ** (1 / 30))
     assert clopper_pearson_lower(0, 30, 0.05) == 0.0
