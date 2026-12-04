@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
+# The labeling screen's static files: labeler_app/web in a checkout. The app serves them
+# only with dev sign-in or LABELER_WEB_DIR set, so the run.app URL never serves a dev
+# sign-in page; Firebase Hosting serves them in the cloud.
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 LEASE = timedelta(days=7)  # a claim's lease, renewed by any save (Phase 12, "Claims")
 
 
@@ -17,13 +21,22 @@ class Settings:
     firebase_project: str = "grabar-ocr"
     images_dir: Path | None = None  # local page images; cloud serving is decided at deploy
     lease: timedelta = LEASE
+    web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
+
+    def screen_dir(self) -> Path | None:
+        """The static files to serve, if any (see WEB_DIR)."""
+        if self.web_dir is not None:
+            return self.web_dir
+        return WEB_DIR if self.auth == "dev" and WEB_DIR.is_dir() else None
 
     @classmethod
     def from_env(cls) -> "Settings":
         images = os.environ.get("LABELER_IMAGES_DIR")
+        web = os.environ.get("LABELER_WEB_DIR")
         return cls(
             database_url=os.environ["LABELER_DATABASE_URL"],
             auth=os.environ.get("LABELER_AUTH", "firebase"),
             firebase_project=os.environ.get("LABELER_FIREBASE_PROJECT", "grabar-ocr"),
             images_dir=Path(images) if images else None,
+            web_dir=Path(web) if web else None,
         )

@@ -1,0 +1,558 @@
+// The labeling screen (docs/phase_12_hosted_labeler.md, "The labeling screen").
+// Plain JS, no build step. The server is authoritative: it folds the text, checks the
+// allowlist and refuses a save on a retired region or a lost claim. The browser applies
+// the context-free folds as the labeler types and keeps unconfirmed saves in
+// localStorage, retrying until the server answers ("Optimistic submit").
+//
+// Saves are never dropped silently. Per signed-in contributor, localStorage holds:
+// - the queue: saves the server hasn't answered yet, sent in order and retried on a
+//   network error, a 5xx or a 401;
+// - the rejected saves: ones the server refused for good (403, 404, 409, 422), kept
+//   with their text and the server's reason, shown on their line until saved again.
+// Read-modify-writes of both take a Web Lock, so two tabs never overwrite each other,
+// and a `storage` event from another tab refreshes this tab's pills.
+"use strict";
+
+const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
+const UID_KEY = "labeler.uid";
+const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
+// grabar_shared.text.fold's context rules, mirrored so the hint and the Enter check see
+// what the server will store: zero-width characters and the soft hyphen removed, spaces
+// collapsed and trimmed, a line-end hyphen after a letter made `֊`, and `-` after a
+// space, punctuation or the line start made `—`.
+const ZERO_WIDTH = /[​‌‍⁠﻿­]/g;
+const LETTER = /[Ա-Ֆա-և]/;
+const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
+const $ = (id) => document.getElementById(id);
+
+const S = {
+  uid: localStorage.getItem(UID_KEY),
+  rules: null,          // {char_map, allowed}
+  pkg: null,            // the claim's package
+  lines: [],            // its package lines, in reading order
+  idx: 0,               // the current package line
+  img: null,            // the page image
+  view: null,           // {s, ox, oy}: canvas = (page - o) * s
+  shownAt: 0,
+  sessionSeconds: 0,    // time spent on this page's lines in this session
+  retry: null,          // the one retry timer
+  signedOut: false,     // the last send got a 401
+  refresh: null,        // the one timer for refreshing after another tab's change
+};
+
+// --- the server ------------------------------------------------------------------
+
+function headers(json) {
+  // Local runs sign in with a contributor id (LABELER_AUTH=dev). The Firebase sign-in
+  // (an ID token in Authorization) comes with the deploy.
+  const h = { "X-Dev-User": S.uid || "" };
+  if (json) h["Content-Type"] = "application/json";
+  return h;
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  const r = await fetch(path, { method, headers: headers(body !== undefined),
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* no body */ }
+  return { status: r.status, data };
+}
+
+function detail(r) {
+  return (r.data && r.data.detail) || `error ${r.status}`;
+}
+
+// --- the saves kept in the browser -----------------------------------------------------
+
+const queueKey = () => `labeler.queue.${S.uid}`;
+const rejectedKey = () => `labeler.rejected.${S.uid}`;
+const lineKey = (claim, region) => `${claim}|${region}`;
+
+function queue() {
+  return JSON.parse(localStorage.getItem(queueKey()) || "[]");
+}
+
+function rejected() {
+  return JSON.parse(localStorage.getItem(rejectedKey()) || "{}");
+}
+
+function withStore(fn) {
+  // One read-modify-write of the queue and the rejected saves at a time, across tabs.
+  if (navigator.locks) return navigator.locks.request(`labeler.store.${S.uid}`, async () => fn());
+  return Promise.resolve(fn());
+}
+
+function enqueue(item) {
+  return withStore(() => {
+    localStorage.setItem(queueKey(), JSON.stringify([...queue(), item]));
+  });
+}
+
+function settle(item, refusal) {
+  // The server answered `item`: take it off the queue. A refusal keeps its text and
+  // reason among the rejected saves; a later save of the line clears them.
+  return withStore(() => {
+    localStorage.setItem(queueKey(),
+      JSON.stringify(queue().filter((q) => q.client_id !== item.client_id)));
+    const rej = rejected();
+    const k = lineKey(item.claim, item.region);
+    if (refusal) rej[k] = { text: item.text, status: item.status, detail: refusal };
+    else delete rej[k];
+    localStorage.setItem(rejectedKey(), JSON.stringify(rej));
+  });
+}
+
+function pendingFor(claimId) {
+  return queue().filter((q) => q.claim === claimId);
+}
+
+function scheduleRetry(ms) {
+  if (S.retry) return;
+  S.retry = setTimeout(() => { S.retry = null; flush(); }, ms);
+}
+
+async function flush() {
+  // One tab sends at a time; the others see the result through `storage` events.
+  if (!S.uid) return;
+  const send = async () => {
+    while (queue().length) {
+      const item = queue()[0];
+      let r;
+      try {
+        r = await api(`/api/claims/${item.claim}/lines/${item.region}`, { method: "PUT",
+          body: { client_id: item.client_id, text: item.text, status: item.status,
+            seconds: item.seconds } });
+      } catch (e) {
+        r = null; // offline
+      }
+      if (!r || r.status >= 500 || r.status === 401) {
+        // Kept, and retried: a network error, the server, or a sign-in that ran out.
+        if (r && r.status === 401) {
+          banner(SIGNED_OUT);
+          S.signedOut = true;
+        }
+        scheduleRetry(3000);
+        return;
+      }
+      if (S.signedOut) {  // the server answers again: the sign-in banner is out of date
+        S.signedOut = false;
+        if ($("banner").textContent === SIGNED_OUT) banner(null);
+      }
+      await settle(item, r.status === 200 ? null : detail(r));
+      answered(item, r);
+    }
+  };
+  if (navigator.locks) {
+    await navigator.locks.request(`labeler.flush.${S.uid}`, { ifAvailable: true },
+      async (lock) => { if (lock) await send(); });
+  } else {
+    await send();
+  }
+}
+
+// --- screens ---------------------------------------------------------------------
+
+function show(id) {
+  for (const s of ["signin", "home", "label", "done"]) $(s).hidden = s !== id;
+}
+
+function banner(text) {
+  $("banner").hidden = !text;
+  $("banner").textContent = text || "";
+}
+
+async function start() {
+  S.rules = (await api("/api/text-rules")).data;
+  if (!S.uid) return show("signin");
+  const me = await api("/api/me");
+  if (me.status !== 200) {
+    localStorage.removeItem(UID_KEY);
+    S.uid = null;
+    show("signin");
+    return;
+  }
+  $("who").textContent = me.data.first_name;
+  $("sign-out").hidden = false;
+  flush();
+  home(me.data);
+}
+
+function home(me) {
+  show("home");
+  $("home-error").textContent = "";
+  $("notice").hidden = !me.notice;
+  $("notice").textContent = me.notice || "";
+  const c = $("continue");
+  c.hidden = !me.claim;
+  $("next-page").hidden = !!me.claim; // one page at a time
+  if (me.claim) {
+    c.textContent = `Continue page ${me.claim.page}`;
+    c.onclick = () => openClaim(me.claim.id);
+  }
+}
+
+async function goHome() {
+  S.pkg = null;
+  home((await api("/api/me")).data);
+}
+
+async function claim(page) {
+  const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
+  if (r.status !== 200) {
+    $("home-error").textContent = detail(r);
+    return;
+  }
+  await enter(r.data);
+}
+
+async function openClaim(id) {
+  const r = await api(`/api/claims/${id}`);
+  if (r.status !== 200) return goHome();
+  await enter(r.data);
+}
+
+async function search(q) {
+  const r = await api(`/api/pages?q=${encodeURIComponent(q)}`);
+  const ul = $("search-results");
+  ul.innerHTML = "";
+  for (const p of r.data || []) {
+    const li = document.createElement("li");
+    li.textContent = `p${p.page} (printed ${p.page_number || "–"}): ${p.state}`;
+    if (p.state === "free") {
+      li.className = "free";
+      li.onclick = () => claim(p.page);
+    }
+    ul.appendChild(li);
+  }
+}
+
+// --- a claim -----------------------------------------------------------------------
+
+async function enter(pkg) {
+  S.pkg = pkg;
+  S.lines = pkg.lines.filter((l) => l.in_package);
+  S.sessionSeconds = 0;
+  const p = pkg.page;
+  $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
+  banner(null);
+  show("label");
+  // The line shows before the page image loads (a background tab can hold up decoding).
+  S.img = null;
+  const first = S.lines.findIndex((l) => !status(l));
+  go(first < 0 ? 0 : first);
+  const img = await loadImage(pkg.claim.id);
+  if (S.pkg !== pkg) return;
+  S.img = img;
+  draw();
+}
+
+async function loadImage(claimId) {
+  // Loaded once per claim; the line views are cut from it in the canvas. Without it the
+  // line can still be typed.
+  try {
+    const r = await fetch(`/api/claims/${claimId}/image`, { headers: headers(false) });
+    if (!r.ok) return null;
+    const img = new Image();
+    img.src = URL.createObjectURL(await r.blob());
+    await img.decode();
+    return img;
+  } catch (e) {
+    banner("The page image didn't load; the lines can still be typed.");
+    return null;
+  }
+}
+
+function line() {
+  return S.lines[S.idx];
+}
+
+function status(l) {
+  // "pending" (the server hasn't answered), "error" (refused, text kept), "saved", or "".
+  const id = S.pkg.claim.id;
+  if (queue().some((q) => q.claim === id && q.region === l.region)) return "pending";
+  if (rejected()[lineKey(id, l.region)]) return "error";
+  return l.saved ? "saved" : "";
+}
+
+function textFor(l) {
+  // What the box shows: the latest unsent save, else a refused one, else the saved
+  // text, else the prefill.
+  const id = S.pkg.claim.id;
+  const pending = queue().filter((q) => q.claim === id && q.region === l.region);
+  if (pending.length) return pending[pending.length - 1].text;
+  const rej = rejected()[lineKey(id, l.region)];
+  if (rej) return rej.text;
+  if (l.saved) return l.saved.text;
+  return l.prefill || "";
+}
+
+function go(i) {
+  if (!S.lines.length) return;
+  S.idx = Math.max(0, Math.min(S.lines.length - 1, i));
+  const l = line();
+  $("line-id").textContent = l.line_id;
+  const box = $("text");
+  box.value = textFor(l);
+  box.placeholder = l.prefill === null ? "type the line" : "";
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  S.shownAt = Date.now();
+  resetView();
+  hint();
+  pills();
+}
+
+function pills() {
+  const div = $("pills");
+  div.innerHTML = "";
+  S.lines.forEach((l, i) => {
+    const st = status(l);
+    const b = document.createElement("span");
+    b.className = `pill ${st} ${i === S.idx ? "current" : ""}`;
+    b.title = `${l.line_id}${st === "pending" ? " (unsaved)" : st === "error" ? " (refused)" : ""}`;
+    b.onclick = () => go(i);
+    div.appendChild(b);
+  });
+  const saved = S.lines.filter((l) => status(l) === "saved").length;
+  $("progress").textContent = `${saved} of ${S.lines.length} saved`;
+  const rej = rejected()[lineKey(S.pkg.claim.id, line().region)];
+  $("line-error").textContent = rej ? `Not saved: ${rej.detail}` : "";
+}
+
+// --- typing ------------------------------------------------------------------------
+
+function applyCharMap() {
+  const box = $("text");
+  const map = S.rules.char_map;
+  const mapped = [...box.value].map((c) => map[c] || c).join("");
+  if (mapped !== box.value) {
+    const pos = box.selectionStart;
+    box.value = mapped;
+    box.setSelectionRange(pos, pos);
+  }
+  hint();
+}
+
+function serverFold(raw) {
+  const text = [...raw.normalize("NFC").replace(ZERO_WIDTH, "").split(/\s+/).filter(Boolean)
+    .join(" ")].map((c) => S.rules.char_map[c] || c);
+  const out = [];
+  text.forEach((c, i) => {
+    const prev = out[out.length - 1];
+    if ("-‐֊".includes(c) && i === text.length - 1 && LETTER.test(prev || "")) c = "֊";
+    else if (c === "-" && (prev === undefined || prev === " " || PUNCTUATION.includes(prev))) c = "—";
+    out.push(c);
+  });
+  return out.join("");
+}
+
+function unlistedNow() {
+  // What the server would refuse: characters outside the allowlist after its fold (so a
+  // mid-word `-` is listed, a line-end one isn't).
+  return [...new Set([...serverFold($("text").value)].filter((c) => !S.rules.allowed.includes(c)))];
+}
+
+function hint() {
+  const bad = unlistedNow();
+  $("hint").textContent = bad.length
+    ? `Not in the allowlist: ${bad.map((c) => `"${c}" U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")}`).join(", ")}. Fix it, or press Unlisted character.`
+    : "";
+}
+
+function insert(c) {
+  const box = $("text");
+  const a = box.selectionStart, b = box.selectionEnd;
+  box.value = box.value.slice(0, a) + c + box.value.slice(b);
+  box.setSelectionRange(a + c.length, a + c.length);
+  box.focus();
+  hint();
+}
+
+// --- saving (optimistic) ---------------------------------------------------------------
+
+async function submit(status_) {
+  if (status_ === "done" && unlistedNow().length) {
+    $("line-error").textContent = "This line has characters outside the allowlist (above).";
+    return;
+  }
+  const l = line();
+  const seconds = (Date.now() - S.shownAt) / 1000;
+  S.sessionSeconds += seconds;
+  const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
+    text: $("text").value, status: status_, seconds };
+  // The next line shows at once, before anything is awaited, so a second Enter saves
+  // that line and not this one again; the save runs in the background.
+  if (S.idx < S.lines.length - 1) go(S.idx + 1);
+  await enqueue(item);
+  pills();
+  flush();
+}
+
+function answered(item, r) {
+  if (!S.pkg || S.pkg.claim.id !== item.claim) return;
+  const l = S.lines.find((x) => x.region === item.region);
+  if (!l) return;
+  if (r.status === 200) l.saved = r.data;
+  else if (r.status === 409) banner(`${detail(r)} (${l.line_id})`);
+  if ($("label").hidden) return;
+  pills();
+  if (r.status === 200 && r.data.claim_state === "done" && !pendingFor(item.claim).length
+      && S.lines.every((x) => status(x) === "saved")) finished();
+}
+
+function finished() {
+  $("done-summary").textContent = `${S.lines.length} lines saved. Time on this page in this `
+    + `session: ${Math.round(S.sessionSeconds / 60)} min. Thank you.`;
+  show("done");
+}
+
+async function refreshFromServer() {
+  // Another tab changed the saves: reread this claim's saves and redraw the pills.
+  S.refresh = null;
+  if (!S.pkg || $("label").hidden) return;
+  const r = await api(`/api/claims/${S.pkg.claim.id}`);
+  if (r.status !== 200) return;
+  const saved = Object.fromEntries(r.data.lines.map((l) => [l.region, l.saved]));
+  for (const l of S.lines) l.saved = saved[l.region] || null;
+  pills();
+}
+
+async function release() {
+  const id = S.pkg.claim.id;
+  await flush();
+  if (pendingFor(id).length) {
+    alert("Some saves on this page aren't confirmed yet. Wait for them, then try again.");
+    return;
+  }
+  if (!confirm("Release this page? Someone else will label it.")) return;
+  await api(`/api/claims/${id}/release`, { method: "POST" });
+  goHome();
+}
+
+function signOut() {
+  const n = queue().length;
+  if (n && !confirm(`${n} save(s) aren't confirmed yet. They stay in this browser and are `
+      + "sent when you sign in again. Sign out?")) return;
+  localStorage.removeItem(UID_KEY);
+  location.reload();
+}
+
+// --- the context view --------------------------------------------------------------
+
+function canvas() {
+  const c = $("view");
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+  return c;
+}
+
+function resetView() {
+  // Opens on the full line, legible, with some page around it.
+  const c = canvas();
+  const [x1, y1, x2, y2] = line().bbox;
+  const s = Math.min((c.width - 40) / (x2 - x1), (c.height * 0.4) / Math.max(1, y2 - y1));
+  S.view = { s, ox: (x1 + x2) / 2 - c.width / 2 / s, oy: (y1 + y2) / 2 - c.height / 2 / s };
+  draw();
+}
+
+function draw() {
+  const c = canvas(), g = c.getContext("2d"), v = S.view;
+  g.fillStyle = "#ddd";
+  g.fillRect(0, 0, c.width, c.height);
+  if (!S.img || !v) return;
+  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
+  g.strokeStyle = "rgba(255, 140, 0, 0.9)";
+  g.lineWidth = 2;
+  g.beginPath();
+  line().boundary.forEach(([x, y], i) => {
+    const px = (x - v.ox) * v.s, py = (y - v.oy) * v.s;
+    if (i) g.lineTo(px, py); else g.moveTo(px, py);
+  });
+  g.closePath();
+  g.stroke();
+}
+
+function zoom(f, cx, cy) {
+  const v = S.view, c = canvas();
+  cx = cx ?? c.width / 2;
+  cy = cy ?? c.height / 2;
+  const px = v.ox + cx / v.s, py = v.oy + cy / v.s;
+  v.s *= f;
+  v.ox = px - cx / v.s;
+  v.oy = py - cy / v.s;
+  draw();
+}
+
+function wireView() {
+  const c = $("view");
+  let drag = null;
+  c.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+  c.addEventListener("mousedown", (e) => {
+    drag = { x: e.clientX, y: e.clientY };
+    c.classList.add("dragging");
+  });
+  window.addEventListener("mouseup", () => { drag = null; c.classList.remove("dragging"); });
+  window.addEventListener("mousemove", (e) => {
+    if (!drag) return;
+    S.view.ox -= (e.clientX - drag.x) / S.view.s;
+    S.view.oy -= (e.clientY - drag.y) / S.view.s;
+    drag = { x: e.clientX, y: e.clientY };
+    draw();
+  });
+  window.addEventListener("resize", () => S.lines.length && draw());
+}
+
+// --- wiring ------------------------------------------------------------------------
+
+function wire() {
+  $("signin-form").onsubmit = (e) => {
+    e.preventDefault();
+    S.uid = $("signin-uid").value.trim();
+    localStorage.setItem(UID_KEY, S.uid);
+    start();
+  };
+  $("sign-out").onclick = signOut;
+  $("next-page").onclick = () => claim(null);
+  $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value); };
+  $("home-btn").onclick = goHome;
+  $("done-home").onclick = goHome;
+  $("release").onclick = release;
+  $("text").addEventListener("input", applyCharMap);
+  $("text").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); go(S.idx + 1); }
+    else if (e.key === "Escape") { e.preventDefault(); resetView(); }
+  });
+  $("submit").onclick = () => submit("done");
+  $("back").onclick = () => go(S.idx - 1);
+  $("next").onclick = () => go(S.idx + 1);
+  $("illegible").onclick = () => submit("illegible");
+  $("bad-crop").onclick = () => submit("bad-crop");
+  $("unlisted").onclick = () => submit("invalid");
+  $("zoom-in").onclick = () => zoom(1.25);
+  $("zoom-out").onclick = () => zoom(0.8);
+  $("reset-view").onclick = resetView;
+  for (const c of PALETTE) {
+    const b = document.createElement("button");
+    b.textContent = c;
+    b.title = `U+${c.codePointAt(0).toString(16).toUpperCase()}`;
+    b.onclick = () => insert(c);
+    $("palette").appendChild(b);
+  }
+  wireView();
+  window.addEventListener("online", flush);
+  window.addEventListener("storage", (e) => {
+    // Another tab sent or queued a save: redraw from the queue, and reread the saves.
+    if (!S.uid || (e.key !== queueKey() && e.key !== rejectedKey())) return;
+    if (S.pkg && !$("label").hidden) pills();
+    if (!S.refresh) S.refresh = setTimeout(refreshFromServer, 300);
+  });
+}
+
+wire();
+start();

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Grabar OCR labeler</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <strong>Grabar OCR labeler</strong>
+  <span id="who"></span>
+  <button id="sign-out" hidden>Sign out</button>
+</header>
+
+<main>
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <p class="hint">Local run: type your contributor id (<code>LABELER_AUTH=dev</code>).</p>
+    <form id="signin-form"><input id="signin-uid" placeholder="contributor id" autofocus>
+      <button>Sign in</button></form>
+  </section>
+
+  <section id="home" hidden>
+    <p id="notice" class="notice" hidden></p>
+    <p><button id="continue" hidden></button> <button id="next-page">Label the next page</button></p>
+    <h3>Find a page</h3>
+    <form id="search-form"><input id="search-q" placeholder="page, printed number or title">
+      <button>Search</button></form>
+    <ul id="search-results"></ul>
+    <p id="home-error" class="error"></p>
+  </section>
+
+  <section id="label" hidden>
+    <div class="bar">
+      <span id="page-title"></span>
+      <span id="progress"></span>
+      <span class="spacer"></span>
+      <button id="home-btn">Home</button>
+      <button id="release">Can't finish</button>
+    </div>
+    <div id="view-wrap">
+      <canvas id="view" width="1200" height="300"></canvas>
+      <div class="view-tools">
+        <button id="zoom-in" title="zoom in">+</button>
+        <button id="zoom-out" title="zoom out">−</button>
+        <button id="reset-view" title="back to the line (Esc)">line</button>
+      </div>
+    </div>
+    <div id="pills"></div>
+    <div class="line-row">
+      <span id="line-id"></span>
+      <input id="text" spellcheck="false" autocomplete="off" lang="hy">
+    </div>
+    <div id="hint" class="hint"></div>
+    <div id="line-error" class="error"></div>
+    <div class="buttons">
+      <button id="back">◀ Back</button>
+      <button id="submit">Save ⏎</button>
+      <button id="next">Next ▶</button>
+      <span class="spacer"></span>
+      <button id="illegible">Illegible</button>
+      <button id="bad-crop">Bad crop</button>
+      <button id="unlisted">Unlisted character</button>
+    </div>
+    <div id="palette"></div>
+    <p id="banner" class="error banner" hidden></p>
+  </section>
+
+  <section id="done" hidden>
+    <h2>Page done</h2>
+    <p id="done-summary"></p>
+    <button id="done-home">Home</button>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
