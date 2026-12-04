@@ -110,14 +110,17 @@ def write_conf(pred: Path, engine: str, region: dict, settings: dict | None = No
         "\n".join(json.dumps(r, ensure_ascii=False) for r in [head, *recs]) + "\n")
 
 
-def publish_all(book, members: dict[str, dict] | None = None, **sections) -> None:
-    """Both engines, their confidence records and the trio with ``+rules``, all published."""
+def publish_all(book, members: dict[str, dict] | None = None, text: dict | None = None,
+                **sections) -> None:
+    """Both engines, their confidence records and the trio with ``+rules``, all published,
+    reading ``text`` (default ``TEXT``) unless ``members`` gives a member's own."""
     region, out, pred = book
+    text = text or TEXT
     for e in bookwide.ENGINES:
-        write(pred, e, TEXT, region)
-        write_conf(pred, e, region)
+        write(pred, e, text, region)
+        write_conf(pred, e, region, texts=text)
     for m in bookwide.TRIO:
-        texts = (members or {}).get(m, TEXT)
+        texts = (members or {}).get(m, text)
         write(pred, m, texts, region, **sections.get(m, {}))
         write(pred, m + bookwide.RULES, texts, region, {"from": m, "rules": ["apostrophe-i"]},
               **sections.get(m, {}))
@@ -268,12 +271,14 @@ def test_a_line_a_member_gave_no_reading_is_never_consensus(book):
 
 def test_signals_always_republish_the_whole_book(book):
     """Routing reads the whole book, so a page left out could keep a stale route: signals
-    take no --pages, and an unchanged page adds nothing."""
+    take no --pages. A changed input anywhere moves every page's inputs_sha256; a run on
+    unchanged inputs adds nothing."""
     region, out, pred = book
     publish_all(book)
     bookwide.signals(out)
     reread(book, {**TEXT, "p600.001": "Տեր ողորմեա"})
-    assert bookwide.signals(out)["pages"] == {"published": 1, "unchanged": 1}
+    assert bookwide.signals(out)["pages"] == {"published": 2}
+    assert bookwide.signals(out)["pages"] == {"unchanged": 2}
     assert bookwide.check(out) == []
     with pytest.raises(SystemExit):
         bookwide.main(["signals", "--pages", "600"])
@@ -317,7 +322,7 @@ def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     rec = bookwide.freeze(out)
     assert rec["groups"] == {"consensus": 4, "flagged": 1} and rec["lines"] == 5
     assert rec["manifest"]["records"] == len(out.records())
-    assert json.loads(bookwide.freeze_path(out, "cycle1").read_text()) == rec
+    assert json.loads(bookwide.freeze_path(out).read_text()) == rec
     seed = json.loads(bookwide.seed_path().read_text())["seed"]
     assert rec["seed_sha256"] == bookwide.seed_sha256(seed) and seed not in json.dumps(rec)
     assert {p: f["path"] for p, f in rec["signals"]["files"].items()} == {
@@ -474,10 +479,46 @@ def test_the_command_line(book, monkeypatch, tmp_path, capsys):
     assert "signals-trio                 2/2 pages" in got and "cycle1 frozen, manifest intact" in got
     bookwide.main(["estimate", "--pages", "600"])
     assert "3 lines" in capsys.readouterr().out
-    bookwide.main(["seed", "--cycle", "cycle2"])
+    elsewhere = book[1].manifest_path.parent / "other-seed.json"
+    bookwide.main(["seed", "--seed", str(elsewhere)])
     got = capsys.readouterr().out
-    seed = json.loads(bookwide.seed_path("cycle2").read_text())["seed"]
+    seed = json.loads(elsewhere.read_text())["seed"]
     assert "seed_sha256" in got and seed not in got
+    with pytest.raises(SystemExit):
+        bookwide.main(["freeze", "--cycle", "cycle2"])  # one cycle so far
+
+
+def test_a_signals_run_stopped_part_way_is_caught_by_check(book, monkeypatch):
+    """p601's routing reads p600 (near duplicates are book-wide): after the inputs change, a
+    run stopped once p600 is out leaves p601 from the old run, with its sources unchanged."""
+    region, out, pred = book
+    near = {**TEXT, "p600.001": "Փառք Հօր եւ Որդւոյ", "p600.003": "Փառք Հօր եւ Որդւոյ",
+            "p601.002": "Փառք Հօր եւ Որդոյ"}
+    publish_all(book, text=near)
+    bookwide.signals(out)
+    assert bookwide.check(out) == []
+    publish_all(book, text={**near, "p600.001": "Տէր ողորմեա"})
+    publish = out.publish
+
+    def stop_after_one(**kw):
+        if kw["engine"] == bookwide.SIGNALS and kw["page"] == 601:
+            raise KeyboardInterrupt
+        return publish(**kw)
+
+    monkeypatch.setattr(out, "publish", stop_after_one)
+    with pytest.raises(KeyboardInterrupt):
+        bookwide.signals(out)
+    monkeypatch.setattr(out, "publish", publish)
+    problems = bookwide.check(out)
+    assert any("weren't made in one run" in p for p in problems), problems
+    assert not any(p.startswith("p601: signals read") for p in problems)  # sources look current
+    with pytest.raises(SystemExit):
+        bookwide.freeze(out)
+    bookwide.signals(out)  # the whole run again
+    assert bookwide.check(out) == []
+    heads = {out.read(out.current(bookwide.LAYOUT, bookwide.SIGNALS, p))[0]["inputs_sha256"]
+             for p in (600, 601)}
+    assert len(heads) == 1
 
 
 def test_the_meter_counts_gemini_thought_tokens_within_out():

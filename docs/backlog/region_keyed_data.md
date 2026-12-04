@@ -498,9 +498,13 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   - **A row also holds:** `voters`, `engines_agree`, edit distances between the members,
     `fallback`, `routes` and `drop_cap`.
   - **Always over the whole book.** Day rows run across pages and near-duplicates are
-    counted book-wide, so `signals` computes and republishes every page (an unchanged page
-    adds nothing) and takes no `--pages`: a page left out could keep a route that a
-    re-read elsewhere has changed.
+    counted book-wide, so `signals` computes every page and takes no `--pages`: a page left
+    out could keep a route that a re-read elsewhere has changed. Pages are published one
+    by one, though, so a run stopped part-way leaves pages of the old run whose sources
+    still look current. Each page's header therefore carries the run's `inputs_sha256`:
+    sha256 over the sorted (stream, page, path) of every source book-wide, and
+    `seed_sha256`. A changed input anywhere moves it on every page, so every page is
+    republished; a run on unchanged inputs adds nothing.
   - **Stale inputs are refused:** `signals` refuses engine, confidence or corrector pages
     read with another drop-cap list or cut (a changed `list_sha256`; C2's widening will
     change it), and a `+rules` page not made from its member's current page. `publish`
@@ -510,12 +514,16 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
 - **Check and freeze.** `bookwide check` lists what stops a freeze: no audit seed, or
   signals made with another one; a page without signals, or with partial or out-of-date
   ones; signals that didn't read both engines and the three `+rules` members, or read a
-  page superseded since; a `+rules` page not made from its member's current page; any
+  page superseded since; pages whose `inputs_sha256` differ, or don't match a
+  recomputation from the current records (an interrupted run, or inputs changed since); a
+  `+rules` page not made from its member's current page; any
   stream read with other drop-cap settings; a page without confidence records, or whose
   records don't read as its engine's current page; uploads still queued. `check --pages`
   checks a smoke run's pages, and accepts their `--partial` signals. `bookwide
   freeze` runs only when `check` finds nothing, over the whole book, once per cycle, and
-  writes `data/ocr_outputs/freezes/review-2026-cycle1.json`:
+  writes `data/ocr_outputs/freezes/review-2026-cycle1.json`. Only cycle1 exists, so
+  `seed`, `freeze` and `status` take no `--cycle`; the paths keep the cycle in them, and a
+  second audit cycle adds the flag:
   - the manifest's record count, and the sha256 of the manifest at that moment;
   - each page's signals file, path and sha256 (maintainer, 2026-12-04: G-D2);
   - the signals' settings and each group's size;

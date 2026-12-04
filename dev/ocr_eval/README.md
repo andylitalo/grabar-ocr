@@ -111,8 +111,10 @@ after the member's own page is published):
     uv run python -m dev.ocr_eval.bookwide freeze
     uv run python -m dev.ocr_eval.bookwide status
 
-`signals` always reads and republishes the whole book (routing runs across pages; an
-unchanged page adds nothing).
+`signals` always reads the whole book (routing runs across pages). Each page's header
+carries the run's `inputs_sha256` (every source book-wide, and the seed's hash), so a run
+stopped part-way is caught by `check`: run `signals` again until it finishes. A run on
+unchanged inputs adds nothing.
 
 **A smoke run** (e.g. pages 520 and 522): the engines and their confidence over the whole
 book (free, and `signals` needs both engines on every page), the trio with `--pages
