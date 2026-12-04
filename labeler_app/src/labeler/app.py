@@ -1,0 +1,135 @@
+"""The labeler's API (docs/phase_12_hosted_labeler.md; routes approved 2026-12-03).
+
+Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
+
+    LABELER_AUTH=dev LABELER_DATABASE_URL=postgresql://… \\
+        uv run uvicorn labeler.app:create_app --factory --port 8093
+
+Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking; every
+``/api/`` response carries ``Cache-Control: no-store``.
+"""
+
+# No `from __future__ import annotations`: FastAPI must see the Annotated dependencies
+# defined inside create_app.
+from typing import Annotated, Iterator
+
+import psycopg
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from grabar_shared import text as tx
+from psycopg_pool import ConnectionPool
+from pydantic import BaseModel
+
+from . import claims, db
+from .auth import Authenticator, authenticator
+from .config import Settings
+from .errors import Forbidden, LabelerError, NotFound
+
+
+class ClaimRequest(BaseModel):
+    page: int | None = None
+
+
+class SaveRequest(BaseModel):
+    client_id: str
+    text: str = ""
+    status: str = "done"
+    seconds: float | None = None
+
+
+def create_app(settings: Settings | None = None, pool: ConnectionPool | None = None,
+               auth: Authenticator | None = None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    auth = auth or authenticator(settings.auth, settings.firebase_project)
+    pool = pool or db.pool(settings.database_url)
+    app = FastAPI(title="grabar-ocr labeler")
+    app.state.pool = pool
+
+    @app.exception_handler(LabelerError)
+    def _error(request: Request, e: LabelerError) -> JSONResponse:
+        return JSONResponse({"detail": str(e)}, status_code=e.status)
+
+    @app.middleware("http")
+    async def _no_store(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def conn() -> Iterator[psycopg.Connection]:
+        """One transaction per request: committed when the route returns, rolled back
+        if it raises."""
+        with pool.connection() as c:
+            yield c
+
+    Conn = Annotated[psycopg.Connection, Depends(conn)]
+
+    def me(request: Request, c: Conn) -> dict:
+        uid = auth.uid(request)
+        row = c.execute("SELECT * FROM contributor WHERE uid = %s", (uid,)).fetchone()
+        if row is None or row["disabled"]:
+            raise Forbidden("this account has no access")
+        return row
+
+    Me = Annotated[dict, Depends(me)]
+
+    @app.get("/api/health")
+    def health(c: Conn) -> dict:
+        c.execute("SELECT 1")
+        return {"ok": True}
+
+    @app.get("/api/text-rules")
+    def text_rules() -> dict:
+        """What the browser applies as the labeler types; the server's fold stays
+        authoritative (maintainer, 2026-12-03)."""
+        return {"char_map": tx.CHAR_MAP, "allowed": "".join(sorted(tx.ALLOWED))}
+
+    @app.get("/api/me")
+    def get_me(c: Conn, who: Me) -> dict:
+        claim, notice = claims.current(c, who)
+        return {"first_name": who["first_name"], "role": who["role"],
+                "claim": claims.summary(claim) if claim else None, "notice": notice}
+
+    @app.get("/api/pages")
+    def pages(c: Conn, who: Me, q: str = "") -> list[dict]:
+        return claims.search_pages(c, q)
+
+    @app.post("/api/claims")
+    def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
+        new = claims.claim(c, who, req.page, settings.lease)
+        return claims.package(c, who, new["id"])
+
+    @app.get("/api/claims/current")
+    def current_claim(c: Conn, who: Me) -> dict:
+        claim, notice = claims.current(c, who)
+        return {"claim": claims.summary(claim) if claim else None, "notice": notice}
+
+    @app.get("/api/claims/{claim_id}")
+    def get_claim(claim_id: int, c: Conn, who: Me) -> dict:
+        return claims.package(c, who, claim_id)
+
+    @app.put("/api/claims/{claim_id}/lines/{page_key}/{geom}")
+    def put_line(claim_id: int, page_key: str, geom: str, req: SaveRequest,
+                 c: Conn, who: Me) -> dict:
+        return claims.save(c, who, claim_id, f"{page_key}/{geom}", client_id=req.client_id,
+                           text=req.text, status=req.status, seconds=req.seconds,
+                           lease=settings.lease)
+
+    @app.post("/api/claims/{claim_id}/release")
+    def post_release(claim_id: int, c: Conn, who: Me) -> dict:
+        return claims.release(c, who, claim_id)
+
+    @app.get("/api/claims/{claim_id}/image")
+    def get_image(claim_id: int, c: Conn, who: Me) -> FileResponse:
+        """The page image, from ``LABELER_IMAGES_DIR`` (local runs; how the cloud serves
+        it is decided at deploy)."""
+        page = claims.own(c, who, claim_id)["page"]
+        image = c.execute("SELECT image FROM page WHERE page = %s", (page,)).fetchone()["image"]
+        if settings.images_dir is None:
+            raise NotFound("no images dir configured (LABELER_IMAGES_DIR)")
+        path = (settings.images_dir / image).resolve()
+        if not path.is_relative_to(settings.images_dir.resolve()) or not path.is_file():
+            raise NotFound(f"no image for page {page}")
+        return FileResponse(path)
+
+    return app
