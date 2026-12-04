@@ -275,8 +275,8 @@ are in `labeler_app/README.md`, "Deploy".
   when the URL has none, so `LABELER_DATABASE_URL` is a plain setting
   (`postgresql://labeler@/labeler?host=/cloudsql/grabar-ocr:us-central1:labeler-db`) and
   the app's code doesn't change. The settings: `LABELER_AUTH=firebase`,
-  `LABELER_FIREBASE_PROJECT` and the URL; never `LABELER_WEB_DIR`, so the `run.app` URL
-  serves no screen.
+  `LABELER_FIREBASE_PROJECT`, the URL and `LABELER_IMAGES_BUCKET`; never
+  `LABELER_WEB_DIR`, so the `run.app` URL serves no screen.
 - **Cloud SQL:** `labeler-db`, PostgreSQL 16 (what the tests run on), Enterprise edition
   (Postgres 16 and later default to Enterprise Plus, which has no shared-core tiers),
   `db-f1-micro`, 10 GB SSD growing automatically, zonal; backups daily at 08:00 UTC, 7
@@ -301,9 +301,38 @@ are in `labeler_app/README.md`, "Deploy".
   prevented), named exactly as each page's `image`. `deploy.py images BUNDLE IMAGES_DIR`
   uploads the ones a seed bundle names, create-only, then checks every object's md5
   against its local render: a page image is frozen with the layout, so one that differs
-  is an error, never overwritten. No manifest is committed: the renders aren't committed
-  outputs. Uploading is publishing, so it runs from the main checkout after the
-  maintainer's yes.
+  is an error, never overwritten. Each object gets `Cache-Control: private, max-age=3600`
+  at upload. No manifest is committed: the renders aren't committed outputs. Uploading is
+  publishing, so it runs from the main checkout after the maintainer's yes.
+- **Serving the page images: V4 signed URLs** (maintainer, 2026-12-04). Uploads of users'
+  PDFs will need signed upload URLs anyway (Cloud Run refuses requests over 32 MiB), so
+  this is one pattern; no app compute per image byte; a CDN or R2 can go in front of the
+  bucket later without app changes; the images needn't be private, but the links go only
+  to signed-in users and expire, which limits bandwidth abuse.
+  - The image routes (`/api/claims/{id}/image`, `/api/pick/{id}/image`) keep their token
+    and claim or lease checks, and answer `{url, expires}`: JSON, not a redirect, because
+    the request carries the ID token in `Authorization`. A browser that kept that header
+    across a cross-origin redirect (older ones did) would send it to GCS, which refuses
+    a request with both a signature and an `Authorization` header. The screen then loads
+    the URL as an image.
+  - `labeler/images.py` builds the V4 canonical request itself (path style, only `host`
+    signed; tested against GCS's published V4 test vectors), and Cloud Run, which has no
+    private key, signs it through the IAM Credentials `signBlob` API as the service's own
+    account (google-auth's `iam.Signer`). No new dependency.
+  - The timestamp is rounded down to a 30-minute window and the URL is valid for an hour
+    from it, so a page's URL is the same within a window (the browser's cache reuses the
+    image) and has at least 30 minutes left when handed out. One `signBlob` call per page
+    and window.
+  - The canvas only draws the image and never reads its pixels, so the image loads
+    without `crossOrigin` and the bucket needs no CORS. The CSP's `img-src` adds
+    `https://storage.googleapis.com/grabar-ocr-labeler-images/` only; `connect-src` is
+    unchanged. If the screen ever reads pixels, it sets `crossOrigin = "anonymous"` and
+    the bucket gets CORS: `GET` from `https://ocr.andylitalo.com`, max-age 3600.
+  - Locally, `LABELER_IMAGES_DIR` still sends the file.
+  - Considered and not chosen: the app streaming the object through the API (every image
+    byte through Cloud Run, which caps requests at 32 MiB, so user uploads would need
+    signed URLs anyway); mounting the bucket as a Cloud Storage FUSE volume (no app code,
+    but it needs the gen2 environment and mounts before every cold start).
 - **Sign-in in the browser:** `web/auth.js`. On Hosting the web config comes from
   `/__/firebase/init.json` (its API key is public by design, but a committed one would
   trip GitHub's secret scanning), and the Firebase JS SDK, pinned, from gstatic (Hosting's
@@ -316,11 +345,13 @@ are in `labeler_app/README.md`, "Deploy".
 - **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the
   service, without `pinTag`. Every file is `no-cache` (there is no build step, so no
   hashed names), with a CSP (scripts from the site and the pinned SDK path; calls to the
-  site, identitytoolkit and securetoken; images from the site and `blob:`; no framing),
+  site, identitytoolkit and securetoken; images from the site, `blob:` and the images
+  bucket's path; no framing),
   `nosniff` and `no-referrer`.
 - **Service accounts:**
   - `labeler-run`, the service's: `roles/cloudsql.client` (project), secret accessor on
-    `labeler-db-password` only, object viewer on the images bucket only;
+    `labeler-db-password` only, object viewer on the images bucket only, and Token
+    Creator on its own account only (to sign the image URLs through `signBlob`);
   - `labeler-build`, Cloud Build's for `--source` deploys: Artifact Registry writer on
     `cloud-run-source-deploy` only, log writer, and object viewer on the source bucket
     `run-sources-grabar-ocr-us-central1` only (`roles/run.builder` would grant read on
@@ -349,7 +380,8 @@ P=grabar-ocr R=us-central1 N=46107812726 I=labeler-db B=gs://grabar-ocr-labeler-
 RUN=labeler-run@$P.iam.gserviceaccount.com BUILD=labeler-build@$P.iam.gserviceaccount.com
 gcloud config set project $P   # or add --project=$P to each command below
 
-gcloud services enable sqladmin.googleapis.com secretmanager.googleapis.com
+gcloud services enable sqladmin.googleapis.com secretmanager.googleapis.com \
+  iamcredentials.googleapis.com
 gcloud iam service-accounts create labeler-run --display-name="Labeler: Cloud Run service"
 gcloud iam service-accounts create labeler-build --display-name="Labeler: source builds"
 gcloud artifacts repositories add-iam-policy-binding cloud-run-source-deploy --location=$R \
@@ -380,6 +412,9 @@ gcloud storage buckets create $B --location=$R --default-storage-class=STANDARD 
   --uniform-bucket-level-access --public-access-prevention
 gcloud storage buckets add-iam-policy-binding $B \
   --member=serviceAccount:$RUN --role=roles/storage.objectViewer
+# signed URLs: the service signs as itself through signBlob (on its own account only)
+gcloud iam service-accounts add-iam-policy-binding $RUN \
+  --member=serviceAccount:$RUN --role=roles/iam.serviceAccountTokenCreator
 
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=$R \
   --policy=labeler_app/deploy/ar_cleanup.json
@@ -435,7 +470,8 @@ dev/kraken_review/data`, then `deploy.py db -- load BUNDLE --seed
 | Cloud Run, min 0, max 2 | $0 within the free tier (min 1: about $10) |
 | Cloud Build; Artifact Registry (5 images kept) | $0 (free minutes); under $0.10 |
 | Secret Manager, Hosting, Firebase Auth (email and password) | $0 (free tiers) |
-| the images bucket (~155 MB); egress through Hosting | ~$0.003; under $0.30 |
+| the images bucket (~155 MB); its egress to browsers; the API's egress through Hosting | $0 (within Cloud Storage's free 5 GB and 100 GB egress in us-central1); $0; under $0.10 |
+| `signBlob` calls (one per page and half hour) | $0 (IAM Credentials has no charge) |
 | the uptime check; the two alert policies | $0 (free to 1M runs); $0 until September 2027 at the earliest, then ~$0.70 |
 | **total** | **about $10–11 at min 0; about $20 at min 1** |
 
@@ -450,7 +486,8 @@ instance, the invoker check off, 1 CPU and 512 MiB, scale 0–2, the commit labe
 password among the settings; the build log shows `labeler-build`; the service's logs
 show a clean start (so `refuse_dev_data` passed) and no emails; the maintainer signs in
 and the home screen shows his name; the uptime check passes. A page and its image are
-checked once the seed and the images are loaded.
+checked once the seed and the images are loaded: the image route answers a signed URL,
+the page image shows, and the URL is refused (403) once it has expired.
 
 ### Code layout
 

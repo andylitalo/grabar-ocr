@@ -23,6 +23,7 @@ src/labeler/
   schema.sql   the database (plain SQL, idempotent)
   db.py        the connection pool and the schema
   config.py    settings from the environment
+  images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS); auth.js: Firebase sign-in, or the dev stub
@@ -51,12 +52,12 @@ database. The bundle format is `labeler.bundle`.
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication |
 | `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
-| `GET /api/pick/{id}/image` | the item's page image, to its lease holder |
+| `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
 | `POST /api/claims/{id}/release` | Can't Finish |
-| `GET /api/claims/{id}/image` | the page image (local files for now; cloud serving is decided at deploy) |
+| `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
 Every `/api/` response is `Cache-Control: no-store`. Saves are limited to 10 a second per
 contributor (bursts of 30) and claims to 1 a second (bursts of 3), per instance: 429.

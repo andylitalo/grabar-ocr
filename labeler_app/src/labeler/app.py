@@ -17,7 +17,7 @@ from typing import Annotated, Iterator
 import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
@@ -27,6 +27,7 @@ from . import adjudicate, claims, db
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
+from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
 
@@ -67,6 +68,7 @@ def create_app(
     app = FastAPI(title="grabar-ocr labeler")
     app.state.pool = pool
     limiter = Limiter()
+    bucket = BucketImages(settings.images_bucket) if settings.images_bucket else None
 
     @app.exception_handler(LabelerError)
     def _error(request: Request, e: LabelerError) -> JSONResponse:
@@ -178,7 +180,7 @@ def create_app(
         return {"item": adjudicate.next_item(c, who, queue)}
 
     @app.get("/api/pick/{lease_id}/image")
-    def pick_image(lease_id: int, c: Conn, who: Me) -> FileResponse:
+    def pick_image(lease_id: int, c: Conn, who: Me) -> Response:
         region = adjudicate.held(c, who, lease_id)["region"]
         page = c.execute("SELECT page FROM region WHERE region = %s", (region,)).fetchone()
         return _image(c, page["page"])
@@ -220,15 +222,20 @@ def create_app(
         return claims.release(c, who, claim_id)
 
     @app.get("/api/claims/{claim_id}/image")
-    def get_image(claim_id: int, c: Conn, who: Me) -> FileResponse:
-        """The page image, from ``LABELER_IMAGES_DIR`` (local runs; how the cloud serves
-        it is decided at deploy)."""
+    def get_image(claim_id: int, c: Conn, who: Me) -> Response:
+        """The page image. In the cloud, ``{url, expires}``: a signed URL for its object
+        in ``LABELER_IMAGES_BUCKET`` (``images``), which the browser loads itself; JSON,
+        not a redirect, so the request carrying the ID token never follows on to GCS.
+        Locally, the file from ``LABELER_IMAGES_DIR``."""
         return _image(c, claims.own(c, who, claim_id)["page"])
 
-    def _image(c: psycopg.Connection, page: int) -> FileResponse:
+    def _image(c: psycopg.Connection, page: int) -> Response:
         image = c.execute("SELECT image FROM page WHERE page = %s", (page,)).fetchone()["image"]
+        if bucket is not None:
+            url, expires = bucket.url(image)
+            return JSONResponse({"url": url, "expires": expires.isoformat()})
         if settings.images_dir is None:
-            raise NotFound("no images dir configured (LABELER_IMAGES_DIR)")
+            raise NotFound("no page images configured (LABELER_IMAGES_BUCKET or _DIR)")
         path = (settings.images_dir / image).resolve()
         if not path.is_relative_to(settings.images_dir.resolve()) or not path.is_file():
             raise NotFound(f"no image for page {page}")

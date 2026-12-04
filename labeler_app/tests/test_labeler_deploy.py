@@ -164,6 +164,7 @@ def test_the_service_settings_name_no_password() -> None:
     )
     assert "PGPASSWORD" not in env and ":" not in env["LABELER_DATABASE_URL"].split("@")[0][13:]
     assert "LABELER_WEB_DIR" not in env  # Hosting serves the screen; run.app serves none
+    assert env["LABELER_IMAGES_BUCKET"] == dp.BUCKET and "LABELER_IMAGES_DIR" not in env
 
 
 def test_a_dry_run_builds_the_folder_and_deploys_nothing(monkeypatch, capsys) -> None:
@@ -268,6 +269,12 @@ def test_an_object_that_differs_is_reported_never_replaced() -> None:
     assert dp.compare_objects(local, remote) == (["c/render.png"], ["b/render.png"])
 
 
+def test_uploads_are_create_only_with_the_cache_header() -> None:
+    cmd = dp.upload_cmd(["/tmp/x/page_520"])
+    assert "--no-clobber" in cmd and "--cache-control=private, max-age=3600" in cmd
+    assert cmd[-2:] == ["gs://grabar-ocr-labeler-images/", "--project=grabar-ocr"]
+
+
 def test_md5_is_base64_as_gcs_reports_it(tmp_path: Path) -> None:
     f = tmp_path / "f"
     f.write_bytes(b"hello")
@@ -292,6 +299,11 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     assert "https://identitytoolkit.googleapis.com" in csp
     assert "https://securetoken.googleapis.com" in csp
     assert "frame-ancestors 'none'" in csp
+    # signed page-image URLs load as images from the bucket's path, nothing wider
+    img = next(d for d in csp.split("; ") if d.startswith("img-src"))
+    assert img == "img-src 'self' blob: https://storage.googleapis.com/grabar-ocr-labeler-images/"
+    connect = next(d for d in csp.split("; ") if d.startswith("connect-src"))
+    assert "storage.googleapis.com" not in connect
     assert json.loads((LABELER_APP / ".firebaserc").read_text())["projects"]["default"] == (
         "grabar-ocr"
     )

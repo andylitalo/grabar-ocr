@@ -289,12 +289,16 @@ async function loadImage(claimId) {
 
 async function loadImageFrom(url) {
   // Loaded once per claim; the line views are cut from it in the canvas. Without it the
-  // line can still be typed.
+  // line can still be typed. In the cloud the server answers with a signed URL for the
+  // bucket's object ({url, expires}), stable for half an hour so the browser's cache can
+  // reuse it; the image loads from there without the ID token. Locally it sends the file.
+  // The canvas only draws the image, never reads its pixels, so it needs no CORS.
   try {
     const r = await fetch(url, { headers: await headers(false) });
     if (!r.ok) return null;
     const img = new Image();
-    img.src = URL.createObjectURL(await r.blob());
+    const json = (r.headers.get("content-type") || "").startsWith("application/json");
+    img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
     await img.decode();
     return img;
   } catch (e) {

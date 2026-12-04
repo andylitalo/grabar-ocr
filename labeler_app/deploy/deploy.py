@@ -57,6 +57,7 @@ CONNECTION = f"{PROJECT}:{REGION}:{INSTANCE}"
 DB_NAME = DB_USER = "labeler"
 SECRET = "labeler-db-password"
 BUCKET = "grabar-ocr-labeler-images"
+IMAGE_CACHE = "private, max-age=3600"  # each page image's Cache-Control in the bucket
 RUN_SA = f"labeler-run@{PROJECT}.iam.gserviceaccount.com"
 BUILD_SA = f"labeler-build@{PROJECT}.iam.gserviceaccount.com"
 HOST = "ocr.andylitalo.com"
@@ -196,6 +197,7 @@ def env_vars() -> dict[str, str]:
         "LABELER_AUTH": "firebase",
         "LABELER_FIREBASE_PROJECT": PROJECT,
         "LABELER_DATABASE_URL": f"postgresql://{DB_USER}@/{DB_NAME}?host=/cloudsql/{CONNECTION}",
+        "LABELER_IMAGES_BUCKET": BUCKET,  # the page images, read by the service (images.py)
     }
 
 
@@ -438,18 +440,27 @@ def upload_images(bundle: Path, images_dir: Path, runner: Runner = run) -> None:
                 (Path(tmp) / n).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(images_dir / n, Path(tmp) / n)
             tops = sorted({str(Path(tmp) / n.split("/")[0]) for n in missing})
-            r = runner(
-                gcloud("storage", "cp", "--recursive", "--no-clobber", *tops, f"gs://{BUCKET}/"),
-                capture=False,
-            )
-            if r.returncode != 0:
+            if runner(upload_cmd(tops), capture=False).returncode != 0:
                 raise DeployError("gcloud storage cp failed (see above)")
+    uploaded = len(missing)
     missing, differing = compare_objects(local, remote_md5s(runner))
     if missing or differing:
         raise DeployError(f"after the upload: missing {missing[:5]}, differing {differing[:5]}")
-    print(
-        f"{len(names)} page images in gs://{BUCKET} match their renders "
-        f"({len(local) - len(missing)} were there, uploaded the rest)"
+    print(f"{len(names)} page images in gs://{BUCKET} match their renders ({uploaded} uploaded)")
+
+
+def upload_cmd(tops: list[str]) -> list[str]:
+    """Create-only, with the cache header the signed URLs rely on: a URL is stable for
+    half an hour (``labeler.images.WINDOW``), and the browser may keep the image that
+    long and more."""
+    return gcloud(
+        "storage",
+        "cp",
+        "--recursive",
+        "--no-clobber",
+        f"--cache-control={IMAGE_CACHE}",
+        *tops,
+        f"gs://{BUCKET}/",
     )
 
 

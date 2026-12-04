@@ -22,8 +22,8 @@ CREATE TABLE IF NOT EXISTS contributor (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- The pages of the frozen layout. `image` names the page image (a file under the
--- images dir locally; how it is served in the cloud is decided at deploy).
+-- The pages of the frozen layout. `image` names the page image: a file under the
+-- images dir locally, the object of that name in the images bucket in the cloud.
 CREATE TABLE IF NOT EXISTS page (
     page            integer PRIMARY KEY,                  -- the PDF page (p520)
     page_number     text,                                 -- as printed ("516")
