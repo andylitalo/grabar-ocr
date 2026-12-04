@@ -54,7 +54,7 @@ upload queued. A later re-read supersedes readings but not the frozen groups (Ph
 rule 2).
 
 **Audit numbers** (maintainer, 2026-12-03/04): *u* is drawn by the labeler's seed, not
-here, with ``audit_u``. ``bookwide seed`` makes the seed (``secrets.token_hex(32)``) before
+here, with ``grabar_shared.audit.audit_u``. ``bookwide seed`` makes the seed (``secrets.token_hex(32)``) before
 ``signals`` runs, in ``grabar-ocr-private/audit/review-2026/cycle1/seed.json``; the draw
 (``draw.jsonl``) goes beside it. Only ``seed_sha256``, sha256 of the seed's hex string,
 goes public, in the freeze file; the seed itself is never printed or logged, and a seed
@@ -81,6 +81,8 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+
+from grabar_shared.audit import audit_u  # noqa: F401  (bookwide.audit_u: the draw)
 
 from dev.line_review import layout as layouts
 from dev.line_review import transcribe as tr
@@ -120,19 +122,6 @@ def regions_sha256(regions: Sequence[str]) -> str:
     """The page's region list a correction was made with: sha256 of its regions in
     reading order, one per line, first 16 hex characters."""
     return hashlib.sha256("\n".join(regions).encode("utf-8")).hexdigest()[:16]
-
-
-def audit_u(seed: str, stream: str, region: str) -> float:
-    """A line's audit number *u* in [0, 1) for one ``stream`` of draws (``consensus-audit``,
-    ``blank``, …): the first 13 hex digits (52 bits) of sha256(``seed:stream:region``).
-    Each line gets its own number, whatever the other lines are (Poisson sampling, Phase 11,
-    "The model behind the bound"), and ``stream`` keeps the draws independent.
-
-    The labeler's seed draws with it, from the seed in ``grabar-ocr-private``. It moves to
-    the stdlib-only ``grabar_shared`` package (``grabar_shared.audit.audit_u``, same
-    signature) once that exists; ``tests/test_ocr_eval_bookwide.py`` pins its values."""
-    digest = hashlib.sha256(f"{seed}:{stream}:{region}".encode()).hexdigest()
-    return int(digest[:13], 16) / 16 ** 13
 
 
 # ---------------------------------------------------------------------------- the audit seed
