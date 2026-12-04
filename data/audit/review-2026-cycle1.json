@@ -27,12 +27,12 @@
     }
   },
   "n_basis": "estimate before the labeler's capital check",
-  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (~23 lines estimated). The exact sizes are set from the capital check before load; the round shares and alphas don't depend on them.",
+  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (~23 lines estimated). PR #94 (the capital check) sets the exact n and n_basis from its check, after this file lands and before any load; the round shares and alphas don't depend on them. That change moves this file's sha256, which the release export pins at export time.",
   "catch_rate": {
     "alpha": 0.01,
     "looks": 11,
     "strata": ["single", "multi"],
-    "bound_uses": "lowest"
+    "bound_uses": "lowest over all strata"
   },
   "plants": {
     "rates": {"single": 0.04, "multi": 0.04},
@@ -46,6 +46,6 @@
     },
     "flagged": null
   },
-  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate (to be supplied before the machine draft is published).",
-  "reading": "alpha per look is a group's alpha / len(rounds), and catch_rate.alpha / looks for each stratum's c_L; the bound uses the lowest c_L of the strata its audit lines are shown in. plants.changes is append-only: {date, rates, reason}, for reviewers' workload only."
+  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate. A follow-up PR, stacked after PR #94 and before the machine draft is published, supplies it with dev/ocr_eval/audit_plan.py.",
+  "reading": "alpha per look is a group's alpha / len(rounds), and catch_rate.alpha / looks for each stratum's c_L; every bound, consensus and flagged, uses the lowest c_L over all strata at that look. plants.changes is append-only: {date, rates, reason}, for reviewers' workload only."
 }
