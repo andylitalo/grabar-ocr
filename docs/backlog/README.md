@@ -27,8 +27,10 @@ derive   armenian-lectionary cites entries (by reference + content hash)
 
 Low-priority follow-ups:
 
-- Make `bookwide.signals(out, *, partial=False, seed=None)` keyword-only. Each `signals`
-  re-run on changed inputs adds 183 records, about 76 KB, to `data/ocr_outputs/manifest.jsonl`.
+- Make `bookwide.signals(out, *, partial=False, seed=None)` keyword-only, so a seed path
+  passed positionally (`signals(out, seed)`) can't land in `partial` and turn a real run
+  into a partial one. Each `signals` re-run on changed inputs adds 183 records, about
+  76 KB, to `data/ocr_outputs/manifest.jsonl`.
 - Issue #86: move the labeler's tests from `pgserver` to `postgresql-binaries` for
   Python ≥ 3.12 (`labeler_app/README.md`).
 
@@ -43,7 +45,7 @@ Parked:
 
 | Item | What it is | Blocked by | Notes |
 |---|---|---|---|
-| **Line / page / section index** | Every verified line gets a volume and a section (taregir for Vol II, a season's display heading for Vol I) | Phase 9 (verified lines); the assignment waits for the region migration | Plan: [`book_structure.md`](book_structure.md). Vol I season headings are marked by hand with the Title tool (Shift-click) right after the gate. Vol II's taregir letters are already marked, checked against `armenian-lectionary/docs/sources/second_volume_index.csv`. Roadmap §5 W1. |
+| **Line / page / section index** | Every verified line gets a volume and a section (taregir for Vol II, a season's display heading for Vol I) | Phase 9 (verified lines); the assignment waits for the region migration | Done 2026-12-03 (#63): every verified line has a volume and a section (`data/sections/sections.csv`, `dev/line_review/sections.py`). Plan: [`book_structure.md`](book_structure.md). Vol I season headings are marked by hand with the Title tool (Shift-click) right after the gate. Vol II's taregir letters are already marked, checked against `armenian-lectionary/docs/sources/second_volume_index.csv`. Roadmap §5 W1. |
 | **Entry enumeration + entry → line links** | The citation unit (one day's rubric), with a content hash and a link to its lines; each Vol II entry's month and day | OCR re-run on verified lines | Plan: [`book_structure.md`](book_structure.md) (months from the raw engine output: each header must match the expected next month and the weekdays the taregir's Easter fixes; only sections with an unverified header are reviewed). Roadmap §5 W1, maintainer ruling. Includes the dehyphenated entry-level text. |
 | **Transcription ground truth** | 300–500 hand-verified lines from *this* book, stratified by volume and typeface | Phase 9 (lines to transcribe) | Roadmap §5 W2. Gives the first real CER number for this book. |
 | **`docs/ocr_approach_comparison.md`** | Fill in the `_TBD_` CER cells | Transcription ground truth | Cannot be filled honestly before then. |

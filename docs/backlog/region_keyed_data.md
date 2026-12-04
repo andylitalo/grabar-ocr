@@ -168,9 +168,10 @@ line id.
 
 ### Where the migration stands (pick-up note, 2026-12-03)
 
-Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03). The three items under **Next**, at
-the end of this note, are done: step 6 (#75), the fallback lines (#74), and the crops
-re-exported at the book-wide run (2026-12-04). The step notes below record each branch as it was built; all of it
+Steps 1–5 are on `main` (#52, `da7ca21`, 2026-12-03). Of the items under **Next**, at the
+end of this note, step 6 (#75) and the fallback lines (#74) are done, and the book's crops
+were re-exported at the book-wide run (2026-12-04). The test set's crops (`export_crops`)
+are still to re-export before its runners run again. The step notes below record each branch as it was built; all of it
 merged in #52. The one-time commands, from the repo root (all done; `inventory` refuses
 region-keyed files, so don't run them again):
 
@@ -343,8 +344,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
   3. **Before any runner or corrector runs again:** re-export the crops under region
      names (`common.crop_path`): `uv run python -m dev.ocr_eval.ceiling export` (every line
      of the book) and `uv run python -m dev.ocr_eval.export_crops` (the test set). The
-     runners refuse a crops dir of only id-named crops. Local, free. Done for the book at
-     the book-wide run (2026-12-04, `dev/ocr_eval/README.md`, "The book-wide run").
+     runners refuse a crops dir of only id-named crops. Local, free. The book's crops were
+     re-exported at the book-wide run (2026-12-04, `dev/ocr_eval/README.md`, "The book-wide
+     run"); the test set's are still to do.
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 

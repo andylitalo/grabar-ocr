@@ -1082,9 +1082,9 @@ changes nothing on the ceiling lines. Its evidence is the breaks above. With fou
 the table is better evidence of what each rule costs than of what it catches:
 
 - **Hymn tone codes** cost 9.4%, the most of the three. Book-wide (2026-12-04) the three
-  rules moved 15.9% of the trio's agreed lines to flagged, most of them by hymn tone
-  codes ("Where this stands"). The two shares are of different lines: here the lines the
-  engine baseline skips, book-wide the lines the trio agrees on.
+  rules moved 2,120 of the trio's agreed lines (15.9%) to flagged, most of them by hymn
+  tone codes ("Where this stands"). The two shares are of different lines: here the lines
+  the engine baseline skips, book-wide the lines the trio agrees on.
 - **Near-duplicates** cost 0.7%.
 - **Day rows** cost 0.2% here. On raw Paddle they route 2.0% of the book (289 lines),
   almost all of them day-row starts that don't parse.
@@ -1233,8 +1233,9 @@ It is not a status: statuses stay few, and a cell per voting pattern
   score. Choosing them by the score would make the bound meaningless.
 
 **The model behind the bound.** Take a group of *N* lines, *D* of them wrong (*D* is
-unknown). At the book-wide run, before anyone reviews, every line gets a random number *u*
-between 0 and 1. A line is an **audit line** at share *f* when *u* < *f*, so each line is
+unknown). Before anyone reviews, every line gets a random number *u* between 0 and 1: the
+seed is made at the book-wide run, and *u* is drawn from it at the labeler's `load`
+(Phase 12, "Progressive review"). A line is an **audit line** at share *f* when *u* < *f*, so each line is
 in the audit with probability *f*, on its own, whatever happens to the other lines
 (Poisson sampling). A change on an audit line counts as a **found error** only once a
 trusted labeler confirms it. A reviewer catches each wrong audit line with probability
@@ -1706,19 +1707,23 @@ How the capital's readings and status are recorded is decided in the next sectio
   - The trio agrees on 13,358 lines (94.6%; 94.1% on the ceiling). As frozen: consensus
     11,235 (79.5%), flagged 2,892 (20.5%). 3 lines fell back, junk OCR on p454, p550 and
     p554, all flagged.
-  - The routing rules moved 2,123 of the agreed lines (15.9%) to flagged: hymn tone codes
-    2,147 hits, near-duplicates 124, day rows 51 (a line can hit more than one). On the
-    ceiling, hymn tone codes routed 9.4% ("Routing rules beyond consensus").
+  - The routing rules moved 2,120 of the agreed lines (15.9%) to flagged: hymn tone codes
+    2,147 hits, near-duplicates 124, day rows 51 (a line can hit more than one). With the 3
+    fallback lines, 2,123 agreed lines are flagged. On the ceiling, hymn tone codes routed
+    9.4% ("Routing rules beyond consensus").
   - `+rules` changed 971 of Gemini's lines, 80 of Opus's and 844 of GPT's.
   - Spend: $55.82 (Gemini $30.51, Opus $20.87, GPT $4.44) against the $58.24 estimate,
     plus $0.29 for a smoke run on p520 and p522.
   - The audit seed was made before `signals` (`bookwide seed`, 2026-12-04); the freeze
     holds its `seed_sha256` (`462fab948ef7…`), and the seed stays in `grabar-ocr-private`.
     *u* is drawn from it at the labeler's `load` with `grabar_shared.audit.audit_u`.
-  - Single-option lines (both engines give the agreed text): 7,226 of the consensus
-    (64.3%). Round 1's packages hold about 4,000 lines (~28% of the book).
-  - The line and group counts are in the freeze file; the others come from `bookwide
-    signals`' output.
+  - Single-option lines: 7,235 of the consensus (64.4%), counted with
+    `labeler.readings.compose`'s rule (folded `+rules` text against folded engine
+    readings, allowlist applied) over the published outputs; flagged, 901. Round 1's
+    packages hold about 4,000 lines (~28% of the book).
+  - The line and group counts are in the freeze file and the single-option counts come
+    from the published outputs; the others come from the run's `bookwide signals` and
+    `rules` output and the usage logs.
 - **Next:** Phase 12 (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5): the
   labeler's E, then its seed from the frozen run. Before `load` draws any *u*, the
   numbers "Fixed at the book-wide run" (below "The model behind the bound") are set from
@@ -1833,9 +1838,11 @@ How the capital's readings and status are recorded is decided in the next sectio
   4. **Build the capital check**: the per-reader predictions files, the statuses
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Not built: the book-wide run (2026-12-04) has no per-reader capital
-     stream. The labeler reviews a flagged capital with its line (Phase 12, "Flagged
-     capitals go with the body text", 2026-12-04); E supplies each drop-cap line's
-     `capital` field.
+     stream. The 2026-12-03 decision stands: Tesseract's capital comes from a separate
+     read of the `orig` crop. **Decided 2026-12-04 (maintainer):** the labeler's E builds
+     this step, the per-reader capital reads with that `orig` read included, and supplies
+     each drop-cap line's `capital` field from them. The labeler reviews a flagged capital
+     with its line (Phase 12, "Flagged capitals go with the body text", 2026-12-04).
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
   - **Trio, decided 2026-12-02:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed
     lines it skips 94.1% of the book's lines (baseline 62.3%), with a residual of 0.95% of

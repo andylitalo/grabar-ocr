@@ -46,8 +46,8 @@ dev/ocr_eval/       Phase 10–11 engine runners, ceiling sample, LLM corrector,
 dev/kraken_review/  The older review UI that dev/line_review grew from
 labeler_app/        Phase 12 hosted labeler: FastAPI, psycopg 3 and plain SQL, a uv workspace
                     member with its own dependencies (see labeler_app/README.md)
-grabar_shared/      Stdlib-only module both apps and the scoring share: the Phase 12 text
-                    rules, the audit draw, stats
+grabar_shared/      Stdlib-only package the labeler, the layout tools and the scoring share:
+                    the Phase 12 text rules, the audit draw, stats
 data_prep/          Pre-processing: PDF → pages → column crops → line crops
 ml_vision/          TrOCR / Tesseract fine-tuning, evaluation, LLM-correction scripts
 labeling_ui/        FastAPI app for human region-labeling / ground-truth (the crop=human path)

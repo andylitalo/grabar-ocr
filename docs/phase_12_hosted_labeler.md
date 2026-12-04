@@ -260,8 +260,9 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   the seed builder in `seed/` (`labeler_app/README.md`).
 - `layout_app/`: `dev/line_review` moved, local only, layout review only.
 - **One shared module** for what both apps and the scoring use: the fold table, the
-  allowlist, the record format and `line_crop`. Built as `grabar_shared/` (stdlib only):
-  the text rules, the audit draw (`audit_u`) and the stats.
+  allowlist, the record format and `line_crop`. Built as `grabar_shared/` (stdlib only)
+  with the text rules, the audit draw (`audit_u`) and the stats; the record format and
+  `line_crop` aren't in it yet.
 - **The transcription UI moves to the hosted app.** Gold lines, the practice answer
   keys and Phase 10's test set are typed in its admin **blank mode** (no prefill, as
   Phase 10 decided). One transcription tool, writing straight to the database. The
@@ -718,7 +719,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   the release export ("Order of work", step 5). D3 is deferred.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
-  (#52, #75), 2026-12-03; the book-wide run (#90), 2026-12-04. Step 3, the moves, is not
+  (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
+  book-wide run (#90), 2026-12-04. Step 3, the moves, is not
   done; the labeler was started ahead of it (step 5).
 - **The box fix is in** (#21, with its data in #22, 2026-11-19). This doc was rebased
   onto it and p497 re-checked (see Practice pages).
@@ -908,8 +910,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
 4. The book-wide OCR run (Phase 11).
 5. Build `labeler_app/`, then the seed, with the layout frozen. (The separate
    flagged-capital task is gone: capitals are reviewed with their line, "Flagged capitals
-   go with the body text", 2026-12-04.) Step 4, the book-wide run, is done (2026-12-04,
-   #90). Next: E.
+   go with the body text", 2026-12-04.)
    **Started 2026-12-03** (maintainer): `labeler_app/` is built now, ahead of steps 3
    and 4, against the region-keyed ceiling data with a local database; the seed from the
    book-wide outputs, the deploy, R0 and invites stay after step 4. Design approved
@@ -952,6 +953,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
    package, the admin queue, the catch-rate route, and the plant-miss and
    gold-disagreement alerts. Deferred to D3: gold picks (1–2 per page), admin blank
    typing, extra passes after a miss, contributor stats and known-answer traps.
+   Step 4, the book-wide run, is done (2026-12-04, #90). Next: E.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
