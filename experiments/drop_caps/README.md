@@ -267,8 +267,85 @@ against. 11 of the 12 typed Ի have a detector box only as wide as the stem (22�
 of 14 such lines, Ե keeps its middle and foot strokes in place, the foot below the line,
 `p459.077`'s Զ keeps its right half and foot, and 3 Վ (`p494.004`, `p512.072`, `p538.057`)
 leave the tail below the line. All of these lines are in the list, so the `scaled`
-measurements here and above include them. Widening the box is a separate follow-up task
-(Phase 11, "Drop-cap work before the book-wide run", step 2).
+measurements here and above include them. The next section tries two fixes; neither was adopted.
+
+## The capital's whole letter: two fixes measured, not adopted (2026-12-04)
+
+Two ways to take in the pieces of a capital the grow rule leaves out, each scored against
+today's rule (`drop_caps.capital`) on the same 443 lines (`run.py --list --cap
+list|op|widened`). **Neither was adopted** (maintainer, 2026-12-04): a simple rule that
+never takes body ink is worth more than the best score, because its failures are easy to
+understand. Missing part of a capital is easier to debug than missing a letter of the body.
+All the numbers here were measured on the cut at c340019: the grow rule's stroke bar at 0.5,
+before #87.
+
+- **The op cut** (`run.py`'s `op_cap`). Where review drew an `initial` op (214 of the lines
+  read from `scaled`), the capital also takes every blob that box holds at least half of.
+  On a day heading it takes only blobs from the grown capital's left edge onward, because
+  the box can hold the `6.` in front of the capital. Without that limit the cut took the
+  `6.` of 3 day headings (day headings 3.4% to 4.1%). With the limit on every line, it left
+  Զ's left half and Ն's hook at full size.
+- **A widened mask** (`run.py`'s `widen_cap`, on every line). A blob joins the capital if
+  it starts within 0.75 of the capital's width past its right edge, overlaps its rows, and
+  is either off the text band or holds at least twice the line's median blob in ink.
+
+| `scaled` crop, characters the engines disagree on | today's rule | op cut | widened |
+|---|--:|--:|--:|
+| heading capitals (34) | 1.6% | 1.6% | 2.2% |
+| day headings (36) | 3.4% | 3.4% | 5.0% |
+| drop caps (373) | 3.4% | 2.7% | 4.4% |
+| drop caps, lines read differently (95% CI) | 202 (49.1–59.1%) | 174 (41.6–51.7%) | 208 (50.7–60.7%) |
+| all 443, against v4 + rule (265 lines), Tesseract / Paddle | 4.0% / 2.5% | 3.5% / 2.3% | 5.0% / 3.5% |
+| first letter = the typed initial (121), Tesseract / Paddle | 84 / 90 | 102 / 109 | 94 / 102 |
+| typed ceiling lines (15, 421 characters), edits Tesseract / Paddle | 5 / 8 | 3 / 6 | 5 / 9 |
+
+The op cut scores best on the drop caps. The tie on the headings holds by construction: no
+heading capital has an op, and on the 5 day headings that do, the cut adds nothing. All
+121 typed lines have an op, so its gain is measured only where it acts. The widened mask
+is worse than today's rule everywhere: the body letters it takes cost more than the pieces
+it adds.
+
+**Why the op cut wasn't adopted: it takes body ink.** It changes the capital on 52 lines.
+On a contact sheet of every blob it adds (58), 12 aren't the capital's (21%, 95% CI
+12–33%). One is a speck (`p459.077`). The other 11 are the body's first letter or its first
+stroke, on `p457.003`, `p459.020`, `p460.056`, `p479.078`, `p506.051`, `p508.011`,
+`p510.054`, `p512.072`, `p520.023`, `p544.014` and `p548.028`. On those 11 lines both
+engines now drop or misread that letter: Առաջին → Աաջին, Շաբաթ → Շսբաթ, Աւագ → Աագ,
+Վեցերորդ → Վցերորդ. Review's box reaches into the body, mostly beside a Շ, Ռ or Ա whose
+own box already spans it, so no simple setting separates the pieces from the body letters:
+
+- **≥80% inside instead of 50%:** loses 4 real pieces (`p463.010`, `p498.051`, `p508.037`,
+  `p534.083`) and keeps 5 wrong blobs.
+- **Gap from the grown capital:** 0 px for 8 of the 12 wrong blobs.
+- **Blob area:** the ranges overlap (wrong 77–560 px, right 168–1,173 px).
+
+The 50% threshold decides 7 blobs that are 40–60% inside the box: it takes 3 (`p498.051` and
+`p508.037` rightly, `p510.054` wrongly) and leaves out 4 body letters. (A day heading's `.`,
+`p614.051`, 53% inside, is kept out by the left-edge limit, not the threshold.) The cut
+would also act only where a person drew an `initial` box, so on a document without review it
+does nothing.
+
+`run.py boxes` measures each way against review's boxes on the 214 lines that have one.
+It counts the lines where review's box is still at least 1.4 times as wide or 1.3 times as
+tall as the capital found (cut in part), and those where the capital found reaches more
+than 8 px past review's box on the right:
+
+| capital | cut in part | past review's box |
+|---|--:|--:|
+| today's rule | 42 | 23 |
+| op cut | 13 | 27 |
+| widened, gap 0.75 × width, ink 2× median (the setting scored above) | 22 | 60 |
+| widened, the other 5 settings (gap 0.5 or 0.75, ink 2, 2.5 or 3×) | 31–40 | 31–53 |
+
+**Today's rule against the same test.** Most of the 23 lines past review's box are the
+capital's own pieces that review's box left out: Ա's foot, Ի's bowl, Ե's lower bowl. On
+contact sheets of every blob in today's capital that lies mostly outside review's box (19
+lines), 7 are body letters: `p458.063`, `p463.001`, `p470.057`, `p494.031`, `p499.005`,
+`p545.036` and `p640.003`. Six are a tall letter (կ, ի) that the grow rule's `stroke`
+clause takes as a capital stroke; `p545.036` also takes an accent above the body. The
+`stroke` clause takes the same kind of letter on 2 lines without an op, `p518.061` and
+`p539.083`, so it takes body ink on 9 of the 443 lines. The 229 lines without an op have no
+box to check other body ink against.
 
 ## Reproducing it
 
@@ -279,7 +356,10 @@ dev/lineseg_survey/.venv-hyocr/bin/python experiments/drop_caps/run.py paddle
 uv run python experiments/drop_caps/run.py score
 ```
 
-The same four steps with `--list` cut and read the list's lines into `runs/drop_caps/list/`.
+The same four steps with `--list` cut and read the list's lines into `runs/drop_caps/list/`;
+add `--cap op` or `--cap widened` for the two ways of finding the capital that were tried and
+not adopted
+(`runs/drop_caps/list-<cap>/`).
 
 The tables were rescored from the 2026-11-26 readings after `p460.069` was dropped: `crops`
 on the current boxes makes the same 371 crops, so the engine steps needn't be rerun.

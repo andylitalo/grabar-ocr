@@ -32,6 +32,10 @@ INK = 140      # grey level below which a pixel is ink
 PAD = 6        # px kept around the body text
 GAP = 8        # px left where the capital's empty columns are closed up
 SEEDS = 3      # the left quarter's tallest blobs each tried as the capital's seed
+STROKE = 0.6   # a tall blob is a capital stroke at this share of the seed's height. Body
+               # letters (կ, ի) reach 0.506-0.556 of it; the lowest stroke only this clause
+               # joins (Վ's first) 0.62. Չ's hook (p469.016, 0.50) joins as off-band ink
+               # once the foot has joined.
 
 
 class StaleCapital(ValueError):
@@ -120,7 +124,7 @@ def grow_cap(img, lab, blobs: dict, mt: float, mb: float, top: int):
                 continue
             off_band = not (mt - 0.3 * band <= y + h / 2 <= mb + 0.3 * band)
             near = cx1 - 0.3 * cw <= x + w / 2 <= min(cx2 + cw, limit)
-            stroke = h >= max(0.5 * blobs[top][3], 2.8 * band) and x + w / 2 <= cx2 + 1.2 * cw
+            stroke = h >= max(STROKE * blobs[top][3], 2.8 * band) and x + w / 2 <= cx2 + 1.2 * cw
             if (off_band and near) or stroke:
                 caps.add(i)
                 changed = True

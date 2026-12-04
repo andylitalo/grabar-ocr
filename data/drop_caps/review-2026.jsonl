@@ -6,7 +6,7 @@
 {"id": "p458.001", "region": "p458/0900144fc0b3719b", "rule": "A", "kind": "drop_cap", "cap_box": [18, 16, 40, 87], "cap_box_page": [348, 317, 409, 400], "cap_from": "op", "initial": "Ի"}
 {"id": "p458.035", "region": "p458/bc269e0cce2ad414", "rule": "A", "kind": "drop_cap", "cap_box": [10, 15, 64, 88], "cap_box_page": [360, 2187, 419, 2270], "cap_from": "op", "initial": "Ե"}
 {"id": "p458.051", "region": "p458/e07ef48a8ce32648", "rule": "A", "kind": "drop_cap", "cap_box": [10, 12, 64, 85], "cap_box_page": [1210, 478, 1254, 551], "cap_from": "op", "initial": "Ե"}
-{"id": "p458.063", "region": "p458/df42a8cfcd458e55", "rule": "A", "kind": "drop_cap", "cap_box": [10, 12, 101, 83], "cap_box_page": [1215, 1206, 1269, 1274], "cap_from": "op", "initial": "Ե"}
+{"id": "p458.063", "region": "p458/df42a8cfcd458e55", "rule": "A", "kind": "drop_cap", "cap_box": [10, 12, 62, 83], "cap_box_page": [1215, 1206, 1269, 1274], "cap_from": "op", "initial": "Ե"}
 {"id": "p458.078", "region": "p458/8c14a1ab7a5c0bb2", "rule": "A", "kind": "drop_cap", "cap_box": [8, 18, 63, 90], "cap_box_page": [1215, 2034, 1271, 2122], "cap_from": "op", "initial": "Ե"}
 {"id": "p458.090", "region": "p458/87b685d256bdbbf1", "rule": "A", "kind": "drop_cap", "cap_box": [17, 8, 67, 76], "cap_box_page": [1213, 2711, 1263, 2779], "cap_from": "detector", "initial": null}
 {"id": "p459.008", "region": "p459/c955b15e8ffe35af", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 76, 88], "cap_box_page": [217, 670, 270, 750], "cap_from": "op", "initial": "Հ"}
@@ -36,7 +36,7 @@
 {"id": "p462.028", "region": "p462/577a2c38cea3b3e9", "rule": "A", "kind": "drop_cap", "cap_box": [12, 9, 77, 81], "cap_box_page": [326, 1837, 395, 1915], "cap_from": "op", "initial": "Ա"}
 {"id": "p462.038", "region": "p462/7987d4ac891ea9e4", "rule": "A", "kind": "drop_cap", "cap_box": [10, 8, 58, 78], "cap_box_page": [333, 2477, 381, 2547], "cap_from": "detector", "initial": null}
 {"id": "p462.052", "region": "p462/4fc28f9a720b6d13", "rule": "A", "kind": "drop_cap", "cap_box": [15, 16, 39, 124], "cap_box_page": [1179, 887, 1254, 1016], "cap_from": "op", "initial": "Ի"}
-{"id": "p463.001", "region": "p463/43e37a51fc9234cc", "rule": "A", "kind": "drop_cap", "cap_box": [9, 16, 98, 88], "cap_box_page": [219, 295, 275, 375], "cap_from": "op", "initial": "Ի"}
+{"id": "p463.001", "region": "p463/43e37a51fc9234cc", "rule": "A", "kind": "drop_cap", "cap_box": [9, 16, 59, 88], "cap_box_page": [219, 295, 275, 375], "cap_from": "op", "initial": "Ի"}
 {"id": "p463.010", "region": "p463/06098868eb48f652", "rule": "C", "kind": "drop_cap", "cap_box": [11, 8, 34, 79], "cap_box_page": [214, 824, 270, 884], "cap_from": "op", "initial": "Ե"}
 {"id": "p463.069", "region": "p463/8d31f0af3a8edafe", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 51, 82], "cap_box_page": [1065, 1401, 1108, 1475], "cap_from": "detector", "initial": null}
 {"id": "p463.078", "region": "p463/36d0843e379936ab", "rule": "A", "kind": "drop_cap", "cap_box": [11, 20, 37, 128], "cap_box_page": [1062, 2044, 1157, 2180], "cap_from": "op", "initial": "Ի"}
@@ -92,7 +92,7 @@
 {"id": "p470.012", "region": "p470/0f7a71a1bc0396a1", "rule": "A", "kind": "drop_cap", "cap_box": [20, 14, 65, 86], "cap_box_page": [331, 974, 376, 1046], "cap_from": "detector", "initial": null}
 {"id": "p470.020", "region": "p470/a5841d4eee6a0b4b", "rule": "A", "kind": "drop_cap", "cap_box": [17, 9, 72, 81], "cap_box_page": [325, 1432, 386, 1510], "cap_from": "op", "initial": null}
 {"id": "p470.044", "region": "p470/d64f4c43fc7b7e76", "rule": "A", "kind": "drop_cap", "cap_box": [9, 14, 81, 122], "cap_box_page": [332, 2759, 410, 2873], "cap_from": "op", "initial": null}
-{"id": "p470.057", "region": "p470/f064922a52c6b473", "rule": "A", "kind": "drop_cap", "cap_box": [9, 9, 103, 81], "cap_box_page": [1182, 887, 1243, 965], "cap_from": "op", "initial": null}
+{"id": "p470.057", "region": "p470/f064922a52c6b473", "rule": "A", "kind": "drop_cap", "cap_box": [9, 9, 64, 81], "cap_box_page": [1182, 887, 1243, 965], "cap_from": "op", "initial": null}
 {"id": "p470.062", "region": "p470/51cabf6a3aa4cba8", "rule": "A", "kind": "drop_cap", "cap_box": [9, 9, 61, 81], "cap_box_page": [1182, 1185, 1242, 1263], "cap_from": "op", "initial": null}
 {"id": "p470.066", "region": "p470/a67249f28d7f3f61", "rule": "A", "kind": "drop_cap", "cap_box": [17, 9, 64, 80], "cap_box_page": [1179, 1430, 1236, 1507], "cap_from": "op", "initial": null}
 {"id": "p470.073", "region": "p470/427cb398b7eadd5a", "rule": "A", "kind": "drop_cap", "cap_box": [9, 9, 55, 97], "cap_box_page": [1184, 1828, 1236, 1922], "cap_from": "op", "initial": null}
@@ -162,14 +162,14 @@
 {"id": "p493.061", "region": "p493/1748340eaa99a4de", "rule": "A", "kind": "drop_cap", "cap_box": [10, 9, 51, 81], "cap_box_page": [1057, 1030, 1104, 1108], "cap_from": "op", "initial": null}
 {"id": "p493.079", "region": "p493/9b1204d2e35ac853", "rule": "A", "kind": "drop_cap", "cap_box": [9, 9, 62, 82], "cap_box_page": [1051, 2036, 1110, 2115], "cap_from": "op", "initial": null}
 {"id": "p494.004", "region": "p494/4671a481699b49d6", "rule": "A", "kind": "drop_cap", "cap_box": [13, 27, 130, 155], "cap_box_page": [326, 512, 447, 663], "cap_from": "op", "initial": "Վ"}
-{"id": "p494.031", "region": "p494/d2d8ad5fee4144b3", "rule": "A", "kind": "drop_cap", "cap_box": [10, 24, 102, 95], "cap_box_page": [335, 2005, 387, 2090], "cap_from": "op", "initial": "Ե"}
+{"id": "p494.031", "region": "p494/d2d8ad5fee4144b3", "rule": "A", "kind": "drop_cap", "cap_box": [10, 24, 63, 95], "cap_box_page": [335, 2005, 387, 2090], "cap_from": "op", "initial": "Ե"}
 {"id": "p494.049", "region": "p494/0e84f06ba1a054c7", "rule": "A", "kind": "drop_cap", "cap_box": [8, 13, 62, 86], "cap_box_page": [1186, 673, 1239, 753], "cap_from": "op", "initial": "Ե"}
 {"id": "p494.067", "region": "p494/95ca22005be76869", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 55, 79], "cap_box_page": [1185, 1695, 1232, 1766], "cap_from": "detector", "initial": null}
 {"id": "p497.003", "region": "p497/1744a78f7105cf16", "rule": "A", "kind": "drop_cap", "cap_box": [8, 15, 93, 198], "cap_box_page": [221, 1193, 306, 1385], "cap_from": "op", "initial": "Հ"}
 {"id": "p498.005", "region": "p498/736774d3136aba84", "rule": "A", "kind": "drop_cap", "cap_box": [13, 18, 58, 90], "cap_box_page": [306, 558, 360, 648], "cap_from": "op", "initial": "Ո"}
 {"id": "p498.031", "region": "p498/96189212b56d49e6", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 64, 80], "cap_box_page": [311, 2003, 365, 2069], "cap_from": "op", "initial": "Շ"}
 {"id": "p498.051", "region": "p498/c46a23a319856703", "rule": "A", "kind": "drop_cap", "cap_box": [23, 15, 87, 121], "cap_box_page": [1152, 529, 1237, 651], "cap_from": "op", "initial": "Ե"}
-{"id": "p499.005", "region": "p499/b0022c4780c6e189", "rule": "A", "kind": "drop_cap", "cap_box": [8, 12, 101, 84], "cap_box_page": [221, 566, 270, 646], "cap_from": "op", "initial": "Ե"}
+{"id": "p499.005", "region": "p499/b0022c4780c6e189", "rule": "A", "kind": "drop_cap", "cap_box": [8, 12, 63, 84], "cap_box_page": [221, 566, 270, 646], "cap_from": "op", "initial": "Ե"}
 {"id": "p499.024", "region": "p499/a0144b467eb32d78", "rule": "A", "kind": "drop_cap", "cap_box": [7, 17, 63, 89], "cap_box_page": [212, 1635, 267, 1720], "cap_from": "op", "initial": "Ե"}
 {"id": "p499.045", "region": "p499/aa038b787f49c10e", "rule": "A", "kind": "drop_cap", "cap_box": [15, 13, 65, 83], "cap_box_page": [211, 2805, 261, 2875], "cap_from": "detector", "initial": null}
 {"id": "p499.066", "region": "p499/628b2fabb90414bb", "rule": "A", "kind": "drop_cap", "cap_box": [10, 8, 57, 94], "cap_box_page": [1065, 1365, 1118, 1446], "cap_from": "op", "initial": "Հ"}
@@ -239,7 +239,7 @@
 {"id": "p518.023", "region": "p518/8add2e6c19170c73", "rule": "A", "kind": "drop_cap", "cap_box": [14, 8, 58, 79], "cap_box_page": [351, 1532, 395, 1603], "cap_from": "detector", "initial": null}
 {"id": "p518.029", "region": "p518/a0cd3fb3c4798773", "rule": "B", "kind": "heading_capital", "cap_box": [8, 8, 61, 79], "cap_box_page": [352, 1892, 405, 1963], "cap_from": "detector", "initial": null}
 {"id": "p518.050", "region": "p518/cfbdf79424ab7f18", "rule": "A", "kind": "drop_cap", "cap_box": [23, 35, 46, 140], "cap_box_page": [1191, 434, 1284, 575], "cap_from": "op", "initial": "Ե"}
-{"id": "p518.061", "region": "p518/b3a2753a438eebf8", "rule": "B", "kind": "heading_capital", "cap_box": [8, 8, 98, 79], "cap_box_page": [1204, 1100, 1294, 1171], "cap_from": "detector", "initial": null}
+{"id": "p518.061", "region": "p518/b3a2753a438eebf8", "rule": "B", "kind": "heading_capital", "cap_box": [8, 8, 60, 79], "cap_box_page": [1204, 1100, 1256, 1171], "cap_from": "detector", "initial": null}
 {"id": "p518.074", "region": "p518/261f7b63cad84ed2", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 60, 80], "cap_box_page": [1203, 1825, 1255, 1897], "cap_from": "detector", "initial": null}
 {"id": "p519.017", "region": "p519/8de7fc0a6baa5324", "rule": "A", "kind": "drop_cap", "cap_box": [18, 8, 67, 79], "cap_box_page": [179, 1201, 228, 1272], "cap_from": "detector", "initial": null}
 {"id": "p519.024", "region": "p519/d4c4e5d927523a17", "rule": "A", "kind": "drop_cap", "cap_box": [8, 8, 55, 85], "cap_box_page": [181, 1596, 228, 1673], "cap_from": "detector", "initial": null}
@@ -325,7 +325,7 @@
 {"id": "p539.028", "region": "p539/5932769c80bae369", "rule": "A", "kind": "drop_cap", "cap_box": [14, 8, 59, 79], "cap_box_page": [215, 1875, 260, 1946], "cap_from": "detector", "initial": null}
 {"id": "p539.034", "region": "p539/2b953e5a28f846ab", "rule": "B", "kind": "heading_capital", "cap_box": [9, 8, 62, 79], "cap_box_page": [219, 2234, 272, 2305], "cap_from": "detector", "initial": null}
 {"id": "p539.060", "region": "p539/94a51478650bb196", "rule": "A", "kind": "drop_cap", "cap_box": [16, 15, 79, 122], "cap_box_page": [1058, 1331, 1152, 1455], "cap_from": "op", "initial": "Ե"}
-{"id": "p539.083", "region": "p539/cc958ec846ec794b", "rule": "A", "kind": "drop_cap", "cap_box": [10, 8, 102, 78], "cap_box_page": [1067, 2603, 1159, 2673], "cap_from": "detector", "initial": null}
+{"id": "p539.083", "region": "p539/cc958ec846ec794b", "rule": "A", "kind": "drop_cap", "cap_box": [10, 8, 63, 78], "cap_box_page": [1067, 2603, 1120, 2673], "cap_from": "detector", "initial": null}
 {"id": "p540.016", "region": "p540/cb3e3d47e3499c55", "rule": "A", "kind": "drop_cap", "cap_box": [16, 9, 62, 81], "cap_box_page": [318, 1209, 364, 1281], "cap_from": "detector", "initial": null}
 {"id": "p540.028", "region": "p540/f6ba6facb97ac062", "rule": "A", "kind": "drop_cap", "cap_box": [19, 8, 68, 78], "cap_box_page": [315, 1898, 364, 1968], "cap_from": "detector", "initial": null}
 {"id": "p540.034", "region": "p540/f5dcf7f7677e6c2b", "rule": "A", "kind": "drop_cap", "cap_box": [11, 10, 59, 94], "cap_box_page": [311, 2248, 365, 2335], "cap_from": "op", "initial": "Հ"}
@@ -441,5 +441,5 @@
 {"id": "p632.048", "region": "p632/b66f242384d2d56c", "rule": "C", "kind": "day_heading", "cap_box": [81, 24, 130, 113], "cap_box_page": [412, 2283, 476, 2398], "cap_from": "op", "initial": "Հ"}
 {"id": "p635.022", "region": "p635/7d0f4635ab4b70f1", "rule": "E", "kind": "day_heading", "cap_box": [85, 9, 124, 80], "cap_box_page": [290, 1611, 329, 1682], "cap_from": "detector", "initial": null}
 {"id": "p638.003", "region": "p638/887eae82ab26341a", "rule": "C", "kind": "day_heading", "cap_box": [86, 8, 108, 79], "cap_box_page": [391, 978, 413, 1049], "cap_from": "detector", "initial": null}
-{"id": "p640.003", "region": "p640/72b0171fd681aa6f", "rule": "A", "kind": "drop_cap", "cap_box": [8, 26, 116, 99], "cap_box_page": [318, 635, 386, 732], "cap_from": "op", "initial": "Ա"}
+{"id": "p640.003", "region": "p640/72b0171fd681aa6f", "rule": "A", "kind": "drop_cap", "cap_box": [8, 26, 77, 99], "cap_box_page": [318, 635, 386, 732], "cap_from": "op", "initial": "Ա"}
 {"id": "p642.015", "region": "p642/5b1461efc16e79aa", "rule": "B", "kind": "heading_capital", "cap_box": [20, 17, 71, 101], "cap_box_page": [466, 1846, 517, 1930], "cap_from": "detector", "initial": null}

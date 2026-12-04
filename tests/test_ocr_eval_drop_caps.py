@@ -18,8 +18,9 @@ from dev.ocr_eval import common, correct, drop_caps, export_crops
 
 REPO = Path(__file__).resolve().parents[1]
 # sha256 over run.py's 371 scaled crops (runs/drop_caps/scaled/, name then bytes, by name),
-# as cut on 2026-12-03 for experiments/drop_caps/README.md
-REFERENCE_CROPS = "b143d0f3e47ae2490c605858a207ae612768dcb2d34e01866a469144e216ae19"
+# as cut on 2026-12-03 for experiments/drop_caps/README.md, re-cut on 2026-12-04 with the
+# stroke bar at 0.6 (drop_caps.STROKE), which changes 8 of them (p458.063 among them)
+REFERENCE_CROPS = "358ee9524a513ce1ae31640606ddaf4ef5af2145160e3106d10ade63c02d1b8c"
 
 
 def line_with_capital() -> Image.Image:
@@ -36,6 +37,27 @@ def entry(region: str, rule: str = "A", cap_box=(5, 5, 35, 115), lid: str = "p50
     return {"id": lid, "region": region, "rule": rule, "kind": "drop_cap",
             "cap_box": list(cap_box), "cap_box_page": list(cap_box), "cap_from": "detector",
             "initial": None}
+
+
+@pytest.mark.parametrize("height, joins", [(60, False), (68, True)])
+def test_a_tall_blob_beside_the_capital_joins_it_only_from_the_stroke_bar(height, joins):
+    """A tall body letter (կ, ի: 0.506-0.556 of the capital's height) stays in the body; a
+    second stroke of the capital (Վ's first: 0.62 and up) joins it (drop_caps.STROKE)."""
+    a = np.asarray(line_with_capital()).copy()
+    a[100 - height:100, 60:74] = 0  # the first body letter, 60 or 68 px of the capital's 110
+    cap = drop_caps.find_cap(Image.fromarray(a))
+    assert (height / 110 >= drop_caps.STROKE) == joins
+    assert cap["cap_box"][2] == (74 if joins else 35)
+
+
+@pytest.mark.skipif(not storage.render_path(458).exists(), reason="needs the page renders")
+def test_p458_063_s_capital_leaves_the_tall_body_letter_to_the_body():
+    """p458.063's Ե: under a stroke bar of 0.5 its capital took the կ of its body (to x=101)."""
+    e = {r["id"]: r for r in common.drop_cap_entries().values()}["p458.063"]
+    assert e["cap_box"] == [10, 12, 62, 83]
+    line = next(ln for ln in layout.page_record(458)["lines"] if ln["region"] == e["region"])
+    img = crops.line_crop(Image.open(storage.render_path(458)).convert("L"), line)
+    assert list(drop_caps.capital(img, e)["cap_box"]) == [10, 12, 62, 83]
 
 
 def write_list(path: Path, entries: list[dict]) -> None:
@@ -56,6 +78,43 @@ def test_the_capital_is_found_and_shrunk_to_the_body_text():
     cols = np.nonzero(a.any(axis=0))[0]
     assert cols.min() == drop_caps.PAD  # the line still opens with its (shrunk) capital
     assert scaled.width < img.width
+
+
+def line_with_split_capital() -> Image.Image:
+    """Like ``line_with_capital``, with a bold piece of the capital (an Ի's bowl) in the text
+    band right of its stem, which the grow rule leaves to the body."""
+    a = np.asarray(line_with_capital()).copy()
+    a[55:85, 42:56] = 0
+    return Image.fromarray(a)
+
+
+def test_the_op_cut_tried_in_run_py_adds_the_pieces_review_s_box_holds():
+    """``run.op_cap`` (measured 2026-12-04, not adopted): the blobs an ``initial`` box holds
+    at least half of join the capital; on a day heading only from its left edge on."""
+    from experiments.drop_caps import run
+
+    img = line_with_split_capital()
+    g = drop_caps.capital(img, entry("p500/0000000000000000"))
+    assert g["cap_box"] == (5, 5, 35, 115)  # the grow rule leaves the bowl to the body
+    cap = run.op_cap(img, g, (0, 0, 58, 120))
+    assert cap["cap_box"] == (5, 5, 56, 115) and not cap["body_mask"][:, 42:56].any()
+    b = np.asarray(img).copy()
+    b[60:80, 0:4] = 0  # a piece left of the capital: Զ's left half, or a day heading's `6.`
+    b = Image.fromarray(b)
+    g = drop_caps.find_cap(b)
+    assert run.op_cap(b, g, (0, 0, 58, 120))["cap_box"][0] == 0
+    assert run.op_cap(b, g, (0, 0, 58, 120), day_heading=True)["cap_box"][0] == 5
+
+
+def test_with_pieces_keeps_the_capital_when_nothing_would_be_left_of_the_body():
+    from experiments.drop_caps import run
+
+    img = line_with_capital()
+    lab, blobs, _, _ = drop_caps.blobs_of(img)
+    cap = drop_caps.find_cap(img)
+    assert run.with_pieces(lab, cap, set(blobs)) is cap
+    one = run.with_pieces(lab, cap, {max(blobs, key=lambda i: blobs[i][0])})
+    assert one["cap_box"][2] == 60 + 28 * 11 + 14 and one["body_mask"].any()
 
 
 def test_a_capital_that_grows_elsewhere_than_the_list_says_is_refused():
@@ -185,7 +244,7 @@ def test_the_cut_matches_run_py_s_scaled_crops_pixel_for_pixel():
     for f in sorted((REPO / "runs/drop_caps/scaled").glob("*.png")):
         h.update(f.name.encode())
         h.update(f.read_bytes())
-    assert h.hexdigest() == REFERENCE_CROPS, "runs/drop_caps/scaled isn't run.py's 2026-12-03 crops"
+    assert h.hexdigest() == REFERENCE_CROPS, "runs/drop_caps/scaled isn't run.py's 2026-12-04 crops"
     rows = [json.loads(x) for x in common.DROP_CAPS.read_text(encoding="utf-8").splitlines()[1:]]
     by_page: dict[int, list[dict]] = {}
     for r in rows:
