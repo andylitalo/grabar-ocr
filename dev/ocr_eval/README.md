@@ -87,7 +87,15 @@ design and the cloud setup are in `docs/backlog/region_keyed_data.md`.
 
 The engines and the trio read the `book` set (`--set book`: the ceiling crops, predictions
 under `runs/bookwide/predictions/`, scratch), then `bookwide.py` publishes each stream per
-page, computes every line's signals and group, and freezes them before any review:
+page, computes every line's signals and group, and freezes them before any review.
+First the crops, plain and scaled (local, free), and the audit seed (private, once):
+
+    uv run python -m dev.ocr_eval.ceiling export
+    uv run python -m dev.ocr_eval.export_crops --set ceiling --drop-caps
+    uv run python -m dev.ocr_eval.bookwide seed
+
+Then, in order (a `+rules` stream is published after `rules` has run on its member, and
+after the member's own page is published):
 
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps [--confidence]
     PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book --drop-caps [--confidence]
@@ -96,7 +104,12 @@ page, computes every line's signals and group, and freezes them before any revie
     uv run python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt v4-all --drop-caps
     uv run python -m dev.ocr_eval.correct --set book --model gpt-6.2 --prompt v4 --drop-caps
     uv run python -m dev.ocr_eval.rules --set book corr-gemini-4-v4 corr-opus-5.5-v4-all corr-gpt-6.2-v4
-    uv run python -m dev.ocr_eval.bookwide publish <stream…> | signals | freeze | status
+    uv run python -m dev.ocr_eval.bookwide publish <engines, conf-…, members>
+    uv run python -m dev.ocr_eval.bookwide publish <members' +rules>
+    uv run python -m dev.ocr_eval.bookwide signals
+    uv run python -m dev.ocr_eval.bookwide check     # what stops a freeze; --pages for a smoke run
+    uv run python -m dev.ocr_eval.bookwide freeze
+    uv run python -m dev.ocr_eval.bookwide status
 
 Set `OCR_OUTPUTS_BUCKET=file:///…`, `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` for a dry
 run (`publish --from data/ocr_predictions/ceiling` publishes the committed ceiling files).

@@ -497,22 +497,45 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   - **Draft text:** the shared reading, else one that two members give, else argon's.
   - **A row also holds:** `voters`, `engines_agree`, edit distances between the members,
     `fallback`, `routes` and `drop_cap`.
-  - **Stale inputs are refused:** `signals` refuses engine or corrector pages read with
-    another drop-cap list or cut (a changed `list_sha256`).
-- **Freeze.** `bookwide freeze` writes `data/ocr_outputs/freezes/review-2026-cycle1.json`:
+  - **Always over the whole book.** Day rows run across pages and near-duplicates are
+    counted book-wide, so `signals` reads every page; `--pages` only limits which pages it
+    publishes.
+  - **Stale inputs are refused:** `signals` refuses engine, confidence or corrector pages
+    read with another drop-cap list or cut (a changed `list_sha256`; C2's widening will
+    change it), and a `+rules` page not made from its member's current page. `publish`
+    already refuses a `+rules` page whose lines aren't `apply_rules` of that page's.
+  - `--partial` (a dry run) accepts missing member pages and other drop-cap settings, and
+    marks the signals' settings `partial`, so they can't be frozen.
+- **Check and freeze.** `bookwide check` lists what stops a freeze (`--pages` for a smoke
+  run): a page without signals, or with partial or out-of-date ones; signals that didn't
+  read both engines and the three `+rules` members, or read a page superseded since; a
+  `+rules` page not made from its member's current page; any stream read with other
+  drop-cap settings; a page without confidence records; uploads still queued. `bookwide
+  freeze` runs only when `check` finds nothing, over the whole book, once per cycle, and
+  writes `data/ocr_outputs/freezes/review-2026-cycle1.json`:
   - the manifest's record count, and the sha256 of the manifest at that moment;
-  - the signals' settings;
-  - each group's size.
+  - each page's signals file, path and sha256 (maintainer, 2026-12-04: G-D2);
+  - the signals' settings and each group's size;
+  - `seed_sha256`, the commitment to the audit seed (below).
 
-  It refuses signals made from a superseded stream page or with other settings, and
-  uploads still queued. A later re-read supersedes readings in the manifest but not the
-  frozen groups (Phase 11, rule 2). `status` checks that the manifest still begins with
-  the frozen records.
-- **Audit numbers.** *u* is drawn by the labeler's seed, not by the run, from a seed in
-  `grabar-ocr-private`. The formula is `bookwide.audit_u(seed, stream, region)`: the first
-  13 hex digits of sha256(`seed:stream:region`), divided by 16¹³. It moves to
-  `grabar_shared.audit.audit_u` (same signature) once that package exists; its values are
-  pinned by a test.
+  A later re-read supersedes readings in the manifest but not the frozen groups (Phase 11,
+  rule 2). `status` checks that the manifest still begins with the frozen records and
+  still lists every frozen signals file.
+- **Audit numbers** (maintainer, 2026-12-03, G1 and G5; 2026-12-04, G-D1).
+  - *u* is drawn by the labeler's seed, not by the run, with
+    `bookwide.audit_u(seed, stream, region)`: the first 13 hex digits of
+    sha256(`seed:stream:region`), divided by 16¹³. It moves to
+    `grabar_shared.audit.audit_u` (same signature) once that package exists; its values
+    are pinned by a test.
+  - The seed is `secrets.token_hex(32)`, made by `bookwide seed` **before `signals` runs**,
+    in `grabar-ocr-private/audit/review-2026/cycle1/seed.json` (mode 0600). The draw
+    (`draw.jsonl`, written by the labeler's seed) goes beside it.
+  - Only sha256 of the seed's hex string goes public: the freeze file's `seed_sha256`.
+    No seed value is printed, logged or committed to this repo.
+  - `signals` refuses to run without the seed (but for `--partial`), and `freeze` refuses
+    without one, or with a seed made after any signals page it pins. The seed's path comes
+    from `--seed` or the private checkout, refused when the checkout is missing (as
+    `tr.transcriptions_dir()`).
 - **Costs** (`bookwide estimate`, from the measured tokens in Phase 11's "Book-wide cost
   of the trio", scaled to 14,127 lines, at `consensus.PRICE`):
 
@@ -523,7 +546,8 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   | GPT | $4.52 |
   | **trio** | **$58.24** |
 
-  The trio is $66.98 with a 15% margin for retries and re-asks. Argon's figure includes
+  The trio is $66.98 with a 15% margin for retries and re-asks (a working figure for
+  topping up credits, not a decided one). Argon's figure includes
   its thought tokens (512 a call), which `correct.call_gemini` now counts in `out`
   (P3, 2026-12-03). There is no Gemini batch (G7).
 - **Dry run (2026-12-03, `file://` bucket, no API calls).** It published the committed
@@ -533,7 +557,9 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   - the trio agrees on 8,053 (94.1%);
   - 6,822 remain consensus after the routing rules (79.7%).
 
-  After `freeze`, `outputs verify` from an empty cache found 1,167 records and 0 problems.
+  `outputs verify` from an empty cache found 1,167 records and 0 problems. `check` lists
+  634 problems on the dry run (partial signals, inputs read without `--drop-caps`, no
+  confidence pages), and `freeze` refuses it, as it should.
 - **Before the paid run** (maintainer, 2026-12-03):
   - the run waits for the capital-box widening (C2), not for the capital check (E), whose
     capitals are published later as their own streams;

@@ -1709,8 +1709,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   **The run's driver is built** (`dev/ocr_eval/bookwide.py`, 2026-12-03; design, costs and
   dry run in that doc, "The book-wide run's driver"). It publishes the streams per page,
   logs the bucket signals and the certainty inputs per line (`signals-trio`), keeps fallback
-  lines out of the consensus group (B5), and freezes the groups before any review. *u* is
-  drawn by the labeler's seed with `audit_u`. Estimate: $58.24 at list ($66.98 with a 15%
+  lines out of the consensus group (B5), and freezes the groups before any review, with
+  the commitment to the audit seed (made before `signals`, kept private). *u* is drawn by
+  the labeler's seed with `audit_u`. Estimate: $58.24 at list ($66.98 with a 15% working
   margin), argon's thought tokens included.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:

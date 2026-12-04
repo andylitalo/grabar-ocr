@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from dev.line_review import transcribe as tr
 from dev.ocr_eval import bookwide, common, correct, outputs
 from dev.ocr_eval.outputs import GCSBucket, LocalBucket, Outputs
 
@@ -80,6 +81,9 @@ def book(tmp_path, monkeypatch, test_layout):
     out = Outputs(LocalBucket(tmp_path / "bucket"), tmp_path / "data", tmp_path / "cache",
                   commit=lambda: ("c0ffee", False), worktree=lambda: False)
     (tmp_path / "pred").mkdir()
+    (tmp_path / "private").mkdir()
+    monkeypatch.setattr(tr, "PRIVATE_ROOT", tmp_path / "private")
+    bookwide.make_seed(bookwide.seed_path())
     return region, out, tmp_path / "pred"
 
 
@@ -302,6 +306,10 @@ def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     assert rec["groups"] == {"consensus": 4, "flagged": 1} and rec["lines"] == 5
     assert rec["manifest"]["records"] == len(out.records())
     assert json.loads(bookwide.freeze_path(out, "cycle1").read_text()) == rec
+    seed = json.loads(bookwide.seed_path().read_text())["seed"]
+    assert rec["seed_sha256"] == bookwide.seed_sha256(seed) and seed not in json.dumps(rec)
+    assert {p: f["path"] for p, f in rec["signals"]["files"].items()} == {
+        str(p): out.current(bookwide.LAYOUT, bookwide.SIGNALS, p).path for p in (600, 601)}
     with pytest.raises(SystemExit, match="frozen"):
         bookwide.freeze(out)
     assert bookwide.check_freeze(out) == []
@@ -311,6 +319,28 @@ def test_freeze_pins_the_manifest_and_refuses_stale_signals(book):
     text = out.manifest_path.read_text().splitlines(keepends=True)
     out.manifest_path.write_text("".join([text[0], *text[2:]]))  # a record removed
     assert bookwide.check_freeze(out)
+
+
+def test_the_seed_is_private_made_once_and_before_the_signals(book, tmp_path, monkeypatch):
+    region, out, _ = book
+    with pytest.raises(SystemExit, match="is made"):
+        bookwide.make_seed(bookwide.seed_path())
+    assert bookwide.seed_path().stat().st_mode & 0o077 == 0
+    publish_all(book)
+    elsewhere = tmp_path / "other" / "seed.json"
+    with pytest.raises(SystemExit, match="no seed"):
+        bookwide.signals(out, seed=elsewhere)
+    bookwide.signals(out)
+    rec = bookwide.make_seed(elsewhere)
+    assert "seed" not in rec and len(rec["seed_sha256"]) == 64
+    seed = json.loads(elsewhere.read_text())
+    seed["made_at"] = "9999-01-01T00:00:00+00:00"  # as if made after the signals
+    elsewhere.write_text(json.dumps(seed))
+    with pytest.raises(SystemExit, match="before the seed"):
+        bookwide.freeze(out, seed=elsewhere)
+    monkeypatch.setattr(tr, "PRIVATE_ROOT", tmp_path / "missing")
+    with pytest.raises(FileNotFoundError, match="no private checkout"):
+        bookwide.seed_path()
 
 
 def test_estimate_scales_the_measured_tokens_to_the_lines():
@@ -406,6 +436,10 @@ def test_the_command_line(book, monkeypatch, tmp_path, capsys):
     assert "signals-trio                 2/2 pages" in got and "cycle1 frozen, manifest intact" in got
     bookwide.main(["estimate", "--pages", "600"])
     assert "3 lines" in capsys.readouterr().out
+    bookwide.main(["seed", "--cycle", "cycle2"])
+    got = capsys.readouterr().out
+    seed = json.loads(bookwide.seed_path("cycle2").read_text())["seed"]
+    assert "seed_sha256" in got and seed not in got
 
 
 def test_the_meter_counts_gemini_thought_tokens_within_out():
