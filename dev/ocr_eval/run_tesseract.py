@@ -13,7 +13,8 @@ Settings are Phase 2's (``predict_lines_tesseract.recognize``): raw-line --psm 1
 
 ``--confidence`` reads the same settings as hOCR with character boxes and LSTM choices,
 and records word and character confidences and each character's runner-up instead
-(``confidence.py``), leaving the predictions file as it is; ``--sample`` limits it to the
+(``confidence.py``), leaving the predictions file as it is (with ``--drop-caps``, from the same
+crops the readings came from); ``--sample`` limits it to the
 set's sample picks:
 
     .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n \\
@@ -63,8 +64,6 @@ def main() -> None:
     add_set_arg(ap)
     add_drop_caps_arg(ap)
     a = ap.parse_args()
-    if a.drop_caps and a.confidence:
-        ap.error("--drop-caps reads predictions, not --confidence")
     if a.sample and not a.confidence:
         ap.error("--sample needs --confidence")
     if a.workers is not None and a.confidence:
@@ -76,7 +75,8 @@ def main() -> None:
             ENGINES[a.model],
             {**settings, **HOCR, "tesseract": str(pytesseract.get_tesseract_version())},
             lambda png: confidence.hocr_record(hocr(Image.open(png), a.model)),
-            keys=confidence.sample_keys(a.set) if a.sample else None, redo=a.redo)
+            keys=confidence.sample_keys(a.set) if a.sample else None, redo=a.redo,
+            drop_caps=a.drop_caps)
         return
     run(ENGINES[a.model], settings,
         lambda png: recognize(Image.open(png), PSM, a.model, whitelist=True),

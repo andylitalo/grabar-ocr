@@ -24,8 +24,19 @@ Readings are keyed by region. ``publish`` takes the keys a predictions file has 
 or line ids of the layout, resolved through ``layout.lines`` as ``common._write`` does) and
 refuses a region of another page or, for the layout this checkout reads
 (``layout.LAYOUT_ID``), a region none of the page's lines has: a page file claims to be
-that layout's page. Not called by the runners, ``correct`` or ``ceiling`` yet: they write
-the committed ceiling and test-set files, and the book-wide run will publish through it.
+that layout's page. The runners, ``correct`` and ``ceiling`` write the committed ceiling and
+test-set files; the book-wide run (``bookwide.py``) publishes through this module.
+
+A row may carry fields beside ``region`` and ``text`` (``extras``: a confidence record's
+characters, a line's routing signals); ``parse_page`` reads the text only, ``parse_rows``
+the whole rows. ``text`` is null where a stream has no text for the line (a signals row
+with no draft). The page format stays version 1: a reader of ``region`` and ``text`` reads
+every page file.
+
+Publishing to the real bucket (``gs://``) is refused from a linked git worktree
+(``in_worktree``): the locks, the manifest and the local copy live in one checkout, so the
+book-wide run publishes from the main checkout only. A ``file://`` bucket (a dry run) is
+fine anywhere.
 """
 
 from __future__ import annotations
@@ -181,21 +192,34 @@ class Record:
         return (self.layout, self.engine, self.page)
 
 
-def page_bytes(layout: str, engine: str, settings: dict, page: int, lines: dict[str, str],
-               header: dict | None = None) -> bytes:
-    """A page file: a header line, then one ``{"region", "text"}`` per line, by region.
+ROW_KEYS = ("region", "text")  # every row's own fields; ``extras`` may not use them
+
+
+def page_bytes(layout: str, engine: str, settings: dict, page: int,
+               lines: dict[str, str | None], header: dict | None = None,
+               extras: dict[str, dict] | None = None) -> bytes:
+    """A page file: a header line, then one ``{"region", "text"}`` per line, by region,
+    followed by the line's ``extras`` (its other fields, by name), if any.
 
     Deterministic (no timestamp), so the same readings always hash to the same path."""
     head = {"format": PAGE_FORMAT, "version": VERSION, "layout": layout, "engine": engine,
             "settings_id": common.settings_id(settings), "settings": settings, "page": page,
             **(header or {})}
+    extras = extras or {}
+    stray = sorted(set(extras) - set(lines))
+    if stray:
+        raise ValueError(f"extras for {len(stray)} regions with no line: {', '.join(stray[:3])}")
     rows = [json.dumps(head, ensure_ascii=False, sort_keys=True)]
-    rows += [json.dumps({"region": r, "text": lines[r]}, ensure_ascii=False)
-             for r in sorted(lines)]
+    for r in sorted(lines):
+        extra = extras.get(r, {})
+        if any(k in ROW_KEYS for k in extra):
+            raise ValueError(f"{r}: extras may not hold {', '.join(ROW_KEYS)}")
+        rows.append(json.dumps({"region": r, "text": lines[r],
+                                **{k: extra[k] for k in sorted(extra)}}, ensure_ascii=False))
     return ("\n".join(rows) + "\n").encode("utf-8")
 
 
-def page_regions(layout: str, page: int, lines: dict[str, str]) -> dict[str, str]:
+def page_regions(layout: str, page: int, lines: dict) -> dict:
     """``lines`` keyed by region, checked for one page of ``layout``.
 
     Keys are regions, or line ids of ``layouts.LAYOUT_ID`` (``common.to_regions``). Every
@@ -217,13 +241,28 @@ def page_regions(layout: str, page: int, lines: dict[str, str]) -> dict[str, str
     return lines
 
 
-def parse_page(data: bytes) -> tuple[dict, dict[str, str]]:
-    """``(header, {region: text})`` of a page file."""
+def parse_rows(data: bytes) -> tuple[dict, dict[str, dict]]:
+    """``(header, {region: row})`` of a page file, each row whole (``text`` and extras)."""
     rows = [json.loads(s) for s in data.decode("utf-8").splitlines() if s]
     head, body = rows[0], rows[1:]
     if head.get("format") != PAGE_FORMAT or head.get("version") != VERSION:
         raise ValueError(f"not a version-{VERSION} page file: {head}")
-    return head, {row["region"]: row["text"] for row in body}
+    return head, {row["region"]: row for row in body}
+
+
+def parse_page(data: bytes) -> tuple[dict, dict[str, str | None]]:
+    """``(header, {region: text})`` of a page file."""
+    head, rows = parse_rows(data)
+    return head, {r: row["text"] for r, row in rows.items()}
+
+
+def in_worktree(repo: Path = common.REPO_ROOT) -> bool:
+    """Whether ``repo`` is a linked git worktree rather than the main checkout."""
+    def rev(arg: str) -> Path:
+        out = subprocess.run(["git", "-C", str(repo), "rev-parse", arg], check=True,
+                             capture_output=True, text=True).stdout.strip()
+        return (Path(repo) / out).resolve()
+    return rev("--git-dir") != rev("--git-common-dir")
 
 
 def git_commit(repo: Path = common.REPO_ROOT) -> tuple[str, bool]:
@@ -297,8 +336,10 @@ class Outputs:
 
     def __init__(self, bucket: Bucket, outputs_dir: Path = OUTPUTS_DIR,
                  cache_dir: Path = CACHE_DIR,
-                 commit: Callable[[], tuple[str, bool]] = git_commit) -> None:
+                 commit: Callable[[], tuple[str, bool]] = git_commit,
+                 worktree: Callable[[], bool] = in_worktree) -> None:
         self.bucket = bucket
+        self._worktree = worktree
         self.manifest_path = Path(outputs_dir) / "manifest.jsonl"
         self.settings_path = Path(outputs_dir) / "settings.jsonl"
         self.cache_dir = Path(cache_dir)
@@ -374,11 +415,22 @@ class Outputs:
         _write_atomic(local, data)
         return local
 
-    def read(self, rec: Record) -> tuple[dict, dict[str, str]]:
+    def read(self, rec: Record) -> tuple[dict, dict[str, str | None]]:
         """``(header, {region: text})`` of ``rec``'s file, refused unless its sha256 matches."""
+        head, rows = self.read_rows(rec)
+        return head, {r: row["text"] for r, row in rows.items()}
+
+    def read_rows(self, rec: Record) -> tuple[dict, dict[str, dict]]:
+        """``(header, {region: row})`` of ``rec``'s file (``parse_rows``), checked like ``read``."""
         data = self.fetch(rec).read_bytes()
         self._check(data, rec, str(self.cache_dir / rec.path))  # unchanged since fetch
-        return parse_page(data)
+        return parse_rows(data)
+
+    def read_current(self, layout: str, engine: str,
+                     page: int) -> tuple[dict, dict[str, str | None]] | None:
+        """``read`` of the page's current record, or None if the page has none."""
+        rec = self.current(layout, engine, page)
+        return self.read(rec) if rec else None
 
     @staticmethod
     def _check(data: bytes, rec: Record, where: str) -> None:
@@ -390,7 +442,8 @@ class Outputs:
     # -- writing
 
     def publish(self, *, layout: str, engine: str, settings: dict, page: int,
-                lines: dict[str, str], header: dict | None = None) -> Record | None:
+                lines: dict[str, str | None], header: dict | None = None,
+                extras: dict[str, dict] | None = None) -> Record | None:
         """Write one page of ``engine``'s readings locally, upload it, and append its
         manifest record. ``lines``: ``{region or line id: text}``, checked and keyed by
         region (``page_regions``). Returns the record; if the page's current record already holds
@@ -403,12 +456,17 @@ class Outputs:
 
         One writer per (layout, engine) at a time: ``common.lock`` on the engine's local
         folder, as a predictions file is locked today (a runner can ``common.hold`` it for
-        its whole run). The manifest itself takes any number of appenders."""
+        its whole run). The manifest itself takes any number of appenders.
+
+        ``extras``: ``{region or line id: {field: value}}``, a line's other fields
+        (``page_bytes``). Refused for a ``gs://`` bucket from a linked worktree."""
+        self._refuse_worktree()
         for name in (layout, engine):
             if not _NAME.match(name):
                 raise ValueError(f"{name!r}: a layout id or engine must be one path segment")
         lines = page_regions(layout, page, lines)
-        data = page_bytes(layout, engine, settings, page, lines, header)
+        extras = page_regions(layout, page, extras) if extras else None
+        data = page_bytes(layout, engine, settings, page, lines, header, extras)
         sha = hashlib.sha256(data).hexdigest()
         sid = common.settings_id(settings)
         if self._code is None:  # once per process, not per page
@@ -479,6 +537,7 @@ class Outputs:
         sent, problems); a page that can't be sent now stays queued, and so does every
         later page of the same engine and page number. An engine whose run is going
         (``Busy``) is left for later. New pages wait to be queued while this runs."""
+        self._refuse_worktree()
         sent, problems, kept, blocked = 0, [], [], set()
         with _appending(self.pending_path) as f:
             f.seek(0)
@@ -504,6 +563,17 @@ class Outputs:
                 f.writelines(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n"
                              for e in kept)
         return sent, problems
+
+    def _refuse_worktree(self) -> None:
+        if not isinstance(self.bucket, GCSBucket):
+            return
+        if not isinstance(self._worktree, bool):  # asked once per store, not per page
+            self._worktree = self._worktree()
+        if self._worktree:
+            raise RuntimeError(
+                f"publishing to {self.bucket.url} from a git worktree: the book-wide outputs are "
+                "published from the main checkout only (one manifest, one set of locks); "
+                "point OCR_OUTPUTS_BUCKET at a file:/// bucket for a dry run")
 
     def _add_settings(self, sid: str, settings: dict) -> None:
         known = self.settings_table()

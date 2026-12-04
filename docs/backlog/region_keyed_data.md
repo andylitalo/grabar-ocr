@@ -345,8 +345,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
-**Decided** (maintainer, 2026-12-01; built in `dev/ocr_eval/outputs.py`, not yet used by
-any runner). The test-set and ceiling files stay in git (from step 4b, in the private repo
+**Decided** (maintainer, 2026-12-01; built in `dev/ocr_eval/outputs.py`; the book-wide
+run publishes through it with `dev/ocr_eval/bookwide.py`, "The book-wide run's driver"
+below). The test-set and ceiling files stay in git (from step 4b, in the private repo
 `grabar-ocr-private`). The book-wide outputs (about 14k lines × every engine and prompt
 version) go to a GCS bucket, tracked by a committed manifest that our own code writes.
 
@@ -465,6 +466,121 @@ committed manifest; the test objects stay in the bucket under `dry-run/`.
   The test objects are under `dry-run/` in the bucket; the maintainer deletes them
   with their own login when no longer needed:
   `gcloud storage rm -r --all-versions gs://grabar-ocr-outputs/dry-run/`.
+
+### The book-wide run's driver (designed and built 2026-12-03, task G)
+
+**Decided** (maintainer, 2026-12-03). `dev/ocr_eval/bookwide.py` publishes the run per page
+and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
+
+- **Streams** (the manifest's `engine`), all in layout `review-2026`, 183 pages (every
+  page with lines but p641):
+  - `tess-calfa-n` and `paddle-calfa-tiny`, read with `--drop-caps`;
+  - `conf-tess-calfa-n` and `conf-paddle-calfa-tiny`: the confidence records, from the
+    same crops;
+  - the trio, `corr-gemini-4-v4`, `corr-opus-5.5-v4-all` and `corr-gpt-6.2-v4`, each also
+    with `+rules`;
+  - `signals-trio`.
+
+  The engines and the trio read the `book` set: the ceiling crops, with predictions as
+  scratch under `runs/bookwide/predictions/`.
+- **Page files stay version 1.** A row may carry extra fields beside `region` and `text`
+  (`parse_rows`), and `text` may be null.
+  - A corrector page's header holds `regions_sha256` (the page's regions in reading
+    order), `fallback` (`{region: {reason, asked}}`, the row holding the OCR) and
+    `no_reading` (no row).
+  - A `+rules` page names its `source` page file.
+  - A page with a `failures` entry, or a line without a reading, isn't published.
+- **Signals and groups.**
+  - **Consensus:** the trio's `+rules` readings agree, no member fell back or gave no
+    reading (B5, maintainer, 2026-12-03), and no adopted routing rule fires. Every other
+    line is flagged.
+  - **Draft text:** the shared reading, else one that two members give, else argon's.
+  - **A row also holds:** `voters`, `engines_agree`, edit distances between the members,
+    `fallback`, `routes` and `drop_cap`.
+  - **Always over the whole book.** Day rows run across pages and near-duplicates are
+    counted book-wide, so `signals` computes every page and takes no `--pages`: a page left
+    out could keep a route that a re-read elsewhere has changed. Pages are published one
+    by one, though, so a run stopped part-way leaves pages of the old run whose sources
+    still look current. Each page's header therefore carries the run's `inputs_sha256`:
+    sha256 over the sorted (stream, page, path) of every source book-wide, and
+    `seed_sha256`. A changed input anywhere moves it on every page, so every page is
+    republished; a run on unchanged inputs adds nothing.
+  - **Stale inputs are refused:** `signals` refuses engine, confidence or corrector pages
+    read with another drop-cap list or cut (a changed `list_sha256`; C2's widening will
+    change it), and a `+rules` page not made from its member's current page. `publish`
+    already refuses a `+rules` page whose lines aren't `apply_rules` of that page's.
+  - `--partial` (a dry run) accepts missing member pages and other drop-cap settings, and
+    marks the signals' settings `partial`, so they can't be frozen.
+- **Check and freeze.** `bookwide check` lists what stops a freeze: no audit seed, or
+  signals made with another one; a page without signals, or with partial or out-of-date
+  ones; signals that didn't read both engines and the three `+rules` members, or read a
+  page superseded since; pages whose `inputs_sha256` differ, or don't match a
+  recomputation from the current records (an interrupted run, or inputs changed since); a
+  `+rules` page not made from its member's current page; any
+  stream read with other drop-cap settings; a page without confidence records, or whose
+  records don't read as its engine's current page; uploads still queued. `check --pages`
+  checks a smoke run's pages, and accepts their `--partial` signals. `bookwide
+  freeze` runs only when `check` finds nothing, over the whole book, once per cycle, and
+  writes `data/ocr_outputs/freezes/review-2026-cycle1.json`. Only cycle1 exists, so
+  `seed`, `freeze` and `status` take no `--cycle`; the paths keep the cycle in them, and a
+  second audit cycle adds the flag:
+  - the manifest's record count, and the sha256 of the manifest at that moment;
+  - each page's signals file, path and sha256 (maintainer, 2026-12-04: G-D2);
+  - the signals' settings and each group's size;
+  - `seed_sha256`, the commitment to the audit seed (below).
+
+  A later re-read supersedes readings in the manifest but not the frozen groups (Phase 11,
+  rule 2). `status` checks that the manifest still begins with the frozen records and
+  still lists every frozen signals file.
+- **Audit numbers** (maintainer, 2026-12-03, G1 and G5; 2026-12-04, G-D1).
+  - *u* is drawn by the labeler's seed, not by the run, with
+    `bookwide.audit_u(seed, stream, region)`: the first 13 hex digits of
+    sha256(`seed:stream:region`), divided by 16¹³. It moves to
+    `grabar_shared.audit.audit_u` (same signature) once that package exists; its values
+    are pinned by a test.
+  - The seed is `secrets.token_hex(32)`, made by `bookwide seed` **before `signals` runs**,
+    in `grabar-ocr-private/audit/review-2026/cycle1/seed.json` (mode 0600). The draw
+    (`draw.jsonl`, written by the labeler's seed) goes beside it.
+  - Only sha256 of the seed's hex string goes public: the freeze file's `seed_sha256`.
+    No seed value is printed, logged or committed to this repo.
+  - **Decided** (maintainer, 2026-12-04, G-D3): `seed_sha256` stays local until the freeze;
+    nothing is committed publicly before `signals` ("no need to be extremely clean to
+    prove the randomness of the audit").
+  - `signals` refuses to run without the seed (but for `--partial`) and writes its
+    `seed_sha256` into every signals page's header, so a new seed means new signals.
+    `check` and `freeze` require every page's `seed_sha256` to be the current seed's
+    (nothing trusts the seed file's own timestamp). The seed's path comes from `--seed` or
+    the private checkout, refused when the checkout is missing (as
+    `tr.transcriptions_dir()`) or when it resolves inside this repo.
+- **Costs** (`bookwide estimate`, from the measured tokens in Phase 11's "Book-wide cost
+  of the trio", scaled to 14,127 lines, at `consensus.PRICE`):
+
+  | member | list price |
+  |---|--:|
+  | argon | $32.85 |
+  | Opus | $20.87 |
+  | GPT | $4.52 |
+  | **trio** | **$58.24** |
+
+  The trio is $66.98 with a 15% margin for retries and re-asks (a working figure for
+  topping up credits, not a decided one). Argon's figure includes
+  its thought tokens (512 a call), which `correct.call_gemini` now counts in `out`
+  (P3, 2026-12-03). There is no Gemini batch (G7).
+- **Dry run (2026-12-03, `file://` bucket, no API calls).** It published the committed
+  ceiling files: 183 pages of each engine and 103 of each corrector and its `+rules`.
+  `signals --partial` then reproduced `reports/phase11_consensus.md` on the 8,556 lines of
+  the 103 pages:
+  - the trio agrees on 8,053 (94.1%);
+  - 6,822 remain consensus after the routing rules (79.7%).
+
+  `outputs verify` from an empty cache found 1,167 records and 0 problems. `check` lists
+  634 problems on the dry run (partial signals, inputs read without `--drop-caps`, no
+  confidence pages), and `freeze` refuses it, as it should.
+- **Before the paid run** (maintainer, 2026-12-03):
+  - the run waits for the capital-box widening (C2), not for the capital check (E), whose
+    capitals are published later as their own streams;
+  - a paid smoke run of 2 pages × the trio (about $0.70) from the main checkout comes after
+    the `file://` dry run.
 
 ## Later: a new layout model (not built; the design keeps room for it)
 

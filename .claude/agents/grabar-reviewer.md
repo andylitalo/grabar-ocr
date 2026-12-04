@@ -32,6 +32,7 @@ At most ~40 lines; group minor cleanliness items into one finding rather than dr
 STATUS: review-done | recheck-done
 PR: #<N> — <title>
 HEAD: <sha reviewed>
+REVIEW: full | incremental
 VERDICT: ready to merge | not ready: <one line why>
 FINDINGS:
 1. <file:line> — <failure scenario>. Fix: <recommendation>.
@@ -41,8 +42,8 @@ OUT OF SCOPE:
 - <idea>
 ```
 
-Omit empty blocks. Each finding stands alone, because the maintainer reads it without the diff.
+Omit empty blocks. Each finding stands alone, because the maintainer reads it without the diff. `REVIEW: full` means you applied every checklist and lens to the whole PR at `HEAD`; a first review always is.
 
 ## Recheck
 
-When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. When the orchestrator asks for a full pass, apply the four lenses to the whole PR again. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.
+When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. When the orchestrator's message says "full pass", apply every checklist and the four lenses to the whole PR again and mark the report `REVIEW: full`; otherwise mark it `REVIEW: incremental`. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.
