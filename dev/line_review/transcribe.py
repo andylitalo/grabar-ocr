@@ -155,8 +155,8 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
 
     Append-only: existing picks never move here, even if their line has since been
     retired or reshaped (``missing_picks`` reports those until ``migrate repair`` moves
-    them). Ranked by line id, as the first picks
-    were; each new pick names its region and its id.
+    them). Ranked by line id, as the first picks were; each new pick names its region
+    and its id.
     """
     picks = list(sample["picks"])
     taken = {p["id"] for p in picks}

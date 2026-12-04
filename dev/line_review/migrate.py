@@ -64,7 +64,7 @@ class Pages:
 
     def __init__(self) -> None:
         self._records: dict[int, dict | None] = {}
-        self._lines: dict[int, dict[str, str]] = {}  # layout.page_lines' cache
+        self._lines: dict[int, dict[str, str]] = {}
         self._live: dict[int, set[str]] = {}
 
     def record(self, page: int) -> dict | None:
@@ -72,8 +72,9 @@ class Pages:
             rec = layout.page_record(page)
             current = rec is not None and not rec.get("resumed_at")
             self._records[page] = rec if current else None
-            if current:
-                self._live[page] = set(layout.page_lines(page, cache=self._lines).values())
+            if current:  # from the record already read, as layout.lines builds it
+                self._lines[page] = {ln["id"]: ln["region"] for ln in rec["lines"]}
+                self._live[page] = set(self._lines[page].values())
         return self._records[page]
 
     def lines(self, page: int) -> dict[str, str] | None:

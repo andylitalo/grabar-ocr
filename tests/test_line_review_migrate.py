@@ -201,7 +201,7 @@ def test_repair_waits_for_the_task_lock(dirs):
     fd = os.open(dirs / "transcriptions" / "ceiling" / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
     fcntl.flock(fd, fcntl.LOCK_EX)
     done = threading.Event()
-    worker = threading.Thread(target=lambda: (migrate.repair(), done.set()))
+    worker = threading.Thread(target=lambda: (migrate.repair(), done.set()), daemon=True)
     try:
         worker.start()
         time.sleep(0.3)
