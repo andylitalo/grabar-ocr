@@ -1784,6 +1784,14 @@ How the capital's readings and status are recorded is decided in the next sectio
          `p640.003`. The rule is unchanged; it is an open question for the maintainer.
        - Details, the lines, and `run.py boxes`: `experiments/drop_caps/README.md`, "The
          capital's whole letter".
+
+     **Decided 2026-12-04 (maintainer): the grow rule's stroke bar is 0.6, up from 0.5**
+     (`drop_caps.STROKE`). It ends the body ink above: under 0.5 a tall body letter (կ, ի)
+     beside the capital joined it as a capital stroke on those 9 lines. Those letters reach
+     0.506–0.556 of the capital's seed stroke; the lowest stroke only this clause joins (Վ's
+     first) reaches 0.62. Չ's hook (`p469.016`, 0.50) joins as off-band ink once the foot
+     has joined, so it is unchanged. Only the 9 lines' crops change, and the drop-cap
+     settings id with them.
   3. **Measure Gemini's accuracy on capitals.** Done 2026-12-03
      (`experiments/drop_caps/GEMINI.md`). The model is Gemini 4 argon, not 3.1 Pro
      (maintainer, 2026-12-03), because argon is the trio's Gemini member and beat 3.1 Pro

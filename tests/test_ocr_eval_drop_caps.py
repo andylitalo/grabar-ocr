@@ -18,8 +18,9 @@ from dev.ocr_eval import common, correct, drop_caps, export_crops
 
 REPO = Path(__file__).resolve().parents[1]
 # sha256 over run.py's 371 scaled crops (runs/drop_caps/scaled/, name then bytes, by name),
-# as cut on 2026-12-03 for experiments/drop_caps/README.md
-REFERENCE_CROPS = "b143d0f3e47ae2490c605858a207ae612768dcb2d34e01866a469144e216ae19"
+# as cut on 2026-12-03 for experiments/drop_caps/README.md, re-cut on 2026-12-04 with the
+# stroke bar at 0.6 (drop_caps.STROKE), which changes 8 of them (p458.063 among them)
+REFERENCE_CROPS = "358ee9524a513ce1ae31640606ddaf4ef5af2145160e3106d10ade63c02d1b8c"
 
 
 def line_with_capital() -> Image.Image:
@@ -36,6 +37,27 @@ def entry(region: str, rule: str = "A", cap_box=(5, 5, 35, 115), lid: str = "p50
     return {"id": lid, "region": region, "rule": rule, "kind": "drop_cap",
             "cap_box": list(cap_box), "cap_box_page": list(cap_box), "cap_from": "detector",
             "initial": None}
+
+
+@pytest.mark.parametrize("height, joins", [(60, False), (68, True)])
+def test_a_tall_blob_beside_the_capital_joins_it_only_from_the_stroke_bar(height, joins):
+    """A tall body letter (կ, ի: 0.506-0.556 of the capital's height) stays in the body; a
+    second stroke of the capital (Վ's first: 0.62 and up) joins it (drop_caps.STROKE)."""
+    a = np.asarray(line_with_capital()).copy()
+    a[100 - height:100, 60:74] = 0  # the first body letter, 60 or 68 px of the capital's 110
+    cap = drop_caps.find_cap(Image.fromarray(a))
+    assert (height / 110 >= drop_caps.STROKE) == joins
+    assert cap["cap_box"][2] == (74 if joins else 35)
+
+
+@pytest.mark.skipif(not storage.render_path(458).exists(), reason="needs the page renders")
+def test_p458_063_s_capital_leaves_the_tall_body_letter_to_the_body():
+    """p458.063's Ե: under a stroke bar of 0.5 its capital took the կ of its body (to x=101)."""
+    e = {r["id"]: r for r in common.drop_cap_entries().values()}["p458.063"]
+    assert e["cap_box"] == [10, 12, 62, 83]
+    line = next(ln for ln in layout.page_record(458)["lines"] if ln["region"] == e["region"])
+    img = crops.line_crop(Image.open(storage.render_path(458)).convert("L"), line)
+    assert list(drop_caps.capital(img, e)["cap_box"]) == [10, 12, 62, 83]
 
 
 def write_list(path: Path, entries: list[dict]) -> None:
@@ -222,7 +244,7 @@ def test_the_cut_matches_run_py_s_scaled_crops_pixel_for_pixel():
     for f in sorted((REPO / "runs/drop_caps/scaled").glob("*.png")):
         h.update(f.name.encode())
         h.update(f.read_bytes())
-    assert h.hexdigest() == REFERENCE_CROPS, "runs/drop_caps/scaled isn't run.py's 2026-12-03 crops"
+    assert h.hexdigest() == REFERENCE_CROPS, "runs/drop_caps/scaled isn't run.py's 2026-12-04 crops"
     rows = [json.loads(x) for x in common.DROP_CAPS.read_text(encoding="utf-8").splitlines()[1:]]
     by_page: dict[int, list[dict]] = {}
     for r in rows:
