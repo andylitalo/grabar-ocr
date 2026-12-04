@@ -31,9 +31,19 @@ them). ``--simulate`` draws the finds and plant catches instead.
     uv run python -m dev.ocr_eval.audit_plan                  # check, then the tables
     uv run python -m dev.ocr_eval.audit_plan --simulate 2000  # and the simulated bars
     uv run python -m dev.ocr_eval.audit_plan --bundle DIR     # strata from a seed bundle
+    uv run python -m dev.ocr_eval.audit_plan --stage0 --bundle DIR  # the stage-0 estimates
 
 A seed bundle is ``labeler_app/seed/build.py``'s output for the frozen pages. Free and
 local: nothing here reads the audit seed or calls an API.
+
+**The stage-0 estimates** (maintainer, 2026-12-04): each group's share of wrong prefills
+before any review, from the frozen book-wide run. On the typed ceiling lines (the
+sample's random picks), each line's group after ``load`` and the prefill the labeler
+shows (``labeler.cli.group`` and ``stored_text`` over the bundle) are scored against the
+answers (``ceiling.reference``, through ``tr.transcriptions_dir()``: the private
+checkout), with the ``՚ի``-rule comparison of ``typed.Typed.wrong``. The rate is unweighted,
+with a one-sided 95% Clopper–Pearson upper bound. ``--stage0`` prints aggregate counts
+only, never a line id or text: a typed line's group stays private.
 """
 
 from __future__ import annotations
@@ -43,12 +53,14 @@ import functools
 import hashlib
 import json
 import math
+import zlib
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from grabar_shared import bound
+from grabar_shared.stats import clopper_pearson_upper
 
 from . import common
 
@@ -62,11 +74,12 @@ GROUPS = ("consensus", "flagged")
 BLANK_RATE = 0.03
 CATCH = 0.90  # the true catch rate the projections assume, in both strata
 C_TABLE = 0.82  # the c_L of "What the rounds buy"
-# "What the rounds buy": the wrong lines its last column expects (consensus: the
-# ceiling's residual, 0.95% of the book; flagged: after pass B).
-EXPECTED_WRONG = {"consensus": 134, "flagged": 10}
-# The projections' scenarios: wrong lines left after pass B, (consensus, flagged).
-SCENARIOS = {"A": (134, 10), "B": (56, 6), "C": (22, 3), "D": (10, 2)}
+# "What the rounds buy": the wrong lines its last column expects (consensus: the plan's
+# stage-0 point estimate, 1.81% of 11,210; flagged: after pass B).
+EXPECTED_WRONG = {"consensus": 203, "flagged": 10}
+# The projections' scenarios: wrong lines left after pass B, (consensus, flagged). A's
+# consensus count is the stage-0 point estimate, as in EXPECTED_WRONG.
+SCENARIOS = {"A": (203, 10), "B": (56, 6), "C": (22, 3), "D": (10, 2)}
 BARS = (0.01, 0.005, 0.001)  # the release bars, on the book's 95% bound
 # Lines shown per stratum on pass A's pick screen, each group after `load`: counted from
 # the seed bundle of the frozen pages (``count_strata``; the bundle built by
@@ -346,7 +359,8 @@ def project(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
                  for s in bound.STRATA}
         if i is not None:
             f_eff = plan["groups"][g]["rounds"][i] * (1 - planted[g])
-            low = min(c_low.values())
+            low = bound.c_lower_min(
+                {s: (round(catch * plants[s]), plants[s]) for s in bound.STRATA}, alpha["c"])
             for sc, wrong in scenarios.items():
                 held[sc][g] = left(wrong[GROUPS.index(g)], f_eff, low, alpha[g], catch)[1]
         out.append(Step(st.label, checked, plants, c_low,
@@ -370,10 +384,10 @@ def simulate(plan: Mapping, runs: int, seed: int = 0,
     and plant catches: each wrong line gets its own *u*, plant draw and catch; each step's
     new plants (``project``'s counts) are caught at ``catch``. Effective shares are the
     expected ones (``planted_shares``). Per scenario: the share of runs whose book bound
-    passes each bar at some look, and the median book bound at the last step."""
+    passes each bar at some look, and the median book bound at the last step. Each
+    scenario draws from its own stream, seeded by ``seed`` and its name."""
     import numpy as np
 
-    rng = np.random.default_rng(seed)
     rates = rates or plan["plants"]["rates"]
     alpha = alpha_per_look(plan)
     lines_book = book_lines(plan)
@@ -386,6 +400,8 @@ def simulate(plan: Mapping, runs: int, seed: int = 0,
     left_upper = functools.lru_cache(maxsize=None)(bound.wrong_left_upper)
     out = {}
     for sc, wrong in scenarios.items():
+        # each scenario its own stream, so one scenario's counts don't move another's draws
+        rng = np.random.default_rng([seed, zlib.crc32(sc.encode())])
         passed = Counter()
         finals = []
         for _ in range(runs):
@@ -426,7 +442,8 @@ def simulate(plan: Mapping, runs: int, seed: int = 0,
 def count_strata(bundle: Path) -> dict[str, dict[str, int]]:
     """Lines per group (after ``load``'s capital move) and stratum, from a seed bundle:
     each line's options as the pick screen composes them (``labeler.readings.compose``
-    over ``load``'s stored readings). A line with no options counts as ``none``."""
+    over ``load``'s stored readings). A line with no options counts as ``none``, which
+    has no plant rate: ``main`` refuses a bundle with any."""
     from labeler.cli import group, stored_readings, stored_text
     from labeler.readings import compose
 
@@ -438,7 +455,77 @@ def count_strata(bundle: Path) -> dict[str, dict[str, int]]:
                            ln.get("capital"))
             s = bound.NONE if not opts else "single" if len(opts) == 1 else "multi"
             out[group(ln)][s] += 1
-    return {g: dict(c) for g, c in out.items()}
+    return {g: {s: c[s] for s in (*bound.STRATA, bound.NONE) if s in bound.STRATA or c[s]}
+            for g, c in out.items()}
+
+
+# ------------------------------------------------------------------ stage 0
+
+
+def typed_refs() -> dict[str, str]:
+    """The typed ceiling lines' answers by line id: the sample's random picks that are
+    typed done (reads the private checkout)."""
+    from dev.line_review import transcribe as tr
+
+    from .ceiling import SET, random_picks, reference
+
+    refs = {p["id"]: reference(p["id"]) for p in random_picks(tr.load_sample(SET))}
+    return {k: v for k, v in refs.items() if v is not None}
+
+
+@dataclass(frozen=True)
+class Stage0:
+    wrong: int
+    typed: int
+
+    @property
+    def rate(self) -> float:
+        return self.wrong / self.typed
+
+    @property
+    def upper(self) -> float:
+        return clopper_pearson_upper(self.wrong, self.typed, 0.05)
+
+
+def stage0(bundle: Path, refs: Mapping[str, str] | None = None
+           ) -> tuple[dict[str, Stage0], int]:
+    """Each group's stage-0 estimate (module docstring) from a seed bundle, and the number
+    of typed lines the bundle doesn't hold. ``refs``: answers by line id (default
+    ``typed_refs()``)."""
+    from labeler.cli import group, stored_text
+
+    from .typed import Typed
+
+    refs = typed_refs() if refs is None else refs
+    typed = Typed(ref=refs, stratum={}, weight={})
+    counts = {g: [0, 0] for g in GROUPS}
+    seen = set()
+    for path in sorted(bundle.glob("page_*.jsonl")):
+        for ln in (json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]):
+            if ln["line_id"] not in refs:
+                continue
+            seen.add(ln["line_id"])
+            c = counts[group(ln)]
+            c[0] += typed.wrong(ln["line_id"], stored_text(ln["prefill"], ln))
+            c[1] += 1
+    return {g: Stage0(*c) for g, c in counts.items()}, len(set(refs) - seen)
+
+
+def stage0_markdown(plan: Mapping, est: Mapping[str, Stage0]) -> str:
+    """The stage-0 estimates, aggregate counts only, beside the plan's."""
+    out = []
+    for g in GROUPS:
+        e, have = est[g], (plan["stage0"] or {}).get(g)
+        line = (f"stage 0, {g}: {e.wrong} of {e.typed} typed ceiling lines wrong, "
+                f"{e.rate:.4f} (95% upper {e.upper:.3f})")
+        if have is None:
+            line += "; the plan has none"
+        elif (round(e.rate, 4), round(e.upper, 3)) != (have["wrong_rate"], have["upper95"]):
+            line += f"; the plan has {have['wrong_rate']} (upper {have['upper95']})"
+        else:
+            line += "; the plan agrees"
+        out.append(line)
+    return "\n".join(out)
 
 
 # ------------------------------------------------------------------ the report
@@ -458,7 +545,7 @@ def rounds_markdown(plan: Mapping, group: str, planted: float, c_low: float = C_
     n = spec["n"]
     rows = [f"{group.capitalize()} group (*N* = {_n(n)}, α per look {alpha:.4g}, "
             f"*c*<sub>L</sub> = {c_low}, effective share = share × {1 - planted:.4f}):", "",
-            "| round (*f*) | audited lines | 0 found | 1 found | 3 found | "
+            "| round (share) | audited lines | 0 found | 1 found | 3 found | "
             "expected finds → bound |",
             "|--:|--:|--:|--:|--:|--:|"]
     for r in rounds_table(plan, group, planted, c_low):
@@ -548,13 +635,12 @@ def report(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
            + f" (not typed blank, {1 - BLANK_RATE:.2f}, × the plan's rates).", ""]
     for g in GROUPS:
         out += [rounds_markdown(plan, g, planted[g]), ""]
-    first = project(plan, shown)[0]
-    low = min(first.c_low.values())
+    steps = project(plan, shown)
+    low = min(steps[0].c_low.values())
     rows = rounds_table(plan, "consensus", planted["consensus"], low)[0]
     out += [f"At the first look (*c*<sub>L</sub> {low:.2f}), the consensus 10% row: "
             + " / ".join(str(b) for b in rows.by_found.values()) + " lines.", ""]
     out += [plant_count_markdown(plan, shown), ""]
-    steps = project(plan, shown)
     out += ["Projected bounds (consensus / flagged → book; scenarios "
             + ", ".join(f"{k} {c} / {f}" for k, (c, f) in SCENARIOS.items()) + "):", "",
             projection_markdown(plan, steps), ""]
@@ -586,7 +672,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--simulate", type=int, default=0, metavar="RUNS",
                     help="simulated runs per scenario (the bars' pass rates)")
     ap.add_argument("--seed", type=int, default=0, help="the simulation's random seed")
+    ap.add_argument("--stage0", action="store_true",
+                    help="the stage-0 estimates from --bundle and the typed ceiling lines "
+                    "(reads the private checkout; prints counts only)")
     args = ap.parse_args(argv)
+    if args.stage0 and not args.bundle:
+        ap.error("--stage0 needs --bundle")
     try:
         plan = load(args.plan)
     except PlanError as e:
@@ -594,6 +685,12 @@ def main(argv: list[str] | None = None) -> None:
     shown = SHOWN
     if args.bundle:
         counted = count_strata(args.bundle)
+        blank = {g: c[bound.NONE] for g, c in counted.items() if c.get(bound.NONE)}
+        if blank:
+            raise SystemExit(
+                "lines with no options to show (no reading at all), which carry no plant "
+                "and fit no stratum of the projections: "
+                + ", ".join(f"{g} {n}" for g, n in blank.items()))
         sizes = {g: sum(c.values()) for g, c in counted.items()}
         wrong = [g for g in GROUPS if sizes[g] != plan["groups"][g]["n"]]
         if wrong:
@@ -603,6 +700,12 @@ def main(argv: list[str] | None = None) -> None:
         if counted != SHOWN:
             print(f"strata from the bundle differ from SHOWN: {counted}\n")
         shown = counted
+    if args.stage0:
+        est, missing = stage0(args.bundle)
+        if missing:
+            raise SystemExit(f"the bundle lacks {missing} typed ceiling lines: build it for "
+                             "every frozen page")
+        print(stage0_markdown(plan, est) + "\n")
     print(report(plan, shown, args.simulate, args.seed))
 
 

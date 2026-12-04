@@ -1200,9 +1200,9 @@ at `load`: a consensus line whose drop-cap capital is flagged goes to `flagged`.
 capital is flagged when the readers disagree on it, or when it was typed and the draft
 doesn't give that letter (the labeler's capital check, Phase 12 "Order of work", E;
 maintainer, 2026-12-04). The frozen groups are consensus 11,235 and flagged 2,892; after
-`load` 11,210 and 2,917: the capital check moves 25 lines (`reports/phase11_capitals.md`). If the
-trio comparison doesn't beat the baseline, the same design runs with the existing "likely
-correct" bucket as the consensus group.
+`load` 11,210 and 2,917: the capital check moves 25 lines (`reports/phase11_capitals.md`).
+If the trio comparison doesn't beat the baseline, the same design runs with the existing
+"likely correct" bucket as the consensus group.
 
 **Certainty score, per line.** One number, the estimated chance the line's text is right.
 It orders the work (which pages are claimed first, which lines go to pass B first). It is
@@ -1300,24 +1300,24 @@ Why it holds:
   toward the errors reviewers catch. Because plants follow the mix, each stratum's catch
   rate estimates *c* for that mix directly, with no weighting step. Types that reviewers
   find later (Phase 12's types 3–4) are added to the list of types but not to the weights.
-- **Two strata** (maintainer, 2026-12-04; Phase 12, "Audit: gold lines and plants"). Pass A shows each
-  line's readings, and a line shown with one option is read differently from one shown
-  with several. So *c* is measured apart for **single** and **multi**, each with its own
-  *c*<sub>L</sub>: the one-sided Clopper–Pearson lower limit of caught ÷ placed in that
-  stratum, at level α<sub>c</sub> (`grabar_shared.stats.clopper_pearson_lower`). The
+- **Two strata** (maintainer, 2026-12-04; Phase 12, "Audit: gold lines and plants"). Pass
+  A shows each line's readings, and a line shown with one option is read differently from
+  one shown with several. So *c* is measured apart for **single** and **multi**, each with
+  its own *c*<sub>L</sub>: the one-sided Clopper–Pearson lower limit of caught ÷ placed in
+  that stratum, at level α<sub>c</sub> (`grabar_shared.stats.clopper_pearson_lower`). The
   bound uses the lowest of them ("The bound"); the point estimate applies each stratum's
   *ĉ* to its own finds. Pass B and the flagged audit show one text, so their lines count
   as single (maintainer, 2026-12-04; Phase 12, "The labeling screen"). Consensus rounds
   2–6 use pass A's pick screen.
-- **Where plants go (maintainer, 2026-11-30; rates 2026-12-04):** on every line a
-  reviewer is asked to check (flagged lines, audit lines, flagged-audit lines), each one
+- **Where plants go (maintainer, 2026-11-30; rates 2026-12-04):** on every line a reviewer
+  is asked to check (flagged lines, audit lines, flagged-audit lines), each one
   independently with probability **4%** in both strata (`plant_rate` and
-  `plant_rate_single`), about four plants per 100 lines. A page may have none or several, so a
-  reviewer who has found one has no reason to stop looking. Plants on audit lines see the
-  same reviewers and pages as the audit. A planted line counts toward *c*, not toward the
-  audit. A reviewer who finds the plant may stop looking for a real error
-  on that line ("satisfaction of search", Berbaum et al., in radiology). Real errors found
-  on planted lines are subtracted as fixes.
+  `plant_rate_single`), about four plants per 100 lines. A page may have none or several,
+  so a reviewer who has found one has no reason to stop looking. Plants on audit lines see
+  the same reviewers and pages as the audit. A planted line counts toward *c*, not toward
+  the audit. A reviewer who finds the plant may stop looking for a real error on that line
+  ("satisfaction of search", Berbaum et al., in radiology). Real errors found on planted
+  lines are subtracted as fixes.
 - **The same *c* for flagged lines.** Plants on flagged lines follow the same mix. This
   assumes flagged-line errors are no harder to catch than consensus-type ones, which
   fooled every machine.
@@ -1337,8 +1337,8 @@ Why it holds:
   - **As a realism check:** blank mode is assigned by its own random number, so blank and
     prefilled audit lines have the same error rate. Then (confirmed finds per prefilled
     audit line) ÷ (confirmed finds per blank audit line) estimates the prefilled catch
-    rate on *real* consensus errors, against the plants' *c*. Under the 5% share
-    (a few hundred blank audit lines over the book) that is a handful of errors, so like the gold
+    rate on *real* consensus errors, against the plants' *c*. Under the 5% share (a few
+    hundred blank audit lines over the book) that is a handful of errors, so like the gold
     lines it catches only gross unrealism.
 - **Plant count.** The plant count moves the bound more than anything else, and with
   strata it is the count in the weaker stratum that matters. At a true 90% catch rate and
@@ -1375,11 +1375,12 @@ Why it holds:
 
   The rate may be changed later for reviewers' workload, never because of what the plants
   showed: a change driven by catches would bias *c*.
-- **Only the rate draw counts toward *c*** (`source` 'rate'; maintainer, 2026-11-30). Practice plants and
-  recalibration plants (Phase 12, "Contributors") are left out: recalibration pages come
-  sooner after a miss, so their plants fall on the people who miss more, and practice is
-  not real work. They still count for what relies on them: passing practice, the
-  recalibration schedule, a person's alerts, and the end-of-page reveal.
+- **Only the rate draw counts toward *c*** (`source` 'rate'; maintainer, 2026-11-30).
+  Practice plants and recalibration plants (Phase 12, "Contributors") are left out:
+  recalibration pages come sooner after a miss, so their plants fall on the people who
+  miss more, and practice is not real work. They still count for what relies on them:
+  passing practice, the recalibration schedule, a person's alerts, and the end-of-page
+  reveal.
 
 **Assumptions** (the bound is only as good as these):
 
@@ -1398,11 +1399,10 @@ Why it holds:
 finds *F*<sub>A</sub> give a bound in the same way (*f* = 1). Its slack grows with
 *F*<sub>A</sub>, though:
 
-- A rough size: argon + rule gets 2.7% of the book's lines wrong (5 of the 208 typed
-  ceiling lines, weighted to the book), ~380 lines; less the ~135 left in the consensus
-  group (below), the flagged prefills hold ~250. With ~225 found and *c*<sub>L</sub> =
-  0.85 (α 0.003), the bound on what's left is ~60 lines, where the point estimate is
-  ~25. That is 0.4% of the book, most of the 0.5% bar, and pass B can lower it only by
+- A rough size: the flagged group's stage-0 estimate is 9.52% of its prefills wrong
+  ("Fixed at the book-wide run"), ~278 lines. With ~250 found and *c*<sub>L</sub> = 0.85
+  (α 0.003), the bound on what's left is ~66 lines, where the point estimate is ~28.
+  That is 0.47% of the book, nearly the whole 0.5% bar, and pass B can lower it only by
   the errors it actually finds.
 - Pass A's changes also aren't confirmed one by one, so lines it broke or fixed wrongly
   aren't counted.
@@ -1471,48 +1471,72 @@ change. The one exception is the plant rate, which may change for reviewers' wor
   from 1% on multi-option lines, which at 1% would have set every consensus bound with a
   *c*<sub>L</sub> near 0.6.
 - **Machine-readable:** `data/audit/review-2026-cycle1.json` (hand-written; pins the
-  freeze by sha256). It also holds the stage-0 estimates: the consensus group's 1.20% of
-  lines wrong (95% upper 3.7%; `reports/phase11_consensus.md`, trio + adopted routing
-  rules, 2 of 167 typed lines), and none yet for the flagged group. The export's
-  flagged point estimate needs it, so it is set before the machine draft is published;
-  how it is estimated is open. Setting the exact sizes changes the file's sha256; the
-  release export pins the sha at export time, not before.
+  freeze by sha256). Setting the exact sizes changes the file's sha256; the release
+  export pins the sha at export time, not before.
+- **Stage-0 estimates, from the frozen book-wide run** (maintainer, 2026-12-04, "Fixed at
+  the book-wide run"): each group's share of wrong prefills before any review, on the
+  typed ceiling lines, scored on the prefill the labeler shows and the group after
+  `load`, unweighted, with a one-sided 95% Clopper–Pearson upper bound. **Consensus:** 3
+  of 166 wrong, 1.81% (95% upper 4.6%), ~203 of its 11,210 lines. **Flagged:** 4 of 42
+  wrong, 9.52% (95% upper 20.5%), ~278 of its 2,917. The plan file holds both; the
+  export's point estimates start from them (`audit_plan.py --stage0 --bundle DIR`
+  prints the counts, never a line id or text: a typed line's group stays private).
+  - **The consensus figure was 1.20%** (95% upper 3.7%; 2 of 167 typed lines;
+    `reports/phase11_consensus.md`, trio + adopted routing rules), from the ceiling-era
+    correction runs. The book-wide run re-ran the correctors, and its frozen draft is
+    what the labeler shows: on it one more typed line is wrong in the consensus group
+    (all three correctors now agree on a dropped period), and one more in the flagged
+    group (no majority, and the first corrector's reading is wrong). The two figures
+    are within each other's noise, but the frozen run's is the one that describes the
+    published text.
 
-`dev/ocr_eval/audit_plan.py` (PR #97) checks the plan file and prints
-the figures of "Catch rate", "What the rounds buy" and "Projected bounds", on the shared
-bound code (`grabar_shared/bound.py`); `tests/test_ocr_eval_audit_plan.py` checks that
-the tables here match it. **Finding (2026-12-04):** the values above were chosen from
+`dev/ocr_eval/audit_plan.py` (PR #97) checks the plan file and prints the figures of
+"Catch rate", "What the rounds buy" and "Projected bounds", on the shared bound code
+(`grabar_shared/bound.py`); `tests/test_ocr_eval_audit_plan.py` checks that the tables
+and figures here match it. **Finding (2026-12-04):** the values above were chosen from
 projections made in a scratch script, which took the round's share as *f*, with no
-planted lines left out. Given that share and the sizes and strata counted then (11,212
-and 2,915), the script gives those projections back exactly. At the effective share
-(share × 0.9612) and the exact sizes, every bound is a few lines higher: scenario A ends
-at 57 lines (0.40%) instead of 50 and passes 0.5% one round later (F4, not C6), and B
-passes 0.5% at C6, not C5. Nothing fixed above changes.
+planted lines left out and scenario A at 134 wrong consensus lines (the ceiling's
+residual). Given that share and the sizes and strata counted then (11,212 and 2,915),
+the script gives those projections back exactly. Two changes then move them; nothing
+fixed above changes.
+
+1. **The effective share** (share × 0.9612) **and the exact sizes:** every bound is a few
+   lines higher. A ends at 57 lines (0.40%) instead of 50 and passes 0.5% one round
+   later (F4, not C6); B passes 0.5% at C6, not C5. D's projected bound now ends exactly
+   at the 0.1% bar (14 lines). In the simulation (2,000 runs per scenario), D passes
+   0.1% in 81.5% of runs instead of 97.7%, C in 0.3% instead of 9%, and A 0.5% in 96.0%
+   instead of 99.3%; with 1% plants on multi-option lines, A ends at 89 instead of 83 and
+   passes 0.5% in 17% of runs instead of 30%.
+2. **The consensus stage-0 at 1.81%** (scenario A at 203 wrong consensus lines, not 134;
+   B, C and D don't depend on it): A ends at 76 lines (0.54%) and never passes 0.5% in
+   the projection; in the simulation it passes 0.5% in 19.1% of runs, not 96.0%. With
+   1% plants on multi-option lines, A ends at 120 and passes 0.5% in 1.8% of runs and 1%
+   in 80.2%.
 
 **What the rounds buy.** Each cell is the bound on wrong lines left in the group, and its
 share of *N*, at *c*<sub>L</sub> = 0.82, the group's α per look and the effective share
 (the round's share × 0.9612; the audited lines are the round's share of *N*). With few
 finds the bound doesn't depend on *N*, so the first three columns are about the same in
 lines as at the placeholder *N* of 6,500. They are not what to expect, though: at the
-consensus group's stage-0 rate there are ~135 wrong lines, so each round finds many
+consensus group's stage-0 rate there are ~203 wrong lines, so each round finds many
 more. The last column is the bound at the expected finds (90% caught, rounded to whole
-lines) for **134 wrong consensus lines** (the ceiling's residual, 0.95% of the book) and
-**10 wrong flagged lines** after pass B.
+lines) for **203 wrong consensus lines** (the stage-0 point estimate, 1.81% of the
+group) and **10 wrong flagged lines** after pass B.
 
 Consensus group (*N* = 11,210, α per look 0.0042):
 
-| round (*f*) | audited lines | 0 found | 1 found | 3 found | expected finds → bound |
+| round (share) | audited lines | 0 found | 1 found | 3 found | expected finds → bound |
 |--:|--:|--:|--:|--:|--:|
-| 10% | ~1,121 | 66 (0.59%) | 92 (0.82%) | 135 (1.20%) | 12 → 292 (2.60%) |
-| 20% | ~2,242 | 31 (0.28%) | 44 (0.39%) | 63 (0.56%) | 23 → 215 (1.92%) |
-| 35% | ~3,923 | 16 (0.14%) | 23 (0.21%) | 33 (0.29%) | 41 → 169 (1.51%) |
-| 50% | ~5,605 | 10 (0.09%) | 14 (0.12%) | 20 (0.18%) | 58 → 135 (1.20%) |
-| 70% | ~7,847 | 6 (0.05%) | 9 (0.08%) | 12 (0.11%) | 81 → 98 (0.87%) |
-| 100% | ~11,210 | 3 (0.03%) | 4 (0.04%) | 6 (0.05%) | 116 → 50 (0.45%) |
+| 10% | ~1,121 | 66 (0.59%) | 92 (0.82%) | 135 (1.20%) | 18 → 386 (3.44%) |
+| 20% | ~2,242 | 31 (0.28%) | 44 (0.39%) | 63 (0.56%) | 35 → 296 (2.64%) |
+| 35% | ~3,923 | 16 (0.14%) | 23 (0.21%) | 33 (0.29%) | 61 → 233 (2.08%) |
+| 50% | ~5,605 | 10 (0.09%) | 14 (0.12%) | 20 (0.18%) | 88 → 190 (1.69%) |
+| 70% | ~7,847 | 6 (0.05%) | 9 (0.08%) | 12 (0.11%) | 123 → 139 (1.24%) |
+| 100% | ~11,210 | 3 (0.03%) | 4 (0.04%) | 6 (0.05%) | 176 → 70 (0.62%) |
 
 Flagged audit (*N* = 2,917, α per look 0.003):
 
-| round (*f*) | audited lines | 0 found | 1 found | 3 found | expected finds → bound |
+| round (share) | audited lines | 0 found | 1 found | 3 found | expected finds → bound |
 |--:|--:|--:|--:|--:|--:|
 | 10% | ~292 | 70 (2.40%) | 97 (3.33%) | 140 (4.80%) | 1 → 97 (3.33%) |
 | 25% | ~729 | 26 (0.89%) | 35 (1.20%) | 51 (1.75%) | 2 → 44 (1.51%) |
@@ -1544,64 +1568,67 @@ the 0.5% bar in the 2026-11-30 projection's scenario A, from ~80% likely to ~32%
 **Projected bounds through the whole review** (2026-11-30; redone 2026-12-04 at the
 book-wide run's *N* and the decided numbers, and at the effective share). These are
 projections, not guarantees. They assume a true catch rate of 90% in both strata, the
-expected number found at each round (rounded to whole lines), plants at 4% in both
-strata on the lines shown ("Plant count"), the effective share at the expected plants
-("The bound"), the groups after `load` (11,210 and 2,917), and one plausible order of
-rounds. Real errors found on planted audit lines are subtracted as fixes, but the
-projections don't count them, so their bounds are slightly high. The four scenarios are
-the wrong lines really left after pass B, consensus / flagged: **A** 134 / 10 (134 is
-the ceiling's residual, 0.95% of the book; 1.2% of the group); **B** 56 / 6 (0.5% of
-the consensus group); **C** 22 / 3 (0.2%); **D** 10 / 2. Each cell is the consensus
+expected number found at each round (rounded to whole lines), plants at 4% in both strata
+on the lines shown ("Plant count"), the effective share at the expected plants ("The
+bound"), the groups after `load` (11,210 and 2,917), and one plausible order of rounds.
+Real errors found on planted audit lines are subtracted as fixes, but the projections
+don't count them, so their bounds are slightly high. The four scenarios are the wrong
+lines really left after pass B, consensus / flagged: **A** 203 / 10 (203 is the consensus
+group's stage-0 point estimate, 1.81% of the group; 1.4% of the book); **B** 56 / 6 (0.5%
+of the consensus group); **C** 22 / 3 (0.2%); **D** 10 / 2. Each cell is the consensus
 bound / flagged bound → book bound in lines (and %). Bold marks each bar as it is first
-passed, on the book's total. F4 and F5 are the stretch rounds. Plants and
-*c*<sub>L</sub> are given single / multi; every bound uses the lower.
+passed, on the book's total. F4 and F5 are the stretch rounds. Plants and *c*<sub>L</sub>
+are given single / multi; every bound uses the lower.
 
 | after | lines checked | plants | *c*<sub>L</sub> | A | B | C | D |
 |---|--:|--:|--:|---|---|---|---|
-| pass A + round C1 | 4,038 | 63 / 94 | 0.74 / 0.77 | 326 / – | 193 / – | 128 / – | 103 / – |
-| C2 (20%) | 5,159 | 91 / 109 | 0.77 / 0.78 | 232 / – | 131 / – | 78 / – | 58 / – |
-| pass B | 8,076 | 204 / 109 | 0.82 / 0.78 | 232 / – | 131 / – | 78 / – | 58 / – |
-| F1 (10%) | 8,368 | 216 / 109 | 0.82 / 0.78 | 232 / 102 → 334 (2.36%) | 131 / 102 → 233 (1.65%) | 78 / 74 → 152 (1.08%) | 58 / 74 → 132 (0.93%), **≤1%** |
-| F2 (25%) | 8,805 | 233 / 109 | 0.83 / 0.78 | 232 / 46 → 278 (1.97%) | 131 / 38 → 169 (1.20%) | 78 / 38 → 116 (0.82%), **≤1%** | 58 / 28 → 86 (0.61%) |
-| C3 (35%) | 10,486 | 275 / 132 | 0.83 / 0.80 | 176 / 46 → 222 (1.57%) | 91 / 38 → 129 (0.91%), **≤1%** | 52 / 38 → 90 (0.64%) | 34 / 28 → 62 (0.44%), **≤0.5%** |
-| F3 (50%) | 11,215 | 303 / 132 | 0.84 / 0.80 | 176 / 25 → 201 (1.42%) | 91 / 22 → 113 (0.80%) | 52 / 16 → 68 (0.48%), **≤0.5%** | 34 / 16 → 50 (0.35%) |
-| C4 (50%) | 12,897 | 345 / 155 | 0.84 / 0.81 | 138 / 25 → 163 (1.15%) | 70 / 22 → 92 (0.65%) | 39 / 16 → 55 (0.39%) | 24 / 16 → 40 (0.28%) |
-| C5 (70%) | 15,139 | 401 / 186 | 0.85 / 0.81 | 100 / 25 → 125 (0.88%), **≤1%** | 51 / 22 → 73 (0.52%) | 26 / 16 → 42 (0.30%) | 17 / 16 → 33 (0.23%) |
-| C6 (100%) | 18,502 | 485 / 233 | 0.85 / 0.83 | 48 / 25 → 73 (0.52%) | 25 / 22 → 47 (0.33%), **≤0.5%** | 13 / 16 → 29 (0.21%) | 9 / 16 → 25 (0.18%) |
-| F4 (70%) | 19,086 | 508 / 233 | 0.85 / 0.83 | 48 / 17 → 65 (0.46%), **≤0.5%** | 25 / 14 → 39 (0.28%) | 13 / 11 → 24 (0.17%) | 9 / 9 → 18 (0.13%) |
-| F5 (100%) | 19,961 | 542 / 233 | 0.85 / 0.83 | 48 / 9 → 57 (0.40%) | 25 / 7 → 32 (0.23%) | 13 / 6 → 19 (0.13%) | 9 / 5 → 14 (0.10%), **≤0.1%** |
+| pass A + round C1 | 4,038 | 63 / 94 | 0.74 / 0.77 | 432 / – | 193 / – | 128 / – | 103 / – |
+| C2 (20%) | 5,159 | 91 / 109 | 0.77 / 0.78 | 319 / – | 131 / – | 78 / – | 58 / – |
+| pass B | 8,076 | 204 / 109 | 0.82 / 0.78 | 319 / – | 131 / – | 78 / – | 58 / – |
+| F1 (10%) | 8,368 | 216 / 109 | 0.82 / 0.78 | 319 / 102 → 421 (2.98%) | 131 / 102 → 233 (1.65%) | 78 / 74 → 152 (1.08%) | 58 / 74 → 132 (0.93%), **≤1%** |
+| F2 (25%) | 8,805 | 233 / 109 | 0.83 / 0.78 | 319 / 46 → 365 (2.58%) | 131 / 38 → 169 (1.20%) | 78 / 38 → 116 (0.82%), **≤1%** | 58 / 28 → 86 (0.61%) |
+| C3 (35%) | 10,486 | 275 / 132 | 0.83 / 0.80 | 242 / 46 → 288 (2.04%) | 91 / 38 → 129 (0.91%), **≤1%** | 52 / 38 → 90 (0.64%) | 34 / 28 → 62 (0.44%), **≤0.5%** |
+| F3 (50%) | 11,215 | 303 / 132 | 0.84 / 0.80 | 242 / 25 → 267 (1.89%) | 91 / 22 → 113 (0.80%) | 52 / 16 → 68 (0.48%), **≤0.5%** | 34 / 16 → 50 (0.35%) |
+| C4 (50%) | 12,897 | 345 / 155 | 0.84 / 0.81 | 194 / 25 → 219 (1.55%) | 70 / 22 → 92 (0.65%) | 39 / 16 → 55 (0.39%) | 24 / 16 → 40 (0.28%) |
+| C5 (70%) | 15,139 | 401 / 186 | 0.85 / 0.81 | 142 / 25 → 167 (1.18%) | 51 / 22 → 73 (0.52%) | 26 / 16 → 42 (0.30%) | 17 / 16 → 33 (0.23%) |
+| C6 (100%) | 18,502 | 485 / 233 | 0.85 / 0.83 | 67 / 25 → 92 (0.65%), **≤1%** | 25 / 22 → 47 (0.33%), **≤0.5%** | 13 / 16 → 29 (0.21%) | 9 / 16 → 25 (0.18%) |
+| F4 (70%) | 19,086 | 508 / 233 | 0.85 / 0.83 | 67 / 17 → 84 (0.59%) | 25 / 14 → 39 (0.28%) | 13 / 11 → 24 (0.17%) | 9 / 9 → 18 (0.13%) |
+| F5 (100%) | 19,961 | 542 / 233 | 0.85 / 0.83 | 67 / 9 → 76 (0.54%) | 25 / 7 → 32 (0.23%) | 13 / 6 → 19 (0.13%) | 9 / 5 → 14 (0.10%), **≤0.1%** |
 
 What it shows (the simulations: `audit_plan.py --simulate 2000`, seed 0):
 
-- **1% and 0.5% are very likely in all four scenarios.** A simulation with random finds
-  and plant catches (2,000 runs each, this order) passed 1% every time by the last look,
-  and 0.5% every time in B, C and D and in 96.9% of runs in A.
-- **0.1% is reached in D** (80.7% of runs, at F5), **in C in 0.2% of runs, and never in
+- **1% is very likely in all four scenarios; 0.5% in B, C and D, but not in A.** A
+  simulation with random finds and plant catches (2,000 runs each, this order) passed 1%
+  every time by the last look, and 0.5% every time in B, C and D but in only 19.1% of
+  runs in A. A's projected book bound ends at 76 lines (0.54%), just over the 0.5% bar
+  (70 lines).
+- **0.1% is reached in D** (81.5% of runs, at F5), **in C in 0.3% of runs, and never in
   B or A.** It needs about ≤10 consensus and ≤2 flagged wrong lines left after pass B,
   and in D the projected book bound meets it with no room: 14 lines. The consensus group
   is larger than the 2026-11-30 placeholder (11,210 against 6,500), so the same rate
-  leaves more wrong lines in it. A is the ceiling's point estimate, and its 95% upper
-  bound (3.7% of the group, ~415 lines) is about three times A.
+  leaves more wrong lines in it. A is the stage-0 point estimate, and its 95% upper
+  bound (4.6% of the group, ~516 lines) is about 2.5 times A.
 - **The plant rate on multi-option lines was the lever.** With 1% there instead of 4%, A
-  ends at 89 lines (0.63%) instead of 57 and passes 0.5% in 17% of 2,000 simulated runs
-  instead of 97%, because the multi stratum's *c*<sub>L</sub> (0.60–0.72) becomes the
-  lowest, for both groups' bounds.
+  ends at 120 lines (0.85%) instead of 76, passes 1% in 80.2% of 2,000 simulated runs
+  and 0.5% in 1.8% (against 100% and 19.1%), because the multi stratum's
+  *c*<sub>L</sub> (0.60–0.72) becomes the lowest, for both groups' bounds.
 - **A bound can't fall far below the errors it finds.** In A, auditing every consensus
-  line still leaves 48, because *c*<sub>L</sub> and the α spread over the looks add slack
+  line still leaves 67, because *c*<sub>L</sub> and the α spread over the looks add slack
   in proportion to the finds. So the final figure depends most on how few errors the trio
   leaves in the consensus group, which is what the corrector comparison above measures.
 - **Total effort:** about 18,500 checked lines (1.3 times the book) through C6, and about
   20,000 (1.4 times) with the stretch rounds; the 2026-11-30 placeholders gave 26,000 and
   30,000, with a flagged group nearly three times as large.
 
-**Beyond the planned looks** (for 0.1% in B or A). Once every planned look has run, the
-remaining slack comes from the errors found, not from unaudited lines, so more of the
-same audit can't help. The way on is a **second audit cycle** over the corrected text:
-new random numbers *u*, its own looks and α, all fixed before it starts. It is a new 95%
-claim about the text at that point, and stands on its own; the first cycle's bounds stay
-as published. Because the first cycle fixed what it found, the second starts from very
-few errors: in B about 8 consensus and 1 flagged, where a full second audit would leave
-a bound of roughly 12 lines, under 0.1%. That is another ~14,000 checked lines.
+**Beyond the planned looks** (for 0.1% in B or A, or 0.5% in A). Once every planned look
+has run, the remaining slack comes from the errors found, not from unaudited lines, so
+more of the same audit can't help. The way on is a **second audit cycle** over the
+corrected text: new random numbers *u*, its own looks and α, all fixed before it starts.
+It is a new 95% claim about the text at that point, and stands on its own; the first
+cycle's bounds stay as published. Because the first cycle fixed what it found, the second
+starts from very few errors: in B about 8 consensus and 1 flagged, where a full second
+audit would leave a bound of roughly 12 lines, under 0.1%; in A about 27 and 1, roughly 19
+lines (0.13%), under 0.5%. That is another ~14,000 checked lines.
 
 - **Its design is left for later** (maintainer, 2026-11-30): its groups, round shares,
   looks, α split and plant rate.
