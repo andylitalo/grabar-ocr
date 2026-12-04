@@ -23,7 +23,9 @@ uv run python -m dev.ocr_eval.score                                 # writes the
 capital shrunk to the body text's size (`drop_caps.py`). The lines and their capitals' boxes
 are listed in `data/drop_caps/review-2026.jsonl` (`experiments/drop_caps/sweep.py`). Export
 their `scaled` crops beside the plain ones (`p520/<geometry>.scaled.png`), then give the
-runners and the corrector `--drop-caps`, which records the list's sha256 in their settings:
+runners and the corrector `--drop-caps`, which records the list and the cut in their settings
+(`common.drop_caps_settings`). The corrector refuses engine readings made without the same
+setting, and needs `--redo` over corrections made from the plain crop:
 
 ```bash
 uv run python -m dev.ocr_eval.ceiling export                       # every line's plain crop

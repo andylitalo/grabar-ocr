@@ -49,6 +49,7 @@ DROP_CAPS = REPO_ROOT / "data" / "drop_caps" / f"{layout.LAYOUT_ID}.jsonl"
 # part (p547.045's broken Հ), so its scaled crop keeps the capital's other pieces in place
 # and adds a stray stroke (checked by eye, 2026-12-03).
 PLAIN_RULES = ("D",)
+DROP_CAPS_CUT = Path(__file__).with_name("drop_caps.py")  # the cut (repo venv; not imported here)
 
 
 def use_set(name: str) -> None:
@@ -112,9 +113,13 @@ def drop_cap_entries() -> dict[str, dict]:
 
 def drop_caps_settings() -> dict:
     """What a run that reads drop-cap lines from their ``scaled`` crop adds to its settings:
-    the crop, and the list it took the lines from (its sha256, first 12 hex characters)."""
+    the crop, the list it took the lines from, the rules read from the plain crop
+    (``PLAIN_RULES``) and the cut (``drop_caps.py``): sha256s, first 12 hex characters. A
+    change to the list or to the code that cuts the crop changes the settings id."""
     return {"crop": "scaled",
-            "list_sha256": hashlib.sha256(DROP_CAPS.read_bytes()).hexdigest()[:12]}
+            "list_sha256": hashlib.sha256(DROP_CAPS.read_bytes()).hexdigest()[:12],
+            "plain_rules": list(PLAIN_RULES),
+            "cut_sha256": hashlib.sha256(DROP_CAPS_CUT.read_bytes()).hexdigest()[:12]}
 
 
 def drop_cap_crops(regions) -> dict[str, Path]:

@@ -241,7 +241,10 @@ read differently with a 95% Wilson interval):
 | drop caps | 373 | `orig` | 318 (85.3%, 81.3–88.5) | 14.0% | 11.8% / 5.0% (231 lines) |
 | | | `scaled` | 202 (54.2%, 49.1–59.1) | **3.4%** | 4.2% / 2.7% |
 
-With the capital left out of both readings the heading capitals go from 3.1% to 1.7%. On the
+With the capital left out of both readings the heading capitals go from 3.1% to 1.7%. The
+capital itself reads worse from `scaled` for Tesseract and better for Paddle: the first
+letter matches the typed initial on 105 of the 116 typed drop caps from `orig` against 84
+from `scaled` (Paddle: 69 and 90), and on 106 against 84 of all 121 typed lines. On the
 3 typed heading-capital lines (83 characters) Tesseract makes 4 edits on `orig` and 1 on
 `scaled`, Paddle none on either. The `orig` readings match the committed ceiling readings on
 427 of the 443 lines (the rest on boxes edited after the committed run, as above).
@@ -255,14 +258,17 @@ of the 34 heading capitals (`p467.041` `Շրաբաթ`, `p518.061` `Եւր ուշ
 
 A second cost comes from the detector's box, not the cut: where the grown capital is only
 part of the letter, the rest stays at full size beside the shrunk part, or is cut apart from
-it. On a contact sheet of 14 such lines (from the capital review of task D): all 6 Ի drop
-caps (`p462.052`, `p463.078`, `p519.065`, `p527.063`, `p541.073`, `p550.003`) are cut to
-the stem, and the bowl stays as a full-height blob after it. 4 Ե (`p463.010`, `p518.050`,
-`p535.075`, `p545.072`) keep their middle and foot strokes in place, the foot below the line.
-`p459.077`'s Զ keeps its right half and its foot. 3 Վ (`p494.004`, `p512.072`, `p538.057`)
-leave the tail below the line. These are rule-A lines, so the `scaled` measurements here and
-above include them. Widening the capital's grown mask would change the box rule, which is
-left open.
+it. The list itself shows how often, on the 215 lines whose capital review boxed with an
+`initial` op: on 43 the op's box (`cap_box_page`) is at least 1.4 times as wide or 1.3 times
+as tall as the detector's (`cap_box`). They are 11 Ի, 9 Ե, 5 Հ, 2 Ա, 2 Վ, a Զ, a Ն, an Ո and 11
+untyped capitals. That is a lower bound: a line with no op has no second box to check it
+against. 11 of the 12 typed Ի have a detector box only as wide as the stem (22–28 px; only
+`p463.001` is whole), and the bowl stays full size after the shrunk stem. On a contact sheet
+of 14 such lines, Ե keeps its middle and foot strokes in place, the foot below the line,
+`p459.077`'s Զ keeps its right half and foot, and 3 Վ (`p494.004`, `p512.072`, `p538.057`)
+leave the tail below the line. All of these lines are in the list, so the `scaled`
+measurements here and above include them. Widening the box is a separate follow-up task
+(Phase 11, "Drop-cap work before the book-wide run", step 2).
 
 ## Reproducing it
 

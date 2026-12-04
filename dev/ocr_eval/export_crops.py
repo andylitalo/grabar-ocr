@@ -59,15 +59,22 @@ def export_picks() -> None:
 
 
 def export_drop_caps() -> None:
-    """The ``scaled`` crop of every line of the drop-cap list. Stops on a line the layout no
-    longer has, or whose capital no longer grows to the list's box (``StaleCapital``): the
-    list is stale, so rerun the sweep rather than read a wrong crop."""
+    """The ``scaled`` crop of every line of the drop-cap list, cut afresh every time (about
+    7 s for the book), so a crop always comes from the current list and cut, which the
+    runners' settings name (``common.drop_caps_settings``). Each is written to a temp file
+    and renamed, so an interrupted export leaves no half-written crop. Stops on a line the
+    layout no longer has, or whose capital no longer grows to the list's box
+    (``StaleCapital``): the list is stale, so rerun the sweep rather than read a wrong
+    crop."""
+    import io
+    import os
+
     from . import drop_caps
 
     by_page: dict[int, list[dict]] = {}
     for e in common.drop_cap_entries().values():
         by_page.setdefault(layout.page_of(e["region"]), []).append(e)
-    written = kept = 0
+    written = same = 0
     for page, es in sorted(by_page.items()):
         rec = layout.page_record(page)
         lines = {ln["region"]: ln for ln in rec["lines"]} if rec else {}
@@ -75,18 +82,20 @@ def export_drop_caps() -> None:
         if gone:
             raise SystemExit(f"drop-cap lines not in layout {layout.LAYOUT_ID}: {gone}; "
                              "rerun the sweep (experiments/drop_caps/sweep.py)")
-        render = None
+        render = Image.open(storage.render_path(page)).convert("L")
         for e in es:
             path = common.crop_path(e["region"], "scaled")
-            if path.exists():
-                kept += 1
+            buf = io.BytesIO()
+            drop_caps.scaled_crop(crops.line_crop(render, lines[e["region"]]), e).save(buf, format="PNG")
+            if path.exists() and path.read_bytes() == buf.getvalue():
+                same += 1
                 continue
-            render = render or Image.open(storage.render_path(page)).convert("L")
-            img = crops.line_crop(render, lines[e["region"]])
             path.parent.mkdir(parents=True, exist_ok=True)
-            drop_caps.scaled_crop(img, e).save(path)
+            tmp = path.with_name(f".{path.name}.tmp")
+            tmp.write_bytes(buf.getvalue())
+            os.replace(tmp, path)
             written += 1
-    print(f"{written} scaled drop-cap crops written to {common.CROPS_DIR}, {kept} already there")
+    print(f"{written} scaled drop-cap crops written to {common.CROPS_DIR}, {same} unchanged")
 
 
 def main(argv: list[str] | None = None) -> None:
