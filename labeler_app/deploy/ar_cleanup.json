@@ -1,0 +1,12 @@
+[
+  {
+    "name": "keep-5-newest-labeler",
+    "action": {"type": "Keep"},
+    "mostRecentVersions": {"packageNamePrefixes": ["labeler"], "keepCount": 5}
+  },
+  {
+    "name": "delete-older-labeler",
+    "action": {"type": "Delete"},
+    "condition": {"packageNamePrefixes": ["labeler"], "tagState": "any", "olderThan": "1d"}
+  }
+]
