@@ -30,8 +30,7 @@ capital check and the per-stratum bound (#94), and E2, the release export (#95).
    stage-0 estimate (Phase 11, "Fixed at the book-wide run"), before the machine draft
    is published.
 2. The rest of Phase 12's step 5 before R0 (`docs/phase_12_hosted_labeler.md`, "Order of
-   work"): the seed and `load` from the frozen run, the machine draft's export as a data
-   PR of its own, and the deploy. Step 3, the moves (`dev/line_review` → `layout_app/`,
+   work"): the seed and `load` from the frozen run, and the deploy. Step 3, the moves (`dev/line_review` → `layout_app/`,
    `labeling_ui/` retired), is not done either.
 
 Low-priority follow-ups:

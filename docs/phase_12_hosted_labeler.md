@@ -798,10 +798,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   line's `capital` field ("Flagged capitals go with the body text"), the bound per
   stratum (`grabar_shared.bound`) and plants at 4%. E2 is the release export, the release
   lock, public ids and credit, and `certainty.json` ("Seed and export"). D3 is deferred.
-- **Next, before R0** ("Order of work", steps 3 and 5): Phase 11's audit-plan follow-up
-  (`dev/ocr_eval/audit_plan.py` and the flagged group's stage-0 estimate, before the
-  machine draft is published); the seed and `load` from the frozen book-wide run; the
-  machine draft's export, a data PR of its own; the deploy; and step 3, the moves.
+- **Next, before R0:** Phase 11's audit-plan follow-up (`dev/ocr_eval/audit_plan.py` and
+  the flagged group's stage-0 estimate, before the machine draft is published); the seed
+  and `load` from the frozen book-wide run and the deploy ("Order of work", step 5); and
+  step 3, the moves.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -822,10 +822,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     settings and budgets are in place for the real build.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
-  Phase 11 before its random numbers are drawn). No longer open: the plant rate (4% on
-  both strata), the audit round shares and α (0.025 consensus, 0.015 flagged, 0.01 for
-  *c*) are set from the group sizes after `load` (11,210 / 2,917) and recorded in
-  Phase 11 before `load` draws any *u* ("Fixed at the book-wide run", #93).
+  Phase 11 before its random numbers are drawn).
+- The plant rate (4% on both strata), round shares and α were set at the book-wide run
+  and recorded in Phase 11 (#93, "Fixed at the book-wide run").
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
