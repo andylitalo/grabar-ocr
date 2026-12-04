@@ -122,3 +122,29 @@ def test_two_claims_at_once_never_share_a_page(pool, seeded, page) -> None:
     assert all(isinstance(p, int) for p in pages), got
     assert len(pages) == len(set(pages))
     assert len(pages) == (3 if page is None else 1)
+
+
+def test_one_person_claiming_twice_at_once_holds_one_page(pool, seeded) -> None:
+    me = _me(pool, "alice")
+    barrier = threading.Barrier(2)
+    got: list = []
+
+    def run() -> None:
+        barrier.wait()
+        try:
+            with pool.connection() as c:
+                got.append(claims.claim(c, me)["page"])
+        except Conflict:
+            got.append(None)
+        except Exception as e:  # noqa: BLE001
+            got.append(e)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert all(g is None or isinstance(g, int) for g in got), got
+    with pool.connection() as c:
+        n = c.execute("SELECT count(*) AS n FROM claim WHERE state = 'active'").fetchone()["n"]
+    assert n == 1

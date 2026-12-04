@@ -82,27 +82,16 @@ def claim(
             return mine
         raise Conflict(f"finish or release page {mine['page']} first")
     if page is None:
-        row = conn.execute(
-            """SELECT p.page FROM page p
-               WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                                 AND c.state IN ('active', 'done'))
-                 AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                                 AND c.state = 'released' AND c.contributor = %(me)s)
-               ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
-               LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            {"pass": PASS_A, "me": me["id"]},
-        ).fetchone()
-        if row is None:
-            raise NotFound("no free page")
-        page = row["page"]
-    elif conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone() is None:
-        raise NotFound(f"no page {page}")
-    held = conn.execute(
-        "SELECT state FROM claim WHERE page = %s AND pass = %s " "AND state IN ('active', 'done')",
-        (page, PASS_A),
-    ).fetchone()
-    if held:
-        raise Conflict(f"page {page} is {'being labeled' if held['state'] == 'active' else 'done'}")
+        page = _next_free(conn, me)
+    else:
+        if (
+            conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone()
+            is None
+        ):
+            raise NotFound(f"no page {page}")
+        held = _held(conn, page)
+        if held:
+            raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
     last = conn.execute(
         "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
     ).fetchone()
@@ -112,11 +101,14 @@ def claim(
             "lease_until = now() + %s WHERE id = %s RETURNING *",
             (lease, last["id"]),
         ).fetchone()
-    new = conn.execute(
-        "INSERT INTO claim (page, pass, contributor, lease_until) "
-        "VALUES (%s, %s, %s, now() + %s) RETURNING *",
-        (page, PASS_A, me["id"], lease),
-    ).fetchone()
+    try:
+        new = conn.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "VALUES (%s, %s, %s, now() + %s) RETURNING *",
+            (page, PASS_A, me["id"], lease),
+        ).fetchone()
+    except psycopg.errors.UniqueViolation:  # my own claim from another tab, at the same time
+        raise Conflict("you already hold a page: reload") from None
     # Slice 1: the package is every live line of the page, prefilled with its reading.
     conn.execute(
         "INSERT INTO claim_line (claim, region, ord, kind, prefill) "
@@ -125,6 +117,39 @@ def claim(
         (new["id"], page),
     )
     return new
+
+
+def _held(conn: psycopg.Connection, page: int) -> str | None:
+    """The state of the page's pass-A claim that holds it (active or done), if any."""
+    row = conn.execute(
+        "SELECT state FROM claim WHERE page = %s AND pass = %s AND state IN ('active', 'done')",
+        (page, PASS_A),
+    ).fetchone()
+    return row["state"] if row else None
+
+
+def _next_free(conn: psycopg.Connection, me: dict) -> int:
+    """The next free page, locked. ``SKIP LOCKED`` passes over pages others are claiming
+    right now; a page whose claim committed after this query's snapshot is locked but
+    held, so it is skipped too and the next one tried."""
+    skip: list[int] = []
+    while True:
+        row = conn.execute(
+            """SELECT p.page FROM page p
+               WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
+                                 AND c.state IN ('active', 'done'))
+                 AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
+                                 AND c.state = 'released' AND c.contributor = %(me)s)
+                 AND p.page <> ALL(%(skip)s)
+               ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
+               LIMIT 1 FOR UPDATE SKIP LOCKED""",
+            {"pass": PASS_A, "me": me["id"], "skip": skip},
+        ).fetchone()
+        if row is None:
+            raise NotFound("no free page")
+        if _held(conn, row["page"]) is None:
+            return row["page"]
+        skip.append(row["page"])
 
 
 def own(conn: psycopg.Connection, me: dict, claim_id: int, lock: str = "") -> dict:
