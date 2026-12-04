@@ -99,12 +99,16 @@ def candidates(img) -> dict:
             "v2_ratio": round(img.height / (r2 - r1), 2), "v2_box": [x1, y1, x2, y2]}
 
 
-def page_box(line: dict, box: list[int]) -> list[int]:
-    """``box``, in ``line``'s crop (``crops.line_crop``) pixels, in page (render) pixels."""
+def crop_origin(line: dict) -> tuple[int, int]:
+    """The page (render) pixel at ``crops.line_crop(line)``'s top left corner."""
     from dev.line_review import crops
 
-    x0 = max(0, round(line["bbox"][0]) - crops.PAD)
-    y0 = max(0, round(line["bbox"][1]) - crops.PAD)
+    return max(0, round(line["bbox"][0]) - crops.PAD), max(0, round(line["bbox"][1]) - crops.PAD)
+
+
+def page_box(line: dict, box: list[int]) -> list[int]:
+    """``box``, in ``line``'s crop (``crops.line_crop``) pixels, in page (render) pixels."""
+    x0, y0 = crop_origin(line)
     return [box[0] + x0, box[1] + y0, box[2] + x0, box[3] + y0]
 
 

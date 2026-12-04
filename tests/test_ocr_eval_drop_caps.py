@@ -58,6 +58,43 @@ def test_the_capital_is_found_and_shrunk_to_the_body_text():
     assert scaled.width < img.width
 
 
+def line_with_split_capital() -> Image.Image:
+    """Like ``line_with_capital``, with a bold piece of the capital (an Ի's bowl) in the text
+    band right of its stem, which the grow rule leaves to the body."""
+    a = np.asarray(line_with_capital()).copy()
+    a[55:85, 42:56] = 0
+    return Image.fromarray(a)
+
+
+def test_the_op_cut_tried_in_run_py_adds_the_pieces_review_s_box_holds():
+    """``run.op_cap`` (measured 2026-12-04, not adopted): the blobs an ``initial`` box holds
+    at least half of join the capital; on a day heading only from its left edge on."""
+    from experiments.drop_caps import run
+
+    img = line_with_split_capital()
+    g = drop_caps.capital(img, entry("p500/0000000000000000"))
+    assert g["cap_box"] == (5, 5, 35, 115)  # the grow rule leaves the bowl to the body
+    cap = run.op_cap(img, g, (0, 0, 58, 120))
+    assert cap["cap_box"] == (5, 5, 56, 115) and not cap["body_mask"][:, 42:56].any()
+    b = np.asarray(img).copy()
+    b[60:80, 0:4] = 0  # a piece left of the capital: Զ's left half, or a day heading's `6.`
+    b = Image.fromarray(b)
+    g = drop_caps.find_cap(b)
+    assert run.op_cap(b, g, (0, 0, 58, 120))["cap_box"][0] == 0
+    assert run.op_cap(b, g, (0, 0, 58, 120), day_heading=True)["cap_box"][0] == 5
+
+
+def test_with_pieces_keeps_the_capital_when_nothing_would_be_left_of_the_body():
+    from experiments.drop_caps import run
+
+    img = line_with_capital()
+    lab, blobs, _, _ = drop_caps.blobs_of(img)
+    cap = drop_caps.find_cap(img)
+    assert run.with_pieces(lab, cap, set(blobs)) is cap
+    one = run.with_pieces(lab, cap, {max(blobs, key=lambda i: blobs[i][0])})
+    assert one["cap_box"][2] == 60 + 28 * 11 + 14 and one["body_mask"].any()
+
+
 def test_a_capital_that_grows_elsewhere_than_the_list_says_is_refused():
     with pytest.raises(drop_caps.StaleCapital, match="rerun the sweep"):
         drop_caps.capital(line_with_capital(), entry("p500/0000000000000000", cap_box=(5, 5, 36, 115)))

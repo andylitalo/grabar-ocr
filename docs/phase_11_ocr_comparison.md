@@ -1769,6 +1769,21 @@ How the capital's readings and status are recorded is decided in the next sectio
      - Widening the capital's box is a separate follow-up task, not part of this step. It
        will try the op's box where review drew one, and a widened grown mask, and keep
        whichever scores better, or neither.
+     - **Done 2026-12-04: measured, not adopted (maintainer, 2026-12-04): a simple rule
+       that never takes body ink over best scores.** The cut stays today's grown capital.
+       - **The op cut** (the capital also takes every blob review's `initial` box holds at
+         least half of) scored best: drop caps 2.7% against 3.4%, and Tesseract's first
+         letter on `scaled` right on 102 of 121 typed lines against 84. But 12 of the 58
+         blobs it adds aren't the capital's. On 11 lines that is the body's first letter,
+         which both engines then lose or misread. No simple setting separates them, and
+         the cut acts only where review drew a box.
+       - **The widened mask** was worse everywhere (drop caps 4.4%).
+       - **Today's rule takes body ink too:** on 9 of the 443 lines its `stroke` clause
+         takes a tall body letter (կ, ի) as a capital stroke. These are `p458.063`, `p463.001`,
+         `p470.057`, `p494.031`, `p499.005`, `p518.061`, `p539.083`, `p545.036` and
+         `p640.003`. The rule is unchanged; it is an open question for the maintainer.
+       - Details, the lines, and `run.py boxes`: `experiments/drop_caps/README.md`, "The
+         capital's whole letter".
   3. **Measure Gemini's accuracy on capitals.** Done 2026-12-03
      (`experiments/drop_caps/GEMINI.md`). The model is Gemini 4 argon, not 3.1 Pro
      (maintainer, 2026-12-03), because argon is the trio's Gemini member and beat 3.1 Pro
