@@ -199,16 +199,20 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     {engine, text}, final {text, status}, submissions [{contributor, pass, text,
     raw_text, status, at, seconds}]}`, `successor` and no `final` for a retired region,
     and `group` in the final release. Submissions are those of every claim not in
-    progress. The final status is `resolved` > `verified` (A = B) > `single` > `machine`;
+    progress (a resumed lapsed or released claim's saves drop out until it is done). The
+    files are written to a folder beside `OUT` and swapped in whole once complete; `OUT`
+    may hold nothing else. The final status is `resolved` > `verified` (A = B) > `single` > `machine`;
     a line marked illegible, bad crop or unlisted is `invalid` until resolved, and a
     change on an audit line keeps the machine text until it is decided. A missed plant is
     reverted in the final text and in every submission that kept it, `text` and
     `raw_text` alike;
   - `OUT/certainty.json`: counts per status; per group the lines, audited lines, errors
     found, the look (the last audit round complete: every line of the group with *u*
-    below its share in a done package), point estimate and bound; the book's point,
-    bound and the bar passed; *c* per stratum; and the plan's inputs with its path and
-    sha256, pinned at export. The bound is `bound.wrong_left_upper` at the group's α per
+    below its share in a done package and saved done or decided, and no change on one
+    awaiting a decision), point estimate and bound; the book's point,
+    bound and the bar passed; *c* per stratum; and the plan's inputs with its path,
+    sha256 and commit, pinned at export (a plan file with uncommitted changes is
+    refused). The bound is `bound.wrong_left_upper` at the group's α per
     look, the lowest *c*<sub>L</sub> over all strata at the catch rate's α per look (for
     every bound), and the share *f* less the plant rate
     (planted lines count toward *c*, not the audit). The flagged group has a point
@@ -230,7 +234,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   plan's fixed inputs (`--plan`, default `data/audit/review-2026-cycle1.json`: round
   shares, alphas, strata; skipped on a dev load when the file is absent) into `config`.
   The export reads the plan at that path, refuses it if those inputs differ from
-  `config`'s (copying them if a dev load skipped them), and takes the stage-0 estimates
+  `config`'s or if `audit_share` isn't one of its rounds (copying them if a dev load skipped them), and takes the stage-0 estimates
   from it, so the group sizes and estimates can be filled in after `load`. A database made
   before E2 has no `release` table or public ids: make a new one.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks

@@ -18,6 +18,7 @@ from labeler_fixtures import as_, region
 from labeler import cli
 from labeler import export as ex
 from labeler.bundle import SeedError
+from labeler.export import ExportError
 
 R1, R2, R3 = region(520, 1), region(520, 2), region(520, 3)
 P1, P2 = fold("Սկիզբն աւետա-"), fold("Ս. Ղուկ. Բ. 8.")  # their prefills, as stored
@@ -169,10 +170,10 @@ def test_the_export_pins_the_plans_sha_and_refuses_other_fixed_inputs(pool, plan
     assert cert["config"]["stage0"]["flagged"]["wrong_rate"] == 0.05
     groups = {**PLAN["groups"], "flagged": {**PLAN["groups"]["flagged"], "alpha": 0.02}}
     plan_file(planned, groups=groups)
-    with pytest.raises(SeedError, match="fixed before any u"):
+    with pytest.raises(ExportError, match="fixed before any u"):
         run(pool, planned)
     plan_file(planned, catch_rate={**PLAN["catch_rate"], "bound_uses": "lowest"})
-    with pytest.raises(SeedError, match="lowest over all strata"):
+    with pytest.raises(ExportError, match="lowest over all strata"):
         run(pool, planned)
 
 
@@ -368,7 +369,7 @@ def test_the_final_release_publishes_each_lines_group(client, pool, planned: Pat
     _, rows = page(out, 520)
     assert {r["group"] for r in rows.values()} == {"flagged"}
     assert not (private / "groups.jsonl").exists()
-    with pytest.raises(SeedError, match="--release"):
+    with pytest.raises(ExportError, match="--release"):
         run(pool, planned, final_release=True)
 
 
@@ -407,15 +408,15 @@ def test_the_private_export_and_the_credits_never_go_into_the_public_repo(
 ) -> None:
     repo, plan = Path(__file__).resolve().parents[2], planned / "plan.json"
     with pool.connection() as c:
-        with pytest.raises(SeedError, match="public repo"):
+        with pytest.raises(ExportError, match="public repo"):
             ex.export(c, planned / "out", repo / "runs" / "private", plan, repo=repo)
     with pool.connection() as c:
-        with pytest.raises(SeedError, match="public repo"):
+        with pytest.raises(ExportError, match="public repo"):
             ex.export(
                 c, planned / "out", planned / "p", plan, credits=repo / "credits.md", repo=repo
             )
     with pool.connection() as c:
-        with pytest.raises(SeedError, match="public one"):
+        with pytest.raises(ExportError, match="public one"):
             ex.export(c, planned / "out", planned / "out" / "p", plan, repo=repo)
 
 
@@ -454,7 +455,7 @@ def test_a_release_locks_its_done_pages_against_saves_and_editing(
     assert r.status_code == 409 and "r1" in r.json()["detail"]
     assert client.get("/api/me", headers=as_("alice")).json()["editable"] == []
     assert put(client, other, region(521, 2), who="bob", text="Բ").status_code == 200
-    with pytest.raises(SeedError, match="already exists"):
+    with pytest.raises(ExportError, match="already exists"):
         run(pool, planned, release="r1")
 
 
@@ -466,7 +467,7 @@ def test_a_release_with_no_human_text_is_a_draft(client, pool, planned: Path) ->
 def test_a_dev_load_makes_no_release(client, pool, planned: Path) -> None:
     with pool.connection() as c:
         c.execute("INSERT INTO config (key, value) VALUES ('seed', '\"dev\"')")
-    with pytest.raises(SeedError, match="dev"):
+    with pytest.raises(ExportError, match="dev"):
         run(pool, planned, release="r1")
     _, out, _ = run(pool, planned)
     assert page(out, 520)[0]["dev"] is True
@@ -508,22 +509,21 @@ def test_certainty_before_round_1_has_the_stage_0_point_only(client, pool, plann
     assert cert["book"]["bound"] is None and cert["book"]["bar"] is None
 
 
-def test_certainty_at_a_complete_look_uses_the_lowest_strata_c_lower(
-    client, pool, planned: Path
-) -> None:
-    # every p520 line a consensus audit line at 10%; other pages consensus, u 0.15
+def _look_page(client, pool, texts=(P1, P2, "Ա"), status="done") -> None:
+    """Every p520 line a consensus audit line at 10%, saved as ``texts`` (R1 with
+    ``status``); the other pages consensus at u 0.15, so round 1 is p520 alone. Plant
+    stand-ins on other lines (no option shows them): 2 single and 1 multi, all caught."""
     with pool.connection() as c:
         c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.15")
         c.execute("UPDATE region SET u_audit = 0.05 WHERE page = 520")
-    done_page_520(client, pool)
-    # plants (stand-ins: no option shows them): 3 single all caught, 2 multi all caught
+    cid = claim(client, "alice", 520)["claim"]["id"]
+    put(client, cid, R1, text=texts[0], status=status)
+    for reg, t in zip((R2, R3), texts[1:]):
+        put(client, cid, reg, text=t)
     with pool.connection() as c:
-        cid = c.execute("SELECT id FROM claim").fetchone()["id"]
         for reg, stratum in (
-            (R1, "single"),
-            (R2, "single"),
-            (R3, "single"),
-            (region(521, 1), "multi"),
+            (region(521, 1), "single"),
+            (region(522, 1), "single"),
             (region(521, 2), "multi"),
         ):
             c.execute(
@@ -532,19 +532,64 @@ def test_certainty_at_a_complete_look_uses_the_lowest_strata_c_lower(
                 "'բ', true, now())",
                 (cid, reg, stratum),
             )
+
+
+def _certainty(pool, planned: Path) -> dict:
     _, out, _ = run(pool, planned)
-    cert = json.loads((out / "certainty.json").read_text())
+    return json.loads((out / "certainty.json").read_text())
+
+
+C_LOW = bound.c_lower(1, 1, 0.01 / 11)  # multi's: the lowest over all strata
+
+
+def test_certainty_at_a_complete_look_uses_the_lowest_c_lower_over_all_strata(
+    client, pool, planned: Path
+) -> None:
+    _look_page(client, pool)
+    cert = _certainty(pool, planned)
     g = cert["groups"]["consensus"]
     assert g["audited"] == 3 and g["look"]["share"] == 0.10  # 0.15 lines aren't reviewed
-    # every bound takes the lowest c_L over all strata: here multi's, with fewer plants
-    c_low = bound.c_lower_min({"single": (3, 3), "multi": (2, 2)}, 0.01 / 11)
-    assert c_low == pytest.approx(bound.c_lower(2, 2, 0.01 / 11))
-    assert g["look"]["c_lower"] == pytest.approx(c_low)
+    assert C_LOW == bound.c_lower_min({"single": (2, 2), "multi": (1, 1)}, 0.01 / 11)
+    assert g["look"]["c_lower"] == pytest.approx(C_LOW)
     f_eff = 0.10 * (1 - 0.0)  # the fixture's plant rates are 0
     assert g["look"]["f_effective"] == pytest.approx(f_eff)
-    assert g["bound"] == bound.wrong_left_upper(0, f_eff, c_low, 0.025 / 6, 0)
+    assert g["bound"] == bound.wrong_left_upper(0, f_eff, C_LOW, 0.025 / 6, 0)
     assert cert["groups"]["flagged"]["lines"] == 0 and cert["groups"]["flagged"]["bound"] == 0
     assert cert["book"]["bound"] == g["bound"]
+    assert cert["book"]["bar"] == ex.bar(g["bound"], 6)
+
+
+def test_a_look_waits_for_its_audit_changes_to_be_decided(client, pool, planned: Path) -> None:
+    _look_page(client, pool, texts=("Սկիզբն աւետայ", P2, "Ա"))
+    g = _certainty(pool, planned)["groups"]["consensus"]
+    assert g["audited"] == 3 and g["look"] is None and g["bound"] is None  # an open item
+    assert g["point"] == round(0.012 * 6, 1)  # stage 0
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    change = next(o for o in item["options"] if o["text"] == "Սկիզբն աւետայ")
+    body = {"client_id": str(uuid.uuid4()), "key": change["key"]}
+    assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
+    g = _certainty(pool, planned)["groups"]["consensus"]
+    assert g["look"]["share"] == 0.10 and g["look"]["k"] == {"single": 1} and g["found"] == 1
+    assert g["bound"] == bound.wrong_left_upper(1, 0.10, C_LOW, 0.025 / 6, 1)
+
+
+def test_an_audit_line_marked_illegible_isnt_audited_until_resolved(
+    client, pool, planned: Path
+) -> None:
+    _look_page(client, pool, texts=("x", P2, "Ա"), status="illegible")
+    g = _certainty(pool, planned)["groups"]["consensus"]
+    assert g["audited"] == 2 and g["look"] is None and g["bound"] is None
+
+
+def test_the_bar_is_the_strictest_one_the_books_bound_passes() -> None:
+    assert ex.bar(None, 14127) is None
+    assert ex.bar(142, 14127) is None
+    assert ex.bar(141, 14127) == "1.0%"
+    assert ex.bar(71, 14127) == "1.0%"  # 0.5% is 70.6 lines
+    assert ex.bar(70, 14127) == "0.5%"
+    assert ex.bar(14, 14127) == "0.1%"
 
 
 def test_a_look_doesnt_count_until_its_round_is_complete(client, pool, planned: Path) -> None:
@@ -589,3 +634,91 @@ def test_the_export_command_runs_a_dry_run_and_a_release(
     cli.main(["export", str(out), "--private", str(private), "--release", "draft-1"])
     assert json.loads(capsys.readouterr().out)["release"]["kind"] == "draft"
     assert (out / "certainty.json").exists() and (private / "release.json").exists()
+
+
+def test_the_export_needs_audit_share_to_be_one_of_the_plans_rounds(pool, planned: Path) -> None:
+    set_config(pool, audit_share=0.20)
+    run(pool, planned)  # round 2: fine
+    set_config(pool, audit_share=0.15)
+    with pytest.raises(ExportError, match="audit_share 0.15"):
+        run(pool, planned)
+
+
+def test_a_plan_with_uncommitted_changes_is_refused_and_its_commit_recorded(
+    tmp_path: Path,
+) -> None:
+    import subprocess
+
+    repo = tmp_path / "repo"
+    (repo / "data").mkdir(parents=True)
+    plan = repo / "data" / "plan.json"
+    plan.write_text(json.dumps(PLAN), encoding="utf-8")
+
+    def git(*a: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    with pytest.raises(ExportError, match="uncommitted"):  # untracked
+        ex.read_plan(plan, repo)
+    git("add", ".")
+    git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "plan")
+    got = ex.read_plan(plan, repo)
+    assert got["commit"] == git("rev-parse", "HEAD") and got["path"] == "data/plan.json"
+    plan.write_text(json.dumps({**PLAN, "cycle": "x"}), encoding="utf-8")
+    with pytest.raises(ExportError, match="uncommitted"):
+        ex.read_plan(plan, repo)
+
+
+def test_an_export_replaces_its_folder_whole_and_refuses_one_with_other_files(
+    client, pool, planned: Path
+) -> None:
+    _, out, _ = run(pool, planned)
+    (out / "page_999.jsonl").write_text("stale\n")
+    run(pool, planned)
+    assert not (out / "page_999.jsonl").exists()
+    assert [p.name for p in out.parent.iterdir()] == [out.name]  # nothing staged is left
+    (out / "README.md").write_text("mine\n")
+    with pytest.raises(ExportError, match="README.md"):
+        run(pool, planned)
+
+
+def _sub(**kw) -> dict:
+    base = {
+        "text": "",
+        "raw_text": "",
+        "plant_type": "confusable",
+        "shown": None,
+        "shown_pos": None,
+        "options": None,
+        "pick": None,
+        "plant_at": {},
+        "original": "զ",
+        "planted": "ղ",
+    }
+    return {**base, **kw}
+
+
+def test_a_retired_regions_plant_is_found_again_from_the_prefill() -> None:
+    # the package line is gone (options None, not scored): the prefill with the plant put
+    # back in is what was shown
+    s = _sub(text="Սկիղբն", raw_text="Սկիղբն", plant_at={"k1": 3})
+    assert ex._shown(s, "Սկիզբն") == ("Սկիղբն", 3)
+    assert ex._unplant(s, "Սկիզբն") == ("Սկիզբն", "Սկիզբն")
+    assert ex._shown(_sub(plant_at={"k1": 0}), "Սկիզբն") is None  # no place: left as is
+
+
+def test_a_raw_text_the_plant_cant_be_reverted_in_takes_the_reverted_text() -> None:
+    # a dropped ։ after a typed ASCII "." (folded to ․): the raw text doesn't line up
+    # with the shown text where the ։ goes back, so the reverted folded text stands for it
+    s = _sub(
+        plant_type="missing-full-stop",
+        original="։",
+        planted="",
+        text="ա․",
+        raw_text="ա.",
+        shown="ա․",
+        shown_pos=2,
+    )
+    assert ex._unplant(s, None) == ("ա․։", "ա․։")

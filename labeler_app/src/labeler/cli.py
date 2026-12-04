@@ -270,11 +270,22 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
 
 def record_plan(conn: psycopg.Connection, path: Path) -> dict:
     """Copy the audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
-    once: a later load or export with other round shares, alphas or strata is refused."""
-    plan = ex.read_plan(path, REPO)
-    if plan["fixed"]["layout"] != LAYOUT:
-        raise SeedError(f"{path}: a plan for layout {plan['fixed']['layout']}, not {LAYOUT}")
-    ex.pin_plan(conn, plan)
+    once: a later load or export with other round shares, alphas or strata is refused.
+    Round 1's share must be the database's ``audit_share``."""
+    try:
+        plan = ex.read_plan(path, REPO)
+        fixed = plan["fixed"]
+        if fixed["layout"] != LAYOUT:
+            raise SeedError(f"{path}: a plan for layout {fixed['layout']}, not {LAYOUT}")
+        share = ex.audit_share(conn)
+        if fixed["groups"]["consensus"]["rounds"][0] != share:
+            raise SeedError(
+                f"{path}: round 1's share {fixed['groups']['consensus']['rounds'][0]} is not "
+                f"the database's audit_share {share}"
+            )
+        ex.pin_plan(conn, plan)
+    except ex.ExportError as e:
+        raise SeedError(str(e)) from None
     return plan
 
 

@@ -722,7 +722,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     status, at, seconds}` under the contributor's random public id. The geometry isn't
     repeated: the header names the page's file in `data/regions/`. A retired region (a
     bad-crop fix) carries `successor` and no `final`. Submissions are the saves of every
-    claim not in progress.
+    claim not in progress: a lapsed or released claim's saves are exported, but drop out
+    of later exports while their claimant resumes it (it is active again), and return once
+    it is done. The export replaces the folder whole, and only after every file is
+    written, so a failed export leaves the last one intact.
   - The final text and status, in this order: `resolved` (a trusted labeler's decision),
     `verified` (pass A = pass B), `single` (one done save), else `machine` (the prefill).
     A line marked illegible, bad crop or unlisted is `invalid` until resolved. A change on
@@ -731,11 +734,15 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     `text` and `raw_text` that kept one; the header says so.
   - Also `certainty.json`: counts per status, and per group the lines, audited lines,
     errors found, point estimate and 95% bound (`grabar_shared.bound`), with the release
-    bar the book's bound passes. A look counts only once its round is complete. Its
+    bar the book's bound passes. A look counts only once its round is complete: every
+    audit line of the round is in a done package and saved done (a line marked illegible,
+    bad crop or unlisted isn't audited until it is resolved), and no change on one awaits
+    a decision; until then the last complete look stands, or the stage-0 estimate. Its
     inputs come from the audit plan (`data/audit/review-2026-cycle1.json`: round shares,
     α per look = α ÷ looks, the stage-0 estimates): `load` copies its fixed inputs (round
-    shares, α, strata) into `config`, and the export checks them against it and pins the
-    file's sha256 at export time. Every bound takes the lowest *c*<sub>L</sub> over all
+    shares, α, strata) into `config`, and the export checks them against it, refuses a
+    plan file with uncommitted changes, and pins its sha256 and commit at export time;
+    the database's current audit share must be one of the plan's rounds. Every bound takes the lowest *c*<sub>L</sub> over all
     strata at α<sub>c</sub>, with no split. The final release (`--final`) adds each line's
     group; the certainty score isn't built yet.
   - **A release locks its pages** (`--release NAME`; a `release` table of `{name, kind

@@ -42,6 +42,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -53,8 +57,12 @@ from grabar_shared.text import fold
 
 from . import plants
 from . import readings as rd
-from .adjudicate import catch_rate
-from .bundle import SeedError
+from .adjudicate import catch_rate, items
+
+
+class ExportError(Exception):
+    """The export can't run as asked; nothing is written and no release is recorded."""
+
 
 FORMAT = "grabar-ocr corrections"
 VERSION = 1
@@ -101,19 +109,22 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
     and α of each group, the catch rate's α, looks and strata), which ``load`` copies into
     ``config``; the stage-0 estimates; and the file's path and sha256, which the export
     pins at export time (the file's group sizes and stage-0 estimates may be filled in
-    after it lands)."""
+    after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
+    refused, and the commit it was read at is recorded."""
     raw = path.read_bytes()
     plan = json.loads(raw)
     if plan.get("format") != PLAN_FORMAT or plan.get("version") != 1:
-        raise SeedError(f"{path}: not a {PLAN_FORMAT} v1")
+        raise ExportError(f"{path}: not a {PLAN_FORMAT} v1")
     if plan["catch_rate"].get("bound_uses") != BOUND_USES:
-        raise SeedError(f"{path}: this export's bound uses the {BOUND_USES}")
-    shown = path
+        raise ExportError(f"{path}: this export's bound uses the {BOUND_USES}")
+    shown, commit = path, None
     if repo is not None and path.resolve().is_relative_to(repo.resolve()):
         shown = path.resolve().relative_to(repo.resolve())
+        commit = _committed(repo, shown)
     return {
         "path": str(shown),
         "sha256": hashlib.sha256(raw).hexdigest(),
+        "commit": commit,
         "fixed": {
             "layout": plan["layout"],
             "cycle": plan["cycle"],
@@ -128,24 +139,35 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
     }
 
 
+def _committed(repo: Path, rel: Path) -> str:
+    """The commit a file in ``repo`` is read at; ExportError if it has uncommitted changes
+    (or isn't tracked)."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    if git("status", "--porcelain", "--", str(rel)) or not git("ls-files", "--", str(rel)):
+        raise ExportError(f"{rel} has uncommitted changes: commit it first")
+    return git("rev-parse", "HEAD")
+
+
+def audit_share(conn: psycopg.Connection) -> float:
+    return conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()["value"]
+
+
 def pin_plan(conn: psycopg.Connection, plan: dict) -> None:
     """Copy the plan's fixed inputs into ``config`` the first time (at ``load``), and
-    refuse a plan whose fixed inputs differ from the ones copied. Round 1's share must be
-    the database's ``audit_share``."""
+    refuse a plan whose fixed inputs differ from the ones copied."""
     fixed = plan["fixed"]
-    share = conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()
-    if fixed["groups"]["consensus"]["rounds"][0] != share["value"]:
-        raise SeedError(
-            f"{plan['path']}: round 1's share {fixed['groups']['consensus']['rounds'][0]} "
-            f"is not the database's audit_share {share['value']}"
-        )
     have = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
     if have is None:
         conn.execute(
             "INSERT INTO config (key, value) VALUES (%s, %s)", (PLAN_KEY, json.dumps(fixed))
         )
     elif have["value"] != fixed:
-        raise SeedError(
+        raise ExportError(
             f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
             "database was loaded with (config audit_plan); they are fixed before any u is drawn"
         )
@@ -325,8 +347,8 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
     """The published estimate (Phase 11, "Published estimate"): counts per status, and
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
     the release bar the book's bound passes. A look counts only once its round is
-    complete: every live line of the group with *u* below the round's share is in a done
-    pass-A package. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
+    complete: every live line of the group with *u* below the round's share is audited (in
+    a done pass-A package, saved done or decided) and no change on one awaits a decision. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
     rate's α per look over all strata (``grabar_shared.bound``), and the audit share *f*
     less the plant rate (planted lines count toward *c*, not the audit). ``plan``:
     ``read_plan``'s, pinned by its sha256."""
@@ -358,6 +380,7 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             c_hat,
             plant_rate,
             confirmed,
+            {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
         ),
         "flagged": _flagged(
             [r for r in live if r["grp"] == "flagged"],
@@ -376,10 +399,7 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
         "lines": n,
         "point": None if None in points else round(sum(points), 1),
         "bound": book_bound,
-        "bar": next(
-            (f"{b:.1%}" for b in sorted(BARS) if book_bound is not None and book_bound <= b * n),
-            None,
-        ),
+        "bar": bar(book_bound, n),
     }
     return {
         "format": CERTAINTY_FORMAT,
@@ -391,7 +411,7 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()
         },
         "config": {
-            "plan": {"path": plan["path"], "sha256": plan["sha256"]},
+            "plan": {"path": plan["path"], "sha256": plan["sha256"], "commit": plan["commit"]},
             "alpha": plan["fixed"]["alpha"],
             "alpha_per_look": alpha,
             "rounds": {g: spec["rounds"] for g, spec in plan["fixed"]["groups"].items()},
@@ -400,6 +420,13 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             "bars": list(BARS),
         },
     }
+
+
+def bar(book_bound: int | None, lines: int) -> str | None:
+    """The strictest release bar the book's bound passes (bound ≤ bar × lines), if any."""
+    if book_bound is None:
+        return None
+    return next((f"{b:.1%}" for b in sorted(BARS) if book_bound <= b * lines), None)
 
 
 def _consensus(
@@ -411,10 +438,21 @@ def _consensus(
     c_hat: dict,
     plant_rate: float,
     confirmed: dict,
+    open_audit: set[str],
 ) -> dict:
+    """The consensus group: at its last complete look (``certainty``), its point estimate
+    and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
+    undecided change on an audit line."""
     regs = {r["region"] for r in lines}
-    reviewed = {reg for reg in regs if reg in st.package}
-    audited = {reg for reg in reviewed if st.package[reg]["kind"] in AUDIT_KINDS}
+    # an audit line is audited once its pass-A save is done, or once it is decided: a
+    # line marked illegible, bad crop or unlisted isn't, until it is resolved
+    audited = set()
+    for reg in regs:
+        if reg not in st.package or st.package[reg]["kind"] not in AUDIT_KINDS:
+            continue
+        a = _latest(st.subs.get(reg, []), "A")
+        if st.decisions.get(reg) or (a is not None and a["status"] == "done"):
+            audited.add(reg)
     found = len(regs & confirmed.keys())
     out = {
         "lines": len(lines),
@@ -430,9 +468,9 @@ def _consensus(
     rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
     if any(r["u_audit"] is None for r in lines):  # not drawn: no line is an audit line
         rounds = []
-    for f in rounds:
+    for f in rounds:  # a round is complete: every due line audited, and none undecided
         due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < f}
-        if due <= audited:
+        if due <= audited and not due & open_audit:
             look = f
         else:
             break
@@ -550,7 +588,32 @@ def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
 
 def _refuse_public(path: Path, repo: Path | None, what: str) -> None:
     if repo is not None and path.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(f"{path} is inside this public repo: {what} never goes in it")
+        raise ExportError(f"{path} is inside this public repo: {what} never goes in it")
+
+
+def _refuse_others(out: Path) -> None:
+    """``out`` holds only an export's files (it is replaced whole)."""
+    if not out.exists():
+        return
+    others = [
+        f.name
+        for f in out.iterdir()
+        if not (f.name == "certainty.json" or (f.name.startswith("page_") and f.suffix == ".jsonl"))
+    ]
+    if others:
+        raise ExportError(f"{out} holds files that aren't an export's: {sorted(others)[:5]}")
+
+
+def _swap_in(staged: Path, out: Path) -> None:
+    """Put the staged export in place of ``out``: a crash before the swap leaves the old
+    export intact (and the staged one beside it)."""
+    old = None
+    if out.exists():
+        old = out.with_name(f".{out.name}.old-{os.getpid()}")
+        out.rename(old)
+    staged.rename(out)
+    if old is not None:
+        shutil.rmtree(old)
 
 
 def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
@@ -581,12 +644,12 @@ def export(
     the start of its transaction: the export sets its isolation level. ``repo`` is the
     public checkout, which the private export and the credits list never go into."""
     if final_release and release is None:
-        raise SeedError("a final export is a release: name it with --release")
+        raise ExportError("a final export is a release: name it with --release")
     _refuse_public(private, repo, "the private export")
     if credits is not None:
         _refuse_public(credits, repo, "the credits list")
     if private.resolve() == out.resolve() or private.resolve().is_relative_to(out.resolve()):
-        raise SeedError("the private export can't go into the public one")
+        raise ExportError("the private export can't go into the public one")
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     if release is not None:
         # before the snapshot: waits for saves on done claims in flight, and holds new
@@ -594,13 +657,16 @@ def export(
         conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
     audit_plan = read_plan(plan, repo)
     pin_plan(conn, audit_plan)
+    share = audit_share(conn)
+    if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
+        raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
     st = _read(conn)
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
     if release is not None:
         if dev:
-            raise SeedError("this database was loaded with dev groups or a dev seed: no release")
+            raise ExportError("this database was loaded with dev groups or a dev seed: no release")
         if conn.execute("SELECT 1 FROM release WHERE name = %s", (release,)).fetchone():
-            raise SeedError(f"release {release!r} already exists")
+            raise ExportError(f"release {release!r} already exists")
     finals = {
         r["region"]: final(
             r,
@@ -625,7 +691,9 @@ def export(
         ).fetchone()
         rel = {"name": row["name"], "kind": row["kind"], "at": _iso(row["at"])}
 
-    out.mkdir(parents=True, exist_ok=True)
+    _refuse_others(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
     by_page: dict[int, list[dict]] = defaultdict(list)
     for r in st.regions:
         by_page[r["page"]].append(r)
@@ -643,11 +711,12 @@ def export(
         if dev:
             header["dev"] = True
         rows = [_record(r, st, finals, final_release) for r in by_page[p["page"]]]
-        _write_jsonl(out / f"page_{p['page']}.jsonl", header, rows)
+        _write_jsonl(staged / f"page_{p['page']}.jsonl", header, rows)
     cert["release"] = rel
-    (out / "certainty.json").write_text(
+    (staged / "certainty.json").write_text(
         json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
     )
+    _swap_in(staged, out)
 
     _private(conn, st, private, rel, final_release)
     people = _contributed(st)
