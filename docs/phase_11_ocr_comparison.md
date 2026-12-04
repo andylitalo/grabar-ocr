@@ -1728,12 +1728,34 @@ How the capital's readings and status are recorded is decided in the next sectio
      outputs. Score the 34 heading capitals on the `scaled` crop against today's crop
      with the local engines, and record it with the decision in step 1: that decision
      rests on today's crop costing them 3.4%, not on a measured gain from `scaled`.
-  3. **Measure Gemini's accuracy on capitals**: Gemini 3.1 Pro on the capital crops of the
-     113 typed capitals, scored like Tesseract (103 of 113) and Paddle on `scaled` (86).
-     Little cost, one small image per capital. Also score it as a confirmer: on the
-     capitals Tesseract and Paddle agree on (83, all real drop caps right) and on the 30
-     they don't. This decides whether Gemini confirms every capital, only flagged ones,
-     or none. Record the result here before the run.
+  3. **Measure Gemini's accuracy on capitals.** Done 2026-12-03
+     (`experiments/drop_caps/GEMINI.md`). The model is Gemini 4 argon, not 3.1 Pro
+     (maintainer, 2026-12-03), because argon is the trio's Gemini member and beat 3.1 Pro
+     in the latest corrector comparison. It ran with `correct.py`'s settings, on each
+     capital's crop alone: the line crop cut to the sweep's `cap_box`. It read 122 typed
+     capitals for $0.60 (147,187 tokens in, 610 out); the answers are committed in
+     `gemini_capitals.jsonl`.
+     - **As a reader** it is the weakest of the three. On the 113 the engines also read, it
+       gets 74 (65.5%), against Tesseract's 103 on `orig` and Paddle's 86 on `scaled`. On
+       all 122 it gets 77 and answers `?` on 14.
+     - **As a confirmer**, on the 113. The engines agree on 83 and are right on 81; the 2
+       others are day headings whose first letter is the numeral, an artefact of counting
+       the first letter. Argon agrees on 63 of the 81. On the 30 the engines differ on, it
+       is right on 9.
+     - **The policies, on the 113** (accepted without a person / wrong / to a person):
+       - none: 83 / 2, both that artefact / 30;
+       - flagged only, argon breaks the tie: 96 / 6 / 17;
+       - every, all three must agree: 63 / 0 / 50.
+     - **The engines' agreement alone** has accepted no wrong capital: 0 of 81, 95% upper
+       bound 3.6%.
+     - **Where argon goes wrong.** About 12 of the 45 are on boxes cut to the stem or half
+       the letter: all 6 Ի (`?`), 4 Ե, the Զ `p459.077` and the rule-D Հ `p547.045`; 3 Վ
+       boxes leave out the tail. The rest, about 30, are whole glyphs: Շ read as Հ (3), Չ as
+       Զ (6), Ա as Ս (4).
+     - **Decided 2026-12-03 (maintainer): argon confirms no capitals.** "Argon doesn't seem
+       to be good enough to review capitals." The capital check uses the engines only, and
+       a capital they disagree on, or can't read, goes to a person. Step 4 must read a day
+       heading's capital at its position (after `6. `), not as the line's first letter.
   4. **Build the capital check**: the per-reader predictions files, the statuses
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
      position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
