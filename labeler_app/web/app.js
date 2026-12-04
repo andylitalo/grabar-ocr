@@ -15,6 +15,7 @@
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const UID_KEY = "labeler.uid";
+const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
 // grabar_shared.text.fold's context rules, mirrored so the hint and the Enter check see
 // what the server will store: zero-width characters and the soft hyphen removed, spaces
 // collapsed and trimmed, a line-end hyphen after a letter made `֊`, and `-` after a
@@ -35,6 +36,7 @@ const S = {
   shownAt: 0,
   sessionSeconds: 0,    // time spent on this page's lines in this session
   retry: null,          // the one retry timer
+  signedOut: false,     // the last send got a 401
   refresh: null,        // the one timer for refreshing after another tab's change
 };
 
@@ -125,9 +127,16 @@ async function flush() {
       }
       if (!r || r.status >= 500 || r.status === 401) {
         // Kept, and retried: a network error, the server, or a sign-in that ran out.
-        if (r && r.status === 401) banner("Your sign-in ran out: sign in again to send your saves.");
+        if (r && r.status === 401) {
+          banner(SIGNED_OUT);
+          S.signedOut = true;
+        }
         scheduleRetry(3000);
         return;
+      }
+      if (S.signedOut) {  // the server answers again: the sign-in banner is out of date
+        S.signedOut = false;
+        if ($("banner").textContent === SIGNED_OUT) banner(null);
       }
       await settle(item, r.status === 200 ? null : detail(r));
       answered(item, r);
@@ -227,9 +236,14 @@ async function enter(pkg) {
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
   show("label");
-  S.img = await loadImage(pkg.claim.id);
+  // The line shows before the page image loads (a background tab can hold up decoding).
+  S.img = null;
   const first = S.lines.findIndex((l) => !status(l));
   go(first < 0 ? 0 : first);
+  const img = await loadImage(pkg.claim.id);
+  if (S.pkg !== pkg) return;
+  S.img = img;
+  draw();
 }
 
 async function loadImage(claimId) {
@@ -364,12 +378,14 @@ async function submit(status_) {
   const l = line();
   const seconds = (Date.now() - S.shownAt) / 1000;
   S.sessionSeconds += seconds;
-  await enqueue({ claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
-    text: $("text").value, status: status_, seconds });
-  flush();
-  // The next line shows at once; the save runs in the background.
+  const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
+    text: $("text").value, status: status_, seconds };
+  // The next line shows at once, before anything is awaited, so a second Enter saves
+  // that line and not this one again; the save runs in the background.
   if (S.idx < S.lines.length - 1) go(S.idx + 1);
-  else pills();
+  await enqueue(item);
+  pills();
+  flush();
 }
 
 function answered(item, r) {
@@ -507,7 +523,7 @@ function wire() {
   $("release").onclick = release;
   $("text").addEventListener("input", applyCharMap);
   $("text").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { e.preventDefault(); submit("done"); }
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }
     else if (e.key === "ArrowDown") { e.preventDefault(); go(S.idx + 1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }
