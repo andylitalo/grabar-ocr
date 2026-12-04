@@ -26,7 +26,7 @@ Besides the skill's checklists, check the PR against its brief:
 
 ## Report
 
-At most ~40 lines:
+At most ~40 lines; group minor cleanliness items into one finding rather than dropping them:
 
 ```
 STATUS: review-done | recheck-done
@@ -45,4 +45,4 @@ Omit empty blocks. Each finding stands alone, because the maintainer reads it wi
 
 ## Recheck
 
-When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.
+When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. When the orchestrator asks for a full pass, apply the four lenses to the whole PR again. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.
