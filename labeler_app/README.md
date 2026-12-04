@@ -214,8 +214,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     sha256 and commit, pinned at export (a plan file with uncommitted changes is
     refused). The bound is `bound.wrong_left_upper` at the group's α per
     look, the lowest *c*<sub>L</sub> over all strata at the catch rate's α per look (for
-    every bound), and the share *f* less the plant rate
-    (planted lines count toward *c*, not the audit). The flagged group has a point
+    every bound), and the effective share: the look's share times the share of its due
+    audit lines that carry no plant (`due`, `planted`; planted lines count toward *c*, not
+    the audit). The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
     changed times the lines reviewed) until its audit is built;
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,

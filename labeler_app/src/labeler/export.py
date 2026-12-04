@@ -349,14 +349,14 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
     the release bar the book's bound passes. A look counts only once its round is
     complete: every live line of the group with *u* below the round's share is audited (in
     a done pass-A package, saved done or decided) and no change on one awaits a decision. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
-    rate's α per look over all strata (``grabar_shared.bound``), and the audit share *f*
-    less the plant rate (planted lines count toward *c*, not the audit). ``plan``:
+    rate's α per look over all strata (``grabar_shared.bound``), and the effective share:
+    the look's share times the share of its due lines that carry no plant (planted lines
+    count toward *c*, not the audit). ``plan``:
     ``read_plan``'s, pinned by its sha256."""
     alpha = _looks(plan["fixed"])
     cr = catch_rate(conn, alpha["c"])["strata"]
     strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
     c_hat = bound.c_hats(strata)
-    plant_rate = max(float(st.config["plant_rate"]), float(st.config["plant_rate_single"]))
     live = [r for r in st.regions if r["state"] == "live"]
     by_region = {r["region"]: r for r in live}
 
@@ -378,7 +378,7 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             alpha,
             strata,
             c_hat,
-            plant_rate,
+            _planted(conn),
             confirmed,
             {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
         ),
@@ -416,7 +416,10 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             "alpha_per_look": alpha,
             "rounds": {g: spec["rounds"] for g, spec in plan["fixed"]["groups"].items()},
             "stage0": plan["stage0"],
-            "plant_rate": plant_rate,
+            "plant_rate": {
+                "single": st.config["plant_rate_single"],
+                "multi": st.config["plant_rate"],
+            },
             "bars": list(BARS),
         },
     }
@@ -429,6 +432,17 @@ def bar(book_bound: int | None, lines: int) -> str | None:
     return next((f"{b:.1%}" for b in sorted(BARS) if book_bound <= b * lines), None)
 
 
+def _planted(conn: psycopg.Connection) -> set[str]:
+    """Lines that carry a plant drawn at the rate in a done pass-A claim."""
+    return {
+        r["region"]
+        for r in conn.execute(
+            "SELECT DISTINCT p.region FROM plant p JOIN claim c ON c.id = p.claim "
+            "WHERE c.pass = 'A' AND c.state = 'done' AND p.source = 'rate'"
+        )
+    }
+
+
 def _consensus(
     lines: list[dict],
     st: State,
@@ -436,7 +450,7 @@ def _consensus(
     alpha: dict,
     strata: dict,
     c_hat: dict,
-    plant_rate: float,
+    planted: set[str],
     confirmed: dict,
     open_audit: set[str],
 ) -> dict:
@@ -492,10 +506,16 @@ def _consensus(
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
-    f_eff = look * (1 - plant_rate)
+    # planted lines count toward c, not the audit: the effective share is the look's share
+    # times the share of its due lines that carry no plant
+    due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < look}
+    n_planted = len(due & planted)
+    f_eff = look * (len(due) - n_planted) / len(due) if due else look
     out["look"] = {
         "share": look,
         "f_effective": f_eff,
+        "due": len(due),
+        "planted": n_planted,
         "alpha": alpha["consensus"],
         "k": dict(sorted(k.items())),
         "c_lower": c_low,

@@ -720,7 +720,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     answer file is committed): `{region, line_id, prefill {engine, text}, final {text,
     status}, submissions}`, with every submission `{contributor, pass, text, raw_text,
     status, at, seconds}` under the contributor's random public id. The geometry isn't
-    repeated: the header names the page's file in `data/regions/`. A retired region (a
+    repeated: the header names the page's file in `data/regions/` (`geometry`), with
+    `notes` on the statuses and the plant reverts, the release (`name`, `kind`, `at`),
+    and `dev` on a dev load's export. A retired region (a
     bad-crop fix) carries `successor` and no `final`. Submissions are the saves of every
     claim not in progress: a lapsed or released claim's saves are exported, but drop out
     of later exports while their claimant resumes it (it is active again), and return once
@@ -732,9 +734,21 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     an audit line, or a report, keeps the machine text until a decision confirms it.
     Missed plants are reverted in the final text, and in every public submission's
     `text` and `raw_text` that kept one; the header says so.
+  - **`final.status` shows which past lines were audited** (accepted, maintainer,
+    2026-12-04, "Seed and export"): a consensus line that is `single` or `resolved` before
+    the final release was an audit line. That doesn't reveal the next package's audit
+    lines: each line's *u* is drawn on its own, so the lines audited so far say nothing
+    about which others fall below the next round's share.
   - Also `certainty.json`: counts per status, and per group the lines, audited lines,
     errors found, point estimate and 95% bound (`grabar_shared.bound`), with the release
-    bar the book's bound passes. A look counts only once its round is complete: every
+    bar the book's bound passes. Beside them (accepted, maintainer, 2026-12-04, "Seed and
+    export"): the catch rate per stratum (plants, caught, ĉ, *c*<sub>L</sub>); each
+    look's share, effective share, due and planted lines, α, finds per stratum (*k*) and
+    *c*<sub>L</sub>; the flagged group's lines reviewed, changes per stratum and the gold
+    lines' rate of right lines changed (`broken_rate`); the plant rates; and the plan's
+    stage-0 estimates. The effective share (maintainer, 2026-12-04, "Seed and export") is
+    the look's share times the share of its due audit lines that carry no plant, counted
+    in the database: planted lines count toward *c*, not the audit. A look counts only once its round is complete: every
     audit line of the round is in a done package and saved done (a line marked illegible,
     bad crop or unlisted isn't audited until it is resolved), and no change on one awaits
     a decision; until then the last complete look stands, or the stage-0 estimate. Its
@@ -742,8 +756,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     α per look = α ÷ looks, the stage-0 estimates): `load` copies its fixed inputs (round
     shares, α, strata) into `config`, and the export checks them against it, refuses a
     plan file with uncommitted changes, and pins its sha256 and commit at export time;
-    the database's current audit share must be one of the plan's rounds. Every bound takes the lowest *c*<sub>L</sub> over all
-    strata at α<sub>c</sub>, with no split. The final release (`--final`) adds each line's
+    the database's current audit share must be one of the plan's rounds. Every bound
+    takes the lowest *c*<sub>L</sub> over all strata at α<sub>c</sub>, with no split. The final release (`--final`) adds each line's
     group; the certainty score isn't built yet.
   - **A release locks its pages** (`--release NAME`; a `release` table of `{name, kind
     draft|release|final, at, pages}`): the pages whose human text it includes (a done

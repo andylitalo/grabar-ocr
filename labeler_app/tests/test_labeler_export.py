@@ -551,12 +551,29 @@ def test_certainty_at_a_complete_look_uses_the_lowest_c_lower_over_all_strata(
     assert g["audited"] == 3 and g["look"]["share"] == 0.10  # 0.15 lines aren't reviewed
     assert C_LOW == bound.c_lower_min({"single": (2, 2), "multi": (1, 1)}, 0.01 / 11)
     assert g["look"]["c_lower"] == pytest.approx(C_LOW)
-    f_eff = 0.10 * (1 - 0.0)  # the fixture's plant rates are 0
+    f_eff = 0.10  # no due line carries a plant
     assert g["look"]["f_effective"] == pytest.approx(f_eff)
+    assert (g["look"]["due"], g["look"]["planted"]) == (3, 0)
     assert g["bound"] == bound.wrong_left_upper(0, f_eff, C_LOW, 0.025 / 6, 0)
     assert cert["groups"]["flagged"]["lines"] == 0 and cert["groups"]["flagged"]["bound"] == 0
     assert cert["book"]["bound"] == g["bound"]
     assert cert["book"]["bar"] == ex.bar(g["bound"], 6)
+
+
+def test_the_effective_share_leaves_out_the_looks_planted_lines(
+    client, pool, planned: Path
+) -> None:
+    _look_page(client, pool)
+    with pool.connection() as c:  # R2, a due line, carried a plant (a stand-in, caught)
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) SELECT id, %s, 'rate', 'single', 'confusable', '{}', 'ա', "
+            "'բ', true, now() FROM claim",
+            (R2,),
+        )
+    look = _certainty(pool, planned)["groups"]["consensus"]["look"]
+    assert (look["share"], look["due"], look["planted"]) == (0.10, 3, 1)
+    assert look["f_effective"] == pytest.approx(0.10 * 2 / 3)
 
 
 def test_a_look_waits_for_its_audit_changes_to_be_decided(client, pool, planned: Path) -> None:
