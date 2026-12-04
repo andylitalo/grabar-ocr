@@ -15,10 +15,11 @@ from typing import Annotated, Iterator
 
 import psycopg
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import claims, db
 from .auth import Authenticator, authenticator
@@ -32,9 +33,9 @@ class ClaimRequest(BaseModel):
 
 class SaveRequest(BaseModel):
     client_id: str
-    text: str = ""
-    status: str = "done"
-    seconds: float | None = None
+    text: str
+    status: str
+    seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
 
 
 def create_app(
@@ -52,6 +53,12 @@ def create_app(
     def _error(request: Request, e: LabelerError) -> JSONResponse:
         return JSONResponse({"detail": str(e)}, status_code=e.status)
 
+    @app.exception_handler(RequestValidationError)
+    def _invalid(request: Request, e: RequestValidationError) -> JSONResponse:
+        # A message per field, without echoing the input (a NaN can't be written as JSON).
+        msgs = [f"{'.'.join(map(str, err['loc'][1:]))}: {err['msg']}" for err in e.errors()]
+        return JSONResponse({"detail": "; ".join(msgs)}, status_code=422)
+
     @app.middleware("http")
     async def _no_store(request: Request, call_next):
         response = await call_next(request)
@@ -65,7 +72,9 @@ def create_app(
         with pool.connection() as c:
             yield c
 
-    Conn = Annotated[psycopg.Connection, Depends(conn)]
+    # scope="function": the transaction commits before the response starts, so a 200
+    # means the save is in the database (with the default scope it commits after).
+    Conn = Annotated[psycopg.Connection, Depends(conn, scope="function")]
 
     def me(request: Request, c: Conn) -> dict:
         uid = auth.uid(request)
@@ -104,7 +113,7 @@ def create_app(
     @app.post("/api/claims")
     def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
         new = claims.claim(c, who, req.page, settings.lease)
-        return claims.package(c, who, new["id"])
+        return claims.package(c, who, new["id"], settings.lease)
 
     @app.get("/api/claims/current")
     def current_claim(c: Conn, who: Me) -> dict:
@@ -113,7 +122,7 @@ def create_app(
 
     @app.get("/api/claims/{claim_id}")
     def get_claim(claim_id: int, c: Conn, who: Me) -> dict:
-        return claims.package(c, who, claim_id)
+        return claims.package(c, who, claim_id, settings.lease)
 
     @app.put("/api/claims/{claim_id}/lines/{page_key}/{geom}")
     def put_line(

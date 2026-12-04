@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 # Only what the container needs: no PDF, OpenCV or LLM packages (Phase 12, "Code layout").
 dependencies = [
     "grabar-shared",
-    "fastapi>=0.115",
+    "fastapi>=0.121",  # Depends(scope="function"): commit before the response
     "uvicorn[standard]>=0.30",
     "psycopg[binary,pool]>=3.2",
     # Firebase ID tokens are verified with google-auth (verify_firebase_token), not the

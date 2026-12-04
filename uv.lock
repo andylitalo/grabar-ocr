@@ -962,7 +962,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.121" },
     { name = "google-auth", extras = ["requests"], specifier = ">=2.0" },
     { name = "grabar-shared", editable = "grabar_shared" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.2" },
