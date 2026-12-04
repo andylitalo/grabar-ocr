@@ -35,8 +35,13 @@ Next, in order (`docs/phase_12_hosted_labeler.md`, "Deploy" and "Order of work")
    gold lines (`load-gold`).
 3. R0: the maintainer types the practice keys and gold lines and labels real pages.
 4. R1 (recalibration and the trusted queue) and R2 (invites).
-5. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, as a
-   release that includes the pages already reviewed (maintainer, 2026-12-04).
+5. The draft-only export, a small labeler PR (not yet started): E2 as built marks an
+   export `release` once any page has human text, and the machine draft needs an export
+   of kind `draft` that locks no page.
+6. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, through
+   the draft-only export: the machine text only, exported as kind `draft`, locking no page
+   (maintainer, 2026-12-04). A finished page stays editable by its reviewer until pass B
+   or a release of human-corrected text (Phase 12, "A finished page").
 
 Step 3 of Phase 12's order of work, the moves (`dev/line_review` → `layout_app/`,
 `labeling_ui/` retired), is still not done.

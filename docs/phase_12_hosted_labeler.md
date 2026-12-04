@@ -27,9 +27,9 @@ are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
 breaking the right ones.
 
 The first deliverable is the **machine draft**: every line, published together with a
-measured accuracy estimate at step 9 of "Order of work", after R0, R1 and R2, as a release
-that includes the pages already reviewed (maintainer, 2026-12-04).
-Each later release (the release bars under "Progressive review") publishes the text with
+measured accuracy estimate at step 9 of "Order of work", after R0, R1 and R2, through a
+draft-only export: the machine text only, exported as kind `draft`, locking no page
+(maintainer, 2026-12-04). Each later release (the release bars under "Progressive review") publishes the text with
 its estimate, which improves as people review. A second, blind pass covers what is still
 short of the target.
 
@@ -117,9 +117,10 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 
 0. **Machine draft, published after R0–R2.** The text only: every line's corrector
    reading, marked "machine text", with the per-group point estimate from the ceiling
-   lines in aggregate. It goes out at step 9 of "Order of work", after R0, R1 and R2, as a
-   release that includes the pages already reviewed (maintainer, 2026-12-04). Each line's group and score stay private until the final release, since
-   they would show which lines in a package are audit lines.
+   lines in aggregate. It goes out at step 9 of "Order of work", after R0, R1 and R2,
+   through a draft-only export: the machine text only, exported as kind `draft`, locking
+   no page (maintainer, 2026-12-04). Each line's group and score stay private until the
+   final release, since they would show which lines in a package are audit lines.
 1. **Flagged lines, worst pages first.** Pass A claims pages in order of expected wrong
    lines (the sum of 1 − score over the page's flagged lines). The reviewer works through
    the page's **package** (below), not every line.
@@ -1334,10 +1335,13 @@ Both should have display lines and a drop cap, and no answers already in the pub
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
-9. The machine draft (text only) is published with its point estimate, here at step 9,
-   after R0, R1 and R2, as a release that includes the pages already reviewed (E2 marks
-   an export `release` once any page has human text). No draft-only mode is built
-   (maintainer, 2026-12-04).
+9. The machine draft (text only) is published with its point estimate, after R0, R1 and
+   R2, through a draft-only export: the machine text only, exported as kind `draft`,
+   locking no page (maintainer, 2026-12-04). The reason: a finished page stays editable
+   by its reviewer until pass B or a release of human-corrected text ("A finished page",
+   under "Claims"). E2 as built marks an export `release` once any page has human text,
+   so the draft-only mode is a small labeler PR, built before this step; not yet
+   started.
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
     F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.
