@@ -145,10 +145,12 @@ Every line also has a **certainty score**, the estimated chance its text is righ
    bound; before it, they carry only a point estimate.
 
 **Packages.** A claim is still one page. Its package is that page's flagged lines, its
-hidden audit lines and its plants, all looking alike: the same pill, the same prefill
-style, and no model readings shown. Audit lines come only from the same page: a line
-from another page would give itself away by the jump. A few lines show an empty box
-instead of the prefill ("Audit", blank-typed lines). They are drawn from both audit and
+hidden audit lines and its plants, all looking alike: the same pill, and each line shown
+on the pick screen with its options, shuffled and with their differences marked (the
+trio's distinct readings, plus a differing engine reading when that leaves fewer than
+two; maintainer, 2026-12-04, "The labeling screen", "Readings in pass A"). Audit lines
+come only from the same page: a line from another page would give itself away by the
+jump. A few lines show an empty box instead of options ("Audit", blank-typed lines). They are drawn from both audit and
 flagged lines, so an empty box doesn't mark an audit line, and they carry no plants.
 
 **Release bars** are labels on the book's 95% bound at the end of a round, not separate
