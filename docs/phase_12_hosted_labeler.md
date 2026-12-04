@@ -298,6 +298,12 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   measuring how much readers differ. If the original labeler returns to their own lapsed
   page and nobody has claimed it, they resume with their lines. If someone else has
   claimed it, they see a warning that the page was released and is being labeled.
+- **A finished page** stays editable by its claimant until a second contributor claims
+  it (pass B) or a release including it is published (maintainer, 2026-12-04). The pass-B
+  half is enforced since the server was built (`labeler_app/`, 2026-12-04). The release
+  half is left to the PR that builds the export: no release is recorded yet, and "a
+  release including the page" has to mean its human text, since the machine draft
+  (stage 0) publishes every page before anyone has worked on it.
 - **Pass B** can't be claimed by the person who did pass A on that page, never sees pass
   A's text, and has its own plants.
 - **A flagged-audit package** can't be claimed by the page's pass-A or pass-B reviewer.

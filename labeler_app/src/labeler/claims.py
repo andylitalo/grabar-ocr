@@ -22,7 +22,7 @@ from grabar_shared import text as tx
 from .config import LEASE
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
-PASS_A = "A"
+PASS_A, PASS_B = "A", "B"
 STATUSES = ("done", "illegible", "bad-crop", "invalid")
 
 
@@ -116,7 +116,8 @@ def claim(
 def _refresh_package(conn: psycopg.Connection, claim_id: int, page: int) -> None:
     """Slice 1: the package is every live line of the page, prefilled with its reading.
     On a resume, lines whose regions were retired meanwhile drop out (their saves stay)
-    and their successors come in."""
+    and their successors come in. PR D replaces this once a package is a subset of the
+    page (flagged, audit and blank lines, plants): it must not add every live line."""
     conn.execute(
         "DELETE FROM claim_line cl USING region r WHERE cl.claim = %s AND r.region = cl.region "
         "AND r.state <> 'live'",
@@ -310,7 +311,7 @@ def save(
     if (
         c["state"] == "done"
         and conn.execute(
-            "SELECT 1 FROM claim WHERE page = %s AND pass = 'B'", (c["page"],)
+            "SELECT 1 FROM claim WHERE page = %s AND pass = %s", (c["page"], PASS_B)
         ).fetchone()
     ):
         raise Conflict("pass B has started on this page: it can't be changed now")

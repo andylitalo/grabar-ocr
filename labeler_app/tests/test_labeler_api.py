@@ -414,9 +414,15 @@ def test_google_certs_are_cached_until_max_age() -> None:
         def __init__(self, status: int, cc: str) -> None:
             self.status, self.headers, self.data = status, {"cache-control": cc}, b"{}"
 
+    answers = {
+        "https://certs": (200, "public, max-age=100"),
+        "https://nocache": (200, "no-store"),
+        "https://error": (500, "max-age=100"),
+    }
+
     def inner(url, method="GET", **kw):
         calls.append(method)
-        return Resp(200, "public, max-age=100")
+        return Resp(*answers[url])
 
     t = auth.CachingRequest(inner, clock=lambda: now[0])
     t("https://certs")
@@ -427,13 +433,20 @@ def test_google_certs_are_cached_until_max_age() -> None:
     assert calls == ["GET", "GET"]
     t("https://certs", method="POST")
     assert calls == ["GET", "GET", "POST"]
+    calls.clear()
+    for url in ("https://nocache", "https://nocache", "https://error", "https://error"):
+        t(url)
+    assert calls == ["GET"] * 4  # no max-age, or not a 200: never cached
 
 
 def test_the_test_database_must_be_a_throwaway(pg_url: str, monkeypatch) -> None:
+    import os
+
     from conftest import _refuse_unless_throwaway
 
-    with pytest.raises(pytest.fail.Exception, match="_test"):
-        _refuse_unless_throwaway(pg_url)  # pgserver's database is "postgres"
+    if not os.environ.get("LABELER_TEST_DATABASE_URL"):  # pgserver's database is "postgres"
+        with pytest.raises(pytest.fail.Exception, match="_test"):
+            _refuse_unless_throwaway(pg_url)
     monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
     with pytest.raises(pytest.fail.Exception, match="LABELER_DATABASE_URL"):
         _refuse_unless_throwaway(pg_url)
