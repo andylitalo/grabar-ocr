@@ -135,6 +135,14 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
     the original); unchanged if the plant was caught or can't be found."""
     if caught(shown, plant, submitted):
         return submitted
+    if not plant.planted:  # a dropped character: put it back where its place maps to
+        for tag, i1, i2, j1, _ in difflib.SequenceMatcher(
+            None, shown, submitted, autojunk=False
+        ).get_opcodes():
+            if tag == "equal" and i1 <= plant.pos <= i2:
+                j = j1 + plant.pos - i1
+                return submitted[:j] + plant.original + submitted[j:]
+        return submitted
     span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
     if span is None or submitted[span[0] : span[1]] != plant.planted:
         return submitted

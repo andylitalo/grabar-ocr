@@ -66,6 +66,17 @@ def test_page_bundle_follows_the_layout(trio, groups) -> None:
     assert all(set(ln["readings"]) == set(TRIO) for ln in lines)
 
 
+def test_the_bundle_carries_the_raw_engines_readings(trio, groups) -> None:
+    raw = {e: build.load_readings(p) for e, p in build.RAW.items()}
+    header, *lines = build.page_bundle(520, trio, groups, raw=raw)
+    assert header["version"] == 3 and header["raw"] == ["tess-calfa-n", "paddle-calfa-tiny"]
+    assert all(set(ln["readings"]) == set(TRIO) | set(raw) for ln in lines)
+    assert any(ln["readings"]["tess-calfa-n"] for ln in lines)
+    # the prefill and the groups come from the correctors only
+    plain = build.page_bundle(520, trio, groups)
+    assert [ln["prefill"] for ln in lines] == [ln["prefill"] for ln in plain[1:]]
+
+
 def test_readings_must_be_region_keyed(tmp_path: Path) -> None:
     f = tmp_path / "old.json"
     f.write_text(json.dumps({"lines": {"p520.001": "Ա"}}))
