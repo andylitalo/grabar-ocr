@@ -153,9 +153,10 @@ def new_sample(seed: str = SEED, quotas: dict | None = None, per_page: dict | No
 def top_up(sample: dict, pool: list[dict]) -> dict:
     """Fill each stratum's unfilled quota with its lowest-ranked unpicked lines.
 
-    Append-only: existing picks never move, even if their line has since been retired
-    or reshaped (``missing_picks`` reports those). Ranked by line id, as the first picks
-    were; each new pick names its region and its id.
+    Append-only: existing picks never move here, even if their line has since been
+    retired or reshaped (``missing_picks`` reports those until ``migrate repair`` moves
+    them). Ranked by line id, as the first picks were; each new pick names its region
+    and its id.
     """
     picks = list(sample["picks"])
     taken = {p["id"] for p in picks}
@@ -181,7 +182,8 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
 
 def missing_picks(sample: dict, pool: list[dict]) -> list[str]:
     """Ids of picks whose region is no longer a line of ``pool``: the line was reshaped,
-    split or merged on re-verification (its typed text stays on the old region). Pass the
+    split or merged on re-verification, and ``migrate repair`` hasn't moved the pick yet
+    (its typed text stays on the old region until then). Pass the
     whole layout as ``pool``, pages back under review included, or their picks show as
     missing."""
     live = {c["region"] for c in pool}
@@ -193,6 +195,20 @@ def recheck_ids(sample: dict, every: int = RECHECK_EVERY, cap: int = RECHECK_CAP
     chosen = [p["id"] for p in sample["picks"]
               if int(rank(sample["seed"] + ":recheck", p["id"]), 16) % every == 0]
     return chosen[:cap]
+
+
+PICK_LIST = "lines.jsonl"  # a /pick task's list of regions to ask about (app.py)
+
+
+def pick_list_path(task: str) -> Path:
+    """``task``'s pick list; a task that has one is a ``/pick`` task."""
+    return transcriptions_dir() / task / PICK_LIST
+
+
+def pick_tasks() -> list[str]:
+    """The tasks with a pick list (``/pick`` tasks)."""
+    root = transcriptions_dir()
+    return sorted(p.parent.name for p in root.glob(f"*/{PICK_LIST}"))
 
 
 def sample_path(task: str = TESTSET) -> Path:
@@ -260,8 +276,8 @@ def effective_line(key: str, task: str, cache: dict | None = None) -> dict | Non
 def geometry(line: dict) -> str:
     """Fingerprint of the line shape a transcription was typed against, rounded to whole
     pixels (unlike a region id, ``layout.geometry``). The id-keyed transcriptions stored
-    it; the migration matched each to its exact shape with it (``region_keys``), and
-    the id-keyed review tools (``migrate``) still compare shapes with it."""
+    it, and the migration matched each to its exact shape with it (``region_keys``).
+    Region-keyed records don't store it: their region holds the shape."""
     pts = [[round(x), round(y)] for x, y in line["boundary"]]
     return hashlib.sha256(json.dumps(pts).encode()).hexdigest()[:16]
 

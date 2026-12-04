@@ -102,7 +102,7 @@ when they're missing.
 
 ```bash
 uv run python -m dev.line_review.app            # Phase 9 review UI, http://127.0.0.1:8092
-uv run python -m dev.line_review.migrate repair # move typed lines onto verified ids
+uv run python -m dev.line_review.migrate repair # after re-verifying: move picks off reshaped lines, set their typed text aside
 uv run python -m dev.ocr_eval.score             # re-score the Phase 11 engines and correctors
 .venv/bin/python -m pipeline.cli --pages 486    # run the original pipeline on a page
 .venv/bin/python -m pipeline.promote --range 453-643   # rebuild corpus/ from the pipeline runs

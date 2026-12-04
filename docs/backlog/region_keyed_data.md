@@ -312,6 +312,22 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
      stale prefill), and take the transcription lock in its writes. Done when `migrate
      repair` on the committed data and the private answers changes no file, and tests
      cover the kept paths and the lock.
+     **Built** (#75, 2026-12-03). `repair` renames nothing and touches no predictions or
+     crops; `backfill` and `--previous` are gone (both judged shapes of id-keyed data).
+     What it keeps, on pages whose layout record is current (not `resumed_at`): a sample
+     pick on a region the layout no longer has follows its line id, to the id's new
+     region or, for a retired id, the first live line in reading order reached through
+     `superseded_by` (every level), recording `moved_from` (`{region, id}`, a new pick
+     field); with no live successor, or onto a picked line, it goes to `dropped`. Its
+     `selected` entry follows it, or goes with it. A transcription on such a region is
+     set aside in `stale/` in the converted form (`region`, `typed_as`, `reason`,
+     `replaced_by`, `at`, `record`), kept as a prefill candidate (nothing reads it yet);
+     tasks with a pick list (`gpt-check`) keep their answers on their regions. Each
+     task's pass reads the layout and its files under `transcribe.locked(task)`. On
+     `main` `b07c0cc` with the private answers, `repair` prints nothing and changes no
+     file. Decided (maintainer, 2026-12-03): the successor is found by line id and
+     `superseded_by`, not by overlap (no IoU threshold); `moved_from` is added as
+     `{region, id}` and `was` kept; pick-list answers stay on their own regions.
   2. **The last deferred fix:** show a corrector's fallback lines (OCR kept in place of an
      answer, the predictions file's `fallback` section) apart in the `ceiling` score.
      Done when `ceiling score` regenerates `reports/phase11_ceiling.md` with every

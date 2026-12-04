@@ -4,8 +4,10 @@ Pages verified before ``unclip`` existed (pp.453-516) still cut about 2,000 lett
 each verified page this adds the ``unclip`` reshape ops (``"auto": true``) to its review
 and sets it to ``fixed``, so the reviewer looks at the clean view and re-verifies it.
 Ids are kept: a reshape doesn't change a line's key. Re-verifying rewrites
-``data/verified_lines/page_<N>.json``; then run ``migrate repair``, which sets aside the
-transcriptions and predictions of the lines whose shape changed.
+``data/verified_lines/page_<N>.json``, giving each reshaped line a new region, so its
+readings and typed text (on the old region) no longer count for it; then run
+``migrate repair``, which moves the line's sample picks to the new region and sets its
+typed text aside in ``stale/`` as a prefill for retyping.
 
 A page that isn't verified, or already has auto reshapes, is left alone, so a re-run
 only reports what's left.

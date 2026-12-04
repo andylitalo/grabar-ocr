@@ -281,22 +281,6 @@ def test_a_second_process_cannot_write_the_same_file(tmp_path):
     assert r.returncode == 0, r.stderr  # released
 
 
-def test_migrate_sets_aside_in_the_same_form(tmp_path, monkeypatch):
-    from dev.line_review import migrate
-    path = tmp_path / "corr-x.json"
-    path.write_text(json.dumps({"settings": {"v": 1}, "uniform_settings": True,
-                                "generated_at": "T1", "lines": {"p1~line_001": "Ա", "p1~line_002": "Բ"}}))
-    migrate._move_file_predictions(path, {"p1~line_001": "p1.001", "p1~line_002": "p1.002"},
-                                   {"p1~line_002": "shape changed"})
-    rec = json.loads(path.read_text())
-    [e] = rec["stale"]["p1~line_002"]
-    sid = common.settings_id({"v": 1})
-    assert (e["reason"], e["replaced_by"], e["predicted_before"], e["settings"]) == (
-        "shape changed", "p1.002", "T1", sid)
-    assert rec["stale_settings"] == {sid: {"v": 1}} and rec["uniform_settings"]
-    assert rec["lines"] == {"p1.001": "Ա"}
-
-
 def test_restrata_resorts_the_drawn_picks_and_a_second_run_changes_nothing(tmp_path, monkeypatch, capsys,
                                                                           test_layout):
     """After the engines re-read reshaped lines, ``restrata`` moves each pick to its

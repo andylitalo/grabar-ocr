@@ -8,7 +8,7 @@ rules beyond consensus", "Engine confidence").
 
     data/ocr_predictions/<set>/confidence/<engine>.jsonl
 
-One file per engine, in its own folder so the ``*.json`` readers (score, ceiling, migrate)
+One file per engine, in its own folder so the ``*.json`` readers (score, ceiling)
 never see it. The first line is a header (engine, settings, format, date); then one compact
 JSON record per line crop, keyed and sorted by its ``region`` (the crop's, ``common.crop_region``;
 docs/backlog/region_keyed_data.md), like the predictions file's ``lines``. Every record

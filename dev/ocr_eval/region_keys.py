@@ -374,9 +374,10 @@ def convert(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANSCRIPTIONS_R
             writes[task / "sample.json"] = dumps(new, expand=jsonfmt.SAMPLE)
             stats["picks"] += len(new["picks"])
             stats["selected"] += len(new.get("selected", []))
-        if (task / "lines.jsonl").exists():
-            new = convert_pick_list(_read_jsonl(task / "lines.jsonl"), regions, f"{task.name}/lines.jsonl")
-            writes[task / "lines.jsonl"] = jsonfmt.jsonl(new)
+        if (task / tr.PICK_LIST).exists():
+            new = convert_pick_list(_read_jsonl(task / tr.PICK_LIST), regions,
+                                    f"{task.name}/{tr.PICK_LIST}")
+            writes[task / tr.PICK_LIST] = jsonfmt.jsonl(new)
             stats["pick-list lines"] += len(new)
     for path, text in writes.items():
         if path.read_text(encoding="utf-8") != text:
@@ -494,9 +495,9 @@ def referenced_regions(pred_root: Path = PREDICTIONS_ROOT, tr_root: Path = TRANS
             smp = _read(task / "sample.json")
             refs |= {p["region"]: f"{task.name}/sample.json {k}"
                      for k in SAMPLE_LINES for p in smp.get(k, []) if "region" in p}
-        if (task / "lines.jsonl").exists():
-            refs |= {r["region"]: f"{task.name}/lines.jsonl"
-                     for r in _read_jsonl(task / "lines.jsonl") if "region" in r}
+        if (task / tr.PICK_LIST).exists():
+            refs |= {r["region"]: f"{task.name}/{tr.PICK_LIST}"
+                     for r in _read_jsonl(task / tr.PICK_LIST) if "region" in r}
     return refs
 
 

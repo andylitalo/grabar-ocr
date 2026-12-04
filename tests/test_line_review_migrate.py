@@ -1,328 +1,298 @@
 """
-Tests for carrying transcriptions over on verify (dev.line_review.migrate): same-shape
-lines move to their new id with sample picks and predictions; edited lines go stale.
+Tests for following re-verified lines (dev.line_review.migrate): sample picks follow their
+line id to its new region, typed text of a changed line is set aside in ``stale/``, nothing
+is renamed, and every write holds the task's lock.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
+import threading
+import time
 
 import pytest
 
-from dev.line_review import migrate
+from dev.line_review import layout, migrate
 from dev.line_review import transcribe as tr
 
+PAGE = 520
 
-def mline(key: str, y: int, lineage: list[str] = ()) -> dict:
-    return {"key": key, "boundary": [[100, y], [900, y], [900, y + 50], [100, y + 50]],
-            "lineage": list(lineage)}
+
+def box(y: int) -> list[list[float]]:
+    return [[100.0, float(y)], [900.0, float(y)], [900.0, y + 40.0], [100.0, y + 40.0]]
+
+
+def region(y: int) -> str:
+    return layout.region_id(PAGE, box(y))
 
 
 @pytest.fixture
 def dirs(tmp_path, monkeypatch):
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "transcriptions")
-    monkeypatch.setattr(migrate, "PREDICTIONS_DIR", tmp_path / "predictions")
-    monkeypatch.setattr(migrate, "CROPS_DIR", tmp_path / "runs")
+    monkeypatch.setattr(layout, "LAYOUT_DIR", tmp_path / "layout")
+    (tmp_path / "transcriptions").mkdir()
+    (tmp_path / "layout").mkdir()
     return tmp_path
 
 
-def save_by_id(key: str, *, text: str, status: str, task: str = tr.TESTSET,
-               geometry: str | None = None) -> None:
-    """An id-keyed transcription, as migrate (retired at the migration's step 6) reads
-    them; ``tr.save_line`` stores by region since step 5."""
-    records = tr.load_page(tr.page_of(key), task)
-    records[key] = {"text": text, "status": status, "at": "t", "by": "maintainer", "prefill": None}
-    if geometry is not None:
-        records[key]["geometry"] = geometry
-    tr._write_page(tr.page_of(key), task, records)
+def lay(lines: list[tuple[str, int]], retired: dict | None = None, page: int = PAGE,
+        **fields) -> None:
+    """Write the layout page: (line id, y) in reading order."""
+    rec = {"page": page, "lines": [{"id": i, "region": layout.region_id(page, box(y)),
+                                    "boundary": box(y)} for i, y in lines],
+           "retired": retired or {}, **fields}
+    (layout.LAYOUT_DIR / f"page_{page}.json").write_text(json.dumps(rec))
 
 
-def typed(key: str, line: dict, text: str) -> None:
-    save_by_id(key, text=text, status="done", task="ceiling", geometry=tr.geometry(line))
+def typed(line_id: str, y: int, text: str, task: str = "ceiling", at: str = "t") -> None:
+    """A transcription on the region of ``line_id`` at ``y``, written as save_line does."""
+    records = tr.load_page(PAGE, task)
+    records[region(y)] = {"text": text, "status": "done", "at": at, "by": "maintainer",
+                          "prefill": None, "typed_as": line_id}
+    tr._write_page(PAGE, task, records)
 
 
-def test_verify_moves_same_shape_lines_and_sets_edited_ones_aside(dirs):
-    before = {k: mline(k, y) for k, y in [("line_001", 100), ("line_002", 200),
-                                          ("line_003", 300), ("line_004", 400)]}
-    for k, text in [("line_001", "Ա"), ("line_002", "Բ"), ("line_003", "Գ"), ("line_004", "Դ")]:
-        typed(f"p520~{k}", before[k], text)
-    tr.save_sample({"picks": [{"id": f"p520~line_00{i}", "stratum": "agree", "page": 520}
-                              for i in range(1, 5)]}, "ceiling")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    keys = [f"p520~line_00{i}" for i in range(1, 5)] + ["p521~line_001"]
-    for engine in ("tess-calfa-n", "corr-gemini"):
-        (pred_dir / f"{engine}.json").write_text(json.dumps({"lines": {k: k for k in keys}}))
+def pick(line_id: str, y: int) -> dict:
+    return {"region": region(y), "id": line_id, "stratum": "agree", "page": PAGE}
 
-    # Review: line_002 reshaped, line_003 split in two, line_004 deleted.
-    after = [mline("line_001", 100), mline("line_002", 205),
-             mline("split_001", 290, ["line_003"]), mline("split_002", 330, ["line_003"])]
-    ids = {"line_001": "p520.001", "line_002": "p520.002", "split_001": "p520.003", "split_002": "p520.004"}
-    before = {f"p520~{k}": tr.geometry(l) for k, l in before.items()}
-    summary = migrate.after_verify(520, after, ids, before)
 
-    assert summary["ceiling"]["moved"] == 1
-    assert summary["ceiling"]["stale"] == {"p520~line_002": "shape changed",
-                                           "p520~line_003": "line split or merged",
-                                           "p520~line_004": "line removed"}
-    records = tr.load_page(520, "ceiling")
-    assert set(records) == {"p520.001"}
-    assert records["p520.001"]["text"] == "Ա" and records["p520.001"]["migrated_from"] == "p520~line_001"
-    stale = json.loads((dirs / "transcriptions" / "ceiling" / "stale" / "page_520.json").read_text())
-    assert [s["id"] for s in stale] == ["p520~line_002", "p520~line_003", "p520~line_004"]
+def stale(dirs, task: str = "ceiling") -> list[dict]:
+    return json.loads((dirs / "transcriptions" / task / "stale" / f"page_{PAGE}.json").read_text())
 
+
+def snapshot(root) -> dict:
+    return {p: p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and p.name != ".lock"}
+
+
+def test_unchanged_layout_changes_no_file(dirs):
+    lay([("p520.001", 100), ("p520.002", 200)])
+    typed("p520.001", 100, "Ա")
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    before = snapshot(dirs)
+    assert migrate.repair() == {}
+    assert snapshot(dirs) == before
+
+
+def test_a_reshaped_line_takes_its_pick_and_sets_its_text_aside(dirs):
+    typed("p520.001", 100, "Ա")
+    typed("p520.002", 200, "Բ")
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    lay([("p520.001", 100), ("p520.002", 205)])  # re-verified: p520.002 reshaped
+
+    summary = migrate.repair()
+
+    assert summary == {"ceiling": {"picks": {"moved": 1, "dropped": 0}, "set aside": {PAGE: 1}}}
     sample = tr.load_sample("ceiling")
-    assert [p["id"] for p in sample["picks"]] == ["p520.001", "p520.002", "p520.003"]
-    assert [p["id"] for p in sample["dropped"]] == ["p520~line_004"]
+    assert sample["picks"][0] == pick("p520.001", 100)  # unchanged: nothing moves
+    assert sample["picks"][1] == {**pick("p520.002", 205),
+                                  "moved_from": {"region": region(200), "id": "p520.002"}}
+    assert sample["selected"] == [{"region": region(205), "id": "p520.002", "reason": "rule"}]
+    assert "dropped" not in sample  # written only when a pick is dropped
+    assert set(tr.load_page(PAGE, "ceiling")) == {region(100)}
+    [entry] = stale(dirs)
+    assert {k: entry[k] for k in ("region", "typed_as", "reason", "replaced_by")} == {
+        "region": region(200), "typed_as": "p520.002", "reason": "shape changed",
+        "replaced_by": "p520.002"}
+    assert entry["record"] == {"text": "Բ", "status": "done", "at": "t", "by": "maintainer",
+                               "prefill": None}
+    assert tr.load_line("p520.002", "ceiling") is None  # untyped on its new shape
 
-    for engine in ("tess-calfa-n", "corr-gemini"):
-        # A corrector is treated like any engine: its correction of an unchanged line is
-        # kept (the scores don't move); a changed line's is set aside, never deleted.
-        rec = json.loads((pred_dir / f"{engine}.json").read_text())
-        assert rec["lines"] == {"p520.001": "p520~line_001", "p521~line_001": "p521~line_001"}
-        assert {k: [e["reason"] for e in v] for k, v in rec["stale"].items()} == {
-            "p520~line_002": ["shape changed"], "p520~line_003": ["line split or merged"],
-            "p520~line_004": ["line removed"]}
-        assert rec["stale"]["p520~line_003"][0] == {**rec["stale"]["p520~line_003"][0],
-                                                    "text": "p520~line_003", "replaced_by": "p520.003"}
-
-
-def test_reverify_with_unchanged_lines_changes_nothing(dirs):
-    line = mline("line_001", 100)
-    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(line))
-    before = {"p520.001": tr.geometry(line)}
-    assert migrate.after_verify(520, [line], {"line_001": "p520.001"}, before) == {}
-    assert tr.load_page(520)["p520.001"]["text"] == "Ա"
+    before = snapshot(dirs)
+    assert migrate.repair() == {}  # idempotent
+    assert snapshot(dirs) == before
 
 
-def test_reverify_after_a_reshape_sets_the_test_set_record_aside(dirs):
-    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
-    before = {"p520.001": tr.geometry(mline("line_001", 100))}
-    summary = migrate.after_verify(520, [mline("line_001", 110)], {"line_001": "p520.001"}, before)
-    assert summary["testset"]["stale"] == {"p520.001": "shape changed"}
-    assert tr.load_page(520) == {}
+def test_a_split_line_hands_its_pick_to_its_first_successor(dirs):
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    # p520.002 split into p520.003 (top) and p520.004; superseded_by isn't in reading order
+    lay([("p520.001", 100), ("p520.003", 190), ("p520.004", 230)],
+        retired={"p520.002": {"superseded_by": ["p520.004", "p520.003"]}})
+    migrate.repair()
+    [p] = tr.load_sample("ceiling")["picks"]
+    assert (p["id"], p["region"], p["moved_from"]) == (
+        "p520.003", region(190), {"region": region(200), "id": "p520.002"})
+    [entry] = stale(dirs)
+    assert (entry["reason"], entry["replaced_by"]) == ("line split or merged", "p520.003")
 
 
-def test_untyped_picks_and_predictions_follow_too(dirs):
-    """A page verified with sample picks but nothing typed yet (p463's case)."""
-    lines = [mline("line_001", 100), mline("line_002", 200)]
-    tr.save_sample({"picks": [{"id": "p463~line_002", "stratum": "agree", "page": 463}]}, "ceiling")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    (pred_dir / "paddle.json").write_text(json.dumps(
-        {"lines": {"p463~line_001": "Ա", "p463~line_002": "Բ"}}))
-    before = {f"p463~{l['key']}": tr.geometry(l) for l in lines}
-    migrate.after_verify(463, lines, {"line_001": "p463.001", "line_002": "p463.002"}, before)
-    assert [p["id"] for p in tr.load_sample("ceiling")["picks"]] == ["p463.002"]
-    assert json.loads((pred_dir / "paddle.json").read_text())["lines"] == {"p463.001": "Ա", "p463.002": "Բ"}
-
-
-def test_no_reading_follows_its_line_and_is_dropped_when_the_line_changes(dirs):
-    """An image-only corrector's ``no_reading`` entries move with unchanged lines; a
-    changed line's entry is dropped (it holds no reading; the line is asked again)."""
-    lines = [mline("line_001", 100), mline("line_002", 200), mline("line_003", 300)]
-    tr.save_sample({"picks": [{"id": "p463~line_001", "stratum": "agree", "page": 463}]}, "ceiling")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    nr = {"reason": "too_far", "text": "Բ"}
-    (pred_dir / "corr-x.json").write_text(json.dumps(
-        {"lines": {"p463~line_001": "Ա"},
-         "no_reading": {"p463~line_002": nr, "p463~line_003": {**nr, "text": "Գ"}}}))
-    before = {f"p463~{line['key']}": tr.geometry(line) for line in lines}
-    after = [lines[0], lines[1], mline("line_003", 310)]  # line_003 reshaped
-    migrate.after_verify(463, after, {"line_001": "p463.001", "line_002": "p463.002",
-                                      "line_003": "p463.003"}, before)
-    rec = json.loads((pred_dir / "corr-x.json").read_text())
-    assert rec["lines"] == {"p463.001": "Ա"}
-    assert rec["no_reading"] == {"p463.002": nr}
-
-
-# --- fixes from the PR #2 review -----------------------------------------------------------
-
-
-def seg_520(monkeypatch):
-    from dev.line_review import storage
-    seg = {"page": 520, "lines": [{"id": "line_001", "boundary": mline("x", 100)["boundary"],
-                                   "baseline": [[100, 140], [900, 140]], "bbox": [100, 100, 900, 150]}]}
-    monkeypatch.setattr(storage, "load_baseline", lambda page: seg)
-
-
-def test_a_line_made_by_ops_moves_but_its_ocr_is_redone(dirs, monkeypatch):
-    """An added line's earlier shape isn't known: its pick and (same-shape) record move,
-    its predictions and crop are dropped, since they may be of a shape the review changed."""
-    seg_520(monkeypatch)
-    added = mline("add_001", 300)
-    assert "p520~add_001" not in migrate.before_shapes(520)
-    tr.save_sample({"picks": [{"id": "p520~add_001", "stratum": "agree", "page": 520}]}, "ceiling")
-    typed("p520~add_001", added, "Ա")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    (pred_dir / "paddle.json").write_text(json.dumps({"lines": {"p520~add_001": "old shape's OCR"}}))
-    crops = dirs / "runs" / "ceiling_crops"
-    crops.mkdir(parents=True)
-    (crops / "p520~add_001.png").write_bytes(b"png")
-    migrate.after_verify(520, [mline("line_001", 100), added],
-                         {"line_001": "p520.001", "add_001": "p520.002"}, migrate.before_shapes(520))
-    assert [p["id"] for p in tr.load_sample("ceiling")["picks"]] == ["p520.002"]
-    assert set(tr.load_page(520, "ceiling")) == {"p520.002"}
-    assert json.loads((pred_dir / "paddle.json").read_text())["lines"] == {}
-    assert list(crops.iterdir()) == []
-
-
-def test_a_line_the_ops_made_and_removed_is_not_left_behind(dirs, monkeypatch):
-    """add_001 was typed and picked, then deleted before the verify."""
-    seg_520(monkeypatch)
-    typed("p520~add_001", mline("add_001", 300), "Ա")
-    tr.save_sample({"picks": [{"id": "p520~add_001", "stratum": "agree", "page": 520}]}, "ceiling")
-    summary = migrate.after_verify(520, [mline("line_001", 100)], {"line_001": "p520.001"},
-                                   migrate.before_shapes(520))
-    assert summary["ceiling"]["stale"] == {"p520~add_001": "line removed"}
-    assert tr.load_page(520, "ceiling") == {}
+def test_a_removed_line_drops_its_pick(dirs):
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": []}})
+    assert migrate.repair()["ceiling"]["picks"] == {"moved": 0, "dropped": 1}
     sample = tr.load_sample("ceiling")
-    assert sample["picks"] == [] and [p["id"] for p in sample["dropped"]] == ["p520~add_001"]
-
-
-def test_a_retired_id_with_no_earlier_shape_is_followed_too(dirs):
-    """repair has no previous verified output: a test-set record on a retired id still
-    goes stale instead of being skipped."""
-    save_by_id("p520.001", text="Ա", status="done", geometry=tr.geometry(mline("line_001", 100)))
-    merged = mline("line_001+line_002", 120, ["line_001", "line_002"])
-    summary = migrate.after_verify(520, [merged], {"line_001+line_002": "p520.003"}, {},
-                                   retired={"p520.001": {"superseded_by": ["p520.003"]}})
-    assert summary["testset"]["stale"] == {"p520.001": "line split or merged"}
-
-
-def test_a_retry_does_not_set_a_record_aside_twice(dirs, monkeypatch):
-    lines = [mline("line_001", 100), mline("line_002", 200)]
-    before = {f"p520~{l['key']}": tr.geometry(l) for l in lines}
-    typed("p520~line_001", lines[0], "Ա")
-    typed("p520~line_002", lines[1], "Բ")
-    after = [mline("line_001", 105), mline("line_002", 205)]  # both reshaped
-    ids = {"line_001": "p520.001", "line_002": "p520.002"}
-    real = tr._write_page
-    monkeypatch.setattr(tr, "_write_page", lambda *a: (_ for _ in ()).throw(OSError("disk")))
-    try:
-        migrate.after_verify(520, after, ids, before)
-    except OSError:
-        pass
-    monkeypatch.setattr(tr, "_write_page", real)
-    migrate.after_verify(520, after, ids, before)
-    stale = json.loads((dirs / "transcriptions" / "ceiling" / "stale" / "page_520.json").read_text())
-    assert [s["id"] for s in stale] == ["p520~line_001", "p520~line_002"]
-    assert tr.load_page(520, "ceiling") == {}
-
-
-def test_a_crop_already_under_its_new_id_replaces_the_old_one(dirs):
-    tr.save_sample({"picks": []}, "ceiling")
-    crops = dirs / "runs" / "ceiling_crops"
-    crops.mkdir(parents=True)
-    for k in ("p520~line_001", "p520.001"):
-        (crops / f"{k}.png").write_bytes(b"png")
-    line = mline("line_001", 100)
-    migrate.after_verify(520, [line], {"line_001": "p520.001"}, {"p520~line_001": tr.geometry(line)})
-    assert [p.name for p in crops.iterdir()] == ["p520.001.png"]
-
-
-def test_test_set_predictions_and_crops_follow_their_own_layout(dirs):
-    """The test set lives in data/ocr_predictions/*.json and runs/ocr_eval/crops/."""
-    (dirs / "predictions").mkdir()
-    (dirs / "predictions" / "tess-calfa-n.json").write_text(json.dumps(
-        {"lines": {"p520.001": "Ա", "p520.002": "Բ", "p521.001": "Գ"}}))
-    crops = dirs / "runs" / "crops"
-    crops.mkdir(parents=True)
-    for k in ("p520.001", "p520.002"):
-        (crops / f"{k}.png").write_bytes(b"png")
-    tr.save_sample({"picks": [{"id": "p520.002", "stratum": "vol1-body", "page": 520}]})
-    before = {"p520.001": tr.geometry(mline("line_001", 100)), "p520.002": tr.geometry(mline("line_002", 200))}
-    migrate.after_verify(520, [mline("line_001", 100), mline("line_002", 210)],  # line_002 reshaped
-                         {"line_001": "p520.001", "line_002": "p520.002"}, before)
-    preds = json.loads((dirs / "predictions" / "tess-calfa-n.json").read_text())["lines"]
-    assert preds == {"p520.001": "Ա", "p521.001": "Գ"}
-    assert sorted(p.name for p in crops.iterdir()) == ["p520.001.png"]
-
-
-def test_a_retired_id_hands_its_pick_to_its_successor(dirs):
-    """Re-verify: p520.001 and p520.002 were merged into p520.003."""
-    tr.save_sample({"picks": [{"id": "p520.001", "stratum": "agree", "page": 520}]}, "ceiling")
-    before = {"p520.001": tr.geometry(mline("line_001", 100)), "p520.002": tr.geometry(mline("line_002", 150))}
-    merged = mline("line_001+line_002", 100, ["line_001", "line_002"])
-    migrate.after_verify(520, [merged], {"line_001+line_002": "p520.003"}, before,
-                         retired={"p520.001": {"superseded_by": ["p520.003"]},
-                                  "p520.002": {"superseded_by": ["p520.003"]}})
-    sample = tr.load_sample("ceiling")
-    assert [(p["id"], p["was"]) for p in sample["picks"]] == [("p520.003", "p520.001")]
-    assert "dropped" not in sample
+    assert sample["picks"] == []
+    [d] = sample["dropped"]
+    assert d["id"] == "p520.002" and d["reason"] == "line removed"
+    [entry] = stale(dirs)
+    assert (entry["reason"], entry["replaced_by"]) == ("line removed", None)
 
 
 def test_two_picks_merged_into_one_line_keep_one_pick(dirs):
-    tr.save_sample({"picks": [{"id": "p520~line_001", "stratum": "agree", "page": 520},
-                              {"id": "p520~line_002", "stratum": "agree", "page": 520}]}, "ceiling")
-    before = {"p520~line_001": tr.geometry(mline("line_001", 100)),
-              "p520~line_002": tr.geometry(mline("line_002", 150))}
-    merged = mline("line_001+line_002", 100, ["line_001", "line_002"])
-    migrate.after_verify(520, [merged], {"line_001+line_002": "p520.001"}, before)
-    sample = tr.load_sample("ceiling")
-    assert [p["id"] for p in sample["picks"]] == ["p520.001"]
-    assert [p["id"] for p in sample["dropped"]] == ["p520~line_002"]
-    assert "already picked" in sample["dropped"][0]["reason"]
-
-
-def test_a_rerun_of_repair_keeps_the_stale_predictions_once(dirs):
-    tr.save_sample({"picks": []}, "ceiling")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    (pred_dir / "corr-x.json").write_text(json.dumps({"lines": {"p520~line_001": "Ա"}}))
-    before = {"p520~line_001": tr.geometry(mline("line_001", 100))}
-    for _ in range(2):
-        migrate.after_verify(520, [mline("line_001", 110)], {"line_001": "p520.001"}, before)
-    rec = json.loads((pred_dir / "corr-x.json").read_text())
-    assert rec["lines"] == {} and len(rec["stale"]["p520~line_001"]) == 1
-
-
-# --- repair after re-verifying already verified pages (unclip, 2026-11-18) -----------------
-
-def repair_page_520(monkeypatch, dirs, now_y: int):
-    """Page 520 verified, line p520.001 now at ``now_y``; an OCR reading stored under its id."""
-    from dev.line_review import storage
-    seg_520(monkeypatch)
-    review = {"status": "verified", "ids": {"line_001": "p520.001"}}
-    monkeypatch.setattr(storage, "list_pages", lambda: [520])
-    monkeypatch.setattr(storage, "load_review", lambda page: review)
-    monkeypatch.setattr(storage, "materialized", lambda page, rv: [mline("line_001", now_y)])
-    tr.save_sample({"picks": []}, "ceiling")
-    pred_dir = dirs / "predictions" / "ceiling"
-    pred_dir.mkdir(parents=True)
-    (pred_dir / "paddle.json").write_text(json.dumps({"lines": {"p520.001": "Ա"}}))
-    return pred_dir / "paddle.json"
-
-
-def previous_at(y: int):
-    line = mline("line_001", y)
-    return lambda page: {"lines": [{"id": "p520.001", "boundary": line["boundary"]}]}
-
-
-def test_repair_with_the_previous_output_sets_aside_readings_of_a_reshaped_line(dirs, monkeypatch):
-    # The line was verified at y=100, read by OCR there, then reshaped and re-verified at
-    # y=110: the reading is of the old crop.
-    path = repair_page_520(monkeypatch, dirs, now_y=110)
-    migrate.repair(previous=previous_at(100))
-    rec = json.loads(path.read_text())
-    assert rec["lines"] == {} and list(rec["stale"]) == ["p520.001"]
-
-
-def test_repair_with_the_previous_output_keeps_readings_of_an_unchanged_line(dirs, monkeypatch):
-    path = repair_page_520(monkeypatch, dirs, now_y=100)
-    migrate.repair(previous=previous_at(100))
-    assert json.loads(path.read_text())["lines"] == {"p520.001": "Ա"}
-
-
-def test_repair_without_the_previous_output_takes_a_live_id_as_unchanged(dirs, monkeypatch):
-    path = repair_page_520(monkeypatch, dirs, now_y=110)
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)]}, "ceiling")
+    lay([("p520.003", 150)], retired={"p520.001": {"superseded_by": ["p520.003"]},
+                                      "p520.002": {"superseded_by": ["p520.003"]}})
     migrate.repair()
-    assert json.loads(path.read_text())["lines"] == {"p520.001": "Ա"}
+    sample = tr.load_sample("ceiling")
+    assert [p["id"] for p in sample["picks"]] == ["p520.003"]
+    [d] = sample["dropped"]
+    assert d["id"] == "p520.002" and "onto p520.003, already picked" in d["reason"]
 
 
-def test_repair_previous_stops_on_a_revision_that_isnt_a_commit():
-    # Every page would load as None and repair would quietly run as plain repair.
-    with pytest.raises(SystemExit, match="not a commit"):
-        migrate.previous_verified_at("no-such-revision")
+def test_a_pick_moving_onto_a_picked_line_is_dropped(dirs):
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)]}, "ceiling")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": ["p520.001"]}})
+    migrate.repair()
+    sample = tr.load_sample("ceiling")
+    assert sample["picks"] == [pick("p520.001", 100)]
+    assert [d["id"] for d in sample["dropped"]] == ["p520.002"]
+
+
+def test_a_page_back_under_review_is_left_until_verified_again(dirs):
+    typed("p520.002", 200, "Բ")
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    lay([("p520.002", 205)], resumed_at="t")
+    before = snapshot(dirs)
+    assert migrate.repair() == {}
+    assert snapshot(dirs) == before
+
+
+def test_a_retry_does_not_set_a_record_aside_twice(dirs, monkeypatch):
+    typed("p520.002", 200, "Բ")
+    lay([("p520.002", 205)])
+    real = tr._write_page
+
+    def fail(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(tr, "_write_page", fail)
+    with pytest.raises(OSError):
+        migrate.repair()  # the stale file is written, the page isn't
+    monkeypatch.setattr(tr, "_write_page", real)
+    migrate.repair()
+    assert len(stale(dirs)) == 1 and tr.load_page(PAGE, "ceiling") == {}
+
+
+def test_a_pick_list_task_keeps_its_answers_on_their_regions(dirs):
+    (dirs / "transcriptions" / "gpt-check").mkdir()
+    (dirs / "transcriptions" / "gpt-check" / "lines.jsonl").write_text(
+        json.dumps({"region": region(200)}) + "\n")
+    typed("p520.002", 200, "Բ", task="gpt-check")
+    lay([("p520.002", 205)])
+    before = snapshot(dirs)
+    assert migrate.repair() == {}
+    assert snapshot(dirs) == before
+
+
+def test_repair_waits_for_the_task_lock(dirs):
+    """Another writer (here: another open file of the lock, as another process would hold
+    it) holds ceiling's lock and types a second line, since reshaped; repair reads the
+    task's files only once the lock is released, so it sets both aside, not only the one
+    it would have read before."""
+    typed("p520.002", 200, "Բ")
+    lay([("p520.002", 205)])  # both earlier shapes, 200 and 300, are gone
+    fd = os.open(dirs / "transcriptions" / "ceiling" / ".lock", os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    done = threading.Event()
+    worker = threading.Thread(target=lambda: (migrate.repair(), done.set()), daemon=True)
+    try:
+        worker.start()
+        time.sleep(0.3)
+        assert not done.is_set()
+        typed("p520.003", 300, "Գ", at="t2")  # written under the lock
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+    worker.join(5)
+    assert done.is_set()
+    assert tr.load_page(PAGE, "ceiling") == {}
+    assert sorted(e["region"] for e in stale(dirs)) == sorted([region(200), region(300)])
+
+
+def test_a_retired_id_whose_successors_are_all_gone_is_removed(dirs):
+    """Every path through ``superseded_by`` ends at a line superseded by nothing (a dead
+    end): no live successor, so the line counts as removed."""
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": ["p520.009"]},
+                                      "p520.009": {"superseded_by": []}})
+    migrate.repair()
+    sample = tr.load_sample("ceiling")
+    assert sample["picks"] == [] and [(d["id"], d["reason"]) for d in sample["dropped"]] == [
+        ("p520.002", "line removed")]
+
+
+def test_a_pick_on_a_page_missing_from_the_layout_stays(dirs):
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    lay([("p521.001", 100)], page=521)  # p520 has no layout page
+    before = snapshot(dirs)
+    assert migrate.repair() == {}
+    assert snapshot(dirs) == before
+
+
+def test_a_selected_entry_follows_its_pick_through_a_split(dirs):
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(100), "id": "p520.001", "reason": "rule"},
+                                 {"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    lay([("p520.001", 100), ("p520.003", 190), ("p520.004", 230)],
+        retired={"p520.002": {"superseded_by": ["p520.003", "p520.004"]}})
+    migrate.repair()
+    assert tr.load_sample("ceiling")["selected"] == [
+        {"region": region(100), "id": "p520.001", "reason": "rule"},
+        {"region": region(190), "id": "p520.003", "reason": "rule"}]
+
+
+def test_each_task_reads_the_layout_under_its_own_lock(dirs, monkeypatch):
+    """A page re-verified while an earlier task's pass runs is seen as it is now by the
+    next task, not as the earlier pass read it."""
+    tr.save_sample({"picks": [pick("p520.001", 100)]}, "ceiling")
+    typed("p520.002", 200, "Բ", task="testset")
+    lay([("p520.001", 100), ("p520.002", 200)])
+    real = migrate.follow_picks
+
+    def follow_then_reverify(task, pages):
+        out = real(task, pages)
+        if task == "ceiling":  # p520.002 reshaped while ceiling's pass holds its lock
+            lay([("p520.001", 100), ("p520.002", 205)])
+        return out
+
+    monkeypatch.setattr(migrate, "follow_picks", follow_then_reverify)
+    assert migrate.repair() == {"testset": {"set aside": {PAGE: 1}}}
+    assert tr.load_page(PAGE, "testset") == {}
+    assert [e["region"] for e in stale(dirs, "testset")] == [region(200)]
+
+
+def test_a_pick_follows_a_line_split_twice(dirs):
+    """Re-verified twice before a repair: p520.002 split into .003 and .004, then .003 into
+    .005 and .006. ``mint_ids`` leaves the first retirement as it was, so the pick walks
+    ``superseded_by`` through both and lands on the first live line in reading order."""
+    tr.save_sample({"picks": [pick("p520.002", 200)]}, "ceiling")
+    typed("p520.002", 200, "Բ")
+    lay([("p520.005", 180), ("p520.006", 195), ("p520.004", 230)],
+        retired={"p520.002": {"superseded_by": ["p520.003", "p520.004"]},
+                 "p520.003": {"superseded_by": ["p520.005", "p520.006"]}})
+    migrate.repair()
+    [p] = tr.load_sample("ceiling")["picks"]
+    assert (p["id"], p["region"]) == ("p520.005", region(180))
+    [entry] = stale(dirs)
+    assert (entry["reason"], entry["replaced_by"]) == ("line split or merged", "p520.005")
+
+
+def test_a_dropped_pick_takes_its_selected_entry_with_it(dirs):
+    tr.save_sample({"picks": [pick("p520.001", 100), pick("p520.002", 200)],
+                    "selected": [{"region": region(100), "id": "p520.001", "reason": "rule"},
+                                 {"region": region(200), "id": "p520.002", "reason": "rule"}]},
+                   "ceiling")
+    lay([("p520.001", 100)], retired={"p520.002": {"superseded_by": []}})
+    migrate.repair()
+    sample = tr.load_sample("ceiling")
+    assert [d["id"] for d in sample["dropped"]] == ["p520.002"]
+    assert sample["selected"] == [{"region": region(100), "id": "p520.001", "reason": "rule"}]
