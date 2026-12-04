@@ -52,7 +52,7 @@ engines read it from with the same flag (``common.drop_cap_crops``; ``v5``'s con
 are unchanged), and records the list and the cut in the settings
 (``common.drop_caps_settings``). It refuses engine readings made without the same
 ``drop_caps`` settings, and a file of corrections made with other settings unless given
-``--redo`` (``drop_caps_refusal``).
+``--redo``. Without the flag, it refuses engine readings made with it (``drop_caps_refusal``).
 
 **Raw answers.** Every answer is kept as it came, one file per request, under
 ``runs/correct/<engine>/<run start>/`` (git-ignored), so a changed parser or drift check can
@@ -865,20 +865,25 @@ def replay(runs_dir) -> tuple[list[dict], dict]:
     return sorted(rejected.values(), key=lambda x: (x["engine"], x["region"])), dict(counts)
 
 
-def drop_caps_refusal(drop_caps: dict, inputs: dict[str, dict], *, kept: bool,
+def drop_caps_refusal(drop_caps: dict | None, inputs: dict[str, dict], *, kept: bool,
                       uniform: bool) -> str | None:
-    """Why a ``--drop-caps`` run can't go ahead, or None. Each input predictions file
-    (``inputs``: engine -> file) must have read the drop-cap lines the same way
-    (``settings["drop_caps"]`` equal to the run's). And a predictions file can't mix
-    corrections made from the plain crop with this run's: unless every kept correction was
-    made with this run's settings (``uniform``), the run needs ``--redo``. The file doesn't
-    say which settings made each line, so a listed line can't be picked out and re-asked
-    alone; ``--redo`` sets the old corrections aside (``stale``), never deletes them."""
+    """Why a run can't go ahead, or None. ``drop_caps``: the run's ``drop_caps`` settings,
+    None without ``--drop-caps``. Each input predictions file (``inputs``: engine -> file)
+    must have read the drop-cap lines the same way (``settings["drop_caps"]`` equal to the
+    run's, both absent included), or its readings and the line images sent beside them
+    would come from different crops. And a ``--drop-caps`` run can't mix corrections made
+    from the plain crop with its own: unless every kept correction was made with this run's
+    settings (``uniform``), it needs ``--redo``. The file doesn't say which settings made
+    each line, so a listed line can't be picked out and re-asked alone; ``--redo`` sets the
+    old corrections aside (``stale``), never deletes them."""
     off = [e for e, f in inputs.items() if f.get("settings", {}).get("drop_caps") != drop_caps]
+    if off and drop_caps is None:
+        return (f"{', '.join(off)} read the drop-cap lines from their scaled crop "
+                "(settings.drop_caps): correct with --drop-caps, or rerun the engines without it")
     if off:
         return (f"--drop-caps: {', '.join(off)} didn't read the drop-cap lines from this scaled "
                 "crop (settings.drop_caps): run the engines with --drop-caps first")
-    if kept and not uniform:
+    if drop_caps is not None and kept and not uniform:
         return ("--drop-caps: the file holds corrections made with other settings (some from "
                 "the plain crop of drop-cap lines); pass --redo to correct every line afresh")
     return None
@@ -943,12 +948,12 @@ def main() -> None:
     # Corrections kept from earlier runs were made with these settings only if the old file
     # says all its lines were and its settings are these; otherwise claim nothing.
     uniform = not out or (bool(old.get("uniform_settings")) and old.get("settings") == settings)
+    refuse = drop_caps_refusal(settings.get("drop_caps"),
+                               {e: common.load_predictions(e) for e in ENGINES},
+                               kept=bool(out or no_reading or fallback), uniform=uniform)
+    if refuse:
+        raise SystemExit(refuse)
     if a.drop_caps:
-        refuse = drop_caps_refusal(settings["drop_caps"],
-                                   {e: common.load_predictions(e) for e in ENGINES},
-                                   kept=bool(out or no_reading or fallback), uniform=uniform)
-        if refuse:
-            raise SystemExit(refuse)
         if WITH_IMAGES.get(a.prompt, ("",))[0] == "line":
             scaled = common.drop_cap_crops({line["region"] for p in pages for line in layout_lines(p)})
     missing = {p: missing_lines([line["key"] for line in layout_lines(p)], out, no_reading, fallback)

@@ -261,6 +261,12 @@ def test_the_corrector_refuses_engine_readings_of_the_plain_crop(tmp_path, monke
         _correct(tmp_path, monkeypatch, test_layout, engines_drop_caps=False, argv=["--drop-caps"])
 
 
+def test_the_corrector_without_the_flag_refuses_engine_readings_of_the_scaled_crop(
+        tmp_path, monkeypatch, test_layout):
+    with pytest.raises(SystemExit, match="correct with --drop-caps"):
+        _correct(tmp_path, monkeypatch, test_layout, engines_drop_caps=True, argv=[])
+
+
 def test_the_corrector_refuses_to_mix_plain_crop_corrections_without_redo(tmp_path, monkeypatch,
                                                                         test_layout):
     plain = {"prompt_version": "v4-all"}  # a correction made from the plain crop
@@ -282,6 +288,9 @@ def test_drop_caps_refusal():
     assert "--redo" in correct.drop_caps_refusal(dc, ok, kept=True, uniform=False)
     other = {**ok, correct.ENGINES[0]: {"settings": {"drop_caps": {**dc, "list_sha256": "b"}}}}
     assert correct.ENGINES[0] in correct.drop_caps_refusal(dc, other, kept=False, uniform=True)
+    plain = {e: {"settings": {}} for e in correct.ENGINES}
+    assert correct.drop_caps_refusal(None, plain, kept=True, uniform=False) is None  # as before
+    assert "--drop-caps" in correct.drop_caps_refusal(None, ok, kept=False, uniform=True)
 
 
 # --- the runners' flag ------------------------------------------------------------------
