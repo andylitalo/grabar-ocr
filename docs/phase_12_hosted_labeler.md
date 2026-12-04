@@ -419,7 +419,7 @@ truth before comparing, and in scoring). Armenian punctuation is canonical:
 | `'` | `՚` | the apostrophe in `՚ի` |
 | `-`, `‐` (U+2010), `֊` at line end, right after a letter | `֊` (U+058A) | the word break at a line end: all 43 line-end hyphens typed so far, ~2,200 in the OCR |
 | `—`, `–`, `―` (U+2015), and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times, and twice as `―` (p559; maintainer, 2026-12-03) |
-| a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`) |
+| a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`). The Opus and GPT corrections add cases that look like abbreviations (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the page: perhaps a printed abbreviation sign read as `-` |
 
 Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain spaces
 (removing one would join two words); runs of spaces collapsed and the ends trimmed.
@@ -439,13 +439,18 @@ Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain
   printed page numbers (`—(516)-`) on pages not yet reviewed; Phase 9 makes page numbers
   page elements, so they leave the lines at review. The other 5 are real: the four `-`
   misreads above and p604 `SoԵց` (Latin look-alikes). p453.023 (`=`) passes.
-  - **Again with `grabar_shared.text`** (2026-12-03, the region-keyed ceiling output
-    `corr-gemini-3.1-pro-v4+rules`, 8,556 lines; `grabar_shared/tests/test_shared_text.py`):
-    5 fail, all misreads: the four `-` cases and a Latin `o` on p520 (`ծoն`). The page
-    numbers have left the lines. Two p559 lines had `―` (U+2015, horizontal bar) read for
-    the punctuation dash (`, ― և`); the table folds it to `—` (maintainer, 2026-12-03).
-    Of the other committed corrector outputs, `corr-opus-5.5-v4-all+rules` fails 12 (11 `-`, 1
-    `o`) and `corr-gpt-6.2-v4+rules` 9 (7 `-`, 1 `*`, 1 `o`).
+  - **Again with `grabar_shared.text`** (2026-12-03, the region-keyed ceiling outputs,
+    8,556 lines each; `grabar_shared/tests/test_shared_text.py` pins the first two). The
+    page numbers have left the lines.
+    - argon (`corr-gemini-4-v4+rules`, the prefill for a flagged line with no majority):
+      2 fail, p487 `*Աղօթք` and a Latin `o` on p520 (`ծoն`).
+    - 3.1 Pro (`corr-gemini-3.1-pro-v4+rules`): 5 fail, all misreads: the four `-` cases
+      and p520 `ծoն`. Two p559 lines had `―` (U+2015, horizontal bar) read for the
+      punctuation dash (`, ― և`); the table folds it to `—` (maintainer, 2026-12-03).
+    - `corr-opus-5.5-v4-all+rules` fails 12 (11 `-`, 1 `o`) and `corr-gpt-6.2-v4+rules` 9
+      (7 `-`, 1 `*`, 1 `o`). Their `-` failures include cases that look like abbreviations
+      (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the
+      page: perhaps a printed abbreviation sign read as `-`.
 
 ### Audit: gold lines and plants
 

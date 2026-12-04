@@ -14,7 +14,7 @@ from grabar_shared.text import ALLOWED, fold, needs_review, unlisted
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("raw, stored", [
+FOLDS = [
     # every printed dot, also in abbreviations and after digits
     ("Ս. Ղուկ. Բ. 8.", "Ս․ Ղուկ․ Բ․ 8․"),
     # the Armenian full stop and the apostrophe of ՚ի
@@ -41,9 +41,13 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
     ("Պետրոսի, Պօղոսի՝", "Պետրոսի, Պօղոսի՝"),
     # NFC, zero-width characters, non-breaking spaces, runs of spaces
     ("ա​բ  գ⁠", "աբ գ"),
+    ("ա\u2007բ\u202fգ", "ա բ գ"),
     ("  Ա   Բ  ", "Ա Բ"),
     ("ՌՅԿԴ =1364", "ՌՅԿԴ =1364"),
-])
+]
+
+
+@pytest.mark.parametrize("raw, stored", FOLDS)
 def test_fold(raw: str, stored: str) -> None:
     assert fold(raw) == stored
     assert fold(stored) == stored  # idempotent
@@ -76,24 +80,42 @@ def test_pativ_is_allowed_and_flagged() -> None:
     assert not needs_review("Ա՚")
 
 
-def test_char_map_is_context_free_part_of_fold() -> None:
-    """What the browser applies as the labeler types is a subset of ``fold``: folding
-    first with ``CHAR_MAP`` changes nothing ``fold`` wouldn't."""
+@pytest.mark.parametrize("raw, stored", FOLDS)
+def test_char_map_is_part_of_fold(raw: str, stored: str) -> None:
+    """What the browser applies as the labeler types is part of ``fold``: applying
+    ``CHAR_MAP`` first changes nothing ``fold`` gives."""
+    assert fold(raw.translate(str.maketrans(text.CHAR_MAP))) == fold(raw)
+
+
+def test_char_map_targets_are_allowed() -> None:
     for raw, folded in text.CHAR_MAP.items():
         assert fold(f"Ա{raw}Բ") == f"Ա{folded}Բ"
         assert folded in ALLOWED
 
 
-def test_ceiling_corrector_output() -> None:
-    """The seeding report's check on the committed ceiling output (v4 + `՚ի` rule, 8,556
-    lines): the lines that still fail after folding, every one a misread. (The two p559
-    lines with ``―``, U+2015, for the punctuation dash pass since it folds to ``—``.)"""
-    path = REPO_ROOT / "data" / "ocr_predictions" / "ceiling" / "corr-gemini-3.1-pro-v4+rules.json"
+def _failing(corrector: str) -> dict[str, list[str]]:
+    """The lines of a committed ceiling output that still fail the check after folding:
+    region -> the unlisted characters."""
+    path = REPO_ROOT / "data" / "ocr_predictions" / "ceiling" / f"{corrector}.json"
     lines = json.loads(path.read_text(encoding="utf-8"))["lines"]
-    failing = {r: sorted({c for _, c in unlisted(fold(t))})
-               for r, t in lines.items() if t and unlisted(fold(t))}
     assert len(lines) == 8556
-    assert failing == {
+    return {r: sorted({c for _, c in unlisted(fold(t))})
+            for r, t in lines.items() if t and unlisted(fold(t))}
+
+
+def test_ceiling_argon() -> None:
+    """The seeding report's check on argon's ceiling output (v4 + `՚ի` rule), the prefill
+    for a flagged line with no majority: both failures are misreads."""
+    assert _failing("corr-gemini-4-v4+rules") == {
+        "p487/807b85a7b8f72740": ["*"],   # *Աղօթք
+        "p520/7fc301fa05ea6632": ["o"],   # Latin o in ծoն
+    }
+
+
+def test_ceiling_gemini_3_1_pro() -> None:
+    """The same on 3.1 Pro's: every failure a misread. (The two p559 lines with ``―``,
+    U+2015, for the punctuation dash pass since it folds to ``—``.)"""
+    assert _failing("corr-gemini-3.1-pro-v4+rules") == {
         "p486/632b497291983994": ["-"],   # ա-ա
         "p520/7fc301fa05ea6632": ["o"],   # Latin o in ծoն
         "p593/138ba91292935cc8": ["-"],   # Ե- զայլսն

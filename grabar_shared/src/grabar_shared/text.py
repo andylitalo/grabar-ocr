@@ -43,14 +43,13 @@ ALLOWED = frozenset(LETTERS | PUNCTUATION | set("0123456789 "))
 CHAR_MAP = {".": DOT, ":": "։", "'": "՚", "–": DASH, "―": DASH}
 _HYPHENS = "-‐" + WORD_BREAK  # folded to the word break at the end of a line after a letter
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
-_NBSP = "   "
 
 
 def fold(raw: str) -> str:
     """``raw`` as stored: the fold table applied (module docstring). Idempotent."""
     text = unicodedata.normalize("NFC", raw).translate(_ZERO_WIDTH)
-    for c in _NBSP:
-        text = text.replace(c, " ")
+    # str.split() also splits on non-breaking spaces (U+00A0, U+2007, U+202F), so they
+    # become plain spaces here
     text = " ".join(text.split()).translate(str.maketrans(CHAR_MAP))
     out: list[str] = []
     for i, c in enumerate(text):
