@@ -3,10 +3,11 @@
     python -m labeler.cli dev-db runs/labeler_db      # local Postgres (pgserver), prints its URL
     python -m labeler.cli dev-db runs/labeler_db --stop
     python -m labeler.cli init-db                     # apply the schema (idempotent)
-    python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530]
+    python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530] [--plan PLAN.json]
     python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
-    python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin]
+    python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
+    python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
 already loaded is left as it is if its lines are the same, and refused otherwise: the
@@ -15,9 +16,17 @@ line's audit numbers *u* (``grabar_shared.audit.audit_u``) from the audit seed i
 ``grabar-ocr-private`` (``bookwide seed``) and stores them only in the database. A bundle
 grouped for development (``--dev-groups``) or a ``--dev-seed`` is recorded as such in
 ``config`` and loads only with ``LABELER_AUTH=dev``; the app then refuses any other sign-in.
+It also copies the audit plan's fixed inputs (``--plan``, by default
+``data/audit/review-2026-cycle1.json``: round shares, alphas, strata) into ``config``.
 
 ``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
 out every line whose answer was published beside its id ("Seed and export").
+
+``export`` writes the public corrections and ``certainty.json``, and the private export
+(``labeler.export``), from the plan at the default path (its fixed inputs must match
+``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
+the release and locks its pages; without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
+outside this repo, never committed.
 """
 
 from __future__ import annotations
@@ -35,6 +44,7 @@ from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
 from . import db
+from . import export as ex
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
 from .readings import capital_flagged, put_typed
 
@@ -53,6 +63,8 @@ PUBLISHED = (
 # 2026-12-04): the ceiling and the test set, typed blank. More gold is typed as another
 # task (say ``gold``) and loaded with ``--tasks``.
 GOLD_TASKS = ("ceiling", "testset")
+# The audit plan (Phase 11, "Fixed at the book-wide run"), copied into config at load.
+PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
 LINE_ID = re.compile(r"\bp\d{3}\.\d{3}\b")
 
 
@@ -256,11 +268,39 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
     return True
 
 
-def load(conn: psycopg.Connection, bundle: Path, seed: Seed, pages: set[int] | None = None) -> dict:
-    """Load a bundle directory with the audit ``seed``; counts of pages added and pages
-    already there. Refuses while answer files sit in a checkout's public tree, a seed or
-    groups other than the ones the database was first loaded with, a dev seed or dev
-    groups without ``LABELER_AUTH=dev``, and frozen groups made with another seed."""
+def record_plan(conn: psycopg.Connection, path: Path) -> dict:
+    """Copy the audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
+    once: a later load or export with other round shares, alphas or strata is refused.
+    Round 1's share must be the database's ``audit_share``."""
+    try:
+        plan = ex.read_plan(path, REPO)
+        fixed = plan["fixed"]
+        if fixed["layout"] != LAYOUT:
+            raise SeedError(f"{path}: a plan for layout {fixed['layout']}, not {LAYOUT}")
+        share = ex.audit_share(conn)
+        if fixed["groups"]["consensus"]["rounds"][0] != share:
+            raise SeedError(
+                f"{path}: round 1's share {fixed['groups']['consensus']['rounds'][0]} is not "
+                f"the database's audit_share {share}"
+            )
+        ex.pin_plan(conn, plan)
+    except ex.ExportError as e:
+        raise SeedError(str(e)) from None
+    return plan
+
+
+def load(
+    conn: psycopg.Connection,
+    bundle: Path,
+    seed: Seed,
+    pages: set[int] | None = None,
+    plan: Path | None = None,
+) -> dict:
+    """Load a bundle directory with the audit ``seed`` (and copy the audit ``plan`` into
+    ``config``); counts of pages added and pages already there. Refuses while answer
+    files sit in a checkout's public tree, a seed, groups or a plan other than the ones
+    the database was first loaded with, a dev seed or dev groups without
+    ``LABELER_AUTH=dev``, and frozen groups made with another seed."""
     if (REPO / "labeler_app").is_dir():
         refuse_public_answers(REPO)
     if seed.label == DEV:
@@ -277,6 +317,8 @@ def load(conn: psycopg.Connection, bundle: Path, seed: Seed, pages: set[int] | N
             raise SeedError(f"{path}: its groups were frozen with another audit seed")
         todo.append((header, lines))
     _config_once(conn, "seed", seed.label)
+    if plan is not None:
+        record_plan(conn, plan)
     added = same = 0
     for header, lines in todo:
         groups = header["groups"]
@@ -376,12 +418,17 @@ def add_contributor(
     first_name: str,
     last_name: str | None = None,
     role: str = "contributor",
+    credit: bool | None = None,
 ) -> dict:
+    """Add a contributor, or update one: ``credit`` None leaves their choice as it is
+    (off for a new one). Their ``public_id`` is drawn once, at insert, and never changes."""
     return conn.execute(
-        "INSERT INTO contributor (uid, first_name, last_name, role) VALUES (%s, %s, %s, %s) "
+        "INSERT INTO contributor (uid, first_name, last_name, role, credit) "
+        "VALUES (%s, %s, %s, %s, coalesce(%s, false)) "
         "ON CONFLICT (uid) DO UPDATE SET first_name = EXCLUDED.first_name, "
-        "last_name = EXCLUDED.last_name, role = EXCLUDED.role RETURNING *",
-        (uid, first_name, last_name, role),
+        "last_name = EXCLUDED.last_name, role = EXCLUDED.role, "
+        "credit = coalesce(%s, contributor.credit) RETURNING *",
+        (uid, first_name, last_name, role, credit, credit),
     ).fetchone()
 
 
@@ -406,6 +453,13 @@ def main(argv: list[str] | None = None) -> None:
     sd = lo.add_mutually_exclusive_group(required=True)
     sd.add_argument("--seed", type=Path, help="the audit seed (grabar-ocr-private)")
     sd.add_argument("--dev-seed", action="store_true", help="a fixed dev seed (LABELER_AUTH=dev)")
+    lo.add_argument(
+        "--plan",
+        type=Path,
+        default=PLAN,
+        help="the audit plan to copy into config (default: %(default)s; skipped on a dev "
+        "load when absent)",
+    )
     lg = sub.add_parser("load-gold", help="load gold lines from the private transcriptions")
     lg.add_argument("transcriptions", type=Path)
     lg.add_argument(
@@ -424,6 +478,18 @@ def main(argv: list[str] | None = None) -> None:
     ac.add_argument("first_name")
     ac.add_argument("--last-name")
     ac.add_argument("--role", default="contributor", choices=("contributor", "trusted", "admin"))
+    ac.add_argument(
+        "--credit",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="named in the release notes' credits (default: unchanged; off for a new one)",
+    )
+    ex_ = sub.add_parser("export", help="the public and private export, and a release")
+    ex_.add_argument("out", type=Path, help="the public export (data/corrections/review-2026)")
+    ex_.add_argument("--private", type=Path, required=True, help="the private export's folder")
+    ex_.add_argument("--release", help="record a release of this name and lock its pages")
+    ex_.add_argument("--final", action="store_true", help="the final release: groups go public")
+    ex_.add_argument("--credits", type=Path, help="write the credits list here (not committed)")
     args = ap.parse_args(argv)
 
     if args.cmd == "dev-db":
@@ -443,7 +509,12 @@ def main(argv: list[str] | None = None) -> None:
             print("schema applied")
         elif args.cmd == "load":
             seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed)
-            counts = load(conn, args.bundle, seed, _pages(args.pages))
+            plan = args.plan
+            if not plan.exists():
+                if os.environ.get("LABELER_AUTH") != DEV:
+                    raise SeedError(f"no audit plan at {plan}")
+                plan = None
+            counts = load(conn, args.bundle, seed, _pages(args.pages), plan)
             if (
                 seed.label == DEV
                 or conn.execute(
@@ -461,8 +532,25 @@ def main(argv: list[str] | None = None) -> None:
             )
             print(json.dumps(counts))
         elif args.cmd == "add-contributor":
-            row = add_contributor(conn, args.uid, args.first_name, args.last_name, args.role)
-            print(f"contributor {row['id']}: {row['uid']} ({row['role']})")
+            row = add_contributor(
+                conn, args.uid, args.first_name, args.last_name, args.role, args.credit
+            )
+            print(
+                f"contributor {row['id']}: {row['uid']} ({row['role']}, "
+                f"public id {row['public_id']}, credit {'on' if row['credit'] else 'off'})"
+            )
+        elif args.cmd == "export":
+            summary = ex.export(
+                conn,
+                args.out,
+                args.private,
+                PLAN,
+                release=args.release,
+                final_release=args.final,
+                credits=args.credits,
+                repo=REPO if (REPO / "labeler_app").is_dir() else None,
+            )
+            print(json.dumps(summary, ensure_ascii=False))
 
 
 if __name__ == "__main__":

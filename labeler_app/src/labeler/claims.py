@@ -506,6 +506,10 @@ def save(
         ).fetchone()
     ):
         raise Conflict("pass B has started on this page: it can't be changed now")
+    if c["state"] == "done":
+        released = released_in(conn, c["page"])
+        if released is not None:
+            raise Conflict(f"this page is published in release {released}: it can't be changed now")
     cl = conn.execute(
         "SELECT options FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
     ).fetchone()
@@ -684,12 +688,25 @@ def _undo(shown: str, plant: plants.Plant) -> str:
     return shown[: plant.pos] + plant.original + shown[plant.pos + len(plant.planted) :]
 
 
+def released_in(conn: psycopg.Connection, page: int) -> str | None:
+    """The first release that locked ``page``, if any. Takes the ``release`` table in
+    SHARE mode first, so a save on a done claim and an export that makes a release are
+    serialized (``labeler.export``): the export waits for saves in flight, and a save
+    made meanwhile waits for the export and then sees its release."""
+    conn.execute("LOCK TABLE release IN SHARE MODE")
+    row = conn.execute(
+        "SELECT name FROM release WHERE %s = ANY(pages) ORDER BY id LIMIT 1", (page,)
+    ).fetchone()
+    return None if row is None else row["name"]
+
+
 def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
-    """My done pass-A pages I can still correct: until pass B claims the page ("Claims";
-    the release half comes with PR E)."""
+    """My done pass-A pages I can still correct: until pass B claims the page or a
+    release publishes it ("Claims"; "Seed and export")."""
     rows = conn.execute(
         """SELECT c.* FROM claim c WHERE c.contributor = %s AND c.pass = %s AND c.state = 'done'
              AND NOT EXISTS (SELECT 1 FROM claim b WHERE b.page = c.page AND b.pass = %s)
+             AND NOT EXISTS (SELECT 1 FROM release r WHERE c.page = ANY(r.pages))
            ORDER BY c.ended_at DESC""",
         (me["id"], PASS_A, PASS_B),
     ).fetchall()

@@ -35,3 +35,6 @@ reports/*.html linguist-generated=true
 reports/*.csv linguist-generated=true
 
 uv.lock linguist-generated=true
+
+# Corrections export: one file per page, written by `labeler.cli export` (labeler_app/)
+data/corrections/** linguist-generated=true

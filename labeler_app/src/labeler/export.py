@@ -1,0 +1,868 @@
+"""The release export (docs/phase_12_hosted_labeler.md, "Seed and export"; maintainer,
+2026-12-04). ``labeler.cli export`` runs it from the Mac. Every query runs in one
+REPEATABLE READ transaction, so the public files, the private files and the release lock
+describe one state of the database.
+
+**Public** (``OUT``, e.g. ``data/corrections/review-2026/``): one ``page_<N>.jsonl`` per
+page, a header and then one record per region of the page, retired ones included::
+
+    {region, line_id, prefill: {engine, text}, final: {text, status},
+     submissions: [{contributor, pass, text, raw_text, status, at, seconds}]}
+
+``contributor`` is the contributor's random ``public_id``. The geometry isn't repeated:
+the header names the region store's page file (``data/regions/page_<N>.json``). A retired
+region (a bad-crop fix) carries ``successor`` and no ``final``. The final release adds
+each line's ``group``. Submissions are every save on a claim that isn't active (a page
+being labeled is left for the next export). ``certainty.json`` beside them holds the
+counts per status and the estimate per group (``certainty``).
+
+**The final text and status** of a live line, in this order: ``resolved`` (a trusted
+labeler's decision, the latest), ``verified`` (the latest saves of pass A and pass B on
+done claims agree), ``single`` (one done save), else ``machine`` (the prefill). A line
+whose latest save was marked illegible, bad crop or unlisted is ``invalid`` until
+resolved. A change on an audit line, or passes A and B that differ, keep the machine text
+until a decision confirms one. A report never changes the final text by itself.
+
+**Plants never reach the public files.** A submission whose text kept a missed plant
+has the plant reverted in ``text`` and ``raw_text`` (``plants.revert``), so the final
+text is the reverted one too. The header says so.
+
+**Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
+plants, the audit and blank lines of every package, each line's group (until the final
+release), gold answers, alerts, and the map from public id to credit name. It never
+writes the audit seed. The certainty score isn't built yet.
+
+**A release** (``--release NAME``) records a ``release`` row with the pages whose human
+text it includes (a done claim): a save on such a page's done claim is refused (409) and
+it leaves "my finished pages". Without ``--release`` the export is a dry run and locks
+nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+import psycopg
+from grabar_shared import bound
+from grabar_shared.text import fold
+
+from . import plants
+from . import readings as rd
+from .adjudicate import catch_rate, items
+
+
+class ExportError(Exception):
+    """The export can't run as asked; nothing is written and no release is recorded."""
+
+
+FORMAT = "grabar-ocr corrections"
+VERSION = 1
+CERTAINTY_FORMAT = "grabar-ocr certainty"
+PRIVATE_FORMAT = "grabar-ocr labeler private export"
+PLAN_FORMAT = "grabar-ocr audit plan"
+PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
+DEV = "dev"
+STATUSES = ("machine", "single", "verified", "resolved", "invalid")
+# The release bars, on the book's 95% bound (Phase 12, "Goal"; maintainer, 2026-11-26).
+BARS = (0.01, 0.005, 0.001)
+AUDIT_KINDS = ("audit", "flagged-audit")
+PLANT_NOTE = (
+    "A submission whose text kept a planted change (a hidden check, not the contributor's "
+    "own) has it reverted in text and raw_text; the final text never holds one."
+)
+FINAL_NOTE = (
+    "final.status: resolved (a trusted labeler decided), verified (two passes agree), "
+    "single (one pass), invalid (marked illegible, bad crop or unlisted, until resolved), "
+    "machine (the prefill, not reviewed or a change not yet confirmed)."
+)
+PRIVATE_FILES = (
+    "release.json",
+    "plants.jsonl",
+    "audit.jsonl",
+    "groups.jsonl",
+    "gold.jsonl",
+    "alerts.jsonl",
+    "contributors.json",
+)
+
+
+# ------------------------------------------------------------------ the audit plan
+
+
+# The plan's catch-rate rule this code implements (Phase 11, "The bound"; maintainer,
+# 2026-12-04): every bound, consensus and flagged, takes the lowest c_L over all strata.
+BOUND_USES = "lowest over all strata"
+
+
+def read_plan(path: Path, repo: Path | None = None) -> dict:
+    """The audit plan (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at the
+    book-wide run"): ``fixed``, the inputs fixed before any *u* is drawn (the round shares
+    and α of each group, the catch rate's α, looks and strata), which ``load`` copies into
+    ``config``; the stage-0 estimates; and the file's path and sha256, which the export
+    pins at export time (the file's group sizes and stage-0 estimates may be filled in
+    after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
+    refused, and the commit it was read at is recorded."""
+    raw = path.read_bytes()
+    plan = json.loads(raw)
+    if plan.get("format") != PLAN_FORMAT or plan.get("version") != 1:
+        raise ExportError(f"{path}: not a {PLAN_FORMAT} v1")
+    if plan["catch_rate"].get("bound_uses") != BOUND_USES:
+        raise ExportError(f"{path}: this export's bound uses the {BOUND_USES}")
+    shown, commit = path, None
+    if repo is not None and path.resolve().is_relative_to(repo.resolve()):
+        shown = path.resolve().relative_to(repo.resolve())
+        commit = _committed(repo, shown)
+    return {
+        "path": str(shown),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "commit": commit,
+        "fixed": {
+            "layout": plan["layout"],
+            "cycle": plan["cycle"],
+            "alpha": plan["alpha"],
+            "groups": {
+                g: {k: v for k, v in spec.items() if k in ("rounds", "stretch", "alpha")}
+                for g, spec in plan["groups"].items()
+            },
+            "catch_rate": {k: plan["catch_rate"][k] for k in ("alpha", "looks", "strata")},
+        },
+        "stage0": plan["stage0"],
+    }
+
+
+def _committed(repo: Path, rel: Path) -> str:
+    """The commit a file in ``repo`` is read at; ExportError if it has uncommitted changes
+    (or isn't tracked)."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    if git("status", "--porcelain", "--", str(rel)) or not git("ls-files", "--", str(rel)):
+        raise ExportError(f"{rel} has uncommitted changes: commit it first")
+    return git("rev-parse", "HEAD")
+
+
+def audit_share(conn: psycopg.Connection) -> float:
+    return conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()["value"]
+
+
+def pin_plan(conn: psycopg.Connection, plan: dict) -> None:
+    """Copy the plan's fixed inputs into ``config`` the first time (at ``load``), and
+    refuse a plan whose fixed inputs differ from the ones copied."""
+    fixed = plan["fixed"]
+    have = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
+    if have is None:
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (%s, %s)", (PLAN_KEY, json.dumps(fixed))
+        )
+    elif have["value"] != fixed:
+        raise ExportError(
+            f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
+            "database was loaded with (config audit_plan); they are fixed before any u is drawn"
+        )
+
+
+def _looks(fixed: dict) -> dict:
+    """α per look: a group's α over its rounds, and the catch rate's over every look."""
+    out = {g: spec["alpha"] / len(spec["rounds"]) for g, spec in fixed["groups"].items()}
+    out["c"] = fixed["catch_rate"]["alpha"] / fixed["catch_rate"]["looks"]
+    return out
+
+
+# ------------------------------------------------------------------ reading the database
+
+
+@dataclass
+class State:
+    """What the export reads, all from one snapshot."""
+
+    config: dict
+    pages: list[dict]
+    regions: list[dict]
+    subs: dict[str, list[dict]]  # region -> submissions on claims not active, by id
+    decisions: dict[str, list[dict]]  # region -> decisions, by id
+    package: dict[str, dict]  # region -> its line in its latest done pass-A claim
+    contributors: list[dict]
+
+
+def _read(conn: psycopg.Connection) -> State:
+    cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
+    pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
+    regions = conn.execute(
+        "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
+        "successor FROM region ORDER BY page, ord, region"
+    ).fetchall()
+    prefill = {r["region"]: r["prefill"] for r in regions}
+    subs: dict[str, list[dict]] = defaultdict(list)
+    for s in conn.execute(
+        """SELECT s.id, s.claim, s.region, s.pass, s.text, s.raw_text, s.status, s.at,
+                  s.seconds, s.pick, s.contributor, k.public_id, c.state AS claim_state,
+                  cl.options, cl.kind, p.type AS plant_type, p.original, p.planted,
+                  p.at AS plant_at, p.shown, p.shown_pos
+           FROM submission s
+           JOIN claim c ON c.id = s.claim
+           JOIN contributor k ON k.id = s.contributor
+           LEFT JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
+           LEFT JOIN plant p ON p.claim = s.claim AND p.region = s.region
+           WHERE c.state <> 'active'
+           ORDER BY s.id"""
+    ):
+        s["text"], s["raw_text"] = _unplant(s, prefill.get(s["region"]))
+        subs[s["region"]].append(s)
+    decisions: dict[str, list[dict]] = defaultdict(list)
+    for d in conn.execute(
+        "SELECT id, item, region, contributor, text, fix, stratum FROM decision ORDER BY id"
+    ):
+        decisions[d["region"]].append(d)
+    package = {
+        r["region"]: r
+        for r in conn.execute(
+            """SELECT DISTINCT ON (cl.region) cl.region, cl.kind, cl.blank, cl.options
+               FROM claim_line cl JOIN claim c ON c.id = cl.claim
+               WHERE c.pass = 'A' AND c.state = 'done'
+               ORDER BY cl.region, c.id DESC"""
+        )
+    }
+    contributors = conn.execute(
+        "SELECT id, public_id, first_name, last_name, credit FROM contributor ORDER BY id"
+    ).fetchall()
+    return State(cfg, pages, regions, subs, decisions, package, contributors)
+
+
+def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
+    """The planted text a submission started from, and the plant's place in it: the
+    plant's scored ``shown``, else the option picked (or, typed, the closest), else the
+    prefill with the plant put back in (a retired region's package line is gone)."""
+    if s["shown"] is not None:
+        return s["shown"], s["shown_pos"]
+    at = s["plant_at"] or {}
+    if s["options"]:
+        o = next((o for o in s["options"] if o["key"] == s["pick"]), None)
+        o = o or rd.closest(s["options"], s["text"])
+        return None if o["key"] not in at else (o["text"], at[o["key"]])
+    if prefill is not None:
+        for pos in sorted(set(at.values())):
+            if prefill[pos : pos + len(s["original"])] == s["original"]:
+                return prefill[:pos] + s["planted"] + prefill[pos + len(s["original"]) :], pos
+    return None
+
+
+def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
+    """A submission's ``text`` and ``raw_text`` with a missed plant reverted. The raw text
+    is reverted the same way; if its fold still differs from the reverted text, the
+    reverted (folded) text stands for it, so no plant is left in either."""
+    text, raw = s["text"], s["raw_text"]
+    got = None if s["plant_type"] is None else _shown(s, prefill)
+    if got is None:
+        return text, raw
+    shown, pos = got
+    if shown[pos : pos + len(s["planted"])] != s["planted"]:
+        return text, raw
+    plant = plants.Plant(s["plant_type"], pos, s["original"], s["planted"])
+    new = plants.revert(shown, plant, text)
+    if new == text:
+        return text, raw
+    new_raw = plants.revert(shown, plant, raw)
+    return new, (new_raw if fold(new_raw) == new else new)
+
+
+# ------------------------------------------------------------------ final text and status
+
+
+def _latest(subs: list[dict], pass_: str) -> dict | None:
+    done = [s for s in subs if s["pass"] == pass_ and s["claim_state"] == "done"]
+    return done[-1] if done else None
+
+
+def final(region: dict, subs: list[dict], decisions: list[dict], package: dict | None) -> dict:
+    """A live line's final ``{text, status}`` (module docstring)."""
+    machine = {"text": region["prefill"], "status": "machine"}
+    if decisions:
+        return {"text": decisions[-1]["text"], "status": "resolved"}
+    a, b = _latest(subs, "A"), _latest(subs, "B")
+    got = [s for s in (a, b) if s is not None]
+    if not got:
+        return machine
+    if any(s["status"] != "done" for s in got):
+        return {"text": region["prefill"], "status": "invalid"}
+    if a is not None and b is not None:
+        return {"text": a["text"], "status": "verified"} if a["text"] == b["text"] else machine
+    s = got[0]
+    kind = s["kind"] or (package or {}).get("kind")
+    if kind in AUDIT_KINDS and region["prefill"] is not None and s["text"] != region["prefill"]:
+        return machine  # an audit line's change waits for its confirmation
+    return {"text": s["text"], "status": "single"}
+
+
+def _iso(t: datetime) -> str:
+    return t.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _record(r: dict, st: State, finals: dict[str, dict], with_group: bool) -> dict:
+    rec: dict = {"region": r["region"], "line_id": r["line_id"]}
+    if with_group:
+        rec["group"] = r["grp"]
+    rec["prefill"] = (
+        None if r["prefill"] is None else {"engine": r["prefill_engine"], "text": r["prefill"]}
+    )
+    if r["state"] == "live":
+        rec["final"] = finals[r["region"]]
+    else:
+        rec["successor"] = r["successor"]
+    rec["submissions"] = [
+        {
+            "contributor": s["public_id"],
+            "pass": s["pass"],
+            "text": s["text"],
+            "raw_text": s["raw_text"],
+            "status": s["status"],
+            "at": _iso(s["at"]),
+            "seconds": s["seconds"],
+        }
+        for s in st.subs.get(r["region"], [])
+    ]
+    return rec
+
+
+# ------------------------------------------------------------------ certainty.json
+
+
+def _stratum(options: list | None) -> str:
+    n = len(options or [])
+    return bound.NONE if n == 0 else "single" if n == 1 else "multi"
+
+
+def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan: dict) -> dict:
+    """The published estimate (Phase 11, "Published estimate"): counts per status, and
+    per group the lines, audited lines, errors found, point estimate and 95% bound, with
+    the release bar the book's bound passes. A look counts only once its round is
+    complete: every live line of the group with *u* below the round's share is audited (in
+    a done pass-A package, saved done or decided) and no change on one awaits a decision. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
+    rate's α per look over all strata (``grabar_shared.bound``), and the effective share:
+    the look's share times the share of its due lines that carry no plant (planted lines
+    count toward *c*, not the audit). ``plan``:
+    ``read_plan``'s, pinned by its sha256."""
+    alpha = _looks(plan["fixed"])
+    cr = catch_rate(conn, alpha["c"])["strata"]
+    strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
+    c_hat = bound.c_hats(strata)
+    live = [r for r in st.regions if r["state"] == "live"]
+    by_region = {r["region"]: r for r in live}
+
+    # confirmed errors: a decision whose text differs from the machine text
+    confirmed = {
+        reg: ds
+        for reg, ds in st.decisions.items()
+        if reg in by_region and any(d["text"] != by_region[reg]["prefill"] for d in ds)
+    }
+    counts = {s: 0 for s in STATUSES}
+    for r in live:
+        counts[finals[r["region"]]["status"]] += 1
+
+    groups = {
+        "consensus": _consensus(
+            [r for r in live if r["grp"] == "consensus"],
+            st,
+            plan,
+            alpha,
+            strata,
+            c_hat,
+            _planted(conn),
+            confirmed,
+            {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
+        ),
+        "flagged": _flagged(
+            [r for r in live if r["grp"] == "flagged"],
+            st,
+            plan,
+            c_hat,
+            confirmed,
+            _broken_rate(conn, st),
+        ),
+    }
+    n = len(live)
+    points = [g["point"] for g in groups.values()]
+    bounds = [g["bound"] for g in groups.values()]
+    book_bound = None if None in bounds else sum(bounds)
+    book = {
+        "lines": n,
+        "point": None if None in points else round(sum(points), 1),
+        "bound": book_bound,
+        "bar": bar(book_bound, n),
+    }
+    return {
+        "format": CERTAINTY_FORMAT,
+        "version": 1,
+        "counts": counts,
+        "groups": groups,
+        "book": book,
+        "catch_rate": {
+            s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()
+        },
+        "config": {
+            "plan": {"path": plan["path"], "sha256": plan["sha256"], "commit": plan["commit"]},
+            "alpha": plan["fixed"]["alpha"],
+            "alpha_per_look": alpha,
+            "rounds": {g: spec["rounds"] for g, spec in plan["fixed"]["groups"].items()},
+            "stage0": plan["stage0"],
+            "plant_rate": {
+                "single": st.config["plant_rate_single"],
+                "multi": st.config["plant_rate"],
+            },
+            "bars": list(BARS),
+        },
+    }
+
+
+def bar(book_bound: int | None, lines: int) -> str | None:
+    """The strictest release bar the book's bound passes (bound ≤ bar × lines), if any."""
+    if book_bound is None:
+        return None
+    return next((f"{b:.1%}" for b in sorted(BARS) if book_bound <= b * lines), None)
+
+
+def _planted(conn: psycopg.Connection) -> set[str]:
+    """Lines that carry a plant drawn at the rate in a done pass-A claim."""
+    # `adjudicate.items` (whose audit finds this share divides) and this function must
+    # count the same plants: if a plant source other than 'rate' ever reaches a package
+    # line, give both the same source filter.
+    return {
+        r["region"]
+        for r in conn.execute(
+            "SELECT DISTINCT p.region FROM plant p JOIN claim c ON c.id = p.claim "
+            "WHERE c.pass = 'A' AND c.state = 'done' AND p.source = 'rate'"
+        )
+    }
+
+
+def _consensus(
+    lines: list[dict],
+    st: State,
+    plan: dict,
+    alpha: dict,
+    strata: dict,
+    c_hat: dict,
+    planted: set[str],
+    confirmed: dict,
+    open_audit: set[str],
+) -> dict:
+    """The consensus group: at its last complete look (``certainty``), its point estimate
+    and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
+    undecided change on an audit line."""
+    regs = {r["region"] for r in lines}
+    # an audit line is audited once its pass-A save is done, or once it is decided: a
+    # line marked illegible, bad crop or unlisted isn't, until it is resolved
+    audited = set()
+    for reg in regs:
+        if reg not in st.package or st.package[reg]["kind"] not in AUDIT_KINDS:
+            continue
+        a = _latest(st.subs.get(reg, []), "A")
+        if st.decisions.get(reg) or (a is not None and a["status"] == "done"):
+            audited.add(reg)
+    found = len(regs & confirmed.keys())
+    out = {
+        "lines": len(lines),
+        "audited": len(audited),
+        "found": found,
+        "look": None,
+        "point": None,
+        "bound": None,
+    }
+    if not lines:
+        return {**out, "point": 0.0, "bound": 0}
+    look = None
+    rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
+    if any(r["u_audit"] is None for r in lines):  # not drawn: no line is an audit line
+        rounds = []
+    for f in rounds:  # a round is complete: every due line audited, and none undecided
+        due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < f}
+        if due <= audited and not due & open_audit:
+            look = f
+        else:
+            break
+    if look is None:
+        s0 = (plan["stage0"] or {}).get("consensus")
+        if s0 is not None:
+            out["point"] = round(max(0.0, s0["wrong_rate"] * len(lines) - found), 1)
+        return out
+    # audit finds at the look: confirmed changes on its audit lines, not fixes
+    k: dict[str, int] = defaultdict(int)
+    for r in lines:
+        if r["u_audit"] is None or r["u_audit"] >= look:
+            continue
+        finds = [
+            d
+            for d in confirmed.get(r["region"], [])
+            if d["item"].startswith("audit:") and not d["fix"] and d["text"] != r["prefill"]
+        ]
+        if finds:
+            k[finds[-1]["stratum"] or bound.NONE] += 1
+    c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
+    # planted lines count toward c, not the audit: the effective share is the look's share
+    # times the share of its due lines that carry no plant
+    due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < look}
+    n_planted = len(due & planted)
+    f_eff = look * (len(due) - n_planted) / len(due) if due else look
+    out["look"] = {
+        "share": look,
+        "f_effective": f_eff,
+        "due": len(due),
+        "planted": n_planted,
+        "alpha": alpha["consensus"],
+        "k": dict(sorted(k.items())),
+        "c_lower": c_low,
+    }
+    point = bound.audit_point(k, f_eff, c_hat, found)
+    out["point"] = None if point is None else round(point, 1)
+    if c_low:
+        out["bound"] = bound.wrong_left_upper(
+            sum(k.values()), f_eff, c_low, alpha["consensus"], found
+        )
+    return out
+
+
+def _flagged(
+    lines: list[dict],
+    st: State,
+    plan: dict,
+    c_hat: dict,
+    confirmed: dict,
+    broken_rate: float | None,
+) -> dict:
+    """Before its audit (not built yet), the flagged group has a point estimate only:
+    pass A's changes × (1 − ĉ)/ĉ per stratum, plus the lines it broke (the rate at which
+    pass A changed gold lines whose prefill was right, times the lines reviewed), plus the
+    unreviewed lines at the stage-0 rate. None while any part is unknown."""
+    regs = {r["region"] for r in lines}
+    changed: dict[str, int] = defaultdict(int)
+    reviewed = 0
+    for r in lines:
+        a = _latest(st.subs.get(r["region"], []), "A")
+        if a is None:
+            continue
+        reviewed += 1
+        if a["status"] == "done" and a["text"] != r["prefill"]:
+            changed[_stratum((st.package.get(r["region"]) or {}).get("options"))] += 1
+    out = {
+        "lines": len(lines),
+        "reviewed": reviewed,
+        "audited": 0,
+        "changed": dict(sorted(changed.items())),
+        "found": len(regs & confirmed.keys()),
+        "broken_rate": broken_rate,
+        "look": None,
+        "point": None,
+        "bound": None,
+    }
+    if not lines:
+        return {**out, "point": 0.0, "bound": 0}
+    point = 0.0
+    if reviewed:
+        p = (
+            None
+            if broken_rate is None
+            else bound.flagged_point(changed, c_hat, broken_rate * reviewed)
+        )
+        if p is None:
+            return out
+        point += p
+    if reviewed < len(lines):
+        s0 = (plan["stage0"] or {}).get("flagged")
+        if s0 is None:
+            return out
+        point += s0["wrong_rate"] * (len(lines) - reviewed)
+    out["point"] = round(point, 1)
+    return out
+
+
+def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
+    """Of the gold lines whose prefill was right and that pass A saved done, the share
+    whose save differs from the answer: pass A's rate of breaking a right line."""
+    gold = {
+        r["region"]: r["answer"]
+        for r in conn.execute("SELECT region, answer FROM gold WHERE answer IS NOT NULL")
+    }
+    right = broken = 0
+    for r in st.regions:
+        ans = gold.get(r["region"])
+        if r["state"] != "live" or ans is None or r["prefill"] != ans:
+            continue
+        a = _latest(st.subs.get(r["region"], []), "A")
+        if a is None or a["status"] != "done":
+            continue
+        right += 1
+        broken += a["text"] != ans
+    return broken / right if right else None
+
+
+# ------------------------------------------------------------------ the export
+
+
+def _refuse_public(path: Path, repo: Path | None, what: str) -> None:
+    if repo is not None and path.resolve().is_relative_to(repo.resolve()):
+        raise ExportError(f"{path} is inside this public repo: {what} never goes in it")
+
+
+def _refuse_others(out: Path) -> None:
+    """``out`` holds only an export's files (it is replaced whole)."""
+    if not out.exists():
+        return
+    others = [
+        f.name
+        for f in out.iterdir()
+        if not (f.name == "certainty.json" or (f.name.startswith("page_") and f.suffix == ".jsonl"))
+    ]
+    if others:
+        raise ExportError(f"{out} holds files that aren't an export's: {sorted(others)[:5]}")
+
+
+def _swap_in(staged: Path, out: Path) -> None:
+    """Put the staged export in place of ``out``. If the swap fails, the old export is put
+    back; the caller removes the staged folder."""
+    old = None
+    if out.exists():
+        old = out.with_name(f".{out.name}.old-{os.getpid()}")
+        out.rename(old)
+    try:
+        staged.rename(out)
+    except BaseException:
+        if old is not None:
+            old.rename(out)
+        raise
+    if old is not None:
+        shutil.rmtree(old)
+
+
+def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
+    lines = [json.dumps(header, ensure_ascii=False)]
+    lines += [json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _credit_name(c: dict) -> str:
+    return " ".join(x for x in (c["first_name"], c["last_name"]) if x)
+
+
+def export(
+    conn: psycopg.Connection,
+    out: Path,
+    private: Path,
+    plan: Path,
+    *,
+    release: str | None = None,
+    final_release: bool = False,
+    credits: Path | None = None,
+    repo: Path | None = None,
+) -> dict:
+    """Write the public export to ``out`` and the private one to ``private``, and, with
+    ``release``, record the release and lock its pages (module docstring). ``plan`` is the
+    audit plan file: its fixed inputs must be the ones ``load`` copied into ``config``
+    (copied now if it didn't), and ``certainty.json`` pins its sha256. ``conn`` must be at
+    the start of its transaction: the export sets its isolation level. ``repo`` is the
+    public checkout, which the private export and the credits list never go into."""
+    if final_release and release is None:
+        raise ExportError("a final export is a release: name it with --release")
+    _refuse_public(private, repo, "the private export")
+    if credits is not None:
+        _refuse_public(credits, repo, "the credits list")
+    if private.resolve() == out.resolve() or private.resolve().is_relative_to(out.resolve()):
+        raise ExportError("the private export can't go into the public one")
+    conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+    if release is not None:
+        # before the snapshot: waits for saves on done claims in flight, and holds new
+        # ones until this commits (claims.released_in)
+        conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
+    audit_plan = read_plan(plan, repo)
+    pin_plan(conn, audit_plan)
+    share = audit_share(conn)
+    if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
+        raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
+    st = _read(conn)
+    dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
+    if release is not None:
+        if dev:
+            raise ExportError("this database was loaded with dev groups or a dev seed: no release")
+        if conn.execute("SELECT 1 FROM release WHERE name = %s", (release,)).fetchone():
+            raise ExportError(f"release {release!r} already exists")
+    finals = {
+        r["region"]: final(
+            r,
+            st.subs.get(r["region"], []),
+            st.decisions.get(r["region"], []),
+            st.package.get(r["region"]),
+        )
+        for r in st.regions
+        if r["state"] == "live"
+    }
+    cert = certainty(conn, st, finals, audit_plan)
+
+    locked = sorted(
+        r["page"] for r in conn.execute("SELECT DISTINCT page FROM claim WHERE state = 'done'")
+    )
+    rel = None
+    if release is not None:
+        kind = "final" if final_release else ("release" if locked else "draft")
+        row = conn.execute(
+            "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
+            (release, kind, locked),
+        ).fetchone()
+        rel = {"name": row["name"], "kind": row["kind"], "at": _iso(row["at"])}
+
+    _refuse_others(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
+    try:
+        by_page: dict[int, list[dict]] = defaultdict(list)
+        for r in st.regions:
+            by_page[r["page"]].append(r)
+        for p in st.pages:
+            header = {
+                "format": FORMAT,
+                "version": VERSION,
+                "layout": p["layout"],
+                "page": p["page"],
+                "page_number": p["page_number"],
+                "release": rel,
+                "geometry": f"data/regions/page_{p['page']}.json",
+                "notes": {"final": FINAL_NOTE, "plants": PLANT_NOTE},
+            }
+            if dev:
+                header["dev"] = True
+            rows = [_record(r, st, finals, final_release) for r in by_page[p["page"]]]
+            _write_jsonl(staged / f"page_{p['page']}.jsonl", header, rows)
+        cert["release"] = rel
+        (staged / "certainty.json").write_text(
+            json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+        )
+        # the private export and the credits first: the public folder goes in last
+        _private(conn, st, private, rel, final_release)
+        people = _contributed(st)
+        if credits is not None:
+            named = sorted(_credit_name(c) for c in people if c["credit"])
+            anon = sum(1 for c in people if not c["credit"])
+            body = [f"Credits ({release or 'dry run'})", ""] + [f"- {n}" for n in named]
+            body += ["", f"and {anon} anonymous contributor{'s' if anon != 1 else ''}"]
+            credits.parent.mkdir(parents=True, exist_ok=True)
+            credits.write_text("\n".join(body) + "\n", encoding="utf-8")
+        _swap_in(staged, out)
+    finally:
+        if staged.exists():  # not swapped in: a failure left it
+            shutil.rmtree(staged)
+    return {
+        "pages": len(st.pages),
+        "lines": cert["book"]["lines"],
+        "counts": cert["counts"],
+        "release": rel,
+        "locked": locked if rel else [],
+        "contributors": len(people),
+    }
+
+
+def _contributed(st: State) -> list[dict]:
+    """Contributors with a submission or a decision in the export."""
+    ids = {s["contributor"] for subs in st.subs.values() for s in subs}
+    ids |= {d["contributor"] for ds in st.decisions.values() for d in ds}
+    return [c for c in st.contributors if c["id"] in ids]
+
+
+def _private(
+    conn: psycopg.Connection, st: State, private: Path, rel: dict | None, final_release: bool
+) -> None:
+    private.mkdir(parents=True, exist_ok=True)
+    line_id = {r["region"]: r["line_id"] for r in st.regions}
+    public = {c["id"]: c["public_id"] for c in st.contributors}
+    head = {"format": PRIVATE_FORMAT, "version": 1, "release": rel}
+    (private / "release.json").write_text(
+        json.dumps(head, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    plant_rows = [
+        {
+            "region": p["region"],
+            "line_id": line_id[p["region"]],
+            "page": p["page"],
+            "claim": p["claim"],
+            "pass": p["pass"],
+            "contributor": public[p["contributor"]],
+            "source": p["source"],
+            "stratum": p["stratum"],
+            "type": p["type"],
+            "original": p["original"],
+            "planted": p["planted"],
+            "caught": p["caught"],
+            "scored_at": None if p["scored_at"] is None else _iso(p["scored_at"]),
+        }
+        for p in conn.execute(
+            "SELECT p.*, c.page, c.pass, c.contributor FROM plant p "
+            "JOIN claim c ON c.id = p.claim ORDER BY p.claim, p.region"
+        )
+    ]
+    _write_jsonl(private / "plants.jsonl", {**head, "what": "plants"}, plant_rows)
+    audit_rows = [
+        {
+            "region": r["region"],
+            "line_id": line_id[r["region"]],
+            "page": r["page"],
+            "claim": r["claim"],
+            "pass": r["pass"],
+            "kind": r["kind"],
+            "blank": r["blank"],
+        }
+        for r in conn.execute(
+            "SELECT cl.region, cl.claim, cl.kind, cl.blank, c.page, c.pass FROM claim_line cl "
+            "JOIN claim c ON c.id = cl.claim "
+            "WHERE cl.kind IN ('audit', 'flagged-audit') OR cl.blank ORDER BY cl.claim, cl.ord"
+        )
+    ]
+    _write_jsonl(
+        private / "audit.jsonl", {**head, "what": "audit and blank package lines"}, audit_rows
+    )
+    groups = private / "groups.jsonl"
+    if final_release:  # published with the final release
+        groups.unlink(missing_ok=True)
+    else:
+        _write_jsonl(
+            groups,
+            {**head, "what": "each line's group"},
+            [
+                {"region": r["region"], "line_id": r["line_id"], "group": r["grp"]}
+                for r in st.regions
+            ],
+        )
+    gold_rows = [
+        {
+            "region": g["region"],
+            "line_id": line_id[g["region"]],
+            "answer": g["answer"],
+            "source": g["source"],
+        }
+        for g in conn.execute("SELECT region, answer, source FROM gold ORDER BY region")
+    ]
+    _write_jsonl(private / "gold.jsonl", {**head, "what": "gold answers"}, gold_rows)
+    alert_rows = [
+        {
+            "id": a["id"],
+            "kind": a["kind"],
+            "contributor": None if a["contributor"] is None else public[a["contributor"]],
+            "page": a["page"],
+            "detail": a["detail"],
+            "at": _iso(a["at"]),
+        }
+        for a in conn.execute("SELECT * FROM alert ORDER BY id")
+    ]
+    _write_jsonl(private / "alerts.jsonl", {**head, "what": "alerts"}, alert_rows)
+    names = {c["public_id"]: (_credit_name(c) if c["credit"] else None) for c in st.contributors}
+    (private / "contributors.json").write_text(
+        json.dumps({**head, "credit_names": names}, ensure_ascii=False, indent=1) + "\n",
+        encoding="utf-8",
+    )

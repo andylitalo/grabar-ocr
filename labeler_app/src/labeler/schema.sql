@@ -1,17 +1,23 @@
 -- The labeler's database (docs/phase_12_hosted_labeler.md; slice 1 maintainer,
 -- 2026-12-03; packages, plants, gold and alerts, D1, 2026-12-04; the pick screen,
--- adjudication and reports, D2, 2026-12-04). The database is the live source of truth
--- for all human work.
+-- adjudication and reports, D2, 2026-12-04; releases, public ids and credit, E2,
+-- 2026-12-04). The database is the live source of truth for all human work.
 -- Every statement is idempotent, so applying the schema twice changes nothing.
 
 -- People. Invite-only: the maintainer creates each row; `uid` is the Firebase user id.
+-- `public_id` is the only id the public export shows: random, so it says nothing about
+-- the person or the order they joined. `credit`: named in the release notes' credits
+-- (opt-in; otherwise counted as an anonymous contributor).
 CREATE TABLE IF NOT EXISTS contributor (
     id          bigserial PRIMARY KEY,
     uid         text NOT NULL UNIQUE,
+    public_id   text NOT NULL UNIQUE
+                DEFAULT substr(replace(gen_random_uuid()::text, '-', ''), 1, 12),
     first_name  text NOT NULL,
     last_name   text,
     role        text NOT NULL DEFAULT 'contributor'
                 CHECK (role IN ('contributor', 'trusted', 'admin')),
+    credit      boolean NOT NULL DEFAULT false,
     disabled    boolean NOT NULL DEFAULT false,
     created_at  timestamptz NOT NULL DEFAULT now()
 );
@@ -220,4 +226,17 @@ CREATE TABLE IF NOT EXISTS decision (
                                            -- NULL: not in a package (a report)
     seconds      double precision,
     at           timestamptz NOT NULL DEFAULT now()
+);
+
+-- A release (``labeler.cli export --release``): the export it was made from locks the
+-- pages whose human text it includes (a done claim), so a finished page's saves can't
+-- change what was published (a save on its done claim is refused, 409). ``draft``: no
+-- human text (the machine draft); ``final``: the last release, which publishes each
+-- line's group.
+CREATE TABLE IF NOT EXISTS release (
+    id     bigserial PRIMARY KEY,
+    name   text NOT NULL UNIQUE,
+    kind   text NOT NULL CHECK (kind IN ('draft', 'release', 'final')),
+    at     timestamptz NOT NULL DEFAULT now(),
+    pages  integer[] NOT NULL DEFAULT '{}'
 );
