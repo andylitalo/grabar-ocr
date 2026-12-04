@@ -161,7 +161,8 @@ def test_load_copies_the_plan_into_config_once(pool, seeded, tmp_path: Path) -> 
 def test_the_export_pins_the_plans_sha_and_refuses_other_fixed_inputs(pool, planned: Path) -> None:
     # the group sizes and stage-0 estimates may be filled in after load
     stage0 = {**PLAN["stage0"], "flagged": {"wrong_rate": 0.05, "upper95": 0.1, "source": "x"}}
-    plan = plan_file(planned, stage0=stage0)
+    sized = {g: {**spec, "n": spec["n"] + 1} for g, spec in PLAN["groups"].items()}
+    plan = plan_file(planned, stage0=stage0, groups=sized, n_basis="the capital check")
     _, out, _ = run(pool, planned)
     cert = json.loads((out / "certainty.json").read_text())
     assert cert["config"]["plan"]["sha256"] == ex.read_plan(plan)["sha256"]
