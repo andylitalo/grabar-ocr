@@ -176,7 +176,7 @@ def cmd_read() -> None:
 
 
 def cmd_score() -> None:
-    from dev.ocr_eval.typed import clopper_pearson_upper
+    from grabar_shared.stats import clopper_pearson_upper
 
     typed = {r["id"]: r for r in typed_lines()}
     answers = answered()
@@ -223,8 +223,9 @@ def cmd_score() -> None:
 
     def policy(name: str, accept: dict[str, str]) -> None:
         wrong = sum(accept[k] != gold[k] for k in accept)
+        upper = clopper_pearson_upper(wrong, len(accept), 0.05) if accept else 1.0
         print(f"  {name:34s} accepted {len(accept):3d}, wrong {wrong} "
-              f"(95% upper {100 * clopper_pearson_upper(wrong, len(accept)):.1f}%), "
+              f"(95% upper {100 * upper:.1f}%), "
               f"to a person {len(both) - len(accept)}")
 
     policy("none: the engines agree", {k: T[k] for k in agree})

@@ -7,16 +7,18 @@ import pytest
 from grabar_shared.stats import clopper_pearson_lower, clopper_pearson_upper
 
 
-@pytest.mark.parametrize("k, n", [(0, 10), (3, 10), (9, 10), (10, 10), (77, 86), (230, 260)])
-def test_the_upper_limit_matches_the_scorings(k, n) -> None:
-    from dev.ocr_eval.typed import clopper_pearson_upper as scoring
-
-    assert clopper_pearson_upper(k, n, 0.05) == pytest.approx(scoring(k, n, 0.05), abs=1e-9)
+@pytest.mark.parametrize("n", [1, 10, 92, 200])
+@pytest.mark.parametrize("alpha", [0.05, 0.1])
+def test_the_upper_limit_at_zero_is_the_closed_form(n, alpha) -> None:
+    # 0 of n: P(X <= 0) = (1 - p)**n = alpha, so p = 1 - alpha**(1/n)
+    assert clopper_pearson_upper(0, n, alpha) == pytest.approx(1 - alpha ** (1 / n), abs=1e-12)
 
 
 def test_known_values() -> None:
     # 0 of n: the "rule of three" region; the exact one-sided 95% limit is 1 - 0.05**(1/n)
     assert clopper_pearson_upper(0, 30, 0.05) == pytest.approx(1 - 0.05 ** (1 / 30))
+    # k > 0: 3 of 10, the exact one-sided 95% limit
+    assert clopper_pearson_upper(3, 10, 0.05) == pytest.approx(0.606624, abs=1e-6)
     # n of n: the lower limit is 0.05**(1/n)
     assert clopper_pearson_lower(30, 30, 0.05) == pytest.approx(0.05 ** (1 / 30))
     assert clopper_pearson_lower(0, 30, 0.05) == 0.0
