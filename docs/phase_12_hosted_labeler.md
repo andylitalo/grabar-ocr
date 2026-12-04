@@ -864,7 +864,15 @@ Both should have display lines and a drop cap, and no answers already in the pub
    database (a save takes the region's and the claim's row locks in the transaction that
    writes it, and commits before the response). C is built: the labeling screen
    (`labeler_app/web/`) and the seed from the committed ceiling readings (103 pages,
-   8,556 lines, every one prefilled), run locally end to end.
+   8,556 lines, every one prefilled), run locally end to end. Decided 2026-12-04
+   (maintainer): the maintainer CLI (`labeler.cli`) and the seed builder; the seed
+   bundle format `labeler-seed` v1 (`labeler.bundle`); slice 1 serves pages by their
+   count of non-unanimous lines; sign-in in the browser is dev-only until the deploy
+   brings Firebase. The seed and `load` refuse while answer files sit in the public tree,
+   and the seed writes the seeding report: 8 ceiling prefills fail the check after
+   folding (6 a mid-line `-`, one `*`, one Latin `o`). The screen keeps every unconfirmed
+   save in the browser per contributor, retries on a network error, a 5xx or a 401, and
+   keeps a refused save's text on its line until it is saved again.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
