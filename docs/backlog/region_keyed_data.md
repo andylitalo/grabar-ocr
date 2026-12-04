@@ -345,8 +345,9 @@ uv run python -m dev.ocr_eval.region_keys check     # step 4: exit 0 only if all
 
 ## Book-wide outputs: GCS and a manifest (set up before the run)
 
-**Decided** (maintainer, 2026-12-01; built in `dev/ocr_eval/outputs.py`, not yet used by
-any runner). The test-set and ceiling files stay in git (from step 4b, in the private repo
+**Decided** (maintainer, 2026-12-01; built in `dev/ocr_eval/outputs.py`; the book-wide
+run publishes through it with `dev/ocr_eval/bookwide.py`, "The book-wide run's driver"
+below). The test-set and ceiling files stay in git (from step 4b, in the private repo
 `grabar-ocr-private`). The book-wide outputs (about 14k lines × every engine and prompt
 version) go to a GCS bucket, tracked by a committed manifest that our own code writes.
 
@@ -465,6 +466,79 @@ committed manifest; the test objects stay in the bucket under `dry-run/`.
   The test objects are under `dry-run/` in the bucket; the maintainer deletes them
   with their own login when no longer needed:
   `gcloud storage rm -r --all-versions gs://grabar-ocr-outputs/dry-run/`.
+
+### The book-wide run's driver (designed and built 2026-12-03, task G)
+
+**Decided** (maintainer, 2026-12-03). `dev/ocr_eval/bookwide.py` publishes the run per page
+and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
+
+- **Streams** (the manifest's `engine`), all in layout `review-2026`, 183 pages (every
+  page with lines but p641):
+  - `tess-calfa-n` and `paddle-calfa-tiny`, read with `--drop-caps`;
+  - `conf-tess-calfa-n` and `conf-paddle-calfa-tiny`: the confidence records, from the
+    same crops;
+  - the trio, `corr-gemini-4-v4`, `corr-opus-5.5-v4-all` and `corr-gpt-6.2-v4`, each also
+    with `+rules`;
+  - `signals-trio`.
+
+  The engines and the trio read the `book` set: the ceiling crops, with predictions as
+  scratch under `runs/bookwide/predictions/`.
+- **Page files stay version 1.** A row may carry extra fields beside `region` and `text`
+  (`parse_rows`), and `text` may be null.
+  - A corrector page's header holds `regions_sha256` (the page's regions in reading
+    order), `fallback` (`{region: {reason, asked}}`, the row holding the OCR) and
+    `no_reading` (no row).
+  - A `+rules` page names its `source` page file.
+  - A page with a `failures` entry, or a line without a reading, isn't published.
+- **Signals and groups.**
+  - **Consensus:** the trio's `+rules` readings agree, no member fell back or gave no
+    reading (B5, maintainer, 2026-12-03), and no adopted routing rule fires. Every other
+    line is flagged.
+  - **Draft text:** the shared reading, else one that two members give, else argon's.
+  - **A row also holds:** `voters`, `engines_agree`, edit distances between the members,
+    `fallback`, `routes` and `drop_cap`.
+  - **Stale inputs are refused:** `signals` refuses engine or corrector pages read with
+    another drop-cap list or cut (a changed `list_sha256`).
+- **Freeze.** `bookwide freeze` writes `data/ocr_outputs/freezes/review-2026-cycle1.json`:
+  - the manifest's record count, and the sha256 of the manifest at that moment;
+  - the signals' settings;
+  - each group's size.
+
+  It refuses signals made from a superseded stream page or with other settings, and
+  uploads still queued. A later re-read supersedes readings in the manifest but not the
+  frozen groups (Phase 11, rule 2). `status` checks that the manifest still begins with
+  the frozen records.
+- **Audit numbers.** *u* is drawn by the labeler's seed, not by the run, from a seed in
+  `grabar-ocr-private`. The formula is `bookwide.audit_u(seed, stream, region)`: the first
+  13 hex digits of sha256(`seed:stream:region`), divided by 16¹³. It moves to
+  `grabar_shared.audit.audit_u` (same signature) once that package exists; its values are
+  pinned by a test.
+- **Costs** (`bookwide estimate`, from the measured tokens in Phase 11's "Book-wide cost
+  of the trio", scaled to 14,127 lines, at `consensus.PRICE`):
+
+  | member | list price |
+  |---|--:|
+  | argon | $32.85 |
+  | Opus | $20.87 |
+  | GPT | $4.52 |
+  | **trio** | **$58.24** |
+
+  The trio is $66.98 with a 15% margin for retries and re-asks. Argon's figure includes
+  its thought tokens (512 a call), which `correct.call_gemini` now counts in `out`
+  (P3, 2026-12-03). There is no Gemini batch (G7).
+- **Dry run (2026-12-03, `file://` bucket, no API calls).** It published the committed
+  ceiling files: 183 pages of each engine and 103 of each corrector and its `+rules`.
+  `signals --partial` then reproduced `reports/phase11_consensus.md` on the 8,556 lines of
+  the 103 pages:
+  - the trio agrees on 8,053 (94.1%);
+  - 6,822 remain consensus after the routing rules (79.7%).
+
+  After `freeze`, `outputs verify` from an empty cache found 1,167 records and 0 problems.
+- **Before the paid run** (maintainer, 2026-12-03):
+  - the run waits for the capital-box widening (C2), not for the capital check (E), whose
+    capitals are published later as their own streams;
+  - a paid smoke run of 2 pages × the trio (about $0.70) from the main checkout comes after
+    the `file://` dry run.
 
 ## Later: a new layout model (not built; the design keeps room for it)
 

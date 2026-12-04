@@ -1706,6 +1706,12 @@ How the capital's readings and status are recorded is decided in the next sectio
   steps 1–5 on `main` (#52, 2026-12-03), the score through the layout matching
   `reports/phase11_ceiling.md` exactly; step 6 to do: "Where the migration stands"); then the same
   doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
+  **The run's driver is built** (`dev/ocr_eval/bookwide.py`, 2026-12-03; design, costs and
+  dry run in that doc, "The book-wide run's driver"). It publishes the streams per page,
+  logs the bucket signals and the certainty inputs per line (`signals-trio`), keeps fallback
+  lines out of the consensus group (B5), and freezes the groups before any review. *u* is
+  drawn by the labeler's seed with `audit_u`. Estimate: $58.24 at list ($66.98 with a 15%
+  margin), argon's thought tokens included.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
