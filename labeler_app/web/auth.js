@@ -52,7 +52,8 @@ async function firebaseAuth(config) {
   });
   return {
     mode: "firebase",
-    ready: async () => (await first)?.uid || null,
+    // the persisted sign-in once the SDK has restored it; after that, whoever signed in
+    ready: async () => { await first; return auth.currentUser?.uid || null; },
     headers: async () => {
       const user = auth.currentUser;
       if (!user) return {};

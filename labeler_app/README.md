@@ -25,8 +25,10 @@ src/labeler/
   config.py    settings from the environment
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
-web/           the labeling screen (plain JS)
-tests/         API and save-race tests on a real Postgres
+web/           the labeling screen (plain JS); auth.js: Firebase sign-in, or the dev stub
+deploy/        the container (Dockerfile), deploy.py, the alert and image-cleanup policies
+firebase.json  Firebase Hosting: web/, and /api/** rewritten to Cloud Run
+tests/         API and save-race tests on a real Postgres; the deploy's commands
 ```
 
 The server reads and writes only its database and never imports `dev/`: the seed
@@ -246,7 +248,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 ## The screen
 
 `labeler_app/web/` is plain JS with no build step:
-- sign in; continue my page, take the next one, or search;
+- sign in: on Firebase Hosting with email and password (`auth.js`, the web config from
+  `/__/firebase/init.json`, "Set or reset my password" for the invite email); locally,
+  where there is no `init.json`, with a contributor id (the dev stub). An account that
+  isn't a contributor is told so and signed out;
+- continue my page, take the next one, or search;
 - the page image is loaded once per claim, and the line view is cut from it in a canvas:
   wheel to zoom, drag to pan, Esc or "line" to return to the opening view;
 - each line's readings show above the box, numbered and shuffled, every differing span
@@ -271,6 +277,38 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - a correction on a grey line is reported from "Report a correction on a grey line";
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen), and
   admins the list of lines for the maintainer.
+
+## Deploy
+
+Cloud Run behind Firebase Hosting at `ocr.andylitalo.com` (`docs/phase_12_hosted_labeler.md`,
+"Cloud" and "Deploy"; the one-time setup is there). From the main checkout, at
+`origin/main`, with a clean tree:
+
+```sh
+D="uv run --extra dev python -m labeler_app.deploy.deploy"
+$D check                  # the gcloud and firebase logins, and each resource the deploy reads
+$D all                    # app (Cloud Run), hosting, then the smoke checks
+$D app --dry-run          # print the gcloud command and build the folder; deploy nothing
+$D smoke                  # health, 401s, the CSP and the web config, from outside
+$D images BUNDLE dev/kraken_review/data   # the bundle's page images, create-only, md5-checked
+$D db -- init-db          # any labeler.cli command on the cloud database
+$D db -- add-contributor UID Andy --role admin
+```
+
+- Every command checks its logins first. `gcloud` and `firebase` sign-ins last about a
+  day; an expired one stops the command before it changes anything, names the login to
+  run (`gcloud auth login`, `firebase login --reauth`) and exits 2.
+- `app` builds the container (`deploy/Dockerfile`: only the labeler and `grabar_shared`)
+  from `git archive` of HEAD with `gcloud run deploy --source`, as the build account
+  `labeler-build`, and runs it as `labeler-run`: 1 vCPU, 512 MiB, 0–2 instances, the
+  Cloud SQL connection, `PGPASSWORD` from the secret `labeler-db-password`, and the
+  revision labeled with the commit. A failed deploy leaves the old revision serving.
+- `hosting` deploys `web/` and the `/api/**` rewrite (`firebase.json`); it needs the
+  service to exist.
+- `db` runs `python -m labeler.cli` through the Cloud SQL Auth Proxy
+  (`brew install cloud-sql-proxy`; it signs in with your gcloud login, not Application
+  Default Credentials) with the password from Secret Manager. It refuses `dev-db`,
+  `--dev-seed` and `LABELER_AUTH=dev`. The book seed's `load` needs the maintainer's yes.
 
 ## Tests
 
