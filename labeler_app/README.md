@@ -16,12 +16,14 @@ src/labeler/
                the catch rate
   plants.py    plants: their types, drawing one in the shared part, whether a save
                undid it
+  export.py    the release export: public corrections, certainty.json, the private
+               export, the credits list, the release lock
   limits.py    per-contributor rate limits (token buckets)
   bundle.py    the seed bundle's format (labeler-seed v3)
   schema.sql   the database (plain SQL, idempotent)
   db.py        the connection pool and the schema
   config.py    settings from the environment
-  cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor
+  cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS)
 tests/         API and save-race tests on a real Postgres
@@ -180,6 +182,48 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   default; maintainer, 2026-12-04): of the 218 typed lines, 46 are named there, leaving
   172. Gold rows the exclusion leaves out (say, from an earlier `--no-exclude-docs` run)
   are removed, and counted.
+- **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
+  the only id the public export shows, and `--credit` / `--no-credit` sets whether they
+  are named in the release notes' credits (off for a new contributor; an update without
+  either leaves it as it is).
+- **`export OUT --private DIR [--release NAME] [--final] [--credits FILE]`** (Phase 12,
+  "Seed and export"; `labeler/export.py`) reads one snapshot of the database and writes:
+  - to `OUT` (`data/corrections/review-2026/`), `page_<N>.jsonl` per page: a header (the
+    release, the region store's page file for the geometry, and what `final.status` and
+    the plant reverts mean), then one record per region, `{region, line_id, prefill
+    {engine, text}, final {text, status}, submissions [{contributor, pass, text,
+    raw_text, status, at, seconds}]}`, `successor` and no `final` for a retired region,
+    and `group` in the final release. Submissions are those of every claim not in
+    progress. The final status is `resolved` > `verified` (A = B) > `single` > `machine`;
+    a line marked illegible, bad crop or unlisted is `invalid` until resolved, and a
+    change on an audit line keeps the machine text until it is decided. A missed plant is
+    reverted in the final text and in every submission that kept it, `text` and
+    `raw_text` alike;
+  - `OUT/certainty.json`: counts per status; per group the lines, audited lines, errors
+    found, the look (the last audit round complete: every line of the group with *u*
+    below its share in a done package), point estimate and bound; the book's point,
+    bound and the bar passed; *c* per stratum; and the plan's inputs with its sha256. The
+    bound is `bound.wrong_left_upper` at the group's α per look, the lowest stratum's
+    *c*<sub>L</sub> at the catch rate's α per look, and the share *f* less the plant rate
+    (planted lines count toward *c*, not the audit). The flagged group has a point
+    estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
+    changed times the lines reviewed) until its audit is built;
+  - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
+    `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
+    release), `gold.jsonl`, `alerts.jsonl` and `contributors.json` (public id → credit
+    name, null for those not credited). It never writes the audit seed;
+  - with `--credits FILE` (outside this repo), the credits list: the names of those who
+    opted in and a count of the anonymous ones, among the contributors in the export.
+
+  `--release NAME` records a `release` (`draft` if no page has human text yet, `release`,
+  or `final` with `--final`) with the pages that have a done claim, and locks them: a
+  save on such a page's done claim is refused (409), and the page leaves "my finished
+  pages". The export takes the `release` table first, so saves in flight finish before
+  its snapshot and later ones wait for it and are refused. A dev load makes no release.
+  Without `--release` the export is a dry run and locks nothing. `load` copies the audit
+  plan (`--plan`, default `data/audit/review-2026-cycle1.json`) into `config`, pinned by
+  its sha256, and the export reads it from there; a database made before E2 has no
+  `release` table or public ids: make a new one.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting

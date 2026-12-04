@@ -715,22 +715,43 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     `phase11_routing.md`, the `ref:` lines of `phase11_ocr_comparison.md`), test
     fixtures, and the line ids `docs/` names beside answers (maintainer, 2026-12-04; see
     "Gold can grow").
-- **Export:**
-  - Public: `data/corrections/page_<N>.json`, one record per region (not under
-    `data/transcriptions/`, which `.gitignore` excludes so that no answer file is committed):
-    `typed_as`, `geometry`, `prefill {engine, text}`, `final {text, status}`, and every
-    submission `{contributor, pass, text, raw_text, status, at, seconds}` under an opaque
-    contributor id. Unreviewed lines carry the status `machine`. Also `certainty.json` (the
-    estimate with its 95% upper bound, counts per status, each group's audited lines,
-    errors found and bound, and the release bar passed). Each line's group and certainty
-    score are added with the final release.
-  - Credits: the release-notes list (names who opted in, anonymous ones as a count), not
+- **Export** (maintainer, 2026-12-04; built in E2, `labeler.cli export`, see
+  `labeler_app/README.md`):
+  - Public: `data/corrections/review-2026/page_<N>.jsonl`, a header and then one record
+    per region (not under `data/transcriptions/`, which `.gitignore` excludes so that no
+    answer file is committed): `{region, line_id, prefill {engine, text}, final {text,
+    status}, submissions}`, with every submission `{contributor, pass, text, raw_text,
+    status, at, seconds}` under the contributor's random public id. The geometry isn't
+    repeated: the header names the page's file in `data/regions/`. A retired region (a
+    bad-crop fix) carries `successor` and no `final`. Submissions are the saves of every
+    claim not in progress.
+  - The final text and status, in this order: `resolved` (a trusted labeler's decision),
+    `verified` (pass A = pass B), `single` (one done save), else `machine` (the prefill).
+    A line marked illegible, bad crop or unlisted is `invalid` until resolved. A change on
+    an audit line, or a report, keeps the machine text until a decision confirms it.
+    Missed plants are reverted in the final text, and in every public submission's
+    `text` and `raw_text` that kept one; the header says so.
+  - Also `certainty.json`: counts per status, and per group the lines, audited lines,
+    errors found, point estimate and 95% bound (`grabar_shared.bound`), with the release
+    bar the book's bound passes. A look counts only once its round is complete. Its
+    inputs come from the audit plan (`data/audit/review-2026-cycle1.json`: round shares,
+    α per look = α ÷ looks, the stage-0 estimates), which `load` copies into `config`,
+    pinned by sha256. The bound takes the lowest stratum's *c*<sub>L</sub> at
+    α<sub>c</sub>, with no split. The final release (`--final`) adds each line's group;
+    the certainty score isn't built yet.
+  - **A release locks its pages** (`--release NAME`; a `release` table of `{name, kind
+    draft|release|final, at, pages}`): the pages whose human text it includes (a done
+    claim) can't be saved again on that claim (409), and leave "my finished pages". An
+    export without `--release` is a dry run and locks nothing.
+  - Credits: the release-notes list (names who opted in with `add-contributor --credit`,
+    anonymous ones as a count), written to a file the caller names (`--credits`), never
     committed and not keyed by contributor id.
-  - Private, to `grabar-ocr-private`: plants (line, type, caught?), the audit seed and draw
-    (which lines were audit lines; public, it would show contributors which lines are
-    checks), each line's group and score until the final release,
-    gold and practice answers, alert history, the opaque id → credit name map. Emails are
-    never exported.
+  - Private, to `--private DIR` (e.g. `../grabar-ocr-private/labeler/<release>/`):
+    plants (line, type, caught?), the draw (each package's audit and blank lines; public,
+    it would show contributors which lines are checks), each line's group until the final
+    release, gold answers, alert history, and the public id → credit name map. It never
+    writes the audit seed (`audit/.../seed.json`). Practice answers and the certainty
+    score join it when they are built. Emails are never exported.
 
 ### Non-functional
 
@@ -1002,6 +1023,11 @@ Both should have display lines and a drop cap, and no answers already in the pub
    4% on both strata. The bundle stays v3 (its header gains `capitals`). E2, the release
    export with the release lock and `certainty.json`, stacks on E1 and lands after
    Phase 11's audit numbers are recorded (S1, `data/audit/review-2026-cycle1.json`).
+   **E2 is built** (`labeler_app/src/labeler/export.py`, `labeler.cli export`; "Seed and
+   export", maintainer, 2026-12-04): the public files per page, `certainty.json`, the
+   private export, the credits list, the release lock, and each contributor's random
+   public id and credit choice. No export of real data is committed yet: the machine
+   draft's export is a data PR of its own.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
