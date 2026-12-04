@@ -5,7 +5,7 @@
     python -m labeler.cli init-db                     # apply the schema (idempotent)
     python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530]
     python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
-    python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset]
+    python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin]
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
@@ -23,7 +23,6 @@ out every line whose answer was published beside its id ("Seed and export").
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import re
@@ -31,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import psycopg
-from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, audit_u
+from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, audit_u, check_seed, seed_sha256
 from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
@@ -39,7 +38,7 @@ from . import db
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
-SEED_FORMAT = "grabar-ocr audit seed"  # dev/ocr_eval/bookwide.py
+LAYOUT = "review-2026"  # the frozen layout (dev/line_review/layout.py, LAYOUT_ID)
 DEV = "dev"
 # Where answers were published beside their line ids ("Seed and export"): gold leaves
 # these lines out. Test fixtures are scanned too.
@@ -69,10 +68,11 @@ class Seed:
             raise SeedError(
                 f"{path} is inside this public repo: the seed lives in " "grabar-ocr-private"
             )
-        rec = json.loads(path.read_text(encoding="utf-8"))
-        if rec.get("format") != SEED_FORMAT:
-            raise SeedError(f"{path} is not an audit seed")
-        return cls(rec["seed"], hashlib.sha256(rec["seed"].encode("ascii")).hexdigest())
+        try:
+            seed = check_seed(json.loads(path.read_text(encoding="utf-8")), LAYOUT)
+        except ValueError as e:
+            raise SeedError(f"{path}: {e}") from None
+        return cls(seed, seed_sha256(seed))
 
     @classmethod
     def dev(cls) -> "Seed":

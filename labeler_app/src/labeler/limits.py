@@ -22,8 +22,8 @@ class Rate:
     burst: int
 
 
-# Saves: 10 a second, bursts of 30. Claims: 1 a second (bursts of 3, so a claim after a
-# release isn't refused).
+# Saves: 10 a second, bursts of 30. Claims: 1 a second, bursts of 3 (maintainer,
+# 2026-12-04), so "next page" right after a claim refused with a 409 isn't refused again.
 SAVES, CLAIMS = Rate(10, 30), Rate(1, 3)
 
 

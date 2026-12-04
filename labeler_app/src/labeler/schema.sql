@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS claim (
     claimed_at      timestamptz NOT NULL DEFAULT now(),
     last_active_at  timestamptz NOT NULL DEFAULT now(),
     lease_until     timestamptz NOT NULL,
-    ended_at        timestamptz
+    ended_at        timestamptz,
+    releases        integer NOT NULL DEFAULT 0  -- Can't Finish, counted (resumes reuse the row)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_page_pass ON claim (page, pass)
     WHERE state = 'active';

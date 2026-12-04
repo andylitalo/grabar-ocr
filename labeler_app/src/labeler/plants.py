@@ -17,8 +17,9 @@ from dataclasses import dataclass
 
 # A hymn's tone code, folded: a lowercase tone letter, a second letter, the dot
 # (dev/ocr_eval/routing.py, HYMN_TONE_CODE, on folded text).
-TONE_CODE = re.compile(r"(?:^|(?<=[\s․,։]))([աբգդ])([ձկյ])․(?=\s|$)")
-TONE_FIRST, TONE_SECOND = "աբգդ", "ձկյ"
+TONE_CODE = re.compile(r"(?:^|(?<=[\s․,։]))([աբգդ])([ձկյՁԿՉԶ])․(?=\s|$)")
+TONE_FIRST = "աբգդ"
+TONE_SECOND = ("ձկյ", "ՁԿՉԶ")  # a second letter is swapped for another of its own case
 # The engines' confusions (Phase 11's v3 rules): each letter and what it is misread as.
 CONFUSABLE = {
     "Չ": "ՁԶ",
@@ -61,6 +62,10 @@ class Plant:
         return text[: self.pos] + self.planted + text[self.pos + len(self.original) :]
 
 
+def _second(c: str) -> str:
+    return next(group for group in TONE_SECOND if c in group)
+
+
 def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
     """Per type, the places it can go: ``(pos, original, [possible planted spans])``."""
     out: dict[str, list] = {t: [] for t in TYPES}
@@ -69,7 +74,7 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
             (m.start(1), m.group(1), [c for c in TONE_FIRST if c != m.group(1)])
         )
         out["tone-code"].append(
-            (m.start(2), m.group(2), [c for c in TONE_SECOND if c != m.group(2)])
+            (m.start(2), m.group(2), [c for c in _second(m.group(2)) if c != m.group(2)])
         )
     tone_letters = {p for p, _, _ in out["tone-code"]}
     for i, c in enumerate(text):

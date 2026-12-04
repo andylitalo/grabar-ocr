@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, audit_u
+from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, SEED_FORMAT, audit_u
 from labeler_fixtures import as_, region
 
 from labeler import claims, cli, plants
@@ -66,6 +66,10 @@ def test_a_plant_goes_only_where_its_type_applies() -> None:
         assert shown != "՚ի տէր։ բձ․"
     assert seen == set(plants.TYPES)  # uniform over the four that apply
     assert {plants.draw("Աաա։", rng).type for _ in range(20)} == {"missing-full-stop"}
+    # a capital second letter is a tone code too, and swaps within its case
+    capital = {plants.draw("Հարց աԿ․", rng) for _ in range(50)}
+    assert {p.planted for p in capital if p.type == "tone-code" and p.pos == 6} <= set("ՁՉԶ")
+    assert any(p.type == "tone-code" for p in capital)
 
 
 @pytest.mark.parametrize(
@@ -80,6 +84,7 @@ def test_a_plant_goes_only_where_its_type_applies() -> None:
         ("տէր։ Ամէն", plants.Plant("missing-full-stop", 3, "։", ""), "տէր Ամէն", False),
         ("Հարց դկ․", plants.Plant("tone-code", 5, "դ", "գ"), "Հարց դկ․", True),
         ("Հարց դկ․", plants.Plant("tone-code", 5, "դ", "գ"), "Հարց գկ․", False),
+        ("Հարց դԿ․", plants.Plant("tone-code", 6, "Կ", "Ձ"), "Հարց դԿ․", True),
         # undone while another part of the line changed too
         ("Չորս տէր", plants.Plant("confusable", 0, "Չ", "Ձ"), "Չորս Տէր", True),
     ],
@@ -167,6 +172,47 @@ def test_a_retired_package_line_brings_in_its_successor_and_no_other(client, poo
         )
 
 
+def test_a_plant_on_a_line_marked_illegible_isnt_counted(client, pool) -> None:
+    set_lines(pool, plant_rate=1.0)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = 'Չորս տէր։' WHERE region IN (%s, %s)", (R1, R3))
+    pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
+    cid = pkg["claim"]["id"]
+    save(client, cid, R1, "Չորս տէր։")
+    save(client, cid, R3, "", status="illegible")
+    rev = client.get(f"/api/claims/{cid}/reveal", headers=as_("alice")).json()
+    assert [(p["found"], p["status"]) for p in rev["plants"]] == [
+        (True, "done"),
+        (None, "illegible"),
+    ]
+    with pool.connection() as c:
+        assert (
+            c.execute(
+                "SELECT count(*) AS n FROM plant WHERE scored_at IS NOT NULL " "AND caught IS NULL"
+            ).fetchone()["n"]
+            == 1
+        )
+
+
+def test_a_line_fixed_twice_stays_in_the_package_also_on_a_done_page(client, pool) -> None:
+    set_lines(pool)
+    cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]
+    save(client, cid, R1, "Ա")
+    save(client, cid, R3, "Գ")  # done
+    mid, end = "p520/" + "c" * 16, "p520/" + "d" * 16
+    with pool.connection() as c:
+        for new, old, lid in ((mid, R1, "p520.001x"), (end, mid, "p520.001y")):
+            c.execute(
+                "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
+                "VALUES (%s, 520, %s, 1, '[]', '[]', 'Ա')",
+                (new, lid),
+            )
+            claims.retire_region(c, old, new)
+    pkg = client.get(f"/api/claims/{cid}", headers=as_("alice")).json()  # my done page
+    assert pkg["claim"]["state"] == "done"
+    assert [ln["region"] for ln in pkg["lines"] if ln["in_package"]] == [end, R3]
+
+
 # ---------------------------------------------------------------------------- gold
 
 
@@ -232,6 +278,14 @@ def test_a_page_released_twice_alerts_the_maintainer(client, pool) -> None:
     assert rows == [
         {"kind": "page released twice", "page": 522, "detail": {"pass": "A", "releases": 2}}
     ]
+
+
+def test_the_same_person_releasing_a_page_twice_alerts_too(client, pool) -> None:
+    for _ in range(2):
+        cid = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()
+        client.post(f"/api/claims/{cid['claim']['id']}/release", headers=as_("alice"))
+    with pool.connection() as c:
+        assert [r["kind"] for r in c.execute("SELECT kind FROM alert")] == ["page released twice"]
 
 
 def test_needs_review_is_stored_and_listed_for_admins(client, pool) -> None:
@@ -359,7 +413,7 @@ def test_the_bundle_takes_its_groups_from_the_freeze(pool, tmp_path: Path, monke
     lines = [json.loads(s) for s in (tmp_path / "b" / "page_522.jsonl").read_text().splitlines()]
     assert {ln["region"]: ln["group"] for ln in lines[1:]} == groups
     seed_file = tmp_path / "seed.json"
-    seed_file.write_text(json.dumps({"format": cli.SEED_FORMAT, "seed": seed}))
+    seed_file.write_text(json.dumps({"format": SEED_FORMAT, "layout": "review-2026", "seed": seed}))
     with pool.connection() as c, pytest.raises(cli.SeedError, match="another audit seed"):
         cli.load(c, tmp_path / "b", cli.Seed("0" * 64, "0" * 64))
     with pool.connection() as c:

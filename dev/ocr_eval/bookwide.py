@@ -82,7 +82,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from grabar_shared.audit import audit_u  # noqa: F401  (bookwide.audit_u: the draw)
+from grabar_shared.audit import SEED_FORMAT, audit_u, check_seed, seed_sha256  # noqa: F401
 
 from dev.line_review import layout as layouts
 from dev.line_review import transcribe as tr
@@ -114,7 +114,6 @@ ROUTING = ("hymn tone codes", "day rows", "near-duplicates")
 PREDICTIONS_DIR = common.BOOK_PREDICTIONS_DIR
 FREEZE_FORMAT = "grabar-ocr bookwide freeze"
 FREEZE_VERSION = 1
-SEED_FORMAT = "grabar-ocr audit seed"
 CYCLE = "cycle1"
 
 
@@ -146,11 +145,6 @@ def resolve_seed(path: Path | None = None) -> Path:
     return path
 
 
-def seed_sha256(seed: str) -> str:
-    """The public commitment to a seed: sha256 of its hex string."""
-    return hashlib.sha256(seed.encode("ascii")).hexdigest()
-
-
 def make_seed(path: Path | None = None) -> dict:
     """Write a new seed (``secrets.token_hex(32)``) to ``path`` (``resolve_seed``; mode
     0600), once: refused if one is there. Returns its record without the seed
@@ -175,8 +169,10 @@ def load_seed(path: Path | None = None) -> dict:
     if not path.exists():
         raise SystemExit(f"no seed at {path}: run `bookwide seed` before `signals`")
     rec = json.loads(path.read_text(encoding="utf-8"))
-    if rec.get("format") != SEED_FORMAT or rec.get("layout") != LAYOUT:
-        raise SystemExit(f"{path} is not a seed of layout {LAYOUT}")
+    try:
+        check_seed(rec, LAYOUT)
+    except ValueError:
+        raise SystemExit(f"{path} is not a seed of layout {LAYOUT}") from None
     return rec
 
 

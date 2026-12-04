@@ -188,10 +188,11 @@ def _add_line(
 
 
 def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
-    """On a resume or a reopen: a package line whose region was retired meanwhile (a
-    bad-crop fix) drops out, its saves kept, and its successor comes in as the same kind
-    and blank draw, prefilled with its own reading and with no plant. Lines that were
-    never in the package stay out."""
+    """On a resume or a reopen (an active claim, or my done page reopened to correct): a
+    package line whose region was retired meanwhile (a bad-crop fix) drops out, its saves
+    kept, and the live end of its chain of successors comes in as the same kind and blank
+    draw, prefilled with its own reading and with no plant. Lines that were never in the
+    package stay out."""
     gone = conn.execute(
         "SELECT cl.kind, cl.blank, r.successor FROM claim_line cl JOIN region r USING (region) "
         "WHERE cl.claim = %s AND r.state <> 'live'",
@@ -205,11 +206,15 @@ def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
         (claim_id,),
     )  # a plant on it stays, unscored
     for g in gone:
-        if g["successor"] is None:
-            continue
-        s = conn.execute(
-            "SELECT region, ord, prefill, state FROM region WHERE region = %s", (g["successor"],)
-        ).fetchone()
+        s, seen = None, set()
+        nxt = g["successor"]
+        while nxt is not None and nxt not in seen:  # a line fixed twice: follow the chain
+            seen.add(nxt)
+            s = conn.execute(
+                "SELECT region, ord, prefill, state, successor FROM region WHERE region = %s",
+                (nxt,),
+            ).fetchone()
+            nxt = s["successor"] if s is not None and s["state"] != "live" else None
         if s is not None and s["state"] == "live":
             _add_line(
                 conn,
@@ -314,8 +319,9 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     an active claim renews its lease."""
     lapse_expired(conn)
     c = own(conn, me, claim_id)
-    if c["state"] == "active":
+    if c["state"] in ("active", "done"):
         refresh_package(conn, claim_id)
+    if c["state"] == "active":
         c = _renew(conn, claim_id, lease)
     p = conn.execute("SELECT * FROM page WHERE page = %s", (c["page"],)).fetchone()
     rows = conn.execute(
@@ -385,12 +391,14 @@ def release(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     if c["state"] != "active":
         raise Conflict(f"claim {claim_id} is {c['state']}")
     c = conn.execute(
-        "UPDATE claim SET state = 'released', ended_at = now() WHERE id = %s " "RETURNING *",
+        "UPDATE claim SET state = 'released', ended_at = now(), releases = releases + 1 "
+        "WHERE id = %s RETURNING *",
         (claim_id,),
     ).fetchone()
     conn.execute("UPDATE page SET requeued_at = now() WHERE page = %s", (c["page"],))
+    # every release counts, the same person's too (a resume reuses the claim row)
     n = conn.execute(
-        "SELECT count(*) AS n FROM claim WHERE page = %s AND pass = %s AND state = 'released'",
+        "SELECT sum(releases) AS n FROM claim WHERE page = %s AND pass = %s",
         (c["page"], c["pass"]),
     ).fetchone()["n"]
     if n >= 2:
@@ -508,7 +516,9 @@ def save(
 
 def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     """When a claim is first done: each plant on a package line is caught or not, by its
-    line's latest save. Later edits don't change it (the reveal has shown it)."""
+    line's latest save. Later edits don't change it (the reveal has shown it). A plant on
+    a line not saved as ``done`` (illegible, bad crop, unlisted) stays ``caught`` NULL:
+    scored, but out of the catch rate and of plant-miss alerts."""
     rows = conn.execute(
         """SELECT p.*, cl.prefill AS shown, s.text AS submitted, s.status
            FROM plant p
@@ -520,7 +530,8 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     ).fetchall()
     for r in rows:
         plant = plants.Plant(r["type"], r["pos"], r["original"], r["planted"])
-        got = r["status"] == "done" and plants.caught(r["shown"], plant, r["submitted"])
+        # a line marked illegible or bad-crop wasn't checked: scored, but not counted
+        got = plants.caught(r["shown"], plant, r["submitted"]) if r["status"] == "done" else None
         conn.execute(
             "UPDATE plant SET caught = %s, scored_at = now() WHERE claim = %s AND region = %s",
             (got, claim_id, r["region"]),
@@ -529,8 +540,9 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
 
 def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     """The end-of-page reveal ("Audit: gold lines and plants"), once the claim is done:
-    lines done, time taken, and each plant found or slipped by, with its change and a
-    note on what to look for. Gold answers are never revealed."""
+    lines done, time taken, and each plant found, slipped by, or not checked (its line
+    marked illegible, bad crop or unlisted), with its change (and where it is) and a note
+    on what to look for. Gold answers are never revealed."""
     c = own(conn, me, claim_id)
     if c["state"] != "done":
         raise Conflict("the page isn't done yet")
@@ -543,8 +555,11 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     ).fetchone()
     found = []
     for p in conn.execute(
-        "SELECT p.*, r.line_id, cl.prefill AS shown FROM plant p JOIN region r USING (region) "
+        "SELECT p.*, r.line_id, cl.prefill AS shown, s.status FROM plant p "
+        "JOIN region r USING (region) "
         "JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region "
+        "LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim "
+        "AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true "
         "WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord",
         (claim_id,),
     ):
@@ -552,9 +567,14 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
         found.append(
             {
                 "line_id": p["line_id"],
-                "found": p["caught"],
+                "found": p["caught"],  # None: not checked (the line was marked `status`)
+                "status": p["status"],
                 "shown": p["shown"],
                 "original": _undo(p["shown"], plant),
+                # the changed span, to mark: shown[pos:pos+len(planted)] was original
+                "pos": p["pos"],
+                "planted": p["planted"],
+                "was": p["original"],
                 "note": plants.NOTES[p["type"]],
             }
         )
