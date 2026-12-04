@@ -1,6 +1,6 @@
 # Phase 11 — OCR engine comparison on the Տօնացոյց
 
-**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04 ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
+**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04, its audit numbers recorded (#93) and the capital check built (#94) the same day ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
 **Depends on:** Phase 10's test set (`data/transcriptions/testset/`) as planned; in practice
 the choice rests on the ceiling sample (160 typed lines over the whole book), because the
 test set can only grow as pages are verified (12 lines so far). The engine-comparison
@@ -1838,10 +1838,16 @@ How the capital's readings and status are recorded is decided in the next sectio
   - The line and group counts are in the freeze file and the single-option counts come
     from the published outputs; the others come from the run's `bookwide signals` and
     `rules` output and the usage logs.
-- **Next:** Phase 12 (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5): the
-  labeler's E, then its seed from the frozen run. Before `load` draws any *u*, the
-  numbers "Fixed at the book-wide run" (below "The model behind the bound") are set from
-  the real *N* and recorded here. Then human review of the output → v6 vs v4.
+- **Audit numbers recorded and capital check built (2026-12-04).** The numbers "Fixed at
+  the book-wide run" (below "The model behind the bound") are set from the real *N* and
+  recorded, with the plan file `data/audit/review-2026-cycle1.json` (#93). The capital
+  check, drop-cap step 4 below, is built (#94, the labeler's E1), and the labeler's
+  release export is merged (#95, E2).
+- **Next:** the follow-up that adds `dev/ocr_eval/audit_plan.py`, which reproduces the
+  audit numbers and checks the plan file, and the flagged group's stage-0 estimate
+  ("Fixed at the book-wide run"), before the machine draft is published. Then Phase 12
+  (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5): the labeler's seed and
+  `load` from the frozen run. Then human review of the output → v6 vs v4.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
@@ -1951,9 +1957,9 @@ How the capital's readings and status are recorded is decided in the next sectio
        heading's capital at its position (after `6. `), not as the line's first letter.
   4. **Build the capital check**: the per-reader predictions files, the statuses
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
-     position. Not built: the book-wide run (2026-12-04) has no per-reader capital
-     stream. The 2026-12-03 decision stands: Tesseract's capital comes from a separate
-     read of the `orig` crop. **Decided 2026-12-04 (maintainer):** the labeler's E builds
+     position. The book-wide run (2026-12-04) has no per-reader capital stream. The
+     2026-12-03 decision stands: Tesseract's capital comes from a separate read of the
+     `orig` crop. **Decided 2026-12-04 (maintainer):** the labeler's E builds
      this step, the per-reader capital reads with that `orig` read included, and supplies
      each drop-cap line's `capital` field from them. The labeler reviews a flagged capital
      with its line (Phase 12, "Flagged capitals go with the body text", 2026-12-04).

@@ -20,10 +20,19 @@ derive   armenian-lectionary cites entries (by reference + content hash)
 ```
 
 **Where it stands (2026-12-04).** The book-wide OCR run is done and published
-(`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Next, in order:
+(`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Its audit numbers are
+recorded (#93, Phase 11 "Fixed at the book-wide run"), and labeler E is merged: E1, the
+capital check and the per-stratum bound (#94), and E2, the release export (#95).
+`dev/ocr_eval` takes its bound from `grabar_shared.stats` (#92). Next, in order:
 
-1. Labeler E (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5).
-2. A small PR pointing `dev/ocr_eval` at `grabar_shared.stats`.
+1. The audit plan's follow-up: `dev/ocr_eval/audit_plan.py`, which reproduces the audit
+   numbers and checks `data/audit/review-2026-cycle1.json`, and the flagged group's
+   stage-0 estimate (Phase 11, "Fixed at the book-wide run"), before the machine draft
+   is published.
+2. The rest of Phase 12's step 5 before R0 (`docs/phase_12_hosted_labeler.md`, "Order of
+   work"): the seed and `load` from the frozen run, the machine draft's export as a data
+   PR of its own, and the deploy. Step 3, the moves (`dev/line_review` → `layout_app/`,
+   `labeling_ui/` retired), is not done either.
 
 Low-priority follow-ups:
 

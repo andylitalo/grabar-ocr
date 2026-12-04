@@ -472,7 +472,7 @@ committed manifest; the test objects stay in the bucket under `dry-run/`.
   with their own login when no longer needed:
   `gcloud storage rm -r --all-versions gs://grabar-ocr-outputs/dry-run/`.
 
-### The book-wide run's driver (designed and built 2026-12-03, task G)
+### The book-wide run's driver (designed and built 2026-12-03, #81)
 
 **Decided** (maintainer, 2026-12-03). `dev/ocr_eval/bookwide.py` publishes the run per page
 and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
@@ -530,14 +530,14 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   `seed`, `freeze` and `status` take no `--cycle`; the paths keep the cycle in them, and a
   second audit cycle adds the flag:
   - the manifest's record count, and the sha256 of the manifest at that moment;
-  - each page's signals file, path and sha256 (maintainer, 2026-12-04: G-D2);
+  - each page's signals file, path and sha256 (maintainer, 2026-12-04);
   - the signals' settings and each group's size;
   - `seed_sha256`, the commitment to the audit seed (below).
 
   A later re-read supersedes readings in the manifest but not the frozen groups (Phase 11,
   rule 2). `status` checks that the manifest still begins with the frozen records and
   still lists every frozen signals file.
-- **Audit numbers** (maintainer, 2026-12-03, G1 and G5; 2026-12-04, G-D1).
+- **Audit numbers** (maintainer, 2026-12-03 and 2026-12-04).
   - *u* is drawn by the labeler's seed, not by the run, with
     `bookwide.audit_u(seed, stream, region)`: the first 13 hex digits of
     sha256(`seed:stream:region`), divided by 16¹³. It moves to
@@ -548,7 +548,7 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
     (`draw.jsonl`, written by the labeler's seed) goes beside it.
   - Only sha256 of the seed's hex string goes public: the freeze file's `seed_sha256`.
     No seed value is printed, logged or committed to this repo.
-  - **Decided** (maintainer, 2026-12-04, G-D3): `seed_sha256` stays local until the freeze;
+  - **Decided** (maintainer, 2026-12-04): `seed_sha256` stays local until the freeze;
     nothing is committed publicly before `signals` ("no need to be extremely clean to
     prove the randomness of the audit").
   - `signals` refuses to run without the seed (but for `--partial`) and writes its
@@ -570,7 +570,8 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
   The trio is $66.98 with a 15% margin for retries and re-asks (a working figure for
   topping up credits, not a decided one). Argon's figure includes
   its thought tokens (512 a call), which `correct.call_gemini` now counts in `out`
-  (P3, 2026-12-03). There is no Gemini batch (G7).
+  (#81, 2026-12-03). There is no Gemini batch: `correct.py` doesn't support it
+  (Phase 11, "Results on 208 lines and the GPT check").
 - **Dry run (2026-12-03, `file://` bucket, no API calls).** It published the committed
   ceiling files: 183 pages of each engine and 103 of each corrector and its `+rules`.
   `signals --partial` then reproduced `reports/phase11_consensus.md` on the 8,556 lines of
