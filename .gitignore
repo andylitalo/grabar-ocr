@@ -119,9 +119,11 @@ runs/
 # gs://grabar-ocr-outputs, and each audit cycle's freeze (dev/ocr_eval/outputs.py,
 # bookwide.py). The page files themselves live in the bucket, never here.
 !/data/ocr_outputs/
+/data/ocr_outputs/*
 !/data/ocr_outputs/manifest.jsonl
 !/data/ocr_outputs/settings.jsonl
 !/data/ocr_outputs/freezes/
+/data/ocr_outputs/freezes/*
 !/data/ocr_outputs/freezes/*.json
 *.pdf
 *.tiff
