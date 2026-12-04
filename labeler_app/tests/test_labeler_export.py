@@ -40,7 +40,7 @@ PLAN = {
         "alpha": 0.01,
         "looks": 11,
         "strata": ["single", "multi"],
-        "bound_uses": "lowest",
+        "bound_uses": "lowest over all strata",
     },
     "plants": {"rates": {"single": 0.04, "multi": 0.04}, "changes": []},
     "stage0": {
@@ -100,7 +100,9 @@ def planned(pool, seeded: Path, tmp_path: Path) -> Path:
 def run(pool, tmp_path: Path, **kw) -> tuple[dict, Path, Path]:
     out, private = tmp_path / "public" / "review-2026", tmp_path / "private" / "rel"
     with pool.connection() as c:
-        summary = ex.export(c, out, private, repo=Path(__file__).resolve().parents[2], **kw)
+        summary = ex.export(
+            c, out, private, tmp_path / "plan.json", repo=Path(__file__).resolve().parents[2], **kw
+        )
     return summary, out, private
 
 
@@ -145,7 +147,7 @@ def test_contributors_get_a_random_public_id_and_credit_is_opt_in(pool, seeded) 
 def test_load_copies_the_plan_into_config_once(pool, seeded, tmp_path: Path) -> None:
     with pool.connection() as c:
         plan = cli.record_plan(c, plan_file(tmp_path))
-        assert plan["sha256"] and plan["groups"]["consensus"]["rounds"][0] == 0.10
+        assert plan["sha256"] and plan["fixed"]["groups"]["consensus"]["rounds"][0] == 0.10
         cli.record_plan(c, plan_file(tmp_path))  # the same plan: fine
         with pytest.raises(SeedError, match="audit_plan"):
             cli.record_plan(c, plan_file(tmp_path, cycle="cycle2"))
@@ -156,9 +158,21 @@ def test_load_copies_the_plan_into_config_once(pool, seeded, tmp_path: Path) -> 
             cli.record_plan(c, plan_file(tmp_path, groups=bad))
 
 
-def test_an_export_needs_the_plan(pool, seeded, tmp_path: Path) -> None:
-    with pytest.raises(SeedError, match="no audit plan"):
-        run(pool, tmp_path)
+def test_the_export_pins_the_plans_sha_and_refuses_other_fixed_inputs(pool, planned: Path) -> None:
+    # the group sizes and stage-0 estimates may be filled in after load
+    stage0 = {**PLAN["stage0"], "flagged": {"wrong_rate": 0.05, "upper95": 0.1, "source": "x"}}
+    plan = plan_file(planned, stage0=stage0)
+    _, out, _ = run(pool, planned)
+    cert = json.loads((out / "certainty.json").read_text())
+    assert cert["config"]["plan"]["sha256"] == ex.read_plan(plan)["sha256"]
+    assert cert["config"]["stage0"]["flagged"]["wrong_rate"] == 0.05
+    groups = {**PLAN["groups"], "flagged": {**PLAN["groups"]["flagged"], "alpha": 0.02}}
+    plan_file(planned, groups=groups)
+    with pytest.raises(SeedError, match="fixed before any u"):
+        run(pool, planned)
+    plan_file(planned, catch_rate={**PLAN["catch_rate"], "bound_uses": "lowest"})
+    with pytest.raises(SeedError, match="lowest over all strata"):
+        run(pool, planned)
 
 
 # ------------------------------------------------------------------ the public export
@@ -390,16 +404,18 @@ def test_the_private_export_holds_the_draw_groups_gold_alerts_and_credit_names(
 def test_the_private_export_and_the_credits_never_go_into_the_public_repo(
     pool, planned: Path
 ) -> None:
-    repo = Path(__file__).resolve().parents[2]
+    repo, plan = Path(__file__).resolve().parents[2], planned / "plan.json"
     with pool.connection() as c:
         with pytest.raises(SeedError, match="public repo"):
-            ex.export(c, planned / "out", repo / "runs" / "private", repo=repo)
+            ex.export(c, planned / "out", repo / "runs" / "private", plan, repo=repo)
     with pool.connection() as c:
         with pytest.raises(SeedError, match="public repo"):
-            ex.export(c, planned / "out", planned / "p", credits=repo / "credits.md", repo=repo)
+            ex.export(
+                c, planned / "out", planned / "p", plan, credits=repo / "credits.md", repo=repo
+            )
     with pool.connection() as c:
         with pytest.raises(SeedError, match="public one"):
-            ex.export(c, planned / "out", planned / "out" / "p", repo=repo)
+            ex.export(c, planned / "out", planned / "out" / "p", plan, repo=repo)
 
 
 def test_the_credits_list_names_who_opted_in_and_counts_the_rest(
@@ -482,7 +498,7 @@ def test_certainty_before_round_1_has_the_stage_0_point_only(client, pool, plann
     g = cert["groups"]["consensus"]
     assert g["lines"] == 6 and g["found"] == 0 and g["audited"] == 0
     assert g["look"] is None and g["bound"] is None and g["point"] == round(0.012 * 6, 1)
-    assert cert["config"]["plan"]["sha256"] == cli.ex.read_plan(planned / "plan.json")["sha256"]
+    assert cert["config"]["plan"]["sha256"] == ex.read_plan(planned / "plan.json")["sha256"]
     assert cert["config"]["alpha_per_look"] == pytest.approx(
         {"consensus": 0.025 / 6, "flagged": 0.015 / 5, "c": 0.01 / 11}
     )
@@ -499,21 +515,29 @@ def test_certainty_at_a_complete_look_uses_the_lowest_strata_c_lower(
         c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.15")
         c.execute("UPDATE region SET u_audit = 0.05 WHERE page = 520")
     done_page_520(client, pool)
-    # plants: 3 single, all caught (stand-ins: no option shows them)
+    # plants (stand-ins: no option shows them): 3 single all caught, 2 multi all caught
     with pool.connection() as c:
         cid = c.execute("SELECT id FROM claim").fetchone()["id"]
-        for reg in (R1, R2, R3):
+        for reg, stratum in (
+            (R1, "single"),
+            (R2, "single"),
+            (R3, "single"),
+            (region(521, 1), "multi"),
+            (region(521, 2), "multi"),
+        ):
             c.execute(
                 "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
-                "caught, scored_at) VALUES (%s, %s, 'rate', 'single', 'confusable', '{}', 'ա', "
+                "caught, scored_at) VALUES (%s, %s, 'rate', %s, 'confusable', '{}', 'ա', "
                 "'բ', true, now())",
-                (cid, reg),
+                (cid, reg, stratum),
             )
     _, out, _ = run(pool, planned)
     cert = json.loads((out / "certainty.json").read_text())
     g = cert["groups"]["consensus"]
     assert g["audited"] == 3 and g["look"]["share"] == 0.10  # 0.15 lines aren't reviewed
-    c_low = bound.c_lower_min({"single": (3, 3)}, 0.01 / 11)
+    # every bound takes the lowest c_L over all strata: here multi's, with fewer plants
+    c_low = bound.c_lower_min({"single": (3, 3), "multi": (2, 2)}, 0.01 / 11)
+    assert c_low == pytest.approx(bound.c_lower(2, 2, 0.01 / 11))
     assert g["look"]["c_lower"] == pytest.approx(c_low)
     f_eff = 0.10 * (1 - 0.0)  # the fixture's plant rates are 0
     assert g["look"]["f_effective"] == pytest.approx(f_eff)
@@ -557,6 +581,7 @@ def test_the_export_command_runs_a_dry_run_and_a_release(
     pool, planned: Path, pg_url: str, monkeypatch, capsys
 ) -> None:
     monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    monkeypatch.setattr(cli, "PLAN", planned / "plan.json")
     out, private = planned / "out", planned / "private"
     cli.main(["export", str(out), "--private", str(private)])
     assert json.loads(capsys.readouterr().out)["release"] is None

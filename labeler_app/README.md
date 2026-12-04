@@ -202,9 +202,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   - `OUT/certainty.json`: counts per status; per group the lines, audited lines, errors
     found, the look (the last audit round complete: every line of the group with *u*
     below its share in a done package), point estimate and bound; the book's point,
-    bound and the bar passed; *c* per stratum; and the plan's inputs with its sha256. The
-    bound is `bound.wrong_left_upper` at the group's α per look, the lowest stratum's
-    *c*<sub>L</sub> at the catch rate's α per look, and the share *f* less the plant rate
+    bound and the bar passed; *c* per stratum; and the plan's inputs with its path and
+    sha256, pinned at export. The bound is `bound.wrong_left_upper` at the group's α per
+    look, the lowest *c*<sub>L</sub> over all strata at the catch rate's α per look (for
+    every bound), and the share *f* less the plant rate
     (planted lines count toward *c*, not the audit). The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
     changed times the lines reviewed) until its audit is built;
@@ -221,9 +222,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   pages". The export takes the `release` table first, so saves in flight finish before
   its snapshot and later ones wait for it and are refused. A dev load makes no release.
   Without `--release` the export is a dry run and locks nothing. `load` copies the audit
-  plan (`--plan`, default `data/audit/review-2026-cycle1.json`) into `config`, pinned by
-  its sha256, and the export reads it from there; a database made before E2 has no
-  `release` table or public ids: make a new one.
+  plan's fixed inputs (`--plan`, default `data/audit/review-2026-cycle1.json`: round
+  shares, alphas, strata; skipped on a dev load when the file is absent) into `config`.
+  The export reads the plan at that path, refuses it if those inputs differ from
+  `config`'s (copying them if a dev load skipped them), and takes the stage-0 estimates
+  from it, so the group sizes and estimates can be filled in after `load`. A database made
+  before E2 has no `release` table or public ids: make a new one.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting

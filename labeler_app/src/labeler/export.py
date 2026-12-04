@@ -61,7 +61,7 @@ VERSION = 1
 CERTAINTY_FORMAT = "grabar-ocr certainty"
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 PLAN_FORMAT = "grabar-ocr audit plan"
-PLAN_KEY = "audit_plan"  # config: the audit plan, copied at load
+PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
 DEV = "dev"
 STATUSES = ("machine", "single", "verified", "resolved", "invalid")
 # The release bars, on the book's 95% bound (Phase 12, "Goal"; maintainer, 2026-11-26).
@@ -90,39 +90,71 @@ PRIVATE_FILES = (
 # ------------------------------------------------------------------ the audit plan
 
 
+# The plan's catch-rate rule this code implements (Phase 11, "The bound"; maintainer,
+# 2026-12-04): every bound, consensus and flagged, takes the lowest c_L over all strata.
+BOUND_USES = "lowest over all strata"
+
+
 def read_plan(path: Path, repo: Path | None = None) -> dict:
-    """The audit plan's inputs (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at
-    the book-wide run") as ``load`` copies them into ``config``, pinned by the file's
-    sha256: the round shares and α of each group, the catch rate's α and looks, and the
-    stage-0 estimates."""
+    """The audit plan (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at the
+    book-wide run"): ``fixed``, the inputs fixed before any *u* is drawn (the round shares
+    and α of each group, the catch rate's α, looks and strata), which ``load`` copies into
+    ``config``; the stage-0 estimates; and the file's path and sha256, which the export
+    pins at export time (the file's group sizes and stage-0 estimates may be filled in
+    after it lands)."""
     raw = path.read_bytes()
     plan = json.loads(raw)
     if plan.get("format") != PLAN_FORMAT or plan.get("version") != 1:
         raise SeedError(f"{path}: not a {PLAN_FORMAT} v1")
-    if plan["catch_rate"].get("bound_uses") != "lowest":
-        raise SeedError(f"{path}: the bound must use the lowest stratum's c_L")
+    if plan["catch_rate"].get("bound_uses") != BOUND_USES:
+        raise SeedError(f"{path}: this export's bound uses the {BOUND_USES}")
     shown = path
     if repo is not None and path.resolve().is_relative_to(repo.resolve()):
         shown = path.resolve().relative_to(repo.resolve())
     return {
         "path": str(shown),
         "sha256": hashlib.sha256(raw).hexdigest(),
-        "layout": plan["layout"],
-        "cycle": plan["cycle"],
-        "alpha": plan["alpha"],
-        "groups": {
-            g: {k: v for k, v in spec.items() if k in ("rounds", "stretch", "alpha")}
-            for g, spec in plan["groups"].items()
+        "fixed": {
+            "layout": plan["layout"],
+            "cycle": plan["cycle"],
+            "alpha": plan["alpha"],
+            "groups": {
+                g: {k: v for k, v in spec.items() if k in ("rounds", "stretch", "alpha")}
+                for g, spec in plan["groups"].items()
+            },
+            "catch_rate": {k: plan["catch_rate"][k] for k in ("alpha", "looks", "strata")},
         },
-        "catch_rate": {k: plan["catch_rate"][k] for k in ("alpha", "looks", "strata")},
         "stage0": plan["stage0"],
     }
 
 
-def _looks(plan: dict) -> dict:
+def pin_plan(conn: psycopg.Connection, plan: dict) -> None:
+    """Copy the plan's fixed inputs into ``config`` the first time (at ``load``), and
+    refuse a plan whose fixed inputs differ from the ones copied. Round 1's share must be
+    the database's ``audit_share``."""
+    fixed = plan["fixed"]
+    share = conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()
+    if fixed["groups"]["consensus"]["rounds"][0] != share["value"]:
+        raise SeedError(
+            f"{plan['path']}: round 1's share {fixed['groups']['consensus']['rounds'][0]} "
+            f"is not the database's audit_share {share['value']}"
+        )
+    have = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
+    if have is None:
+        conn.execute(
+            "INSERT INTO config (key, value) VALUES (%s, %s)", (PLAN_KEY, json.dumps(fixed))
+        )
+    elif have["value"] != fixed:
+        raise SeedError(
+            f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
+            "database was loaded with (config audit_plan); they are fixed before any u is drawn"
+        )
+
+
+def _looks(fixed: dict) -> dict:
     """α per look: a group's α over its rounds, and the catch rate's over every look."""
-    out = {g: spec["alpha"] / len(spec["rounds"]) for g, spec in plan["groups"].items()}
-    out["c"] = plan["catch_rate"]["alpha"] / plan["catch_rate"]["looks"]
+    out = {g: spec["alpha"] / len(spec["rounds"]) for g, spec in fixed["groups"].items()}
+    out["c"] = fixed["catch_rate"]["alpha"] / fixed["catch_rate"]["looks"]
     return out
 
 
@@ -289,18 +321,16 @@ def _stratum(options: list | None) -> str:
     return bound.NONE if n == 0 else "single" if n == 1 else "multi"
 
 
-def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict]) -> dict:
+def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan: dict) -> dict:
     """The published estimate (Phase 11, "Published estimate"): counts per status, and
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
     the release bar the book's bound passes. A look counts only once its round is
     complete: every live line of the group with *u* below the round's share is in a done
     pass-A package. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
-    rate's α per look (``grabar_shared.bound``), and the audit share *f* less the plant
-    rate (planted lines count toward *c*, not the audit)."""
-    plan = st.config.get(PLAN_KEY)
-    if plan is None:
-        raise SeedError("no audit plan in config: load the bundle with --plan")
-    alpha = _looks(plan)
+    rate's α per look over all strata (``grabar_shared.bound``), and the audit share *f*
+    less the plant rate (planted lines count toward *c*, not the audit). ``plan``:
+    ``read_plan``'s, pinned by its sha256."""
+    alpha = _looks(plan["fixed"])
     cr = catch_rate(conn, alpha["c"])["strata"]
     strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
     c_hat = bound.c_hats(strata)
@@ -362,9 +392,9 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict]) -> d
         },
         "config": {
             "plan": {"path": plan["path"], "sha256": plan["sha256"]},
-            "alpha": plan["alpha"],
+            "alpha": plan["fixed"]["alpha"],
             "alpha_per_look": alpha,
-            "rounds": {g: spec["rounds"] for g, spec in plan["groups"].items()},
+            "rounds": {g: spec["rounds"] for g, spec in plan["fixed"]["groups"].items()},
             "stage0": plan["stage0"],
             "plant_rate": plant_rate,
             "bars": list(BARS),
@@ -397,7 +427,7 @@ def _consensus(
     if not lines:
         return {**out, "point": 0.0, "bound": 0}
     look = None
-    rounds = plan["groups"]["consensus"]["rounds"]
+    rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
     if any(r["u_audit"] is None for r in lines):  # not drawn: no line is an audit line
         rounds = []
     for f in rounds:
@@ -423,10 +453,7 @@ def _consensus(
         ]
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
-    shown = {
-        _stratum(st.package[reg]["options"]) for reg in audited if not st.package[reg]["blank"]
-    } - {bound.NONE}
-    c_low = bound.c_lower_min({s: strata[s] for s in (shown or strata)}, alpha["c"])
+    c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     f_eff = look * (1 - plant_rate)
     out["look"] = {
         "share": look,
@@ -540,6 +567,7 @@ def export(
     conn: psycopg.Connection,
     out: Path,
     private: Path,
+    plan: Path,
     *,
     release: str | None = None,
     final_release: bool = False,
@@ -547,9 +575,11 @@ def export(
     repo: Path | None = None,
 ) -> dict:
     """Write the public export to ``out`` and the private one to ``private``, and, with
-    ``release``, record the release and lock its pages (module docstring). ``conn`` must
-    be at the start of its transaction: the export sets its isolation level. ``repo`` is
-    the public checkout, which the private export and the credits list never go into."""
+    ``release``, record the release and lock its pages (module docstring). ``plan`` is the
+    audit plan file: its fixed inputs must be the ones ``load`` copied into ``config``
+    (copied now if it didn't), and ``certainty.json`` pins its sha256. ``conn`` must be at
+    the start of its transaction: the export sets its isolation level. ``repo`` is the
+    public checkout, which the private export and the credits list never go into."""
     if final_release and release is None:
         raise SeedError("a final export is a release: name it with --release")
     _refuse_public(private, repo, "the private export")
@@ -562,6 +592,8 @@ def export(
         # before the snapshot: waits for saves on done claims in flight, and holds new
         # ones until this commits (claims.released_in)
         conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
+    audit_plan = read_plan(plan, repo)
+    pin_plan(conn, audit_plan)
     st = _read(conn)
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
     if release is not None:
@@ -579,7 +611,7 @@ def export(
         for r in st.regions
         if r["state"] == "live"
     }
-    cert = certainty(conn, st, finals)
+    cert = certainty(conn, st, finals, audit_plan)
 
     locked = sorted(
         r["page"] for r in conn.execute("SELECT DISTINCT page FROM claim WHERE state = 'done'")

@@ -16,15 +16,16 @@ line's audit numbers *u* (``grabar_shared.audit.audit_u``) from the audit seed i
 ``grabar-ocr-private`` (``bookwide seed``) and stores them only in the database. A bundle
 grouped for development (``--dev-groups``) or a ``--dev-seed`` is recorded as such in
 ``config`` and loads only with ``LABELER_AUTH=dev``; the app then refuses any other sign-in.
-It also copies the audit plan (``--plan``, by default ``data/audit/review-2026-cycle1.json``)
-into ``config``, pinned by its sha256: the export's estimate reads it from there.
+It also copies the audit plan's fixed inputs (``--plan``, by default
+``data/audit/review-2026-cycle1.json``: round shares, alphas, strata) into ``config``.
 
 ``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
 out every line whose answer was published beside its id ("Seed and export").
 
 ``export`` writes the public corrections and ``certainty.json``, and the private export
-(``labeler.export``). With ``--release`` it records the release and locks its pages;
-without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
+(``labeler.export``), from the plan at the default path (its fixed inputs must match
+``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
+the release and locks its pages; without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
 outside this repo, never committed.
 """
 
@@ -267,19 +268,12 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
 
 
 def record_plan(conn: psycopg.Connection, path: Path) -> dict:
-    """Copy the audit plan's inputs into ``config`` (``labeler.export.read_plan``), once:
-    a later load with another plan is refused. Its first round's share must be the
-    database's ``audit_share``."""
+    """Copy the audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
+    once: a later load or export with other round shares, alphas or strata is refused."""
     plan = ex.read_plan(path, REPO)
-    if plan["layout"] != LAYOUT:
-        raise SeedError(f"{path}: a plan for layout {plan['layout']}, not {LAYOUT}")
-    share = conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()
-    if plan["groups"]["consensus"]["rounds"][0] != share["value"]:
-        raise SeedError(
-            f"{path}: round 1's share {plan['groups']['consensus']['rounds'][0]} is not "
-            f"the database's audit_share {share['value']}"
-        )
-    _config_once(conn, ex.PLAN_KEY, plan)
+    if plan["fixed"]["layout"] != LAYOUT:
+        raise SeedError(f"{path}: a plan for layout {plan['fixed']['layout']}, not {LAYOUT}")
+    ex.pin_plan(conn, plan)
     return plan
 
 
@@ -538,6 +532,7 @@ def main(argv: list[str] | None = None) -> None:
                 conn,
                 args.out,
                 args.private,
+                PLAN,
                 release=args.release,
                 final_release=args.final,
                 credits=args.credits,

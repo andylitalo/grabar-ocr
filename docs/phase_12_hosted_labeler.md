@@ -735,10 +735,11 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     errors found, point estimate and 95% bound (`grabar_shared.bound`), with the release
     bar the book's bound passes. A look counts only once its round is complete. Its
     inputs come from the audit plan (`data/audit/review-2026-cycle1.json`: round shares,
-    α per look = α ÷ looks, the stage-0 estimates), which `load` copies into `config`,
-    pinned by sha256. The bound takes the lowest stratum's *c*<sub>L</sub> at
-    α<sub>c</sub>, with no split. The final release (`--final`) adds each line's group;
-    the certainty score isn't built yet.
+    α per look = α ÷ looks, the stage-0 estimates): `load` copies its fixed inputs (round
+    shares, α, strata) into `config`, and the export checks them against it and pins the
+    file's sha256 at export time. Every bound takes the lowest *c*<sub>L</sub> over all
+    strata at α<sub>c</sub>, with no split. The final release (`--final`) adds each line's
+    group; the certainty score isn't built yet.
   - **A release locks its pages** (`--release NAME`; a `release` table of `{name, kind
     draft|release|final, at, pages}`): the pages whose human text it includes (a done
     claim) can't be saved again on that claim (409), and leave "my finished pages". An
