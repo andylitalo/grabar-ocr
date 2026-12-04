@@ -23,6 +23,8 @@ dependencies = [
     # dev/ocr_eval/outputs.py: the GCS bucket of book-wide outputs (already pulled in by
     # google-genai; listed because outputs.py imports it directly)
     "google-auth[requests]>=2.0",
+    # the text rules and what the hosted labeler shares (grabar_shared/, a workspace member)
+    "grabar-shared",
 ]
 
 [project.optional-dependencies]
@@ -64,11 +66,19 @@ py-modules = []
 # .venv_ml and on the GPU server from ml_vision/requirements.txt.
 package = false
 
+[tool.uv.workspace]
+# Stdlib-only modules the hosted labeler, the layout tools and the scoring share
+# (docs/phase_12_hosted_labeler.md, "Code layout").
+members = ["grabar_shared"]
+
+[tool.uv.sources]
+grabar-shared = { workspace = true }
+
 [tool.pytest.ini_options]
 # package = false above means data_prep is not installed; put the repo root on
 # sys.path so `from data_prep.line_cropper import ...` resolves under pytest.
 pythonpath = ["."]
-testpaths = ["tests"]
+testpaths = ["tests", "grabar_shared/tests"]
 
 [tool.black]
 line-length = 100

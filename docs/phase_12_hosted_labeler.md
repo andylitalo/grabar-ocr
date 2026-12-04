@@ -67,7 +67,8 @@ blind pass covers what is still short of the target.
   with `consensus` and `flagged` both shown as `machine` until the final release, when the
   certainty score and group are added per line ("What is public, and what we trust").
 - Draft text per line: `resolved` → `verified` → `single` → the corrector reading
-  (`consensus`, or for `flagged` the majority reading, else 3.1 Pro's).
+  (`consensus`, or for `flagged` the majority reading, else argon's; maintainer,
+  2026-12-03). The same reading is the line's prefill.
 - **A drop-cap line's capital has a status of its own**, apart from the line's: its
   letter is read and checked apart from the rest of the line (`docs/phase_11_ocr_comparison.md`,
   "Drop-cap lines", decided 2026-11-26). A capital the readers disagree on is a one-key task of its
@@ -415,13 +416,14 @@ truth before comparing, and in scoring). Armenian punctuation is canonical:
 |---|---|---|
 | `.` | `․` (U+2024) | every printed dot, including abbreviations (`Ս․`) and after digits (`8․`) |
 | `:` | `։` | the Armenian full stop |
-| `'` | `՚` | the apostrophe in `՚ի` |
+| `'`, `’` (U+2019) | `՚` | the apostrophe in `՚ի`. `’` is folded too (maintainer, 2026-12-04): it stands for no other mark in the Grabar; none of the typed answers or the ceiling outputs has one (2026-12-04), and every `'` there is the `՚` of `՚ի` |
 | `-`, `‐` (U+2010), `֊` at line end, right after a letter | `֊` (U+058A) | the word break at a line end: all 43 line-end hyphens typed so far, ~2,200 in the OCR |
-| `—`, `–`, and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times |
-| a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`) |
+| `—`, `–`, `―` (U+2015), and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times, and twice as `―` (p559; maintainer, 2026-12-03) |
+| a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`). The Opus and GPT corrections add cases that look like abbreviations (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the page: perhaps a printed abbreviation sign read as `-` |
 
-Also: Unicode NFC; zero-width characters and non-breaking spaces removed; runs of spaces
-collapsed.
+Also: Unicode NFC; zero-width characters removed (the soft hyphen, U+00AD, with them,
+until a real case appears; maintainer, 2026-12-04); non-breaking spaces made plain spaces
+(removing one would join two words); runs of spaces collapsed and the ends trimmed.
 
 - The em dash was chosen as the one dash (it was typed more often). Phase 11 scoring
   folded `—` into `-`; scoring moves to this table, and the re-score records any change
@@ -438,6 +440,18 @@ collapsed.
   printed page numbers (`—(516)-`) on pages not yet reviewed; Phase 9 makes page numbers
   page elements, so they leave the lines at review. The other 5 are real: the four `-`
   misreads above and p604 `SoԵց` (Latin look-alikes). p453.023 (`=`) passes.
+  - **Again with `grabar_shared.text`** (2026-12-03, the region-keyed ceiling outputs,
+    8,556 lines each; `grabar_shared/tests/test_shared_text.py` pins the first two). The
+    page numbers have left the lines.
+    - argon (`corr-gemini-4-v4+rules`, the prefill for a flagged line with no majority):
+      2 fail, p487 `*Աղօթք` and a Latin `o` on p520 (`ծoն`).
+    - 3.1 Pro (`corr-gemini-3.1-pro-v4+rules`): 5 fail, all misreads: the four `-` cases
+      and p520 `ծoն`. Two p559 lines had `―` (U+2015, horizontal bar) read for the
+      punctuation dash (`, ― և`); the table folds it to `—` (maintainer, 2026-12-03).
+    - `corr-opus-5.5-v4-all+rules` fails 12 (11 `-`, 1 `o`) and `corr-gpt-6.2-v4+rules` 9
+      (7 `-`, 1 `*`, 1 `o`). Their `-` failures include cases that look like abbreviations
+      (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the
+      page: perhaps a printed abbreviation sign read as `-`.
 
 ### Audit: gold lines and plants
 
@@ -832,6 +846,13 @@ Both should have display lines and a drop cap, and no answers already in the pub
 4. The book-wide OCR run (Phase 11).
 5. Build `labeler_app/`, then the seed, with the layout frozen. The build includes the
    flagged-capital task ("The labeling screen"), which must be in before R0.
+   **Started 2026-12-03** (maintainer): `labeler_app/` is built now, ahead of steps 3
+   and 4, against the region-keyed ceiling data with a local database; the seed from the
+   book-wide outputs, the deploy, R0 and invites stay after step 4. Design approved
+   2026-12-03, built as stacked PRs: A, the text rules in `grabar_shared/` (a stdlib-only
+   uv workspace member); B, the server, schema and save-race tests (psycopg 3 and plain
+   SQL, tested on a local Postgres); C, the labeling screen and the local seed from the
+   ceiling data; D, packages, plants, the pick screen and flagged capitals.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
