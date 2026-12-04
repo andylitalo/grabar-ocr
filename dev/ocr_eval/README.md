@@ -144,4 +144,5 @@ lines shown per stratum from a seed bundle; `--stage0 --bundle DIR` prints each 
 stage-0 estimate from the typed ceiling lines (counts only, never a line id or text;
 it reads the answers in `grabar-ocr-private`).
 
-    uv run python -m dev.ocr_eval.audit_plan [--simulate 2000] [--bundle DIR] [--stage0]
+    uv run python -m dev.ocr_eval.audit_plan [--simulate 2000] [--bundle DIR]
+    uv run python -m dev.ocr_eval.audit_plan --stage0 --bundle DIR

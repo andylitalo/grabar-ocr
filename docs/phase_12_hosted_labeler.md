@@ -27,7 +27,8 @@ are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
 breaking the right ones.
 
 The first deliverable is the **machine draft**: every line, published together with a
-measured accuracy estimate, after R0 and with R0's pages in it ("Order of work", step 9).
+measured accuracy estimate at step 9 of "Order of work", after R0, R1 and R2, as a release
+that includes the pages already reviewed (maintainer, 2026-12-04).
 Each later release (the release bars under "Progressive review") publishes the text with
 its estimate, which improves as people review. A second, blind pass covers what is still
 short of the target.
@@ -114,10 +115,10 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 
 **Stages:**
 
-0. **Machine draft, published after R0.** The text only: every line's corrector reading,
-   marked "machine text", with the per-group point estimate from the ceiling lines in
-   aggregate. It goes out as a release that includes the pages R0 corrected ("Order of
-   work", step 9). Each line's group and score stay private until the final release, since
+0. **Machine draft, published after R0–R2.** The text only: every line's corrector
+   reading, marked "machine text", with the per-group point estimate from the ceiling
+   lines in aggregate. It goes out at step 9 of "Order of work", after R0, R1 and R2, as a
+   release that includes the pages already reviewed (maintainer, 2026-12-04). Each line's group and score stay private until the final release, since
    they would show which lines in a package are audit lines.
 1. **Flagged lines, worst pages first.** Pass A claims pages in order of expected wrong
    lines (the sum of 1 − score over the page's flagged lines). The reviewer works through
@@ -1061,11 +1062,12 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   release export, the release lock, public ids and credit, and `certainty.json` ("Seed
   and export"). D3 is deferred. The deploy code ("Deploy") is the deploy script, the
   container, Hosting's config and Firebase sign-in, with page images through signed
-  URLs; no cloud resource exists yet. Phase 11's audit-plan check and both stage-0
+  URLs. The one-time setup is under way, run by the orchestrator batch by batch with the
+  maintainer's yes, and isn't finished. Phase 11's audit-plan check and both stage-0
   estimates are in (#97).
-- **Next, before R0** ("Order of work", step 5): the one-time cloud setup and the first
-  deploy ("Deploy", "One-time setup"), run by the maintainer batch by batch, each batch
-  with the maintainer's yes; then the page-image upload (`deploy.py images`) and the seed
+- **Next, before R0** ("Order of work", step 5): finishing the one-time cloud setup and
+  the first deploy ("Deploy", "One-time setup"), under way, run by the orchestrator batch
+  by batch with the maintainer's yes; then the page-image upload (`deploy.py images`) and the seed
   `load` from the frozen book-wide run, with `load-gold`; then R0 (step 6). Step 3, the
   moves, is still not done.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
@@ -1326,15 +1328,16 @@ Both should have display lines and a drop cap, and no answers already in the pub
    private export, the credits list, the release lock, and each contributor's random
    public id and credit choice. No export of real data is committed yet: the machine
    draft's export is a data PR of its own. **The deploy code is merged** (#98, "Deploy"):
-   no cloud resource exists yet; the one-time setup, the page images and the seed `load`
-   come next, each with the maintainer's yes.
+   the one-time setup is under way, run by the orchestrator batch by batch with the
+   maintainer's yes, and isn't finished; the page images and the seed `load` follow it,
+   each with the maintainer's yes.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
-9. The machine draft (text only) is published with its point estimate. **Decided
-   2026-12-04 (maintainer):** it is exported after R0, as a release that includes the R0
-   pages (E2 marks an export `release` once any page has human text). No draft-only mode
-   is built.
+9. The machine draft (text only) is published with its point estimate, here at step 9,
+   after R0, R1 and R2, as a release that includes the pages already reviewed (E2 marks
+   an export `release` once any page has human text). No draft-only mode is built
+   (maintainer, 2026-12-04).
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
     F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.

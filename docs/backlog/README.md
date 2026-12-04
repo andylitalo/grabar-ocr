@@ -28,12 +28,15 @@ capital check and the per-stratum bound (#94), and E2, the release export (#95).
 stage-0 estimates from the frozen run (#97). The labeler's deploy code is merged (#98).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Deploy" and "Order of work"):
 
-1. The one-time cloud setup and the first deploy ("Deploy", "One-time setup"), run by
-   the maintainer batch by batch, each batch with the maintainer's yes.
+1. The one-time cloud setup and the first deploy ("Deploy", "One-time setup"). The
+   setup is under way, run by the orchestrator batch by batch with the maintainer's yes,
+   and isn't finished.
 2. The page images (`deploy.py images`) and the seed `load` from the frozen run, with the
    gold lines (`load-gold`).
-3. R0: the maintainer types the practice keys and gold lines and labels real pages. The
-   machine draft is exported after R0, as a release that includes the R0 pages.
+3. R0: the maintainer types the practice keys and gold lines and labels real pages.
+4. R1 (recalibration and the trusted queue) and R2 (invites).
+5. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, as a
+   release that includes the pages already reviewed (maintainer, 2026-12-04).
 
 Step 3 of Phase 12's order of work, the moves (`dev/line_review` → `layout_app/`,
 `labeling_ui/` retired), is still not done.
