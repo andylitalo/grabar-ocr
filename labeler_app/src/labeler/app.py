@@ -16,6 +16,7 @@ from typing import Annotated, Iterator
 import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel
@@ -147,5 +148,8 @@ def create_app(
         if not path.is_relative_to(settings.images_dir.resolve()) or not path.is_file():
             raise NotFound(f"no image for page {page}")
         return FileResponse(path)
+
+    if settings.web_dir is not None:  # local runs; Firebase Hosting serves these in the cloud
+        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
 
     return app

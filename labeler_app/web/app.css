@@ -1,0 +1,26 @@
+body { font-family: system-ui, sans-serif; margin: 0; background: #fafafa; color: #222; }
+header { display: flex; gap: 1em; align-items: center; padding: .5em 1em; background: #333; color: #fff; }
+header #who { margin-left: auto; }
+main { padding: 1em; max-width: 1240px; margin: 0 auto; }
+.hint { color: #666; font-size: .9em; min-height: 1.2em; }
+.error { color: #b00020; min-height: 1.2em; }
+.notice { background: #fff4ce; padding: .5em; border-radius: 4px; }
+.banner { background: #fde7e9; padding: .5em; border-radius: 4px; }
+.bar, .buttons, .line-row { display: flex; gap: .5em; align-items: center; margin: .5em 0; }
+.spacer { flex: 1; }
+#view-wrap { position: relative; }
+#view { width: 100%; height: 300px; background: #ddd; cursor: grab; border-radius: 4px; }
+#view.dragging { cursor: grabbing; }
+.view-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
+#pills { display: flex; flex-wrap: wrap; gap: 3px; margin: .5em 0; }
+.pill { width: 14px; height: 14px; border-radius: 7px; background: #ccc; cursor: pointer; border: 2px solid transparent; }
+.pill.pending { background: #f0b429; }
+.pill.saved { background: #2e8540; }
+.pill.error { background: #b00020; }
+.pill.current { border-color: #1a5fb4; }
+.pill.grey { background: #eee; cursor: default; }
+#line-id { font-family: monospace; color: #555; width: 6em; }
+#text { flex: 1; font-size: 1.6em; padding: .3em; font-family: "Noto Serif Armenian", serif; }
+#palette button { font-size: 1.2em; min-width: 2em; margin: 2px; }
+#search-results li { margin: .2em 0; }
+#search-results .free { cursor: pointer; color: #1a5fb4; text-decoration: underline; }
