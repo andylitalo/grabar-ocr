@@ -1,6 +1,6 @@
 # Phase 12 — hosted labeler: people correct the book-wide OCR
 
-**Status:** building (`labeler_app/`): A–C, D1 (#88) and D2 (#89) merged, E next ("Order of work", step 5) · **Created:** 2026-11-17 · **Owner:** maintainer
+**Status:** building (`labeler_app/`): A–C, D1 (#88), D2 (#89), E1 (#94) and E2 (#95) merged; next the seed and `load` from the frozen run ("Order of work", step 5) · **Created:** 2026-11-17 · **Owner:** maintainer
 **Depends on:** Phase 9's gate and its "After the gate" steps; the region-keyed migration
 (`docs/backlog/region_keyed_data.md`), including moving the answers to private storage
 (step 4b); the book-wide OCR run with the chosen pipeline (Phase 11: hye-calfa-n + Paddle
@@ -377,6 +377,9 @@ the catchable ones, so weighting by them would make plants too easy. The realism
     gives the same letter, else flagged.
   - A variant puts the reader's letter in place of the first letter when that is
     uppercase, and in front of it otherwise; the reviewer picks it or types the line.
+    On a line whose typed capital the draft doesn't give (today p519.065 and p550.003),
+    neither the trio reading nor the typed letter's variant is the printed text (`Ի Կ…`,
+    `Ի յԱստ…`), so the reviewer types the line.
   - Book-wide: 120 typed, 279 agreed, 45 flagged of 444; 25 of the flagged are on
     frozen-consensus lines (`reports/phase11_capitals.md`).
 - **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
@@ -727,7 +730,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     claim not in progress: a lapsed or released claim's saves are exported, but drop out
     of later exports while their claimant resumes it (it is active again), and return once
     it is done. The export replaces the folder whole, and only after every file is
-    written, so a failed export leaves the last one intact.
+    written, so a failed export leaves the last one intact. The database commit (the
+    `release` row and its lock) runs after the public folder is swapped in: if that
+    commit fails, the public headers name a release the database never recorded, and
+    rerunning under the same name overwrites the folder.
   - The final text and status, in this order: `resolved` (a trusted labeler's decision),
     `verified` (pass A = pass B), `single` (one done save), else `machine` (the prefill).
     A line marked illegible, bad crop or unlisted is `invalid` until resolved. A change on
@@ -787,12 +793,15 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 
 ## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
 
-- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88) and D2 (#89) are merged.
-  Next is E (maintainer, 2026-12-04): the per-reader capital reads (Phase 11, drop-cap
-  step 4, the `orig` read included) and each drop-cap line's `capital` field ("Flagged
-  capitals go with the body text"), the per-stratum *c* in the audit correction ("Audit:
-  gold lines and plants"), and the release export. Its split into PRs comes with E's design ("Order
-  of work", step 5). D3 is deferred.
+- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88), D2 (#89), E1 (#94) and
+  E2 (#95) are merged. E1 is the capital check (Phase 11, drop-cap step 4), each drop-cap
+  line's `capital` field ("Flagged capitals go with the body text"), the bound per
+  stratum (`grabar_shared.bound`) and plants at 4%. E2 is the release export, the release
+  lock, public ids and credit, and `certainty.json` ("Seed and export"). D3 is deferred.
+- **Next, before R0:** Phase 11's audit-plan follow-up (`dev/ocr_eval/audit_plan.py` and
+  the flagged group's stage-0 estimate, before the machine draft is published); the seed
+  and `load` from the frozen book-wide run and the deploy ("Order of work", step 5); and
+  step 3, the moves.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -813,10 +822,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     settings and budgets are in place for the real build.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
-  Phase 11 before its random numbers are drawn). The plant rate, the audit round shares
-  and the α split are set from the book-wide run's real group sizes (consensus 11,235,
-  flagged 2,892), recorded in Phase 11 before `load` draws any *u*, and fixed from then
-  on. Not recorded yet.
+  Phase 11 before its random numbers are drawn).
+- **Audit numbers set:** the plant rate (4% on both strata), round shares and α were set
+  at the book-wide run and recorded in Phase 11 (#93, "Fixed at the book-wide run").
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
@@ -1031,7 +1039,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
    package, the admin queue, the catch-rate route, and the plant-miss and
    gold-disagreement alerts. Deferred to D3: gold picks (1–2 per page), admin blank
    typing, extra passes after a miss, contributor stats and known-answer traps.
-   Step 4, the book-wide run, is done (2026-12-04, #90). Next: E, which is the per-reader
+   Step 4, the book-wide run, is done (2026-12-04, #90). Then E, which is the per-reader
    capital reads (Phase 11, drop-cap step 4, the `orig` read included; maintainer,
    2026-12-04) and the `capital` field ("Flagged capitals go with the body text"), the
    per-stratum *c* in the audit correction ("Audit: gold lines and plants"), and the
