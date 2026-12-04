@@ -471,9 +471,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     `/transcribe` page's records), then loaded with `labeler.cli load-gold
     --tasks ceiling,testset,gold`. A pick between machine readings (the GPT check's
     records) is never gold: it isn't independent of the OCR. `load-gold` leaves out lines
-    whose ids appear beside answers in `reports/`, in test files and, by default
-    (`--exclude-docs`), in `docs/`: of the 218 typed ceiling and test-set lines, 46 are
-    named there, leaving 172 (182 without the `docs/` rule).
+    whose ids appear beside answers in `reports/`, in test files and in `docs/`
+    (maintainer, 2026-12-04: the `docs/` rule is decided; `--exclude-docs`, on by
+    default): of the 218 typed ceiling and test-set lines, 46 are named there, leaving
+    172 gold lines.
   - **Consensus gold:** ceiling lines in the `consensus` group whose reading is wrong
     (the three correctors give the same wrong string and no routing rule fires) go into
     audit packages on their pages, unmarked. They are real consensus errors with a known
