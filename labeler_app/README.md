@@ -70,7 +70,11 @@ paddle-calfa-tiny; when both differ, the line's draw *u* in stream `engine` pick
 engine reading with an unlisted character isn't offered, and picking a trio reading with
 one saves the line as `invalid`). A
 drop-cap capital the readers disagree on adds a variant of the agreed reading for each
-reader's letter, and makes the line flagged. A line with one option shows it alone; a
+reader's letter (in place of its first letter when that is uppercase, else in front of
+it: `grabar_shared.capitals`), and makes the line flagged. A typed capital the draft
+gives is put into the other readings at `load` and isn't flagged; one the draft doesn't
+give (another letter, or none) flags the line and is offered as a variant, with nothing
+written into the prefill. A line with one option shows it alone; a
 line with no reading is typed. The options are shuffled under opaque keys, each marked
 wherever it differs from another (difflib's spans, merged, computed before any plant).
 A number key picks one;
@@ -79,18 +83,22 @@ server.
 
 **Plants** go in the part every option shares, the same change in each (`plants.py`: a
 tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
-types that apply), on a line with probability 0.01, or 0.04 on a line with one option
-(`plant_rate_single`); these have `source` `rate`, and only they count in the catch
-rate. A line drawn for a plant with no shared place gets none, and the
-skip is logged and counted (`plant_skip`). The rates are in the `config` table, with the
-audit share and the blank rate. A plant is scored once, when the claim is first done, by
-whether the line's save undid it, against the option picked, or for a typed line the
-option it is closest to; the reveal then shows it, with the changed span marked. A plant
-on a line marked illegible, bad crop or unlisted isn't checked: it is scored with
-`caught` null and left out of the catch rate. `GET /api/admin/catch-rate` reports *c* per
-stratum (`single`, `multi`) with its lower limit, the lines that could carry a plant,
-the plants placed (the realized rate) and the skips. Two misses among a person's last 20
-scored plants alert the maintainer, again on each new miss while that holds.
+types that apply), on a line with probability 0.04, on lines with several options
+(`plant_rate`) and with one (`plant_rate_single`) alike (maintainer, 2026-12-04, Phase
+12 "Audit: gold lines and plants"; it was 0.01 on lines with several); these have
+`source` `rate`, and only they count in the catch rate. A line drawn for a plant with no
+shared place gets none, and the skip is logged and counted (`plant_skip`). The rates are
+in the `config` table, with the audit share and the blank rate. A plant is scored once,
+when the claim is first done, by whether the line's save undid it, against the option
+picked, or for a typed line the option it is closest to; the reveal then shows it, with
+the changed span marked. A plant on a line marked illegible, bad crop or unlisted isn't
+checked: it is scored with `caught` null and left out of the catch rate. `GET
+/api/admin/catch-rate` reports *c* per stratum (`single`, `multi`) with its lower limit,
+the lines that could carry a plant, the plants placed (the realized rate) and the skips.
+Every bound takes the same limit, the lowest over all strata (`single`, `multi`), and
+the point estimates each stratum's *c* (`grabar_shared.bound`; maintainer, 2026-12-04,
+Phase 12 "Audit: gold lines and plants"). Two misses among a person's last 20 scored
+plants alert the maintainer, again on each new miss while that holds.
 
 **Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
 line whose done pass-A save differs from the machine text (a missed plant put back
@@ -100,7 +108,8 @@ UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types
 decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
 held (released or lapsed claims included). The first decision settles it, if the item
 is still open (409 otherwise), and records whether it is a fix or an audit find, the
-line's stratum, and whether it touches a drop cap's letter (`capital`). An audit change
+line's stratum (`single`, `multi`, or `none` for a line shown an empty box), and whether
+it touches a drop cap's letter (`capital`). An audit change
 counts whether the line was shown blank or with options. A report identical to an open
 one on the same line is refused (409).
 
@@ -118,6 +127,8 @@ From the repo root, against the committed ceiling readings. `--python 3.12` beca
 ```sh
 export LABELER_AUTH=dev  # dev groups, a dev seed and dev sign-in
 # a database made before slice 2 (D1) has no groups, u or config: make a new one
+# a database made before E1 keeps the old stratum check (no `none`) and plant_rate 0.01:
+# make a new one
 export LABELER_DATABASE_URL=$(uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db)
 uv run --python 3.12 --extra dev python -m labeler.cli init-db
 uv run --python 3.12 --extra dev python -m labeler_app.seed.build runs/labeler_seed/ceiling \
@@ -146,8 +157,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   run is frozen, `--dev-groups` makes a line `consensus` when the three readings agree
   (no routing rules); it is labeled in the bundle and needs `LABELER_AUTH=dev`. A v1
   or v2 bundle (no groups, or no raw engine readings) is refused: rebuild it. A
-  drop-cap line may carry `capital` `{pos, letters: {reader: letter|null}}`, once E
-  supplies it.
+  drop-cap line carries `capital` `{pos, letters: {reader: letter|null}}` from the
+  capital check's file (`--capitals`, by default `data/drop_caps/capitals/review-2026.jsonl`,
+  `dev/ocr_eval/capitals.py`; `--no-capitals` for none): `pos` is where the capital sits
+  in the prefill, `letters` the typed letter (`typed`), or else Tesseract's and Paddle's
+  letters, each beside the prefill's own (`draft`). The header names the file and its
+  sha256 (`capitals`).
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
   bundle (its fields, and each seeded region's line id, order, prefill, group, readings
   and capital), and refused

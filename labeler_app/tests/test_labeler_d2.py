@@ -111,6 +111,41 @@ def test_a_flagged_capital_adds_a_variant_for_each_readers_letter() -> None:
     assert rd.compose({"trio": trio, "engines": engines}, None, 0.1, agreed)[1][0] == "Ձորս"
 
 
+def test_a_capital_variant_goes_in_front_of_a_reading_that_lost_its_capital() -> None:
+    # the trio dropped a stem-cut Ի; Tesseract's plain crop has it
+    trio = {"argon": "րկրորդ", "opus": "րկրորդ", "gpt": "րկրորդ"}
+    cap = {"pos": 0, "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": None, "draft": None}}
+    assert rd.compose({"trio": trio}, None, 0.1, cap) == [
+        ("րկրորդ", "trio"),
+        ("Իրկրորդ", "capital:Ի"),
+    ]
+    # a day heading's capital after its numeral
+    head = {"argon": "6․ ՀԻՆԳ", "opus": "6․ ՀԻՆԳ"}
+    cap = {"pos": 3, "letters": {"tess-calfa-n": "Հ", "paddle-calfa-tiny": "Ա", "draft": "Հ"}}
+    assert rd.compose({"trio": head}, None, 0.1, cap)[-1] == ("6․ ԱԻՆԳ", "capital:Ա")
+
+
+def test_a_typed_capital_is_put_in_and_never_flagged() -> None:
+    cap = {"pos": 0, "letters": {"typed": "Ե"}}
+    assert not rd.capital_flagged(cap)
+    assert rd.put_typed("Չորս", cap) == "Եորս"
+    assert rd.put_typed("րկրորդ", cap) == "Երկրորդ"
+    assert rd.put_typed("Երկ", cap) == "Երկ" and rd.put_typed(None, cap) is None
+    assert rd.put_typed("Չորս", {"pos": 0, "letters": {"draft": "Չ"}}) == "Չորս"
+    # a typed capital the draft doesn't give is flagged, offered, and not written in
+    for draft, dletter, variant in (
+        ("1 Կիւրակէին", "Կ", "1 Իիւրակէին"),  # the capital read as a digit
+        ("յԱստուած", None, "ԻյԱստուած"),  # the capital missing
+    ):
+        cap = {"pos": 0, "letters": {"typed": "Ի", "draft": dletter}}
+        assert rd.capital_flagged(cap) and rd.put_typed(draft, cap) == draft
+        trio = {"argon": draft, "opus": draft}
+        assert rd.compose({"trio": trio}, None, 0.1, cap) == [
+            (draft, "trio"),
+            (variant, "capital:Ի"),
+        ]
+
+
 def test_an_engine_reading_with_an_unlisted_character_isnt_offered() -> None:
     trio = {"argon": "Ա բ", "opus": "Ա բ", "gpt": "Ա բ"}
     engines = {"tess-calfa-n": "Ա-բ", "paddle-calfa-tiny": "Ա գ"}  # a mid-line "-"
@@ -368,6 +403,20 @@ def test_a_change_on_an_audit_line_is_decided_by_someone_else(client, pool) -> N
     assert client.get("/api/pick/next", headers=as_("bob")).json() == {"item": None}
 
 
+def test_a_blank_audit_lines_change_has_the_stratum_none(client, pool) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET u_blank = CASE WHEN region = %s THEN 0.0 ELSE 0.9 END "
+                  "WHERE page = 520", (R1,))
+    _audit_change(client, pool)
+    role(pool, "bob", "trusted")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    change = next(o for o in item["options"] if o["text"] != AGREED)
+    body = {"client_id": str(uuid.uuid4()), "key": change["key"]}
+    assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
+    with pool.connection() as c:
+        assert c.execute("SELECT stratum FROM decision").fetchone()["stratum"] == "none"
+
+
 def test_a_pages_reviewers_dont_decide_its_items(client, pool) -> None:
     _audit_change(client, pool)
     role(pool, "bob", "trusted")
@@ -617,3 +666,53 @@ def test_load_stores_folded_readings_the_capital_and_the_engine_draw(
     # only its capital flagged: the line is flagged
     assert rows[1]["grp"] == "flagged" and rows[1]["u_audit"] is None
     assert rows[1]["capital"] == lines[1]["capital"]
+
+
+def test_load_puts_a_typed_capital_into_the_prefill_and_every_reading(
+    pool, tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("LABELER_AUTH", "dev")
+    header = {
+        "format": "labeler-seed", "version": 3, "layout": "review-2026", "page": 601,
+        "page_number": "597", "render": {"width": 10, "height": 10}, "section_titles": [],
+        "image": "page_601/render.png", "engines": ["argon", "opus"], "raw": ["tess-calfa-n"],
+        "groups": {"from": "dev"},
+    }
+    line = {
+        "boundary": [], "bbox": [0, 0, 1, 1], "prefill_engine": "argon",
+        "region": "p601/" + "3" * 16, "line_id": "p601.001", "order": 1,
+        "prefill": "Եորս", "group": "consensus",
+        "readings": {"argon": "Եորս", "opus": "որս", "tess-calfa-n": "Ձորս"},
+        "capital": {"pos": 0, "letters": {"typed": "Ե", "draft": "Ե"}},
+    }
+    # typed capitals the draft doesn't give: a digit in their place, and none at all
+    digit = {
+        **line, "region": "p601/" + "4" * 16, "line_id": "p601.002", "order": 2,
+        "prefill": "1 Կիւրակէին", "readings": {"argon": "1 Կիւրակէին", "opus": "1 Կիւրակէին"},
+        "capital": {"pos": 2, "letters": {"typed": "Ի", "draft": "Կ"}},
+    }
+    lost = {
+        **line, "region": "p601/" + "5" * 16, "line_id": "p601.003", "order": 3,
+        "prefill": "յԱստուած", "readings": {"argon": "յԱստուած", "opus": "յԱստուած"},
+        "capital": {"pos": 0, "letters": {"typed": "Ի", "draft": None}},
+    }
+    (tmp_path / "page_601.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, line, digit, lost])
+    )
+    with pool.connection() as c:
+        assert cli.load(c, tmp_path, cli.Seed.dev()) == {"added": 1, "unchanged": 0}
+        row, digit_row, lost_row = c.execute(
+            "SELECT grp, prefill, prefill_raw, readings FROM region WHERE page = 601 "
+            "ORDER BY ord"
+        ).fetchall()
+        assert cli.load(c, tmp_path, cli.Seed.dev()) == {"added": 0, "unchanged": 1}
+    assert row["prefill"] == "Եորս" and row["prefill_raw"] == "Եորս"
+    assert row["readings"] == {
+        "trio": {"argon": "Եորս", "opus": "Եորս"},
+        "engines": {"tess-calfa-n": "Եորս"},
+    }
+    assert row["grp"] == "consensus"  # a typed capital the draft gives isn't flagged
+    # one the draft doesn't give: flagged, and nothing written in
+    assert digit_row["grp"] == "flagged" and digit_row["prefill"] == "1 Կիւրակէին"
+    assert digit_row["readings"]["trio"]["opus"] == "1 Կիւրակէին"
+    assert lost_row["grp"] == "flagged" and lost_row["prefill"] == "յԱստուած"

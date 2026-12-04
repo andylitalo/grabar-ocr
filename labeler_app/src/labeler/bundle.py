@@ -10,7 +10,10 @@ local runs only); each line record has ``group``, ``consensus`` or ``flagged``.
 v3: the header's ``raw`` names the raw engines (``tess-calfa-n``, ``paddle-calfa-tiny``)
 whose readings each line's ``readings`` carries beside the correctors' (``engines``), for
 the pick screen (maintainer, 2026-12-04). A drop-cap line may carry ``capital``,
-``{"pos": int, "letters": {reader: letter|null}}``, once E supplies it."""
+``{"pos": int, "letters": {reader: letter|null}}``, from the capital check (the
+readers ``tess-calfa-n``, ``paddle-calfa-tiny`` and ``draft``, or ``typed`` and ``draft``), and
+the header then names its file (``capitals: {file, sha256}``); both optional, so still
+v3."""
 
 from __future__ import annotations
 

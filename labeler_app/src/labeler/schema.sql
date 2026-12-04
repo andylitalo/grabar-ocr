@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS config (
 INSERT INTO config (key, value) VALUES
     ('audit_share', '0.10'),   -- round 1 (maintainer, 2026-12-04)
     ('blank_rate', '0.03'),    -- under 5% of a reviewer's lines (maintainer, 2026-12-04)
-    ('plant_rate', '0.01'),    -- 1% of checked lines (maintainer, 2026-11-30)
+    ('plant_rate', '0.04'),    -- lines with several options (maintainer, 2026-12-04; was 0.01)
     ('plant_rate_single', '0.04')  -- lines with one option (maintainer, 2026-12-04)
 ON CONFLICT (key) DO NOTHING;
 
@@ -215,8 +215,9 @@ CREATE TABLE IF NOT EXISTS decision (
     raw_text     text NOT NULL,
     capital      boolean NOT NULL DEFAULT false,  -- the change touches a drop cap's letter
     fix          boolean NOT NULL,         -- a confirmed change is a fix, not an audit find
-    stratum      text CHECK (stratum IN ('single', 'multi')),  -- the line's options in
-                                           -- pass A; NULL: not in a package (a report)
+    stratum      text CHECK (stratum IN ('single', 'multi', 'none')),  -- the line's
+                                           -- options in pass A (none: an empty box);
+                                           -- NULL: not in a package (a report)
     seconds      double precision,
     at           timestamptz NOT NULL DEFAULT now()
 );
