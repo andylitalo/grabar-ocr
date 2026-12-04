@@ -6,7 +6,8 @@ browser gets only the context-free ``CHAR_MAP`` and ``ALLOWED``), at seeding, to
 existing ground truth before comparing, and in scoring. Armenian punctuation is
 canonical:
 
-- ``.`` -> ``․`` (U+2024), ``:`` -> ``։``, ``'`` -> ``՚``, ``–`` -> ``—``;
+- ``.`` -> ``․`` (U+2024), ``:`` -> ``։``, ``'`` -> ``՚``, ``–`` and ``―`` (U+2015) ->
+  ``—``;
 - ``-``, ``‐`` (U+2010) or ``֊`` at the end of the line, right after a letter -> ``֊``
   (U+058A), the word break;
 - ``-`` after a space, punctuation or at the start of the line -> ``—`` (U+2014), the
@@ -39,7 +40,7 @@ ALLOWED = frozenset(LETTERS | PUNCTUATION | set("0123456789 "))
 
 # Folds that don't depend on the neighbouring characters: the browser applies these as
 # the labeler types (served by the app with ``ALLOWED``); ``fold`` applies them first.
-CHAR_MAP = {".": DOT, ":": "։", "'": "՚", "–": DASH}
+CHAR_MAP = {".": DOT, ":": "։", "'": "՚", "–": DASH, "―": DASH}
 _HYPHENS = "-‐" + WORD_BREAK  # folded to the word break at the end of a line after a letter
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 _NBSP = "   "

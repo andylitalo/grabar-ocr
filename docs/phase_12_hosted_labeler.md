@@ -418,7 +418,7 @@ truth before comparing, and in scoring). Armenian punctuation is canonical:
 | `:` | `։` | the Armenian full stop |
 | `'` | `՚` | the apostrophe in `՚ի` |
 | `-`, `‐` (U+2010), `֊` at line end, right after a letter | `֊` (U+058A) | the word break at a line end: all 43 line-end hyphens typed so far, ~2,200 in the OCR |
-| `—`, `–`, and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times |
+| `—`, `–`, `―` (U+2015), and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times, and twice as `―` (p559; maintainer, 2026-12-03) |
 | a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`) |
 
 Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain spaces
@@ -441,9 +441,9 @@ Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain
   misreads above and p604 `SoԵց` (Latin look-alikes). p453.023 (`=`) passes.
   - **Again with `grabar_shared.text`** (2026-12-03, the region-keyed ceiling output
     `corr-gemini-3.1-pro-v4+rules`, 8,556 lines; `grabar_shared/tests/test_shared_text.py`):
-    7 fail. The page numbers have left the lines. Five are misreads: the four `-` cases,
-    and a Latin `o` on p520 (`ծoն`). Two, both on p559, are `―` (U+2015, horizontal bar)
-    read for the punctuation dash (`, ― և`); whether the table folds `―` to `—` is open.
+    5 fail, all misreads: the four `-` cases and a Latin `o` on p520 (`ծoն`). The page
+    numbers have left the lines. Two p559 lines had `―` (U+2015, horizontal bar) read for
+    the punctuation dash (`, ― և`); the table folds it to `—` (maintainer, 2026-12-03).
     Of the other committed corrector outputs, `corr-opus-5.5-v4-all+rules` fails 12 (11 `-`, 1
     `o`) and `corr-gpt-6.2-v4+rules` 9 (7 `-`, 1 `*`, 1 `o`).
 

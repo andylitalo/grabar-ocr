@@ -28,6 +28,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
     # the punctuation dash: em, en, and `-` after a space, punctuation or the line start
     ("Հիպերիքեանց, — և", "Հիպերիքեանց, — և"),
     ("Հիպերիքեանց, – և", "Հիպերիքեանց, — և"),
+    ("Հիպերիքեանց, ― և", "Հիպերիքեանց, — և"),  # U+2015, read on p559
     ("Հիպերիքեանց, - և", "Հիպերիքեանց, — և"),
     ("- և Գրիգորի", "— և Գրիգորի"),
     ("- - -", "— — —"),
@@ -85,8 +86,8 @@ def test_char_map_is_context_free_part_of_fold() -> None:
 
 def test_ceiling_corrector_output() -> None:
     """The seeding report's check on the committed ceiling output (v4 + `՚ի` rule, 8,556
-    lines): the lines that still fail after folding. Every one is a misread, not a rule
-    gap, apart from ``―`` (U+2015) read for the punctuation dash on p559."""
+    lines): the lines that still fail after folding, every one a misread. (The two p559
+    lines with ``―``, U+2015, for the punctuation dash pass since it folds to ``—``.)"""
     path = REPO_ROOT / "data" / "ocr_predictions" / "ceiling" / "corr-gemini-3.1-pro-v4+rules.json"
     lines = json.loads(path.read_text(encoding="utf-8"))["lines"]
     failing = {r: sorted({c for _, c in unlisted(fold(t))})
@@ -95,8 +96,6 @@ def test_ceiling_corrector_output() -> None:
     assert failing == {
         "p486/632b497291983994": ["-"],   # ա-ա
         "p520/7fc301fa05ea6632": ["o"],   # Latin o in ծoն
-        "p559/89b962880755c0d8": ["―"],   # , ― և
-        "p559/ddbdbe0665e25cb1": ["―"],   # , ― եւ
         "p593/138ba91292935cc8": ["-"],   # Ե- զայլսն
         "p598/136469c4a1707cf3": ["-"],   # մինչե- ՚ի
         "p629/4fb3de2c804404a9": ["-"],   # Ե- զայլսն
