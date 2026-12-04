@@ -40,12 +40,16 @@
   },
   "stage0": {
     "consensus": {
-      "wrong_rate": 0.0120,
-      "upper95": 0.037,
-      "source": "reports/phase11_consensus.md, trio + adopted routing rules: error rate in skipped, 2 of 167 typed ceiling lines"
+      "wrong_rate": 0.0181,
+      "upper95": 0.046,
+      "source": "frozen book-wide run (maintainer, 2026-12-04): the labeler's prefill on the typed ceiling lines in the group after load, 3 of 166 wrong (one-sided 95% Clopper-Pearson upper bound); uv run python -m dev.ocr_eval.audit_plan --stage0 --bundle DIR. Was 0.0120 (upper 0.037; 2 of 167) from the ceiling-era runs, reports/phase11_consensus.md"
     },
-    "flagged": null
+    "flagged": {
+      "wrong_rate": 0.0952,
+      "upper95": 0.205,
+      "source": "frozen book-wide run (maintainer, 2026-12-04): the labeler's prefill on the typed ceiling lines in the group after load, 4 of 42 wrong (one-sided 95% Clopper-Pearson upper bound); uv run python -m dev.ocr_eval.audit_plan --stage0 --bundle DIR"
+    }
   },
-  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate. A follow-up PR, stacked after PR #94 and before the machine draft is published, supplies it with dev/ocr_eval/audit_plan.py.",
+  "stage0_note": "Each group's share of wrong prefills before any review, on the typed ceiling lines (the sample's random picks), unweighted. Both come from the frozen book-wide run, whose draft the labeler shows (docs/phase_11_ocr_comparison.md, \"Fixed at the book-wide run\"). DIR is a seed bundle of the frozen pages (labeler_app/seed/build.py); the command prints counts only.",
   "reading": "alpha per look is a group's alpha / len(rounds), and catch_rate.alpha / looks for each stratum's c_L; every bound, consensus and flagged, uses the lowest c_L over all strata at that look. plants.changes is append-only: {date, rates, reason}, for reviewers' workload only."
 }
