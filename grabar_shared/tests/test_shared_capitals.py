@@ -39,6 +39,9 @@ def test_put_replaces_a_capital_and_goes_in_front_of_a_small_letter() -> None:
     "letters, want",
     [
         ({"typed": "Ա", "tess-calfa-n": "Բ"}, "typed"),  # typed wins
+        ({"typed": "Ա", "tess-calfa-n": "Բ", "draft": "Ա"}, "typed"),  # the draft gives it
+        ({"typed": "Ի", "draft": "Կ"}, "flagged"),  # "1 Կ…": the draft's capital read as 1
+        ({"typed": "Ի", "draft": None}, "flagged"),  # the draft lost its capital
         ({"tess-calfa-n": "Ա", "paddle-calfa-tiny": "Ա", "draft": "Ա"}, "agreed"),
         ({"tess-calfa-n": "Ա", "paddle-calfa-tiny": "Ա", "draft": "Ի"}, "flagged"),
         ({"tess-calfa-n": "Ա", "paddle-calfa-tiny": None, "draft": "Ա"}, "flagged"),

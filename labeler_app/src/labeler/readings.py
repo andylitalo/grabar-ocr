@@ -8,8 +8,9 @@ from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own d
 agreed reading (when the trio disagree, their majority reading, else one chosen by the
 line's draw ``u_engine``: ``capital_base``) for each reader's letter as its capital
 (``grabar_shared.capitals.put``: it replaces the first letter when that is uppercase,
-else goes in front of it). A typed capital wins: ``load`` puts it into the prefill and
-every reading (``put_typed``), and it is never flagged. An engine reading with a
+else goes in front of it). A typed capital the draft gives wins: ``load`` puts it into
+every other reading (``put_typed``), and it isn't flagged; one the draft doesn't give is
+flagged, and offered as a variant like any reader's letter. An engine reading with a
 character outside the allowlist isn't offered (the other engine's is, if it differs); a
 trio reading with one is, and picking it saves the line as ``invalid`` (unlisted
 character), for the admin list. A line with one option
@@ -24,7 +25,7 @@ union of difflib's differing spans against each of them.
 A region's ``readings`` (stored at ``load``) is ``{"trio": {reader: text|null},
 "engines": {engine: text|null}}``, folded; ``capital`` is ``{"pos": int, "letters":
 {reader: letter|null}}`` or null: the readers ``tess-calfa-n``, ``paddle-calfa-tiny`` and
-``draft`` (the prefill's own), or ``typed`` alone (``labeler_app/seed/build.py``).
+``draft`` (the prefill's own), or ``typed`` and ``draft`` (``labeler_app/seed/build.py``).
 Neither leaves the server whole: only the shown, shuffled options do, under opaque keys.
 """
 
@@ -42,15 +43,19 @@ ENGINE_SPLIT = 0.5  # u_engine below this: the first engine with a differing rea
 
 def capital_flagged(capital: dict | None) -> bool:
     """A capital the readers disagree on: their letters differ, or one has none
-    (``grabar_shared.capitals.status``; a typed capital is never flagged)."""
+    (``grabar_shared.capitals.status``; a typed capital is flagged only when the draft
+    doesn't give it)."""
     return bool(capital) and caps.status(capital["letters"]) == "flagged"
 
 
 def put_typed(text: str | None, capital: dict | None) -> str | None:
-    """``text`` with a typed capital put in (Phase 11, "Drop-cap capitals": a typed capital
-    wins over every reader); unchanged otherwise."""
-    typed = (capital or {}).get("letters", {}).get(caps.TYPED)
-    if not text or not typed or caps.letter(text) == typed:
+    """``text`` with a typed capital put in, when the draft gives the same letter (status
+    ``typed``: it wins over every other reader); unchanged otherwise. A typed capital the
+    draft doesn't give is flagged, and offered among the options instead (maintainer,
+    2026-12-04)."""
+    letters = (capital or {}).get("letters", {})
+    typed = letters.get(caps.TYPED)
+    if not text or not typed or caps.status(letters) != "typed" or caps.letter(text) == typed:
         return text
     return caps.put(text, typed)
 

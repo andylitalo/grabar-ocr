@@ -15,12 +15,12 @@ Decided 2026-11-26 → 2026-12-04 (maintainer; Phase 11 drop-cap step 4; Phase 1
   reader too, so a draft whose capital differs from agreeing engines goes to a person.
 - **The rule** is ``grabar_shared.capitals``: the capital is the line's first letter after
   any leading non-letters, a reader's letter counts when it is uppercase, and the status
-  is ``typed`` (the layout review's ``initial``; it wins) > ``agreed`` (every reader the
-  same) > ``flagged``. No script ranges, page cases or thresholds.
+  is ``typed`` (the layout review's ``initial``, when the draft gives it too) > ``agreed``
+  (every reader the same) > ``flagged`` (a typed capital the draft doesn't give included). No script ranges, page cases or thresholds.
 
 The labeler's seed (``labeler_app/seed/build.py``) gives each listed line its ``capital``
-from this file: the typed letter alone, or the engines' letters with the draft's taken
-from the seed's own prefill.
+from this file: the typed letter, or else the engines' letters, each beside the draft's
+letter, taken from the seed's own prefill.
 
     uv run python -m dev.ocr_eval.capitals build   # data/drop_caps/capitals/review-2026.jsonl
     uv run python -m dev.ocr_eval.capitals score   # reports/phase11_capitals.md

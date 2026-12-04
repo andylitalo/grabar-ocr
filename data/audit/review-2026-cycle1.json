@@ -13,21 +13,21 @@
   "alpha": 0.05,
   "groups": {
     "consensus": {
-      "n": 11212,
+      "n": 11210,
       "n_frozen": 11235,
       "rounds": [0.10, 0.20, 0.35, 0.50, 0.70, 1.00],
       "alpha": 0.025
     },
     "flagged": {
-      "n": 2915,
+      "n": 2917,
       "n_frozen": 2892,
       "rounds": [0.10, 0.25, 0.50, 0.70, 1.00],
       "stretch": [0.70, 1.00],
       "alpha": 0.015
     }
   },
-  "n_basis": "estimate before the labeler's capital check",
-  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (~23 lines estimated). PR #94 (the capital check) sets the exact n and n_basis from its check, after this file lands and before any load; the round shares and alphas don't depend on them. That change moves this file's sha256, which the release export pins at export time.",
+  "n_basis": "exact, from the capital check (reports/phase11_capitals.md, PR #94)",
+  "n_note": "n is the group's size after load: the 25 frozen-consensus lines whose drop-cap capital is flagged (the readers disagree, or a typed capital the draft does not give) move to flagged (reports/phase11_capitals.md, the \"frozen group `consensus`\" row, from data/drop_caps/capitals/review-2026.jsonl). The check takes the draft's letter from the frozen signals-trio draft; the seed takes it from its own prefill, computed separately, which for the book seed should give the same letter: load's counts are to be checked against these n. The round shares and alphas don't depend on n.",
   "catch_rate": {
     "alpha": 0.01,
     "looks": 11,

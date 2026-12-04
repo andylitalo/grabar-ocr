@@ -1198,9 +1198,8 @@ rule fires) and **`flagged`** (everything else). Random sampling is only how a g
 audited. Groups are fixed at the book-wide run (rule 2 below), with one exception made
 at `load`: a consensus line whose drop-cap capital the readers disagree on goes to
 `flagged` (the labeler's capital check, Phase 12 "Order of work", E; maintainer,
-2026-12-04). The frozen groups are consensus 11,235 and flagged 2,892; after `load` about
-11,212 and 2,915, an estimate until the capital check runs. The exact sizes are set
-before `load`. If the
+2026-12-04). The frozen groups are consensus 11,235 and flagged 2,892; after `load`
+11,210 and 2,917: the capital check moves 25 lines (`reports/phase11_capitals.md`). If the
 trio comparison doesn't beat the baseline, the same design runs with the existing "likely
 correct" bucket as the consensus group.
 
@@ -1443,10 +1442,13 @@ real *N* and recorded here before the seed drew any *u*, and from then on they d
 change. The one exception is the plant rate, which may change for reviewers' workload
 (never because of what the plants showed; "Catch rate").
 
-- **Groups after `load`:** consensus ~11,212, flagged ~2,915 (frozen 11,235 and 2,892).
-  The ~23 moved lines are an estimate until the labeler's capital check runs. PR #94 (the
-  capital check) sets the exact sizes in the plan file from it, after this section lands
-  and before any `load`. The round shares and α don't depend on them.
+- **Groups after `load`:** consensus 11,210, flagged 2,917 (frozen 11,235 and 2,892).
+  The capital check moves exactly 25 lines (`reports/phase11_capitals.md`), and the plan
+  file records these sizes. The projections below were made with 11,212 and 2,915; two
+  lines don't change them. The check takes the draft's letter from the frozen draft;
+  the seed takes it from its own prefill, which for the book seed should agree, so
+  `load`'s counts are checked against these. The round shares and α don't depend on
+  them.
 - **Round shares:** consensus 10%, 20%, 35%, 50%, 70%, 100%; flagged 10%, 25%, 50%, then
   70% and 100% as the stretch ("Looks and α"). Unchanged from 2026-11-30.
 - **α:** 0.025 consensus, 0.015 flagged, 0.01 for *c*, each spread evenly over its looks
@@ -1599,7 +1601,7 @@ Rules that keep it honest:
    them, so a rule found from the audit's own errors can't make the rest look better than
    it is. **One exception, made at `load` before any *u* is drawn** (maintainer,
    2026-12-04): a consensus line whose drop-cap capital the readers disagree on
-   goes to `flagged` (~23 lines, from the labeler's capital check). It follows from the engines'
+   goes to `flagged` (25 lines, from the labeler's capital check). It follows from the engines'
    output alone, not from any review, and the groups are fixed as loaded from then on.
 3. **More review of consensus lines goes through audit rounds** (by *u*), not by
    priority. That way each reviewed line tightens the bound, instead of only subtracting
@@ -1971,12 +1973,18 @@ How the capital's readings and status are recorded is decided in the next sectio
        when it is uppercase (`str.isupper`), and the status is typed > agreed (every
        reader the same) > flagged. No script ranges, page cases or thresholds
        (`grabar_shared.capitals`).
-     - **Put back:** a typed capital goes into the line's text (the prefill and every
-       reading) at `load`. It replaces the first letter when that is uppercase, and goes
-       in front of it otherwise. An agreed capital needs no put-back: the draft already
+     - **Typed capitals** (maintainer, 2026-12-04). A typed capital the draft gives
+       (the draft's letter by the same rule is the typed one) is status typed: it isn't
+       flagged, and `load` puts it into every other reading. One the draft doesn't give
+       (another letter, or none) is flagged: the line joins the package as flagged, the
+       typed letter is offered among the options, and nothing is written into the
+       prefill, since the text around the capital may be wrong too. The reviewer sees it
+       with the readings and picks or types. One rule, no special cases.
+     - **Variants:** a reader's letter replaces the first letter when that is uppercase,
+       and goes in front of it otherwise. An agreed capital needs none: the draft already
        has it.
-     - **Results** (`reports/phase11_capitals.md`), on the 444 listed lines: 122 typed,
-       279 agreed, 43 flagged (23 of them on frozen-consensus lines).
+     - **Results** (`reports/phase11_capitals.md`), on the 444 listed lines: 120 typed,
+       279 agreed, 45 flagged (25 of them on frozen-consensus lines).
        - On the 122 typed capitals, Tesseract `orig` is right on 112, Paddle `scaled` on
          96 and the draft on 120.
        - Without the typed letter the check would agree on 89, all right (95% upper bound
@@ -1984,11 +1992,10 @@ How the capital's readings and status are recorded is decided in the next sectio
          (p519.065, whose draft reads the Ի as `1`, so the rule takes the next letter, Կ;
          p550.003, where the draft lost its Ի).
        - No typed capital is contradicted by every reader.
-       - **Open (for the maintainer):** on those two lines the put-back doesn't give the
-         printed text. p519.065 prints `Ի Կիւրակէին…` and becomes `1 Իիւրակէին…`;
-         p550.003 prints `Ի յԱստ…` and becomes `ԻյԱստ…`. Being typed, they aren't
-         flagged, so both stay consensus. The rule is unchanged until the maintainer
-         decides.
+       - Those two lines are the typed capitals the draft doesn't give, so they are
+         flagged and both leave the consensus group at `load`. A put-back wouldn't have
+         given the printed text: p519.065 prints `Ի Կիւրակէին…` and would have become
+         `1 Իիւրակէին…`; p550.003 prints `Ի յԱստ…` and would have become `ԻյԱստ…`.
      - **The box check** (measured, not acted on; maintainer, 2026-12-04). Paddle misses
        11 of the 12 typed Ի, whose grown box is cut to the stem. Where Paddle is wrong,
        the grown box's width is a median 0.40 of review's box, against 0.89 where it is

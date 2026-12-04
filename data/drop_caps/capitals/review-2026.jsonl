@@ -245,7 +245,7 @@
 {"region": "p519/d4c4e5d927523a17", "id": "p519.024", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Հ", "paddle-calfa-tiny": "Հ", "draft": "Հ"}, "status": "agreed"}
 {"region": "p519/5b2f458795ca9ba2", "id": "p519.035", "kind": "heading_capital", "typed": null, "letters": {"tess-calfa-n": "Ո", "paddle-calfa-tiny": "Ո", "draft": "Ո"}, "status": "agreed"}
 {"region": "p519/4737309860815fba", "id": "p519.050", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Ի", "draft": "Ի"}, "status": "agreed"}
-{"region": "p519/90a9fef41b95347f", "id": "p519.065", "kind": "drop_cap", "typed": "Ի", "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Կ", "draft": "Կ"}, "status": "typed"}
+{"region": "p519/90a9fef41b95347f", "id": "p519.065", "kind": "drop_cap", "typed": "Ի", "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Կ", "draft": "Կ"}, "status": "flagged"}
 {"region": "p519/da7f6eedc2e9e6ac", "id": "p519.077", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ե", "paddle-calfa-tiny": "Ե", "draft": "Ե"}, "status": "agreed"}
 {"region": "p519/8483fb3c6aee4382", "id": "p519.086", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ե", "paddle-calfa-tiny": "Ե", "draft": "Ե"}, "status": "agreed"}
 {"region": "p520/96000a9b2a0ebda9", "id": "p520.001", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Չ", "paddle-calfa-tiny": "Չ", "draft": "Չ"}, "status": "agreed"}
@@ -401,7 +401,7 @@
 {"region": "p549/707e3739e52d7d60", "id": "p549.059", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Ի", "draft": "Ի"}, "status": "agreed"}
 {"region": "p549/7d756cd691758ff3", "id": "p549.065", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Ի", "draft": "Ի"}, "status": "agreed"}
 {"region": "p549/1e0dc6130cc2575d", "id": "p549.080", "kind": "drop_cap", "typed": "Ի", "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": null, "draft": "Ի"}, "status": "typed"}
-{"region": "p550/15634ea832acb4ab", "id": "p550.003", "kind": "drop_cap", "typed": "Ի", "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": null, "draft": null}, "status": "typed"}
+{"region": "p550/15634ea832acb4ab", "id": "p550.003", "kind": "drop_cap", "typed": "Ի", "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": null, "draft": null}, "status": "flagged"}
 {"region": "p551/278306f355537281", "id": "p551.008", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Բ", "paddle-calfa-tiny": "Բ", "draft": "Բ"}, "status": "agreed"}
 {"region": "p551/d49e3e243726c517", "id": "p551.025", "kind": "drop_cap", "typed": null, "letters": {"tess-calfa-n": "Ի", "paddle-calfa-tiny": "Ի", "draft": "Ի"}, "status": "agreed"}
 {"region": "p555/c1d266ecf003097c", "id": "p555.003", "kind": "drop_cap", "typed": "Գ", "letters": {"tess-calfa-n": "Գ", "paddle-calfa-tiny": "Գ", "draft": "Գ"}, "status": "typed"}
