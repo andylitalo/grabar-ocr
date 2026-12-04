@@ -67,7 +67,8 @@ blind pass covers what is still short of the target.
   with `consensus` and `flagged` both shown as `machine` until the final release, when the
   certainty score and group are added per line ("What is public, and what we trust").
 - Draft text per line: `resolved` → `verified` → `single` → the corrector reading
-  (`consensus`, or for `flagged` the majority reading, else 3.1 Pro's).
+  (`consensus`, or for `flagged` the majority reading, else argon's; maintainer,
+  2026-12-03). The same reading is the line's prefill.
 - **A drop-cap line's capital has a status of its own**, apart from the line's: its
   letter is read and checked apart from the rest of the line (`docs/phase_11_ocr_comparison.md`,
   "Drop-cap lines", decided 2026-11-26). A capital the readers disagree on is a one-key task of its
@@ -438,6 +439,13 @@ collapsed.
   printed page numbers (`—(516)-`) on pages not yet reviewed; Phase 9 makes page numbers
   page elements, so they leave the lines at review. The other 5 are real: the four `-`
   misreads above and p604 `SoԵց` (Latin look-alikes). p453.023 (`=`) passes.
+  - **Again with `grabar_shared.text`** (2026-12-03, the region-keyed ceiling output
+    `corr-gemini-3.1-pro-v4+rules`, 8,556 lines; `grabar_shared/tests/test_shared_text.py`):
+    7 fail. The page numbers have left the lines. Five are misreads: the four `-` cases,
+    and a Latin `o` on p520 (`ծoն`). Two, both on p559, are `―` (U+2015, horizontal bar)
+    read for the punctuation dash (`, ― և`); whether the table folds `―` to `—` is open.
+    Of the other committed corrector outputs, `corr-opus-5.5-v4-all+rules` fails 12 (11 `-`, 1
+    `o`) and `corr-gpt-6.2-v4+rules` 9 (7 `-`, 1 `*`, 1 `o`).
 
 ### Audit: gold lines and plants
 
@@ -834,8 +842,11 @@ Both should have display lines and a drop cap, and no answers already in the pub
    flagged-capital task ("The labeling screen"), which must be in before R0.
    **Started 2026-12-03** (maintainer): `labeler_app/` is built now, ahead of steps 3
    and 4, against the region-keyed ceiling data with a local database; the seed from the
-   book-wide outputs, the deploy, R0 and invites stay after step 4. Design under review
-   (branch `feat/labeler-app`).
+   book-wide outputs, the deploy, R0 and invites stay after step 4. Design approved
+   2026-12-03, built as stacked PRs: A, the text rules in `grabar_shared/` (a stdlib-only
+   uv workspace member); B, the server, schema and save-race tests (psycopg 3 and plain
+   SQL, tested on a local Postgres); C, the labeling screen and the local seed from the
+   ceiling data; D, packages, plants, the pick screen and flagged capitals.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

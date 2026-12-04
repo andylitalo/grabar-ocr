@@ -1,0 +1,80 @@
+"""The text rules: one fold table and one allowlist (docs/phase_12_hosted_labeler.md,
+"Text rules").
+
+The fold is applied as the labeler types (the hosted app's server is authoritative: the
+browser gets only the context-free ``CHAR_MAP`` and ``ALLOWED``), at seeding, to the
+existing ground truth before comparing, and in scoring. Armenian punctuation is
+canonical:
+
+- ``.`` -> ``․`` (U+2024), ``:`` -> ``։``, ``'`` -> ``՚``, ``–`` -> ``—``;
+- ``-``, ``‐`` (U+2010) or ``֊`` at the end of the line, right after a letter -> ``֊``
+  (U+058A), the word break;
+- ``-`` after a space, punctuation or at the start of the line -> ``—`` (U+2014), the
+  printed punctuation dash;
+- any other ``-`` (between letters, or a letter then a space mid-line) is not folded:
+  the four cases in the OCR are misreads, and the check blocks them.
+
+Also Unicode NFC, zero-width characters removed, non-breaking spaces made plain spaces,
+runs of spaces collapsed and the ends trimmed. ``,`` is the Armenian comma and is never
+folded; ``՝`` (U+055D) is a different printed mark.
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+
+CAPITALS = "".join(chr(c) for c in range(0x0531, 0x0557))  # Ա..Ֆ
+SMALL = "".join(chr(c) for c in range(0x0561, 0x0588))     # ա..և (U+0587)
+LETTERS = frozenset(CAPITALS + SMALL)
+MARKS = "՚՛՜՝՞՟"         # U+055A..U+055F, pativ (՟) included
+WORD_BREAK = "֊"         # U+058A, the line-end hyphen
+DOT = "․"                # U+2024, every printed dot
+DASH = "—"               # U+2014, the punctuation dash
+PATIV = "՟"              # allowed, but sends the line to the maintainer's review
+# Punctuation, for the dash rule: a `-` right after one of these is the printed dash.
+PUNCTUATION = frozenset(MARKS + "։" + WORD_BREAK + DOT + DASH + "«»(),=")
+ALLOWED = frozenset(LETTERS | PUNCTUATION | set("0123456789 "))
+
+# Folds that don't depend on the neighbouring characters: the browser applies these as
+# the labeler types (served by the app with ``ALLOWED``); ``fold`` applies them first.
+CHAR_MAP = {".": DOT, ":": "։", "'": "՚", "–": DASH}
+_HYPHENS = "-‐" + WORD_BREAK  # folded to the word break at the end of a line after a letter
+_ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
+_NBSP = "   "
+
+
+def fold(raw: str) -> str:
+    """``raw`` as stored: the fold table applied (module docstring). Idempotent."""
+    text = unicodedata.normalize("NFC", raw).translate(_ZERO_WIDTH)
+    for c in _NBSP:
+        text = text.replace(c, " ")
+    text = " ".join(text.split()).translate(str.maketrans(CHAR_MAP))
+    out: list[str] = []
+    for i, c in enumerate(text):
+        prev = out[-1] if out else None
+        if c in _HYPHENS and i == len(text) - 1 and prev in LETTERS:
+            c = WORD_BREAK
+        elif c == "-" and (prev is None or prev == " " or prev in PUNCTUATION):
+            c = DASH
+        out.append(c)
+    return "".join(out)
+
+
+def unlisted(text: str) -> list[tuple[int, str]]:
+    """``(position, character)`` of every character of ``text`` outside the allowlist,
+    in order. A line with any can't be submitted (the error names the character; the
+    escape hatch is **Unlisted character**). Check folded text."""
+    return [(i, c) for i, c in enumerate(text) if c not in ALLOWED]
+
+
+def needs_review(text: str) -> bool:
+    """A line with pativ (``՟``) also goes to the maintainer's review queue: it appears
+    nowhere in the OCR or in the lines typed so far."""
+    return PATIV in text
+
+
+def describe(c: str) -> str:
+    """``c`` for an error message: ``'-' U+002D HYPHEN-MINUS``."""
+    return f"{c!r} U+{ord(c):04X} {unicodedata.name(c, 'UNNAMED')}"
