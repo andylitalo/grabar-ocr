@@ -409,6 +409,15 @@ function answered(item, r) {
       && S.lines.every((x) => status(x) === "saved")) finished();
 }
 
+function marked(text, pos, span) {
+  // `text` with the changed span marked (a caret where something was left out).
+  const out = document.createElement("span");
+  const m = document.createElement("mark");
+  m.textContent = span || "‸";
+  out.append(text.slice(0, pos), m, text.slice(pos + span.length));
+  return out;
+}
+
 async function finished() {
   // The end-of-page reveal: lines done, time taken, and each hidden error found or not.
   show("done");
@@ -419,18 +428,25 @@ async function finished() {
     $("done-summary").textContent = `${S.lines.length} lines saved. Thank you.`;
     return;
   }
-  const d = r.data, found = d.plants.filter((p) => p.found).length;
+  const d = r.data;
+  const found = d.plants.filter((p) => p.found === true).length;
+  const slipped = d.plants.filter((p) => p.found === false).length;
   let text = `${d.lines} lines done in ${Math.max(1, Math.round(d.seconds / 60))} min. Thank you.`;
-  if (d.plants.length) {
-    text += ` Hidden errors: ${found} found` + (found < d.plants.length
-      ? `, ${d.plants.length - found} slipped by.` : " ✓");
+  if (found + slipped) {
+    text += ` Hidden errors: ${found} found` + (slipped ? `, ${slipped} slipped by.` : " ✓");
   }
   $("done-summary").textContent = text;
   for (const p of d.plants) {
     const li = document.createElement("li");
-    li.textContent = p.found
-      ? `${p.line_id}: found ✓`
-      : `${p.line_id}: slipped by. It showed “${p.shown}”; before the planted change it read “${p.original}”. ${p.note}`;
+    if (p.found === true) {
+      li.textContent = `${p.line_id}: found ✓`;
+    } else if (p.found === null) {
+      li.textContent = `${p.line_id}: not checked (marked ${p.status}).`;
+    } else {
+      li.append(`${p.line_id}: slipped by. It showed “`, marked(p.shown, p.pos, p.planted),
+        "”; before the planted change it read “", marked(p.original, p.pos, p.was),
+        `”. ${p.note}`);
+    }
     ul.appendChild(li);
   }
 }

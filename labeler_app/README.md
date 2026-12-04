@@ -56,9 +56,11 @@ line carries a plant with probability 0.01, drawn when the claim is made (`plant
 tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
 types that apply). The three numbers are in the `config` table. A plant is scored once,
 when the claim is first done, by whether the line's save undid it; the reveal then shows
-it. A line's kind, blank draw and plant never leave the server, and gold answers are
+it, with the changed span marked. A plant on a line marked illegible, bad crop or
+unlisted isn't checked: it is scored with `caught` null and left out of the catch rate. A line's kind, blank draw and plant never leave the server, and gold answers are
 never shown. A page with a gold line not yet typed (`gold.answer` null) isn't served. A
-page released twice writes an `alert` row and a log line.
+page released twice (by anyone, the same person included) writes an `alert` row and a
+log line.
 
 ## Run locally
 
@@ -67,6 +69,7 @@ From the repo root, against the committed ceiling readings. `--python 3.12` beca
 
 ```sh
 export LABELER_AUTH=dev  # dev groups, a dev seed and dev sign-in
+# a database made before slice 2 (D1) has no groups, u or config: make a new one
 export LABELER_DATABASE_URL=$(uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db)
 uv run --python 3.12 --extra dev python -m labeler.cli init-db
 uv run --python 3.12 --extra dev python -m labeler_app.seed.build runs/labeler_seed/ceiling \
@@ -105,10 +108,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   fixed one. A dev seed or dev groups are recorded in `config`, need `LABELER_AUTH=dev`
   to load, and the app then refuses to start without dev sign-in. A database keeps the
   seed and the groups it was first loaded with.
-- **`load-gold`** adds the typed ceiling and test-set lines of the private
-  transcriptions as gold (folded), leaving out the lines whose ids appear in the reports
-  that published answers (`reports/phase11_ceiling.md`, `_consensus`, `_routing`,
-  `_ocr_comparison`) or in test files: 218 typed lines, 36 of them published.
+- **`load-gold`** adds the lines typed blank in the private transcriptions' tasks
+  (`--tasks`, default `ceiling,testset`; more gold is typed as another task and added
+  here) as gold, folded. A pick between machine readings (a record with a `choice`) or a
+  line typed over a prefill is never gold. It leaves out the lines whose ids appear in
+  the reports that published answers (`reports/phase11_ceiling.md`, `_consensus`,
+  `_routing`, `_ocr_comparison`), in test files, and in `docs/` (`--exclude-docs`, on by
+  default): of the 218 typed lines, 46 are named there, leaving 172.
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting

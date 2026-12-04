@@ -122,8 +122,10 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 2. **Hidden audit lines, from the first page on.** Each consensus line is an audit line
    of the first round with probability 10%, by its own random number *u*, drawn at the
    book-wide run (Phase 11, "The model behind the bound"). Each package hides its page's
-   audit lines. Once every page has been claimed, round 1 is done, and its lines are a
-   random sample of the consensus lines across the whole book.
+   audit lines. Once every page with a package has been claimed, round 1 is done, and
+   its lines are a random sample of the consensus lines across the whole book. A page
+   with no flagged and no audit line has no package and isn't served (`labeler_app/`,
+   D1).
 3. **More audit rounds over the consensus lines.** Each round raises the share (20%, 35%,
    50%, 70%, 100%; Phase 11, "Looks and α") and covers every page, in random page
    order. The bound is recomputed at the end of each round, never in between.
@@ -900,7 +902,7 @@ Both should have display lines and a drop cap, and no answers already in the pub
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate.
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
-    F → the first consensus bound once every page has been claimed.
+    F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.
 12. Further consensus audit rounds, until the 0.1% bar or contributors run out, with a
     release at each bar passed (after pass B, the next round is the one projected to lower
