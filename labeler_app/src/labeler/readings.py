@@ -6,10 +6,13 @@ corrector order); when that leaves fewer than two, one raw engine reading that d
 from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own draw
 ``u_engine`` picks). A drop-cap capital the readers disagree on adds a variant of the
 agreed reading (when the trio disagree, their majority reading, else one chosen by the
-line's draw ``u_engine``: ``capital_base``) for each reader's letter at
-its place. An engine reading with a character outside the allowlist isn't offered (the
-other engine's is, if it differs); a trio reading with one is, and picking it saves the
-line as ``invalid`` (unlisted character), for the admin list. A line with one option
+line's draw ``u_engine``: ``capital_base``) for each reader's letter as its capital
+(``grabar_shared.capitals.put``: it replaces the first letter when that is uppercase,
+else goes in front of it). A typed capital wins: ``load`` puts it into the prefill and
+every reading (``put_typed``), and it is never flagged. An engine reading with a
+character outside the allowlist isn't offered (the other engine's is, if it differs); a
+trio reading with one is, and picking it saves the line as ``invalid`` (unlisted
+character), for the admin list. A line with one option
 shows that option alone; a line with none (no reading at all) is typed in the box.
 
 Marks are computed on the options as read, before any plant, and shifted by the plant's
@@ -20,8 +23,9 @@ union of difflib's differing spans against each of them.
 
 A region's ``readings`` (stored at ``load``) is ``{"trio": {reader: text|null},
 "engines": {engine: text|null}}``, folded; ``capital`` is ``{"pos": int, "letters":
-{reader: letter|null}}`` or null. Neither leaves the server whole: only the shown,
-shuffled options do, under opaque keys.
+{reader: letter|null}}`` or null: the readers ``tess-calfa-n``, ``paddle-calfa-tiny`` and
+``draft`` (the prefill's own), or ``typed`` alone (``labeler_app/seed/build.py``).
+Neither leaves the server whole: only the shown, shuffled options do, under opaque keys.
 """
 
 from __future__ import annotations
@@ -30,17 +34,25 @@ import difflib
 import random
 from collections import Counter
 
+from grabar_shared import capitals as caps
 from grabar_shared import text as tx
 
 ENGINE_SPLIT = 0.5  # u_engine below this: the first engine with a differing reading
 
 
 def capital_flagged(capital: dict | None) -> bool:
-    """A capital the readers disagree on: their letters differ, or one has none."""
-    if not capital:
-        return False
-    letters = list(capital["letters"].values())
-    return None in letters or len(set(letters)) > 1
+    """A capital the readers disagree on: their letters differ, or one has none
+    (``grabar_shared.capitals.status``; a typed capital is never flagged)."""
+    return bool(capital) and caps.status(capital["letters"]) == "flagged"
+
+
+def put_typed(text: str | None, capital: dict | None) -> str | None:
+    """``text`` with a typed capital put in (Phase 11, "Drop-cap capitals": a typed capital
+    wins over every reader); unchanged otherwise."""
+    typed = (capital or {}).get("letters", {}).get(caps.TYPED)
+    if not text or not typed or caps.letter(text) == typed:
+        return text
+    return caps.put(text, typed)
 
 
 def capital_base(trio: dict, out: list[tuple[str, str]], u: float | None) -> str:
@@ -77,10 +89,9 @@ def compose(
     if not trio:
         add(prefill, "prefill")
     if capital_flagged(capital) and out:
-        base, pos = capital_base(trio, out, u_engine), capital["pos"]
-        if 0 <= pos < len(base):
-            for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
-                add(base[:pos] + letter + base[pos + 1 :], f"capital:{letter}")
+        base = capital_base(trio, out, u_engine)
+        for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
+            add(caps.put(base, letter), f"capital:{letter}")
     if len(out) < 2:
         differ = [
             (t, e)

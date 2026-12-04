@@ -20,6 +20,15 @@ blank). Every reading is kept in the bundle, the raw engines' too (``--raw``: by
 the ceiling's ``tess-calfa-n`` and ``paddle-calfa-tiny``), for the pick screen; groups
 and prefills come from the correctors only.
 
+**Capitals** (Phase 11 drop-cap step 4; Phase 12, "Flagged capitals go with the body
+text"): each line of the capital check's file (``--capitals``, by default
+``data/drop_caps/capitals/review-2026.jsonl``, ``dev/ocr_eval/capitals.py``) gets
+``capital: {pos, letters}``: ``pos`` is where the capital sits in the prefill
+(``grabar_shared.capitals.position``), ``letters`` the typed letter alone
+(``{"typed": "Ա"}``: it wins, and ``load`` puts it into the text), or else the engines'
+letters and the prefill's own (``draft``). The labeler derives the status from them.
+The header names the file and its sha256 (``capitals``).
+
 Bundle (scratch, gitignored under ``runs/``; format in ``labeler.bundle``): one
 ``page_<N>.jsonl`` per page with lines (pages with none are skipped), a header line, then
 one line record per line in reading order, plus ``seeding_report.jsonl``, the prefills
@@ -30,11 +39,14 @@ that fail the check after folding. Refuses while answer files sit in the public 
      "section_titles": [...], "image": "page_520/render.png", "engines": ["argon", ...],
      "raw": ["tess-calfa-n", "paddle-calfa-tiny"],
      "groups": {"from": "freeze", "freeze": "data/ocr_outputs/freezes/…json",
-                "freeze_sha256": "…", "seed_sha256": "…"}}       (or {"from": "dev"})
+                "freeze_sha256": "…", "seed_sha256": "…"},      (or {"from": "dev"})
+     "capitals": {"file": "data/drop_caps/capitals/review-2026.jsonl", "sha256": "…"}}
     {"region": "p520/…", "line_id": "p520.001", "order": 1, "boundary": [[x, y], …],
      "bbox": [x1, y1, x2, y2], "prefill_engine": "argon", "prefill": "…",
      "readings": {"argon": "…", "opus": "…", "gpt": null, "tess-calfa-n": "…",
-                  "paddle-calfa-tiny": "…"}, "group": "flagged"}
+                  "paddle-calfa-tiny": "…"}, "group": "flagged",
+     "capital": {"pos": 0, "letters": {"tess-calfa-n": "Ա", "paddle-calfa-tiny": "Ս",
+                                       "draft": "Ա"}}}          (drop-cap lines only)
 
 Usage::
 
@@ -42,7 +54,7 @@ Usage::
         --readings argon=data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json \\
         --readings opus=data/ocr_predictions/ceiling/corr-opus-5.5-v4-all+rules.json \\
         --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json \\
-        [--raw tess-calfa-n=FILE --raw paddle-calfa-tiny=FILE] \\
+        [--raw tess-calfa-n=FILE --raw paddle-calfa-tiny=FILE] [--capitals FILE] \\
         [--pages 520-530] [--all-pages] [--dev-groups]
 """
 
@@ -57,11 +69,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from grabar_shared import capitals as caps
 from grabar_shared.text import fold, unlisted
 from labeler.bundle import FORMAT, VERSION, parse_pages, refuse_public_answers
 
 from dev.line_review import layout
-from dev.ocr_eval import bookwide, outputs
+from dev.ocr_eval import bookwide, common, outputs
+from dev.ocr_eval import capitals as capital_check
 from dev.ocr_eval.consensus import agreed
 
 RAW = {
@@ -92,6 +106,47 @@ def prefill(readings: dict[str, str | None]) -> tuple[str | None, str | None]:
         return engine, have[engine]
     engine = next(iter(have))
     return engine, have[engine]
+
+
+@dataclass(frozen=True)
+class Capitals:
+    """The capital check's rows by region, and where they came from (the header's
+    ``capitals``)."""
+
+    header: dict | None
+    rows: dict[str, dict]
+
+
+def load_capitals(path: Path | None) -> Capitals:
+    """The capital check's file; refused unless it was made from today's drop-cap list.
+    ``None``: no capitals (lines carry no ``capital``)."""
+    if path is None:
+        return Capitals(None, {})
+    head, rows = capital_check.read(path)
+    have = hashlib.sha256(common.DROP_CAPS.read_bytes()).hexdigest()
+    if head["list"]["sha256"] != have:
+        raise SystemExit(f"{path}: made from another drop-cap list; rebuild it "
+                         "(python -m dev.ocr_eval.capitals build)")
+    rel = (
+        path.resolve().relative_to(layout.REPO_ROOT.resolve())
+        if path.resolve().is_relative_to(layout.REPO_ROOT.resolve())
+        else path
+    )
+    return Capitals(
+        {"file": str(rel), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()},
+        {r["region"]: r for r in rows},
+    )
+
+
+def capital(row: dict, prefill_text: str | None) -> dict:
+    """A line's ``capital`` from its capital-check row and its prefill."""
+    pos = caps.position(fold(prefill_text)) if prefill_text else None
+    if row["typed"]:
+        letters = {caps.TYPED: row["typed"]}
+    else:
+        letters = {e: row["letters"][e] for e in (capital_check.TESS, capital_check.PADDLE)}
+        letters[caps.DRAFT] = caps.letter(prefill_text)
+    return {"pos": pos or 0, "letters": letters}
 
 
 @dataclass(frozen=True)
@@ -162,9 +217,12 @@ def page_bundle(
     groups: Groups,
     layout_dir: Path | None = None,
     raw: dict[str, dict[str, str]] | None = None,
+    capitals: Capitals | None = None,
 ) -> list[dict]:
-    """The header and line records of one page. ``raw``: the raw engines' readings."""
+    """The header and line records of one page. ``raw``: the raw engines' readings;
+    ``capitals``: the capital check's rows."""
     raw = raw or {}
+    capitals = capitals or Capitals(None, {})
     rec = layout.page_record(page, layout_dir)
     if rec is None:
         raise KeyError(f"page {page} is not in layout {layout.LAYOUT_ID}")
@@ -184,6 +242,8 @@ def page_bundle(
             "groups": groups.header,
         }
     ]
+    if capitals.header is not None:
+        out[0]["capitals"] = capitals.header
     group = groups.of(page) if rec["lines"] else {}
     missing = [ln["region"] for ln in rec["lines"] if ln["region"] not in group]
     if missing:
@@ -191,6 +251,7 @@ def page_bundle(
     for line in rec["lines"]:
         texts = {e: r.get(line["region"]) for e, r in readings.items()}
         engine, first = prefill(texts)
+        cap = capitals.rows.get(line["region"])
         out.append(
             {
                 "region": line["region"],
@@ -203,6 +264,7 @@ def page_bundle(
                 "readings": texts | {e: r.get(line["region"]) for e, r in raw.items()},
                 "group": group[line["region"]],
             }
+            | ({} if cap is None else {"capital": capital(cap, first)})
         )
     return out
 
@@ -214,15 +276,17 @@ def write_bundle(
     groups: Groups,
     layout_dir: Path | None = None,
     raw: dict[str, dict[str, str]] | None = None,
+    capitals: Capitals | None = None,
 ) -> dict:
     """Write one file per page that has lines, and the seeding report; counts of pages,
-    empty pages skipped, lines, lines with a prefill, and prefills that fail the check."""
+    empty pages skipped, lines, lines with a prefill, prefills that fail the check, and
+    lines with a capital and flagged capitals."""
     refuse_public_answers(layout.REPO_ROOT)
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = Counter()
     failing: list[dict] = []
     for page in pages:
-        recs = page_bundle(page, readings, groups, layout_dir, raw)
+        recs = page_bundle(page, readings, groups, layout_dir, raw, capitals)
         if len(recs) == 1:  # a page with no lines (a blank or a plate): nothing to label
             counts["empty"] += 1
             continue
@@ -233,6 +297,12 @@ def write_bundle(
         counts["lines"] += len(recs) - 1
         counts["prefilled"] += sum(1 for r in recs[1:] if r["prefill"] is not None)
         counts["consensus"] += sum(1 for r in recs[1:] if r["group"] == "consensus")
+        counts["capitals"] += sum(1 for r in recs[1:] if "capital" in r)
+        counts["capitals_flagged"] += sum(
+            1
+            for r in recs[1:]
+            if "capital" in r and caps.status(r["capital"]["letters"]) == "flagged"
+        )
         failing += [
             {
                 "line_id": r["line_id"],
@@ -275,6 +345,14 @@ def main(argv: list[str] | None = None) -> None:
         + " and ".join(RAW)
         + ")",
     )
+    ap.add_argument(
+        "--capitals",
+        type=Path,
+        default=capital_check.OUT,
+        help="the capital check's file (default data/drop_caps/capitals/"
+        f"{capital_check.OUT.name})",
+    )
+    ap.add_argument("--no-capitals", action="store_true", help="lines carry no capital")
     ap.add_argument("--pages", help="e.g. 520-530,545 (default: the pages with readings)")
     ap.add_argument("--all-pages", action="store_true", help="every page of the layout")
     ap.add_argument(
@@ -301,7 +379,8 @@ def main(argv: list[str] | None = None) -> None:
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
     groups = dev_groups(readings) if args.dev_groups else frozen_groups()
-    counts = write_bundle(args.out, pages, readings, groups, raw=raw)
+    capitals = load_capitals(None if args.no_capitals else args.capitals)
+    counts = write_bundle(args.out, pages, readings, groups, raw=raw, capitals=capitals)
     print(json.dumps(counts))
     if args.dev_groups:
         print("DEV GROUPS: the readings' agreement, not the frozen run; local runs only")

@@ -36,7 +36,7 @@ from psycopg.rows import dict_row
 
 from . import db
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
-from .readings import capital_flagged
+from .readings import capital_flagged, put_typed
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
 LAYOUT = "review-2026"  # the frozen layout (dev/line_review/layout.py, LAYOUT_ID)
@@ -116,16 +116,22 @@ def group(line: dict) -> str:
 
 
 def stored_readings(header: dict, line: dict) -> dict:
-    """``region.readings``: the correctors' and the raw engines' readings, folded."""
+    """``region.readings``: the correctors' and the raw engines' readings, folded, with a
+    typed capital put in (``readings.put_typed``: it wins over every reader)."""
 
     def f(t: str | None) -> str | None:
-        return None if t is None else fold(t)
+        return stored_text(t, line)
 
     rs = line["readings"]
     return {
         "trio": {e: f(rs.get(e)) for e in header["engines"]},
         "engines": {e: f(rs.get(e)) for e in header["raw"]},
     }
+
+
+def stored_text(raw: str | None, line: dict) -> str | None:
+    """A reading as stored: folded, with the line's typed capital put in."""
+    return None if raw is None else put_typed(fold(raw), line.get("capital"))
 
 
 def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> list[str]:
@@ -237,7 +243,7 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
                 json.dumps(ln["bbox"]),
                 ln["prefill_engine"],
                 raw,
-                None if raw is None else fold(raw),
+                stored_text(raw, ln),
                 group(ln),
                 audit_u(seed.value, CONSENSUS_AUDIT, ln["region"]) if consensus else None,
                 audit_u(seed.value, BLANK, ln["region"]),

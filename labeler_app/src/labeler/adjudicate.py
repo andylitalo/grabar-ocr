@@ -59,12 +59,13 @@ def items(conn: psycopg.Connection) -> list[dict]:
     """Every open item, oldest first: ``{item, region, page, by, fix, stratum, options}``
     with ``options`` ``[(text, src)]`` before shuffling, ``fix`` whether a confirmed
     change counts as a fix rather than an audit find, and ``stratum`` the line's options
-    in pass A (``single``, ``multi``; None for a report)."""
+    in pass A (``single``, ``multi``, or ``none`` for an empty box: a blank-typed line or
+    one with no reading; None for a report)."""
     out = []
     rows = conn.execute("""SELECT s.id, s.region, s.text, s.contributor, r.page, r.prefill,
                   p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
-                  CASE WHEN jsonb_array_length(cl.options) = 1 THEN 'single'
-                       ELSE 'multi' END AS stratum
+                  CASE jsonb_array_length(cl.options) WHEN 0 THEN 'none'
+                       WHEN 1 THEN 'single' ELSE 'multi' END AS stratum
            FROM claim c
            JOIN claim_line cl ON cl.claim = c.id AND cl.kind IN ('audit', 'flagged-audit')
            JOIN region r ON r.region = cl.region AND r.state = 'live'

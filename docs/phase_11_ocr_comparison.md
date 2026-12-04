@@ -1843,6 +1843,40 @@ How the capital's readings and status are recorded is decided in the next sectio
      this step, the per-reader capital reads with that `orig` read included, and supplies
      each drop-cap line's `capital` field from them. The labeler reviews a flagged capital
      with its line (Phase 12, "Flagged capitals go with the body text", 2026-12-04).
+     **Built 2026-12-04 (Phase 12's E1; decided by the maintainer as E-2 to E-8):**
+     `dev/ocr_eval/capitals.py build` writes `data/drop_caps/capitals/review-2026.jsonl`
+     (each listed line's letter per reader, its typed letter and its status), and `score`
+     writes `reports/phase11_capitals.md`.
+     - **Readers:** Tesseract's `orig` read is the committed ceiling file
+       `data/ocr_predictions/ceiling/tess-calfa-n.json` (every line of the book from the
+       plain crop, with run_tesseract's settings), pinned by sha256, so no engine was
+       re-run. Paddle's comes from the book-wide `scaled` stream (list `bb723e1c24bc`,
+       cut `c25f77ce6bab`). The frozen draft is a reader too, so agreeing engines against
+       the trio's letter go to a person. Argon confirms none.
+     - **The rule is kept simple** (maintainer, 2026-12-04), so it carries to other texts:
+       the capital is the line's first letter after any leading non-letters (a day
+       heading's comes after its numeral with no special case), a reader's letter counts
+       when it is uppercase (`str.isupper`), and the status is typed > agreed (every
+       reader the same) > flagged. No script ranges, page cases or thresholds
+       (`grabar_shared.capitals`).
+     - **Put back:** a typed capital goes into the line's text (the prefill and every
+       reading) at `load`. It replaces the first letter when that is uppercase, and goes
+       in front of it otherwise. An agreed capital needs no put-back: the draft already
+       has it.
+     - **Results** (`reports/phase11_capitals.md`), on the 444 listed lines: 122 typed,
+       279 agreed, 43 flagged (23 of them on frozen-consensus lines).
+       - On the 122 typed capitals, Tesseract `orig` is right on 112, Paddle `scaled` on
+         96 and the draft on 120.
+       - Without the typed letter the check would agree on 89, all right (95% upper bound
+         3.3%), and flag 33. Those include both lines whose draft capital is wrong
+         (p519.065 Կ for Ի; p550.003, where the draft lost its Ի).
+       - No typed capital is contradicted by every reader.
+     - **The box check** (E-8: measured, not acted on). Paddle misses 11 of the 12 typed
+       Ի, whose grown box is cut to the stem. Where Paddle is wrong, the grown box's width
+       is a median 0.40 of review's box, against 0.89 where it is right. Tesseract reads
+       the plain crop, so a cut box makes the engines disagree (a flag), never agree on a
+       wrong letter. The variant put in front of a reading that lost its capital (above)
+       restores such an Ի.
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
   - **Trio, decided 2026-12-02:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed
     lines it skips 94.1% of the book's lines (baseline 62.3%), with a residual of 0.95% of

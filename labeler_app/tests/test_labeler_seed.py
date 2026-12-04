@@ -8,10 +8,12 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from grabar_shared import capitals as caps
 from grabar_shared.text import fold
 from labeler_fixtures import as_
 
 from dev.line_review import layout
+from dev.ocr_eval import capitals as capital_check
 from labeler import cli
 from labeler.app import create_app
 from labeler.config import Settings
@@ -75,6 +77,35 @@ def test_the_bundle_carries_the_raw_engines_readings(trio, groups) -> None:
     # the prefill and the groups come from the correctors only
     plain = build.page_bundle(520, trio, groups)
     assert [ln["prefill"] for ln in lines] == [ln["prefill"] for ln in plain[1:]]
+
+
+def test_drop_cap_lines_carry_their_capital(trio, groups) -> None:
+    capitals = build.load_capitals(capital_check.OUT)
+    rows = capitals.rows
+    page = 458  # p458.001: a typed Ի
+    header, *lines = build.page_bundle(page, trio, groups, capitals=capitals)
+    assert header["capitals"]["file"] == "data/drop_caps/capitals/review-2026.jsonl"
+    with_cap = [ln for ln in lines if "capital" in ln]
+    assert {ln["region"] for ln in with_cap} == {r for r in rows if layout.page_of(r) == page}
+    for ln in with_cap:
+        row, cap = rows[ln["region"]], ln["capital"]
+        if row["typed"]:
+            assert cap["letters"] == {"typed": row["typed"]}
+        else:
+            assert cap["letters"]["tess-calfa-n"] == row["letters"]["tess-calfa-n"]
+            assert cap["letters"]["draft"] == caps.letter(ln["prefill"])
+        assert cap["pos"] == (caps.position(fold(ln["prefill"])) or 0 if ln["prefill"] else 0)
+    plain = build.page_bundle(page, trio, groups)
+    assert "capitals" not in plain[0] and not any("capital" in ln for ln in plain[1:])
+
+
+def test_a_capitals_file_from_another_list_is_refused(tmp_path: Path) -> None:
+    header, rows = capital_check.read()
+    header["list"]["sha256"] = "0" * 64
+    path = tmp_path / "capitals.jsonl"
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [header, *rows]))
+    with pytest.raises(SystemExit, match="another drop-cap list"):
+        build.load_capitals(path)
 
 
 def test_readings_must_be_region_keyed(tmp_path: Path) -> None:
