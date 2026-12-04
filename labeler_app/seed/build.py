@@ -11,8 +11,10 @@ The prefill is the majority reading of the correctors given (compared folded), e
 first corrector's (argon's; maintainer, 2026-12-03), else none (the line is typed
 blank). Every reading is kept in the bundle for later slices.
 
-Bundle (scratch, gitignored under ``runs/``): one ``page_<N>.jsonl`` per page, a header
-line, then one line record per line in reading order::
+Bundle (scratch, gitignored under ``runs/``; format in ``labeler.bundle``): one
+``page_<N>.jsonl`` per page with lines (pages with none are skipped), a header line, then
+one line record per line in reading order, plus ``seeding_report.jsonl``, the prefills
+that fail the check after folding. Refuses while answer files sit in the public tree::
 
     {"format": "labeler-seed", "version": 1, "layout": "review-2026", "page": 520,
      "page_number": "516", "render": {"width": 2192, "height": 3284},
@@ -37,11 +39,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from grabar_shared.text import fold
+from grabar_shared.text import fold, unlisted
+from labeler.bundle import FORMAT, VERSION, parse_pages, refuse_public_answers
 
 from dev.line_review import layout
-
-FORMAT, VERSION = "labeler-seed", 1
 
 
 def load_readings(path: Path) -> dict[str, str]:
@@ -113,10 +114,12 @@ def write_bundle(
     readings: dict[str, dict[str, str]],
     layout_dir: Path | None = None,
 ) -> dict:
-    """Write one file per page that has lines; counts of pages, empty pages skipped,
-    lines and lines with a prefill."""
+    """Write one file per page that has lines, and the seeding report; counts of pages,
+    empty pages skipped, lines, lines with a prefill, and prefills that fail the check."""
+    refuse_public_answers(layout.REPO_ROOT)
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = Counter()
+    failing: list[dict] = []
     for page in pages:
         recs = page_bundle(page, readings, layout_dir)
         if len(recs) == 1:  # a page with no lines (a blank or a plate): nothing to label
@@ -128,16 +131,28 @@ def write_bundle(
         counts["pages"] += 1
         counts["lines"] += len(recs) - 1
         counts["prefilled"] += sum(1 for r in recs[1:] if r["prefill"] is not None)
+        failing += [
+            {
+                "line_id": r["line_id"],
+                "region": r["region"],
+                "engine": r["prefill_engine"],
+                "prefill": r["prefill"],
+                "unlisted": sorted({c for _, c in unlisted(fold(r["prefill"]))}),
+            }
+            for r in recs[1:]
+            if r["prefill"] is not None and unlisted(fold(r["prefill"]))
+        ]
+    counts["failing"] = len(failing)
+    write_report(out_dir, failing)
     return dict(counts)
 
 
-def parse_pages(spec: str) -> list[int]:
-    """``520-530,545`` -> the pages."""
-    pages: list[int] = []
-    for part in spec.split(","):
-        a, _, b = part.partition("-")
-        pages.extend(range(int(a), int(b or a) + 1))
-    return pages
+def write_report(out_dir: Path, failing: list[dict]) -> None:
+    """The seeding report (Phase 12, "Text rules"): prefill lines that still fail the
+    check after folding, for rule fixes. ``seeding_report.jsonl`` in the bundle."""
+    (out_dir / "seeding_report.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in failing), encoding="utf-8"
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -165,7 +180,10 @@ def main(argv: list[str] | None = None) -> None:
         pages = sorted(
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
-    print(json.dumps(write_bundle(args.out, pages, readings)))
+    counts = write_bundle(args.out, pages, readings)
+    print(json.dumps(counts))
+    for r in map(json.loads, (args.out / "seeding_report.jsonl").read_text().splitlines()):
+        print(f"fails the check: {r['line_id']} ({r['engine']}) {r['unlisted']}: {r['prefill']}")
 
 
 if __name__ == "__main__":

@@ -23,19 +23,9 @@ from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
 from . import db
+from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
 
-FORMAT, VERSION = "labeler-seed", 1
-
-
-class SeedError(ValueError):
-    """A bundle that doesn't fit the database."""
-
-
-def read_page(path: Path) -> tuple[dict, list[dict]]:
-    header, *lines = (json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s)
-    if (header.get("format"), header.get("version")) != (FORMAT, VERSION):
-        raise SeedError(f"{path}: not a {FORMAT} v{VERSION} bundle")
-    return header, lines
+REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
 
 
 def _priority(lines: list[dict]) -> float:
@@ -48,20 +38,69 @@ def _priority(lines: list[dict]) -> float:
     return float(n)
 
 
+def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> list[str]:
+    """What the database holds differently from the bundle for an already loaded page:
+    the page's fields, each seeded region's line id, order and prefill, and regions the
+    bundle lacks. A region added since as a bad-crop fix's successor isn't compared, and a
+    retired seeded region still is."""
+    page = header["page"]
+    p = conn.execute("SELECT * FROM page WHERE page = %s", (page,)).fetchone()
+    out = [
+        f"page {page}: {k} {p[k]!r} != {v!r}"
+        for k, v in (
+            ("page_number", header["page_number"]),
+            ("layout", header["layout"]),
+            ("width", header["render"]["width"]),
+            ("height", header["render"]["height"]),
+            ("section_titles", header["section_titles"]),
+            ("image", header["image"]),
+        )
+        if p[k] != v
+    ]
+    have = {
+        r["region"]: r
+        for r in conn.execute(
+            "SELECT region, line_id, ord, prefill_engine, prefill_raw FROM region WHERE page = %s",
+            (page,),
+        ).fetchall()
+    }
+    successors = {
+        r["successor"]
+        for r in conn.execute(
+            "SELECT successor FROM region WHERE page = %s AND successor IS NOT NULL", (page,)
+        ).fetchall()
+    }
+    seeded = {ln["region"] for ln in lines}
+    out += [
+        f"{reg} ({r['line_id']}): in the database, not in the bundle"
+        for reg, r in have.items()
+        if reg not in seeded and reg not in successors
+    ]
+    for ln in lines:
+        r = have.get(ln["region"])
+        want = (ln["line_id"], ln["order"], ln["prefill_engine"], ln["prefill"])
+        if r is None:
+            out.append(f"{ln['region']} ({ln['line_id']}): not loaded")
+        elif (r["line_id"], r["ord"], r["prefill_engine"], r["prefill_raw"]) != want:
+            out.append(f"{ln['region']} ({ln['line_id']}): line id, order or prefill differ")
+    return out
+
+
 def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool:
-    """Add one page; False if it was already loaded with the same lines."""
+    """Add one page; False if it was already loaded the same. A page loaded differently
+    is refused (the layout and prefill are frozen once seeded): the error lists what
+    differs."""
     page = header["page"]
     if not lines:
         raise SeedError(f"page {page} has no lines")
     if conn.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is not None:
-        have = conn.execute(
-            "SELECT region, line_id, ord FROM region WHERE page = %s ORDER BY ord", (page,)
-        ).fetchall()
-        want = [
-            {"region": ln["region"], "line_id": ln["line_id"], "ord": ln["order"]} for ln in lines
-        ]
-        if have != want:
-            raise SeedError(f"page {page} is already loaded with other lines")
+        diff = _differences(conn, header, lines)
+        if diff:
+            raise SeedError(
+                f"page {page} is already loaded differently: "
+                + "; ".join(diff[:5])
+                + (f"; and {len(diff) - 5} more" if len(diff) > 5 else "")
+            )
         return False
     conn.execute(
         "INSERT INTO page (page, page_number, layout, width, height, section_titles, image, "
@@ -98,7 +137,10 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict]) -> bool
 
 
 def load(conn: psycopg.Connection, bundle: Path, pages: set[int] | None = None) -> dict:
-    """Load a bundle directory; counts of pages added and pages already there."""
+    """Load a bundle directory; counts of pages added and pages already there. Refuses
+    while answer files sit in a checkout's public tree."""
+    if (REPO / "labeler_app").is_dir():
+        refuse_public_answers(REPO)
     added = same = 0
     for path in sorted(bundle.glob("page_*.jsonl")):
         header, lines = read_page(path)
@@ -131,13 +173,7 @@ def _connect() -> psycopg.Connection:
 
 
 def _pages(spec: str | None) -> set[int] | None:
-    if not spec:
-        return None
-    out: set[int] = set()
-    for part in spec.split(","):
-        a, _, b = part.partition("-")
-        out.update(range(int(a), int(b or a) + 1))
-    return out
+    return set(parse_pages(spec)) if spec else None
 
 
 def main(argv: list[str] | None = None) -> None:

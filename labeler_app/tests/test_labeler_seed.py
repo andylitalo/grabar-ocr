@@ -77,23 +77,69 @@ def test_build_and_load(trio, tmp_path: Path, pool, monkeypatch) -> None:
         assert rows and all(r["prefill"] == fold(r["prefill_raw"]) for r in rows)
         assert any(r["prefill"] != r["prefill_raw"] for r in rows)
         cli.add_contributor(c, "maintainer", "Andy", role="admin")
-    # a page loaded with other lines is refused
+    # a page loaded differently is refused: a line missing, a prefill, the page's fields
     path = tmp_path / "b" / "page_520.jsonl"
-    recs = path.read_text(encoding="utf-8").splitlines()
-    path.write_text("\n".join(recs[:-1]) + "\n", encoding="utf-8")
-    with pool.connection() as c, pytest.raises(cli.SeedError):
-        cli.load(c, tmp_path / "b")
+    original = path.read_text(encoding="utf-8")
+    recs = [json.loads(r) for r in original.splitlines()]
+    for change in ("drop a line", "prefill", "page_number"):
+        changed = [dict(r) for r in recs]
+        if change == "drop a line":
+            changed = changed[:-1]
+        elif change == "prefill":
+            changed[1]["prefill"] = "Ա"
+        else:
+            changed[0]["page_number"] = "999"
+        path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in changed))
+        with pool.connection() as c, pytest.raises(cli.SeedError):
+            cli.load(c, tmp_path / "b", {520})
+    path.write_text(original, encoding="utf-8")
+    # a bad-crop fix since (a region retired, its successor added) doesn't refuse it
+    first = recs[1]
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO region (region, page, line_id, ord, boundary, bbox) "
+            "VALUES ('p520/ffffffffffffffff', 520, %s, %s, '[]', '[]')",
+            (first["line_id"] + "x", first["order"]),
+        )
+        from labeler import claims
+
+        claims.retire_region(c, first["region"], "p520/ffffffffffffffff")
+    with pool.connection() as c:
+        assert cli.load(c, tmp_path / "b", {520}) == {"added": 0, "unchanged": 1}
+    # the seeding report: prefills that still fail the check after folding
+    report = (tmp_path / "b" / "seeding_report.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(report) == counts["failing"]
     # the loaded page can be claimed and labeled through the API
     monkeypatch.delenv("K_SERVICE", raising=False)
     client = TestClient(create_app(Settings(database_url="unused", auth="dev"), pool=pool))
     pkg = client.post("/api/claims", json={"page": 520}, headers=as_("maintainer")).json()
-    assert [ln["line_id"] for ln in pkg["lines"]] == [i for i, _ in layout.lines(520)]
+    ids = [i for i, _ in layout.lines(520)]
+    assert [ln["line_id"] for ln in pkg["lines"]] == [ids[0] + "x"] + ids[1:]  # the successor
 
 
 def test_load_refuses_another_format(tmp_path: Path, pool) -> None:
     (tmp_path / "page_1.jsonl").write_text('{"format": "other"}\n')
     with pool.connection() as c, pytest.raises(cli.SeedError):
         cli.load(c, tmp_path)
+
+
+def test_seeding_refuses_answers_in_the_public_tree(tmp_path: Path) -> None:
+    from labeler.bundle import SeedError, refuse_public_answers
+
+    refuse_public_answers(tmp_path)
+    (tmp_path / "data" / "transcriptions" / "ceiling").mkdir(parents=True)
+    (tmp_path / "data" / "transcriptions" / "ceiling" / "page_520.json").write_text("{}")
+    with pytest.raises(SeedError):
+        refuse_public_answers(tmp_path)
+
+
+def test_the_screen_needs_dev_sign_in_or_a_web_dir(pool, monkeypatch) -> None:
+    from labeler.config import WEB_DIR
+
+    firebase = TestClient(create_app(Settings(database_url="unused"), pool=pool))
+    assert firebase.get("/").status_code == 404  # the run.app URL serves no sign-in page
+    served = TestClient(create_app(Settings(database_url="unused", web_dir=WEB_DIR), pool=pool))
+    assert served.get("/").status_code == 200
 
 
 def test_the_screen_is_served_locally(client: TestClient) -> None:

@@ -158,7 +158,8 @@ def create_app(
             raise NotFound(f"no image for page {page}")
         return FileResponse(path)
 
-    if settings.web_dir is not None:  # local runs; Firebase Hosting serves these in the cloud
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+    screen = settings.screen_dir()
+    if screen is not None:  # local runs; Firebase Hosting serves these in the cloud
+        app.mount("/", StaticFiles(directory=screen, html=True), name="web")
 
     return app
