@@ -535,6 +535,9 @@ and fixes the groups; the commands are in `dev/ocr_eval/README.md`.
     (`draw.jsonl`, written by the labeler's seed) goes beside it.
   - Only sha256 of the seed's hex string goes public: the freeze file's `seed_sha256`.
     No seed value is printed, logged or committed to this repo.
+  - **Decided** (maintainer, 2026-12-04, G-D3): `seed_sha256` stays local until the freeze;
+    nothing is committed publicly before `signals` ("no need to be extremely clean to
+    prove the randomness of the audit").
   - `signals` refuses to run without the seed (but for `--partial`) and writes its
     `seed_sha256` into every signals page's header, so a new seed means new signals.
     `check` and `freeze` require every page's `seed_sha256` to be the current seed's
