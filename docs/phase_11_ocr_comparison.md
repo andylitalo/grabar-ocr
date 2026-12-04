@@ -1,6 +1,6 @@
 # Phase 11 — OCR engine comparison on the Տօնացոյց
 
-**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); paused for the layout review · **Created:** 2026-10-05 · **Owner:** —
+**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04 ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
 **Depends on:** Phase 10's test set (`data/transcriptions/testset/`) as planned; in practice
 the choice rests on the ceiling sample (160 typed lines over the whole book), because the
 test set can only grow as pages are verified (12 lines so far). The engine-comparison
@@ -1081,7 +1081,10 @@ No typed line the baseline skips falls in a broken day-row pair, so the day-row 
 changes nothing on the ceiling lines. Its evidence is the breaks above. With four misses,
 the table is better evidence of what each rule costs than of what it catches:
 
-- **Hymn tone codes** cost 9.4%, the most of the three.
+- **Hymn tone codes** cost 9.4%, the most of the three. Book-wide (2026-12-04) the three
+  rules moved 15.9% of the trio's agreed lines to flagged, most of them by hymn tone
+  codes ("Where this stands"). The two shares are of different lines: here the lines the
+  engine baseline skips, book-wide the lines the trio agrees on.
 - **Near-duplicates** cost 0.7%.
 - **Day rows** cost 0.2% here. On raw Paddle they route 2.0% of the book (289 lines),
   almost all of them day-row starts that don't parse.
@@ -1646,7 +1649,7 @@ How the capital's readings and status are recorded is decided in the next sectio
   one, and is recorded with the run's outputs, not in `data/verified_lines/` (which holds
   what review checked).
 
-#### Where this stands (pick-up note, 2026-11-30)
+#### Where this stands (pick-up note, 2026-11-30; book-wide run 2026-12-04)
 
 - **Chosen:** hye-calfa-n + Paddle → Gemini 3.1 Pro, prompt v4 (drift guard, retry) →
   `՚ի` rule. 96.3% error-free on the ceiling sample (163 lines, strata recomputed
@@ -1693,26 +1696,33 @@ How the capital's readings and status are recorded is decided in the next sectio
   `migrate repair` (5 untyped picks on removed lines were dropped, 3 more on deleted
   page-number lines before). 63 disagreements + 100 agreements typed and predicted (163),
   strata recomputed as above. Before the review it was 57 + 103 on the drawn strata.
-- **Next (maintainer's order; the layout review and `migrate repair` are done, and region
-  migration steps 1–5 are on `main` (#52, 2026-12-03)):** the rest of the migration
-  (`docs/backlog/region_keyed_data.md`, "Where the migration stands", **Next**: step 6, the
-  fallback lines in the score, crops re-exported by region) → the
-  drop-cap work below → OCR (both engines, `--set` for the verified lines, drop-cap lines
-  from the `scaled` crop) + the consensus correctors + rule over the book (~$56 for the
-  trio, "Corrector comparison: results"), logging the bucket
-  signals, and the capital check → human review of the output → v6 vs v4. The steps up
-  to the book-wide run, in order: Phase 9 "After the gate" (`repair`, retype, re-run, strata;
-  all done 2026-11-30); `docs/backlog/region_keyed_data.md` "Migration" (with its deferred fixes;
-  steps 1–5 on `main` (#52, 2026-12-03), the score through the layout matching
-  `reports/phase11_ceiling.md` exactly; step 6 to do: "Where the migration stands"); then the same
-  doc's "Book-wide outputs: GCS and a manifest", before the first book-wide call.
-  **The run's driver is built** (`dev/ocr_eval/bookwide.py`, 2026-12-03; design, costs and
-  dry run in that doc, "The book-wide run's driver"). It publishes the streams per page,
-  logs the bucket signals and the certainty inputs per line (`signals-trio`), keeps fallback
-  lines out of the consensus group (B5), and freezes the groups before any review, with
-  the commitment to the audit seed (made before `signals`, kept private). *u* is drawn by
-  the labeler's seed with `audit_u`. Estimate: $58.24 at list ($66.98 with a 15% working
-  margin), argon's thought tokens included.
+- **The book-wide run is done (2026-12-04).** It ran from code `0e1c116` and is
+  published to `gs://grabar-ocr-outputs`. The manifest, the settings and the `cycle1`
+  freeze are committed (#90, `data/ocr_outputs/`); the commands are in
+  `dev/ocr_eval/README.md`, "The book-wide run". The driver (`dev/ocr_eval/bookwide.py`,
+  #81) is designed in `docs/backlog/region_keyed_data.md`, "The book-wide run's driver".
+  - 183 pages, 14,127 lines, 11 streams: both engines and their `--confidence` runs, the
+    trio, the trio's `+rules`, and `signals-trio`.
+  - The trio agrees on 13,358 lines (94.6%; 94.1% on the ceiling). As frozen: consensus
+    11,235 (79.5%), flagged 2,892 (20.5%). 3 lines fell back, junk OCR on p454, p550 and
+    p554, all flagged.
+  - The routing rules moved 2,123 of the agreed lines (15.9%) to flagged: hymn tone codes
+    2,147 hits, near-duplicates 124, day rows 51 (a line can hit more than one). On the
+    ceiling, hymn tone codes routed 9.4% ("Routing rules beyond consensus").
+  - `+rules` changed 971 of Gemini's lines, 80 of Opus's and 844 of GPT's.
+  - Spend: $55.82 (Gemini $30.51, Opus $20.87, GPT $4.44) against the $58.24 estimate,
+    plus $0.29 for a smoke run on p520 and p522.
+  - The audit seed was made before `signals` (`bookwide seed`, 2026-12-04); the freeze
+    holds its `seed_sha256` (`462fab948ef7…`), and the seed stays in `grabar-ocr-private`.
+    *u* is drawn from it at the labeler's `load` with `grabar_shared.audit.audit_u`.
+  - Single-option lines (both engines give the agreed text): 7,226 of the consensus
+    (64.3%). Round 1's packages hold about 4,000 lines (~28% of the book).
+  - The line and group counts are in the freeze file; the others come from `bookwide
+    signals`' output.
+- **Next:** Phase 12 (`docs/phase_12_hosted_labeler.md`, "Order of work", step 5): the
+  labeler's E, then its seed from the frozen run. Before `load` draws any *u*, the
+  numbers "Fixed at the book-wide run" (below "The model behind the bound") are set from
+  the real *N* and recorded here. Then human review of the output → v6 vs v4.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):
@@ -1781,7 +1791,7 @@ How the capital's readings and status are recorded is decided in the next sectio
        - **Today's rule takes body ink too:** on 9 of the 443 lines its `stroke` clause
          takes a tall body letter (կ, ի) as a capital stroke. These are `p458.063`, `p463.001`,
          `p470.057`, `p494.031`, `p499.005`, `p518.061`, `p539.083`, `p545.036` and
-         `p640.003`. The rule is unchanged; it is an open question for the maintainer.
+         `p640.003`. **Decided 2026-12-04: stroke bar 0.6 (#87)**, below.
        - Details, the lines, and `run.py boxes`: `experiments/drop_caps/README.md`, "The
          capital's whole letter".
 
@@ -1822,8 +1832,10 @@ How the capital's readings and status are recorded is decided in the next sectio
        heading's capital at its position (after `6. `), not as the line's first letter.
   4. **Build the capital check**: the per-reader predictions files, the statuses
      (`typed`, `agreed`, `flagged`), and the capital put back into the line's text at its
-     position. Run it with the book-wide OCR. The flagged-capital task in the labeler is
-     a step of Phase 12's order of work, before the app is deployed.
+     position. Not built: the book-wide run (2026-12-04) has no per-reader capital
+     stream. The labeler reviews a flagged capital with its line (Phase 12, "Flagged
+     capitals go with the body text", 2026-12-04); E supplies each drop-cap line's
+     `capital` field.
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
   - **Trio, decided 2026-12-02:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed
     lines it skips 94.1% of the book's lines (baseline 62.3%), with a residual of 0.95% of
@@ -1834,7 +1846,7 @@ How the capital's readings and status are recorded is decided in the next sectio
   - **Done 2026-12-02:** the fresh argon run (A), the Opus `v4` control (D: `v4-all`
     stays), the GPT check (B: GPT right, the pair wrong, on 17 of 157, so the trio), and
     53 more ceiling lines typed (C: argon 5 wrong against 3.1 Pro's 10, so argon). Carbon,
-    hydrogen and neon not run. Next: the book-wide run.
+    hydrogen and neon not run. The book-wide run is done (2026-12-04, above).
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 

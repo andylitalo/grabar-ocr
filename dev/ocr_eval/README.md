@@ -97,8 +97,10 @@ First the crops, plain and scaled (local, free), and the audit seed (private, on
 Then, in order (a `+rules` stream is published after `rules` has run on its member, and
 after the member's own page is published):
 
-    .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps [--confidence]
-    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book --drop-caps [--confidence]
+    .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps
+    .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps --confidence
+    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book --drop-caps
+    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book --drop-caps --confidence
     uv run python -m dev.ocr_eval.bookwide estimate [--pages 520,522]
     uv run python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt v4 --drop-caps
     uv run python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt v4-all --drop-caps
@@ -110,6 +112,12 @@ after the member's own page is published):
     uv run python -m dev.ocr_eval.bookwide check     # what stops a freeze
     uv run python -m dev.ocr_eval.bookwide freeze
     uv run python -m dev.ocr_eval.bookwide status
+
+Each engine runs twice: `--confidence` writes only the confidence file, not predictions,
+and the run needs both. The engine venvs' dependencies aren't recorded anywhere: for this
+run `.venv_ml` needed `shapely` (added 2026-12-04). Publishing to `gs://` needs fresh
+Application Default Credentials (the gcloud login lasts about a day); an upload that
+fails is queued, and `outputs push` sends it later.
 
 `signals` always reads the whole book (routing runs across pages). Each page's header
 carries the run's `inputs_sha256` (every source book-wide, and the seed's hash), so a run

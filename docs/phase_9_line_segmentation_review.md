@@ -279,9 +279,9 @@ Code and the data it writes go in separate PRs when the data is large (AGENTS.md
 storage").
 
 The Vol I season headings were then marked (Title tool, Shift-click a line; #44,
-2026-11-30). The region-keyed migration's steps 1–5 are on `main` (#52, 2026-12-03);
-step 6 and the rest before the book-wide run: `docs/backlog/region_keyed_data.md`,
-"Where the migration stands", **Next**. Sections, entries and dates:
+2026-11-30). The region-keyed migration is on `main`: steps 1–5 (#52) and step 6 (#75),
+2026-12-03 (`docs/backlog/region_keyed_data.md`, "Where the migration stands"). The
+book-wide run followed on 2026-12-04 (Phase 11). Sections, entries and dates:
 `docs/backlog/book_structure.md`.
 
 ## Out of scope
@@ -442,7 +442,8 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
     on pp.453-516 it extends 3,390 of 4,708 lines. After re-verifying, run
     `migrate repair --previous REV`, REV being a commit with the earlier verified output:
     plain `repair` takes a live verified id as unchanged, so the stored OCR readings of
-    its old, clipped crop would stay; with the earlier shapes they are set aside. That is a data step of its own, and it
+    its old, clipped crop would stay; with the earlier shapes they are set aside
+    (`--previous` was removed in #75, 2026-12-03, once the data was region-keyed). That is a data step of its own, and it
     sets aside the stored OCR predictions of the changed lines (Phase 11 is re-scored on
     the new crops; maintainer, 2026-11-17).
 - **2026-11-20: boxes that show another line's letters are flagged (`overlap.py`).** To

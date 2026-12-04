@@ -1,6 +1,6 @@
 # Phase 12 — hosted labeler: people correct the book-wide OCR
 
-**Status:** planned, not built · **Created:** 2026-11-17 · **Owner:** maintainer
+**Status:** building (`labeler_app/`): A–C, D1 (#88) and D2 (#89) merged, E next ("Order of work", step 5) · **Created:** 2026-11-17 · **Owner:** maintainer
 **Depends on:** Phase 9's gate and its "After the gate" steps; the region-keyed migration
 (`docs/backlog/region_keyed_data.md`), including moving the answers to private storage
 (step 4b); the book-wide OCR run with the chosen pipeline (Phase 11: hye-calfa-n + Paddle
@@ -120,10 +120,12 @@ Every line also has a **certainty score**, the estimated chance its text is righ
    lines (the sum of 1 − score over the page's flagged lines). The reviewer works through
    the page's **package** (below), not every line.
 2. **Hidden audit lines, from the first page on.** Each consensus line is an audit line
-   of the first round with probability 10%, by its own random number *u*, drawn at the
-   book-wide run (Phase 11, "The model behind the bound"). Each package hides its page's
-   audit lines. Once every page with a package has been claimed, round 1 is done, and
-   its lines are a random sample of the consensus lines across the whole book. A page
+   of the first round with probability 10%, by its own random number *u* (Phase 11, "The
+   model behind the bound"). Its seed was made at the book-wide run (2026-12-04; the
+   `cycle1` freeze holds its `seed_sha256`, `462fab948ef7…`, and the seed stays in
+   `grabar-ocr-private`), and *u* is drawn from it at `load` (D1). Each package hides its
+   page's audit lines. Once every page with a package has been claimed, round 1 is done,
+   and its lines are a random sample of the consensus lines across the whole book. A page
    with no flagged and no audit line has no package and isn't served (`labeler_app/`,
    D1).
 3. **More audit rounds over the consensus lines.** Each round raises the share (20%, 35%,
@@ -252,17 +254,22 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 ### Code layout
 
 - `labeler_app/`: the hosted app, a uv workspace member with its own `pyproject.toml`
-  (FastAPI, a Postgres driver, the Firebase Admin SDK), so the container doesn't carry the
-  repo's PDF, OpenCV and LLM dependencies. Server and static frontend in subfolders
-  (e.g. `server/`, `web/`).
+  (FastAPI, psycopg 3 with plain SQL, and google-auth, which verifies Firebase ID tokens
+  without the Firebase Admin SDK), so the container doesn't carry the repo's PDF, OpenCV
+  and LLM dependencies. The server is in `src/labeler/`, the static frontend in `web/`,
+  the seed builder in `seed/` (`labeler_app/README.md`).
 - `layout_app/`: `dev/line_review` moved, local only, layout review only.
 - **One shared module** for what both apps and the scoring use: the fold table, the
-  allowlist, the record format and `line_crop`.
+  allowlist, the record format and `line_crop`. Built as `grabar_shared/` (stdlib only):
+  the text rules, the audit draw (`audit_u`) and the stats.
 - **The transcription UI moves to the hosted app.** Gold lines, the practice answer
   keys and Phase 10's test set are typed in its admin **blank mode** (no prefill, as
   Phase 10 decided). One transcription tool, writing straight to the database. The
   `/transcribe` page in `dev/line_review` retires once the region migration has moved
-  its data.
+  its data. Until then it keeps a save race the labeler closes (#83): it checks the line's
+  region against the layout (`_region`) before the save takes the task's lock, so a
+  layout change between the two can store a line on a region just retired. The labeler's
+  save locks the region row in the transaction that writes it.
 - **`labeling_ui/` retires.** Its web UI is superseded, but `labeling_ui/storage.py` and
   `pipeline.py` are imported by `pipeline/` (orchestrator, corpus, scoring, stages),
   seven `data_prep/` scripts, `ml_vision/scripts/predict_lines.py` and two test files.
@@ -520,9 +527,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   (`GET /api/admin/catch-rate?alpha=`, with `grabar_shared.stats.clopper_pearson_lower`).
 - **Blank-typed lines** (maintainer, 2026-11-30): a small share of package lines show an
   empty box instead of the prefill, **under 5% of the lines any one reviewer gets**.
-  - Each line gets a blank-mode random number at the book-wide run, apart from its audit
-    *u*. Blank lines are mostly audit lines, plus some flagged lines, so that a blank line
-    doesn't give away an audit line. A flagged line typed blank is effectively a blind
+  - Each line gets a blank-mode random number from the same seed (drawn at `load`, D1),
+    apart from its audit *u*. Blank lines are mostly audit lines, plus some flagged lines,
+    so that a blank line doesn't give away an audit line. A flagged line typed blank is effectively a blind
     second reading.
   - The blank share is kept steady across packages, like the plant rate. If an empty box
     makes people more careful on the whole page, every page is affected the same way.
@@ -704,14 +711,15 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; order of work updated 2026-12-01)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
 
-- **Planning is done; nothing is built.** Every decision is in this doc. Don't write
-  `labeler_app/` code until the order of work below reaches step 5 and the maintainer says
-  to start.
-- **Order of work, step 1 is done** (2026-11-30): Phase 9's gate and "After the gate"
-  steps (#30, #41), and the Vol I season headings (#44). Next is step 2, the region-keyed
-  migration.
+- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88) and D2 (#89) are merged.
+  Next is E: each drop-cap line's `capital` field, the audit correction per stratum, and
+  the release export ("Order of work", step 5). D3 is deferred.
+- **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
+  #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
+  (#52, #75), 2026-12-03; the book-wide run (#90), 2026-12-04. Step 3, the moves, is not
+  done; the labeler was started ahead of it (step 5).
 - **The box fix is in** (#21, with its data in #22, 2026-11-19). This doc was rebased
   onto it and p497 re-checked (see Practice pages).
 - **The fix reshapes line polygons,** so region ids, which hash the boundary polygon, will
@@ -728,8 +736,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
   Phase 11 before its random numbers are drawn). The plant rate, the audit round shares
-  and the α split are set at the book-wide run from the real group sizes, recorded in
-  Phase 11 before the seed draws any *u*, and fixed from then on.
+  and the α split are set from the book-wide run's real group sizes (consensus 11,235,
+  flagged 2,892), recorded in Phase 11 before `load` draws any *u*, and fixed from then
+  on. Not recorded yet.
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
   hidden audit lines, pass B by certainty; release bars and what is public added
   2026-11-26; bars on the book's total, stretch rounds for 0.1% and no bar before pass B
@@ -897,8 +906,10 @@ Both should have display lines and a drop cap, and no answers already in the pub
    (`book_structure.md`), which the page search uses.
 3. The moves: `dev/line_review` → `layout_app/`; `labeling_ui/` retired.
 4. The book-wide OCR run (Phase 11).
-5. Build `labeler_app/`, then the seed, with the layout frozen. The build includes the
-   flagged-capital task ("The labeling screen"), which must be in before R0.
+5. Build `labeler_app/`, then the seed, with the layout frozen. (The separate
+   flagged-capital task is gone: capitals are reviewed with their line, "Flagged capitals
+   go with the body text", 2026-12-04.) Step 4, the book-wide run, is done (2026-12-04,
+   #90). Next: E.
    **Started 2026-12-03** (maintainer): `labeler_app/` is built now, ahead of steps 3
    and 4, against the region-keyed ceiling data with a local database; the seed from the
    book-wide outputs, the deploy, R0 and invites stay after step 4. Design approved
