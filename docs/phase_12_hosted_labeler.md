@@ -416,12 +416,13 @@ truth before comparing, and in scoring). Armenian punctuation is canonical:
 |---|---|---|
 | `.` | `․` (U+2024) | every printed dot, including abbreviations (`Ս․`) and after digits (`8․`) |
 | `:` | `։` | the Armenian full stop |
-| `'` | `՚` | the apostrophe in `՚ի` |
+| `'`, `’` (U+2019) | `՚` | the apostrophe in `՚ի`. `’` is folded too (maintainer, 2026-12-04): it stands for no other mark in the Grabar; none of the typed answers or the ceiling outputs has one (2026-12-04), and every `'` there is the `՚` of `՚ի` |
 | `-`, `‐` (U+2010), `֊` at line end, right after a letter | `֊` (U+058A) | the word break at a line end: all 43 line-end hyphens typed so far, ~2,200 in the OCR |
 | `—`, `–`, `―` (U+2015), and a `-` after a space, punctuation or the line start | `—` (U+2014) | the printed punctuation dash: `Հիպերիքեանց, — և`, line-initial `— և`, the separator `- - -`. It was typed both as `—` and `–` for the same printed mark, and the OCR gives it as `-` about 120 times, and twice as `―` (p559; maintainer, 2026-12-03) |
 | a `-` anywhere else (between letters, or a letter then a space mid-line) | not folded | the check blocks it: the four cases in the OCR are misreads (`ա-ա`, `Ե- զայլն` twice for `Ե․ զայլն`, `մինչե- ՚ի`). The Opus and GPT corrections add cases that look like abbreviations (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the page: perhaps a printed abbreviation sign read as `-` |
 
-Also: Unicode NFC; zero-width characters removed; non-breaking spaces made plain spaces
+Also: Unicode NFC; zero-width characters removed (the soft hyphen, U+00AD, with them,
+until a real case appears; maintainer, 2026-12-04); non-breaking spaces made plain spaces
 (removing one would join two words); runs of spaces collapsed and the ends trimmed.
 
 - The em dash was chosen as the one dash (it was typed more often). Phase 11 scoring

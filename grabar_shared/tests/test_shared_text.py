@@ -20,6 +20,8 @@ FOLDS = [
     # the Armenian full stop and the apostrophe of ՚ի
     ("աստուած:", "աստուած։"),
     ("'ի տաճարին", "՚ի տաճարին"),
+    ("’ի տաճարին", "՚ի տաճարին"),  # U+2019
+    ("Ա\u00adԲ", "ԱԲ"),  # the soft hyphen is removed
     # the line-end word break, from each hyphen, right after a letter
     ("Սկիզբն աւետա-", "Սկիզբն աւետա֊"),
     ("Սկիզբն աւետա‐", "Սկիզբն աւետա֊"),
