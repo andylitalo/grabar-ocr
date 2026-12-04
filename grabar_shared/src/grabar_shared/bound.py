@@ -1,14 +1,15 @@
 """The audit's bound and point estimates (docs/phase_11_ocr_comparison.md, "The model
 behind the bound", "Catch rate *c*" and "Published estimate"), with the catch rate per
-stratum (maintainer, 2026-12-04: E-9 a, S1-2 a).
+stratum (maintainer, 2026-12-04; Phase 12, "Audit: gold lines and plants").
 
 A stratum is what a reviewer was shown on the line: ``single`` (one option), ``multi``
 (several), or ``none`` (an empty box: a blank-typed line, or one with no reading).
 
-- **The bound** uses one catch-rate limit per group: the lowest of the strata's
-  one-sided Clopper–Pearson lower limits, each at the existing α_c. That needs no α split:
-  every audit line's own catch rate is at least the lowest stratum's, and that stratum's
-  limit fails with probability at most α_c.
+- **Every bound** uses the same catch-rate limit, for both groups: the lowest over all
+  strata (``single``, ``multi``) of their one-sided Clopper–Pearson lower limits, each at
+  the existing α_c. That needs no α split: every audit line's own catch rate is at least
+  the lowest stratum's, and that stratum's limit fails with probability at most α_c.
+  ``none`` has no plants and is covered by that minimum.
 - **The point estimates** use each stratum's own ĉ; finds on ``none`` lines use the
   pooled ĉ (a blank line is credited with the prefilled lines' *c*, Phase 11).
 
@@ -34,11 +35,15 @@ def c_lower(caught: int, plants: int, alpha: float) -> float | None:
 
 
 def c_lower_min(strata: Mapping[str, tuple[int, int]], alpha: float) -> float | None:
-    """The group's *c*<sub>L</sub> for the bound: the lowest of the strata's limits, from
-    ``{stratum: (caught, plants)}``. None while any stratum has no plants: an unmeasured
-    stratum can't vouch for its lines."""
-    limits = [c_lower(k, n, alpha) for k, n in strata.values()]
-    if not limits or None in limits:
+    """The *c*<sub>L</sub> every bound uses, for both groups: the lowest over all strata
+    (``single``, ``multi``) of their limits, from ``{stratum: (caught, plants)}``, which
+    must name exactly those strata (ValueError otherwise: a bound over some strata only
+    would claim a limit the others don't vouch for). ``none`` has no plants and is
+    covered by that minimum. None while a stratum has no plants."""
+    if set(strata) != set(STRATA):
+        raise ValueError(f"need the strata {STRATA} exactly, got {sorted(strata)}")
+    limits = [c_lower(*strata[s], alpha) for s in STRATA]
+    if None in limits:
         return None
     return min(limits)
 

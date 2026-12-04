@@ -280,7 +280,8 @@ def decide(
 
 
 def capital_change(capital: dict | None, before: str, after: str) -> bool:
-    """Whether a change touches a drop-cap line's capital letter (D2-14: capitals go with
+    """Whether a change touches a drop-cap line's capital letter (maintainer, 2026-12-04, Phase 12
+    "Flagged capitals go with the body text": capitals go with
     the body, and a change to the first letter counts as a capital fix)."""
     if not capital or before == after:
         return False

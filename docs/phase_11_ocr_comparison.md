@@ -1843,7 +1843,7 @@ How the capital's readings and status are recorded is decided in the next sectio
      this step, the per-reader capital reads with that `orig` read included, and supplies
      each drop-cap line's `capital` field from them. The labeler reviews a flagged capital
      with its line (Phase 12, "Flagged capitals go with the body text", 2026-12-04).
-     **Built 2026-12-04 (Phase 12's E1; decided by the maintainer as E-2 to E-8):**
+     **Built 2026-12-04 (Phase 12's E1; decided by the maintainer, 2026-12-04):**
      `dev/ocr_eval/capitals.py build` writes `data/drop_caps/capitals/review-2026.jsonl`
      (each listed line's letter per reader, its typed letter and its status), and `score`
      writes `reports/phase11_capitals.md`.
@@ -1869,14 +1869,19 @@ How the capital's readings and status are recorded is decided in the next sectio
          96 and the draft on 120.
        - Without the typed letter the check would agree on 89, all right (95% upper bound
          3.3%), and flag 33. Those include both lines whose draft capital is wrong
-         (p519.065 Կ for Ի; p550.003, where the draft lost its Ի).
+         (p519.065, whose draft reads the Ի as `1`, so the rule takes the next letter, Կ;
+         p550.003, where the draft lost its Ի).
        - No typed capital is contradicted by every reader.
-     - **The box check** (E-8: measured, not acted on). Paddle misses 11 of the 12 typed
-       Ի, whose grown box is cut to the stem. Where Paddle is wrong, the grown box's width
-       is a median 0.40 of review's box, against 0.89 where it is right. Tesseract reads
-       the plain crop, so a cut box makes the engines disagree (a flag), never agree on a
-       wrong letter. The variant put in front of a reading that lost its capital (above)
-       restores such an Ի.
+       - **Open (for the maintainer):** on those two lines the put-back doesn't give the
+         printed text. p519.065 prints `Ի Կիւրակէին…` and becomes `1 Իիւրակէին…`;
+         p550.003 prints `Ի յԱստ…` and becomes `ԻյԱստ…`. Being typed, they aren't
+         flagged, so both stay consensus. The rule is unchanged until the maintainer
+         decides.
+     - **The box check** (measured, not acted on; maintainer, 2026-12-04). Paddle misses
+       11 of the 12 typed Ի, whose grown box is cut to the stem. Where Paddle is wrong,
+       the grown box's width is a median 0.40 of review's box, against 0.89 where it is
+       right. Tesseract reads the plain crop, so a cut box makes the engines disagree (a
+       flag), never agree on a wrong letter.
 - **Corrector comparison run (2026-12-01; "Corrector comparison: results").**
   - **Trio, decided 2026-12-02:** argon + Opus 5.5 `v4-all` + GPT 6.2 Sol. On 208 typed
     lines it skips 94.1% of the book's lines (baseline 62.3%), with a residual of 0.95% of

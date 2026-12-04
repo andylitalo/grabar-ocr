@@ -57,6 +57,10 @@ def test_the_group_uses_the_lowest_strata_limit() -> None:
     assert bound.c_lower(0, 0, 0.05) is None
     # a stratum with no plants can't vouch for its lines
     assert bound.c_lower_min({"single": (36, 40), "multi": (0, 0)}, 0.0009) is None
+    # every bound takes the minimum over all strata: some only, or others, are refused
+    for wrong in ({"single": (36, 40)}, {**strata, "none": (1, 1)}, {"a": (1, 1), "b": (1, 1)}):
+        with pytest.raises(ValueError, match="strata"):
+            bound.c_lower_min(wrong, 0.0009)
 
 
 def test_point_estimates_use_each_strata_c_and_the_pooled_one_for_none() -> None:

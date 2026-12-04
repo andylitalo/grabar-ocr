@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS config (
 INSERT INTO config (key, value) VALUES
     ('audit_share', '0.10'),   -- round 1 (maintainer, 2026-12-04)
     ('blank_rate', '0.03'),    -- under 5% of a reviewer's lines (maintainer, 2026-12-04)
-    ('plant_rate', '0.04'),    -- lines with several options (S1-1 a, 2026-12-04; was 0.01)
+    ('plant_rate', '0.04'),    -- lines with several options (maintainer, 2026-12-04; was 0.01)
     ('plant_rate_single', '0.04')  -- lines with one option (maintainer, 2026-12-04)
 ON CONFLICT (key) DO NOTHING;
 
