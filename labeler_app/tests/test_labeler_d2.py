@@ -111,6 +111,40 @@ def test_a_flagged_capital_adds_a_variant_for_each_readers_letter() -> None:
     assert rd.compose({"trio": trio, "engines": engines}, None, 0.1, agreed)[1][0] == "Ձորս"
 
 
+def test_an_engine_reading_with_an_unlisted_character_isnt_offered() -> None:
+    trio = {"argon": "Ա բ", "opus": "Ա բ", "gpt": "Ա բ"}
+    engines = {"tess-calfa-n": "Ա-բ", "paddle-calfa-tiny": "Ա գ"}  # a mid-line "-"
+    # the draw would pick tess-calfa-n; its reading fails the check, so paddle's is shown
+    assert rd.compose({"trio": trio, "engines": engines}, None, 0.1)[1] == (
+        "Ա գ",
+        "engine:paddle-calfa-tiny",
+    )
+    both = {"tess-calfa-n": "Ա-բ", "paddle-calfa-tiny": "Ա x"}
+    assert rd.compose({"trio": trio, "engines": both}, None, 0.1) == [("Ա բ", "trio")]
+    # a trio reading with one is still offered
+    assert ("Ա-գ", "trio") in rd.compose({"trio": {"argon": "Ա բ", "opus": "Ա-գ"}}, None, 0.1)
+
+
+def test_capital_variants_also_when_the_trio_disagree() -> None:
+    trio = {"argon": "Չորս", "opus": "Չորք"}
+    cap = {"pos": 0, "letters": {"argon": "Չ", "e": "Զ"}}
+    assert rd.compose({"trio": trio}, None, 0.1, cap) == [
+        ("Չորս", "trio"),
+        ("Չորք", "trio"),
+        ("Զորս", "capital:Զ"),
+    ]
+
+
+def test_a_plant_never_moves_a_mark() -> None:
+    base = ["շարական", "շչարական"]
+    shown = ["չարական", "չչարական"]  # the plant շ→չ at 0 in both
+    assert rd.marks(shown) != rd.marks(base)  # marked on the shown texts, it would move
+    assert rd.planted_marks(shown, [0, 0], "շ", "չ") == rd.marks(base)
+    # a plant that changes the length shifts the marks after it
+    assert rd.planted_marks(["ի տէր", "ի Տէր"], [0, 0], "՚ի", "ի") == [[[2, 3]], [[2, 3]]]
+    assert rd.planted_marks(["ա", "բ"], None) == rd.marks(["ա", "բ"])
+
+
 def test_every_differing_span_is_marked() -> None:
     a, b, c = "Ա բգ դ ե", "Ա բկ դ զ", "Ա բգ դ ե"
     assert rd.marks([a, b]) == [[[3, 4], [7, 8]], [[3, 4], [7, 8]]]
@@ -203,6 +237,18 @@ def test_a_pick_saves_the_option_as_shown(client, pool) -> None:
     assert r.status_code == 200 and r.json()["text"] == opt["text"]
     saved = line(client.get(f"/api/claims/{cid}", headers=as_("alice")).json(), R1)["saved"]
     assert saved["pick"] == opt["key"]
+
+
+def test_picking_a_reading_with_an_unlisted_character_saves_it_invalid(client, pool) -> None:
+    role(pool, "carol", "admin")
+    set_line(pool, R1, trio={"argon": "Ա բ", "opus": "Ա-բ"})
+    pkg = claim(client, "alice", 520)
+    cid = pkg["claim"]["id"]
+    bad = next(o for o in line(pkg, R1)["options"] if "-" in o["text"])
+    r = put(client, cid, R1, key=bad["key"])
+    assert r.status_code == 200 and r.json()["status"] == "invalid"
+    q = client.get("/api/admin/queue", headers=as_("carol")).json()
+    assert [(x["line_id"], x["why"]) for x in q] == [("p520.001", "invalid")]
 
 
 def _planted(client, pool):
@@ -305,8 +351,9 @@ def test_a_change_on_an_audit_line_is_decided_by_someone_else(client, pool) -> N
     assert r.status_code == 200 and r.json()["text"] == "Չորս Տէր։"
     assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
     with pool.connection() as c:
-        (d,) = c.execute("SELECT item, choice, capital FROM decision").fetchall()
+        (d,) = c.execute("SELECT item, choice, capital, fix, stratum FROM decision").fetchall()
     assert d["choice"] == "change" and not d["capital"]
+    assert not d["fix"] and d["stratum"] == "single"  # an audit find; one option shown
     assert client.get("/api/pick/next", headers=as_("bob")).json() == {"item": None}
 
 
@@ -321,6 +368,26 @@ def test_a_pages_reviewers_dont_decide_its_items(client, pool) -> None:
             (bob,),
         )
     assert client.get("/api/pick/next", headers=as_("bob")).json() == {"item": None}
+
+
+def test_a_released_claimant_doesnt_decide_the_pages_items(client, pool) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (AGREED, R1))
+    role(pool, "bob", "trusted")
+    cid = claim(client, "bob", 520)["claim"]["id"]
+    client.post(f"/api/claims/{cid}/release", headers=as_("bob"))
+    _audit_change(client, pool)
+    assert client.get("/api/pick/next", headers=as_("bob")).json() == {"item": None}
+
+
+def test_an_item_changed_since_it_was_shown_is_refused(client, pool) -> None:
+    cid = _audit_change(client, pool)
+    role(pool, "bob", "trusted")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    put(client, cid, R1, text=AGREED)  # alice undoes her change: no item any more
+    body = {"client_id": str(uuid.uuid4()), "key": item["options"][0]["key"]}
+    r = client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob"))
+    assert r.status_code == 409 and "changed" in r.json()["detail"]
 
 
 def test_a_lease_is_skipped_by_others_and_runs_out(client, pool) -> None:
@@ -426,6 +493,8 @@ def test_a_report_on_a_line_outside_the_package_goes_to_adjudication(client, poo
     )
     r = client.post(url, json={"region": R2, "text": "Ս․ Ղուկ․ Բ․ 9․"}, headers=as_("alice"))
     assert r.status_code == 200
+    again = client.post(url, json={"region": R2, "text": "Ս. Ղուկ. Բ. 9."}, headers=as_("alice"))
+    assert again.status_code == 409  # the same correction, folded, is already open
     assert client.post(url, json={"region": R2, "text": "Ա"}, headers=as_("bob")).status_code == 403
     role(pool, "bob", "trusted")
     item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
@@ -468,6 +537,12 @@ def test_the_catch_rate_is_reported_per_stratum(client, pool) -> None:
     assert single["c_lower"] == pytest.approx(clopper_pearson_lower(1, 2, 0.05))
     assert (single["lines"], single["placed"], single["realized_rate"]) == (2, 2, 1.0)
     assert r["strata"]["multi"]["plants"] == 0 and r["strata"]["multi"]["c"] is None
+    # only plants drawn at the rate count
+    with pool.connection() as c:
+        assert {x["source"] for x in c.execute("SELECT source FROM plant")} == {"rate"}
+        c.execute("UPDATE plant SET source = 'trap' WHERE caught")
+    r = client.get("/api/admin/catch-rate?alpha=0.05", headers=as_("carol")).json()
+    assert (r["strata"]["single"]["plants"], r["strata"]["single"]["caught"]) == (1, 0)
 
 
 # ------------------------------------------------------------------ the seed
