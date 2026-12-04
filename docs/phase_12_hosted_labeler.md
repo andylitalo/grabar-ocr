@@ -852,11 +852,11 @@ Both should have display lines and a drop cap, and no answers already in the pub
    2026-12-03, built as stacked PRs: A, the text rules in `grabar_shared/` (a stdlib-only
    uv workspace member); B, the server, schema and save-race tests (psycopg 3 and plain
    SQL, tested on a local Postgres); C, the labeling screen and the local seed from the
-   ceiling data; D, packages, plants, the pick screen and flagged capitals. A is on
-   `main` (#79, 2026-12-04). B is built (`labeler_app/`, see its README): sign-in
-   (Firebase ID tokens through google-auth, or a local dev stub), claims, packages and
-   saves, with the save race closed in the database (a save takes the region's and the
-   claim's row locks in the transaction that writes it).
+   ceiling data; D, packages, plants, the pick screen and flagged capitals. B is built
+   (`labeler_app/`, see its README): sign-in (Firebase ID tokens through google-auth, or
+   a local dev stub), claims, packages and saves, with the save race closed in the
+   database (a save takes the region's and the claim's row locks in the transaction that
+   writes it, and commits before the response).
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

@@ -48,7 +48,8 @@ Cloud Run. Loading pages and contributors comes with PR C.
 
 ## Tests
 
-`uv run --extra dev pytest labeler_app/tests` starts a throwaway Postgres from the
-`pgserver` package (dev only; no wheels for Python 3.13 yet), or uses
-`LABELER_TEST_DATABASE_URL`, a database the tests may wipe: each test drops and
-recreates its `public` schema. Without either, the tests skip.
+`uv run --python 3.12 --extra dev pytest labeler_app/tests` starts a throwaway Postgres
+from the `pgserver` package (dev only; it has no wheels for Python 3.13 yet, hence the
+`--python`), or uses `LABELER_TEST_DATABASE_URL`, a database the tests wipe: each test
+drops and recreates its `public` schema, so its name must end in `_test` and it can't be
+`LABELER_DATABASE_URL`. Without either, the tests skip.
