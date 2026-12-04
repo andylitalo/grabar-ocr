@@ -1197,8 +1197,10 @@ there are two: **`consensus`** (the three correctors give the same string and no
 rule fires) and **`flagged`** (everything else). Random sampling is only how a group is
 audited. Groups are fixed at the book-wide run (rule 2 below), with one exception made
 at `load`: a consensus line whose drop-cap capital the readers disagree on goes to
-`flagged` (Phase 12's capital check, E1; maintainer, 2026-12-04, E-12). The frozen
-groups are consensus 11,235 and flagged 2,892; after `load` about 11,212 and 2,915. If the
+`flagged` (the labeler's capital check, Phase 12 "Order of work", E; maintainer,
+2026-12-04). The frozen groups are consensus 11,235 and flagged 2,892; after `load` about
+11,212 and 2,915, an estimate until the capital check runs. The exact sizes are set
+before `load`. If the
 trio comparison doesn't beat the baseline, the same design runs with the existing "likely
 correct" bucket as the consensus group.
 
@@ -1260,7 +1262,7 @@ Two things follow from drawing each line on its own:
   the group, including those found outside the audit).
 - **With *c* per stratum** ("Catch rate"), *c*<sub>L</sub> is the lowest of the
   strata's limits, over the strata the group's audit lines are shown in (maintainer,
-  2026-12-04, S1-2). One bound per group, with *k* summed over the strata, at the same
+  2026-12-04). One bound per group, with *k* summed over the strata, at the same
   α<sub>c</sub>, not split between the strata.
 
 Why it holds:
@@ -1288,16 +1290,16 @@ Why it holds:
   toward the errors reviewers catch. Because plants follow the mix, each stratum's catch
   rate estimates *c* for that mix directly, with no weighting step. Types that reviewers
   find later (Phase 12's types 3–4) are added to the list of types but not to the weights.
-- **Two strata** (maintainer, 2026-12-04, D2-17; Phase 12, "Audit"). Pass A shows each
+- **Two strata** (maintainer, 2026-12-04; Phase 12, "Audit: gold lines and plants"). Pass A shows each
   line's readings, and a line shown with one option is read differently from one shown
   with several. So *c* is measured apart for **single** and **multi**, each with its own
   *c*<sub>L</sub>: the one-sided Clopper–Pearson lower limit of caught ÷ placed in that
   stratum, at level α<sub>c</sub> (`grabar_shared.stats.clopper_pearson_lower`). The
   bound uses the lowest of them ("The bound"); the point estimate applies each stratum's
   *ĉ* to its own finds. Pass B and the flagged audit show one text, so their lines count
-  as single (S1-6; recorded in Phase 12 by E1). Consensus rounds 2–6 use pass A's pick
-  screen.
-- **Where plants go (maintainer, 2026-11-30; rates 2026-12-04, S1-1):** on every line a
+  as single (maintainer, 2026-12-04; Phase 12, "The labeling screen"). Consensus rounds
+  2–6 use pass A's pick screen.
+- **Where plants go (maintainer, 2026-11-30; rates 2026-12-04):** on every line a
   reviewer is asked to check (flagged lines, audit lines, flagged-audit lines), each one
   independently with probability **4%** in both strata (`plant_rate` and
   `plant_rate_single`), about four plants per 100 lines. A page may have none or several, so a
@@ -1412,7 +1414,7 @@ A round counts only once every page's lines for it are reviewed. Until then, mid
 finds are subtracted but don't enter the formula, because the pages done so far aren't a
 random sample.
 
-α = 0.05 in all, split as follows (kept at the book-wide run, 2026-12-04, S1-3):
+α = 0.05 in all, split as follows (kept at the book-wide run; maintainer, 2026-12-04):
 
 | bound | α | spread over | α per look |
 |---|--:|---|--:|
@@ -1430,14 +1432,15 @@ there are no other looks. An always-valid confidence sequence (Waudby-Smith & Ra
 *JRSS B* 86(1), 2024) would allow a look at any time, at a similar cost; with planned
 looks it isn't needed.
 
-**Fixed at the book-wide run** (maintainer, 2026-11-30; set 2026-12-04, S1-1 to S1-7).
+**Fixed at the book-wide run** (maintainer, 2026-11-30; set 2026-12-04).
 These numbers were placeholders until the book-wide run gave each group's *N*. They were
 set from the real *N* and recorded here before the seed drew any *u*, and from then on they
 don't change. The one exception is the plant rate, which may change for reviewers'
 workload (never because of what the plants showed; "Catch rate").
 
 - **Groups after `load`:** consensus ~11,212, flagged ~2,915 (frozen 11,235 and 2,892;
-  the ~23 moved lines are E1's estimate until its capital check runs, E-12).
+  the ~23 moved lines are an estimate until the labeler's capital check runs; the exact
+  sizes are set before `load`, and the round shares and α don't depend on them).
 - **Round shares:** consensus 10%, 20%, 35%, 50%, 70%, 100%; flagged 10%, 25%, 50%, then
   70% and 100% as the stretch ("Looks and α"). Unchanged from 2026-11-30.
 - **α:** 0.025 consensus, 0.015 flagged, 0.01 for *c*, each spread evenly over its looks
@@ -1454,7 +1457,7 @@ workload (never because of what the plants showed; "Catch rate").
 
 These values were chosen from projections made in a scratch script; `dev/ocr_eval/
 audit_plan.py`, which will reproduce them and check the plan file, is planned on top of
-E1's `grabar_shared/bound.py` (S1-8).
+the labeler's `grabar_shared/bound.py` (Phase 12, "Order of work", E).
 
 **What the rounds buy.** Each cell is the bound on wrong lines left in the group, and its
 share of *N*, at *c*<sub>L</sub> = 0.82 and the group's α per look. With few finds the
@@ -1584,8 +1587,8 @@ Rules that keep it honest:
    errors found on them are subtracted as fixes. The group is never re-scored without
    them, so a rule found from the audit's own errors can't make the rest look better than
    it is. **One exception, made at `load` before any *u* is drawn** (maintainer,
-   2026-12-04, E-12): a consensus line whose drop-cap capital the readers disagree on
-   goes to `flagged` (~23 lines, from E1's capital check). It follows from the engines'
+   2026-12-04): a consensus line whose drop-cap capital the readers disagree on
+   goes to `flagged` (~23 lines, from the labeler's capital check). It follows from the engines'
    output alone, not from any review, and the groups are fixed as loaded from then on.
 3. **More review of consensus lines goes through audit rounds** (by *u*), not by
    priority. That way each reviewed line tightens the bound, instead of only subtracting

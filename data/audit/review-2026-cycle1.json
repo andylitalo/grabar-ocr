@@ -4,7 +4,7 @@
   "layout": "review-2026",
   "cycle": "cycle1",
   "recorded": "2026-12-04",
-  "decided": "maintainer, 2026-12-04 (S1-1 to S1-7)",
+  "decided": "maintainer, 2026-12-04",
   "doc": "docs/phase_11_ocr_comparison.md, \"Fixed at the book-wide run\"",
   "freeze": {
     "path": "data/ocr_outputs/freezes/review-2026-cycle1.json",
@@ -26,7 +26,8 @@
       "alpha": 0.015
     }
   },
-  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (E-12). It is E1's estimate (~23 lines) until E1's capital check runs; the round shares and alphas don't depend on it.",
+  "n_basis": "estimate before the labeler's capital check",
+  "n_note": "n is the group's size after load: consensus lines whose drop-cap capital the readers disagree on move to flagged (~23 lines estimated). The exact sizes are set from the capital check before load; the round shares and alphas don't depend on them.",
   "catch_rate": {
     "alpha": 0.01,
     "looks": 11,
