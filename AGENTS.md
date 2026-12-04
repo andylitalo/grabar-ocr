@@ -60,11 +60,14 @@ tests/              pytest suite (`uv run pytest`)
 - GPU device selection via `CUDA_VISIBLE_DEVICES` env var — no hardcoded device indices
 - All training runs log to Weights & Biases; evaluation reports CER via `jiwer`
 - **Scratch: make a new directory, don't wipe one.** Every `rm -rf` stops for the
-  maintainer's approval. For each scratch run, make a fresh directory in your session's
-  scratchpad, `S=$(mktemp -d <scratchpad>/<name>.XXXX)`, and copy into it what you need
-  (`cp -R ../grabar-ocr-private "$S/priv"`). To start over, make another one. Leave old ones
-  in place: the scratchpad is cleaned up on its own. To change a venv's Python, run
-  `uv sync --python 3.11`: uv replaces the venv itself.
+  maintainer's approval. For each scratch run, make a fresh directory inside the Scratchpad
+  directory your environment section names: `mktemp -d <that dir>/<name>.XXXX` prints its
+  path. Shell variables don't carry between your commands, so use that printed path
+  literally afterwards, e.g. `cp -R ../grabar-ocr-private <printed path>/priv`. To start
+  over, make another one. Leave old ones in place: the scratchpad is cleaned up on its own.
+- **Venvs.** To change the project `.venv`'s Python, run `uv sync --python 3.11`: uv
+  replaces the venv itself. The engine venvs (`.venv_ml`, `dev/lineseg_survey/.venv-hyocr`)
+  stay in the main checkout: a worker returns a change to them as a decision.
 
 ## Parallel work and stacked PRs
 Several sessions work at once, usually dispatched by `/grabar-orchestrate`. These rules keep
