@@ -1478,7 +1478,7 @@ change. The one exception is the plant rate, which may change for reviewers' wor
   how it is estimated is open. Setting the exact sizes changes the file's sha256; the
   release export pins the sha at export time, not before.
 
-`dev/ocr_eval/audit_plan.py` (a follow-up PR to #93) checks the plan file and prints
+`dev/ocr_eval/audit_plan.py` (PR #97) checks the plan file and prints
 the figures of "Catch rate", "What the rounds buy" and "Projected bounds", on the shared
 bound code (`grabar_shared/bound.py`); `tests/test_ocr_eval_audit_plan.py` checks that
 the tables here match it. **Finding (2026-12-04):** the values above were chosen from
