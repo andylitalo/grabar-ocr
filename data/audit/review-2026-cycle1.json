@@ -46,6 +46,6 @@
     },
     "flagged": null
   },
-  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate. A follow-up PR, stacked after PR #94 and before the machine draft is published, supplies it with dev/ocr_eval/audit_plan.py.",
+  "stage0_note": "No stage-0 estimate for the flagged group yet: the ceiling's typed lines don't measure the flagged prefill's error rate. The export's flagged point estimate needs it, so it is set before the machine draft is published (docs/phase_11_ocr_comparison.md, \"Fixed at the book-wide run\"); dev/ocr_eval/audit_plan.py checks it.",
   "reading": "alpha per look is a group's alpha / len(rounds), and catch_rate.alpha / looks for each stratum's c_L; every bound, consensus and flagged, uses the lowest c_L over all strata at that look. plants.changes is append-only: {date, rates, reason}, for reviewers' workload only."
 }
