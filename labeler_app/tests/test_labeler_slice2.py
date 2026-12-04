@@ -359,3 +359,15 @@ def test_the_bundle_takes_its_groups_from_the_freeze(pool, tmp_path: Path, monke
         assert r["u_audit"] == (
             audit_u(seed, CONSENSUS_AUDIT, r["region"]) if r["grp"] == "consensus" else None
         )
+
+
+def test_a_page_with_nothing_to_check_isnt_served(client, pool) -> None:
+    with pool.connection() as c:  # p522: one consensus line, not an audit line
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.5 WHERE page = 522")
+    assert client.post("/api/claims", json={"page": 522}, headers=as_("alice")).status_code == 409
+    served = set()
+    for who in ("alice", "bob", "carol"):
+        r = client.post("/api/claims", json={}, headers=as_(who))
+        if r.status_code == 200:
+            served.add(r.json()["page"]["page"])
+    assert served == {520, 521}

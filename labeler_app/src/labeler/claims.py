@@ -116,6 +116,8 @@ def claim(
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
         if not _gold_ready(conn, page):
             raise Conflict(f"page {page} isn't ready yet")
+        if not _has_package(conn, page):
+            raise Conflict(f"page {page} has no lines to check in this round")
     last = conn.execute(
         "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
     ).fetchone()
@@ -253,15 +255,29 @@ def _next_free(conn: psycopg.Connection, me: dict) -> int:
                  AND p.page <> ALL(%(skip)s)
                  AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
                                  WHERE r.page = p.page AND g.answer IS NULL)
+                 AND EXISTS (SELECT 1 FROM region r WHERE r.page = p.page AND r.state = 'live'
+                             AND (r.grp = 'flagged' OR r.u_audit < %(share)s))
                ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
                LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            {"pass": PASS_A, "me": me["id"], "skip": skip},
+            {"pass": PASS_A, "me": me["id"], "skip": skip, "share": config(conn)["audit_share"]},
         ).fetchone()
         if row is None:
             raise NotFound("no free page")
         if _held(conn, row["page"]) is None:
             return row["page"]
         skip.append(row["page"])
+
+
+def _has_package(conn: psycopg.Connection, page: int) -> bool:
+    """Whether the page has a line for a pass-A package (flagged, or an audit line)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM region WHERE page = %s AND state = 'live' "
+            "AND (grp = 'flagged' OR u_audit < %s)",
+            (page, config(conn)["audit_share"]),
+        ).fetchone()
+        is not None
+    )
 
 
 def _gold_ready(conn: psycopg.Connection, page: int) -> bool:
