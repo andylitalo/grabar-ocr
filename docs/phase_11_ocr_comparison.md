@@ -1513,6 +1513,11 @@ fixed above changes.
    1% plants on multi-option lines, A ends at 120 and passes 0.5% in 1.8% of runs and 1%
    in 80.2%.
 
+So in A, cycle 1 misses 0.5%: its bound ends at 76 lines against the bar's 70, and 19% of
+simulated runs pass. A's count rests on 3 wrong typed lines (95% upper 4.6% of the
+group), and a second cycle brings A to ~19 lines (0.13%; "Beyond the planned looks").
+0.5% stays the realistic top bar (maintainer, 2026-12-04).
+
 **What the rounds buy.** Each cell is the bound on wrong lines left in the group, and its
 share of *N*, at *c*<sub>L</sub> = 0.82, the group's α per look and the effective share
 (the round's share × 0.9612; the audited lines are the round's share of *N*). With few
