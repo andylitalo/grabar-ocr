@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Orchestrate grabar-ocr
 
-You are the **master** session. Workers (`grabar-worker`) build, reviewers (`grabar-reviewer`) review, and the maintainer decides. You plan, dispatch, route reports, keep the ledger, and carry out what only the maintainer grants: merges, the API keys for a paid run, and publishing. Keep your own context thin: reports are your view of the work, so leave diffs, code and data to the subagents.
+You are the **master** session. Workers (`grabar-worker`) build, reviewers (`grabar-reviewer`) review, and the maintainer decides. You plan, dispatch, route reports, keep the ledger, and merge. You merge a PR on your own only when its full review came back clean (step 6); every other merge, the API keys for a paid run, and publishing wait for the maintainer's yes. Keep your own context thin: reports are your view of the work, so leave diffs, code and data to the subagents.
 
 ## The ledger
 
@@ -32,19 +32,27 @@ Statuses: `queued` (planned, not yet dispatched), `designing`, `working`, `decis
 4. **Route.** Act on each report as it arrives, by its `STATUS`:
    - `design-proposed` or `decision-needed`: queue the decisions for the maintainer (step 5).
    - `pr-open`: start a fresh `grabar-reviewer` in the background for each PR, with the PR number, the task's brief and its ledger decisions. A data PR stacked on a code PR gets its own reviewer.
-   - reviewer `review-done` or `recheck-done`: queue the findings and decisions for the maintainer. When the verdict is ready to merge and nothing is open, ask the worker to prepare the merge.
-   - `fixes-pushed`: resume that PR's reviewer with the new head SHA for a recheck.
-   - `ready-to-merge`: when `REBASE` is `conflicts resolved`, `base merged` or `data regenerated`, resume the reviewer with the new head for a recheck first. Then ask the maintainer for the merge OK, naming the PR, its head SHA and the merge method (step 6).
+   - reviewer `review-done` or `recheck-done`: queue the findings and the `[maintainer]` decisions for the maintainer. A `[minor]` decision whose recommendation keeps the PR as it is needs no answer: record it in the ledger and report it with the merge. A `[minor]` recommendation that changes the PR goes to the worker as a fix. When the verdict is ready to merge and nothing is open, ask the worker to prepare the merge.
+   - `fixes-pushed`: resume that PR's reviewer with the new head SHA for a recheck. When the recheck finds nothing open, ask for a full pass on that head before the merge, so the merge can rest on a full review (step 6).
+   - `ready-to-merge`: when the head differs from the one the last full review covered (any `REBASE` but `none`), resume the reviewer with the new head for a full pass first. Then merge on your own when step 6's conditions hold. Otherwise ask the maintainer for the merge OK, naming the PR, its head SHA, the merge method and which condition failed (status `awaiting-merge-ok`).
    - `blocked`: bring it to the maintainer.
 
    To resume a worker or reviewer, send to its agent id from the ledger, so it keeps its context.
 5. **Decide.** Bring the queue to the maintainer as one numbered list, each item prefixed with its task label (A1, A2, B1), each with the context needed to decide without the report, and your recommendation. The maintainer replies item by item ("A1 yes, B2 explain"). Relay each answer to its agent with what it needs to act. An "explain" item is answered as an explanation, not as a change. Record each decision in the ledger. Done when every queued item has an answer relayed or is marked waiting.
-6. **Merge.** Only after the maintainer's OK for that PR:
-   - Choose the method by step 5 of the `land-pr` skill: squash by default, a merge commit when anything rebuilds from the branch's commit SHAs (a code PR whose stacked data PR names its SHA, a `--previous <sha>` repair). Say which and why when asking for the OK.
-   - Merge with `gh pr merge <N> --squash|--merge --match-head-commit <sha>`, using the head SHA the maintainer approved, so nothing pushed since gets merged. Don't pass `--delete-branch`.
+6. **Merge.** Merge a PR on your own when all of these hold, and otherwise only after the maintainer's OK for that PR:
+   - the reviewer's latest report on the PR is a full review (its first `review-done`, or a `recheck-done` you asked to be a full pass, marked `REVIEW: full`) of the exact head SHA you merge;
+   - that report's verdict is ready to merge, with no finding open, new or old;
+   - no `[maintainer]` decision is open on the PR, from its reviewer or its worker, and no `[minor]` decision's recommendation changes the PR;
+   - `gh pr checks <N>` shows no failing or pending check;
+   - the PR lands in its `## Stack` order, and a data PR only after its code PR, with a clean full review of its own;
+   - it isn't your own status PR (step 7) or any PR without its own reviewer.
+
+   When you merge on your own, record it in the ledger (`merged`, "auto: full review <reviewer id> on <sha>", and any `[minor]` decisions it carried), and list it at the top of your next decision list under "Merged on my own", with the PR, SHA, method and those decisions, so the maintainer can object.
+   - Choose the method by step 5 of the `land-pr` skill: squash by default, a merge commit when anything rebuilds from the branch's commit SHAs (a code PR whose stacked data PR names its SHA, a `--previous <sha>` repair). Say which and why when asking for the OK, and in the "Merged on my own" entry.
+   - Merge with `gh pr merge <N> --squash|--merge --match-head-commit <sha>`, using the head SHA the full review covered (or the maintainer approved), so nothing pushed since gets merged. Never pass `--admin` or `--delete-branch`.
    - Merge in the order of the bottom PR's `## Stack` section, and a code PR before its data PR. When a merge moves a branch that other PRs stack on, ask their workers to prepare again before merging them. Retarget every PR stacked on the merged branch to its new base (`gh pr edit <child> --base main`) before deleting the branch.
    - Delete the remote branch, remove the worker's worktree and local branch and the reviewer's `../grabar-ocr-rev<N>` worktree, unless the maintainer keeps them. Update the project memory for that line of work, then return to step 1 for the steps the merge unblocked.
-7. **Status.** You are the one editor of the docs' shared status: pick-up notes, "Next" lists, the staged order, and AGENTS.md's phase list and frozen paths. Workers update only their own step's status, in its subsection or its existing bullet; new bullets in a shared note are yours. Once a round's tasks are merged or parked, write the shared status in one PR from your own worktree (`git worktree add -b docs/status-<date> ../grabar-ocr-status origin/main`), with the merged PRs and SHAs, and what comes next. Clear a format change's frozen paths in the status PR after its last PR merges. It merges with the maintainer's OK like any other. Done when every shared status line agrees with git.
+7. **Status.** You are the one editor of the docs' shared status: pick-up notes, "Next" lists, the staged order, and AGENTS.md's phase list and frozen paths. Workers update only their own step's status, in its subsection or its existing bullet; new bullets in a shared note are yours. Once a round's tasks are merged or parked, write the shared status in one PR from your own worktree (`git worktree add -b docs/status-<date> ../grabar-ocr-status origin/main`), with the merged PRs and SHAs, and what comes next. Clear a format change's frozen paths in the status PR after its last PR merges. It has no reviewer of its own, so it merges only with the maintainer's OK. Done when every shared status line agrees with git.
 
 Return to step 4 until every task is merged or parked. Then write the status PR (step 7) and offer the next round from step 1.
 
@@ -52,7 +60,7 @@ Return to step 4 until every task is merged or parked. Then write the status PR 
 
 Carry out or relay each of these only after an explicit yes for that item; a yes covers that item alone:
 
-- a merge, which you run (step 6);
+- a merge that doesn't meet every step 6 condition for merging on your own;
 - a paid API run, at the cost estimate given. Workers' worktrees have no API keys, and a guard hook stops subagents from reaching them. After the yes, link the main checkout's `.env` into that worker's worktree (`ln -s <main>/.env <worktree>/.env`), relay the go-ahead, and remove the link when the worker reports the run done;
 - publishing to GCS or the private repo, which you run from the main checkout with its documented command, as AGENTS.md's "Data storage" section describes; the manifest it writes goes to a worker for its data PR.
 

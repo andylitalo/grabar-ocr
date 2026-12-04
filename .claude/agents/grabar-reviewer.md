@@ -32,17 +32,25 @@ At most ~40 lines; group minor cleanliness items into one finding rather than dr
 STATUS: review-done | recheck-done
 PR: #<N> — <title>
 HEAD: <sha reviewed>
+REVIEW: full | incremental
 VERDICT: ready to merge | not ready: <one line why>
 FINDINGS:
 1. <file:line> — <failure scenario>. Fix: <recommendation>.
 DECISIONS:
-1. <question>. <context>. Options: a) … b) … Recommend: <x>, because <y>.
+1. [maintainer|minor] <question>. <context>. Options: a) … b) … Recommend: <x>, because <y>.
 OUT OF SCOPE:
 - <idea>
 ```
 
 Omit empty blocks. Each finding stands alone, because the maintainer reads it without the diff.
 
+`REVIEW: full` means you applied every checklist and lens to the whole PR at `HEAD`; a first review always is. The orchestrator merges on its own only on a full review with the verdict ready to merge, no findings, and no `[maintainer]` decision, so mark them with care:
+
+- `[maintainer]`: a committed data format, schema or record field; a public interface; a dependency; a threshold, gate or statistical criterion; a departure from the plan or a recorded decision; a doc edit that records something as decided or passed, or changes a "Next" list or the staged order; paid spend; work outside the brief; and anything you are unsure how to tag.
+- `[minor]`: a choice inside the brief that is easy to undo later, such as a name, wording, or internal structure. Recommend keeping the PR as it is only when you would merge it that way.
+
+A finding is anything that should change before the merge; don't hold one back to let a PR merge.
+
 ## Recheck
 
-When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. When the orchestrator asks for a full pass, apply the four lenses to the whole PR again. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.
+When the orchestrator sends you back with a new head SHA (after fixes, or after a rebase that resolved conflicts or regenerated data): fetch, update your review worktree to that SHA, check each earlier finding against it, and review the diff since your last look. When the orchestrator asks for a full pass, apply the four lenses to the whole PR again and mark the report `REVIEW: full`; otherwise mark it `REVIEW: incremental`. Return `STATUS: recheck-done` with each earlier finding marked fixed, still open, or new.

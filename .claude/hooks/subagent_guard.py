@@ -4,7 +4,7 @@
 Usage (from an agent's frontmatter): subagent_guard.py worker|reviewer
 Reads the hook event on stdin. Exits 2 with a reason on stderr to block the
 call; exits 0 to allow it. The master session isn't guarded: it does the merges
-and publishing that the maintainer approves.
+(grabar-orchestrate, step 6) and the publishing the maintainer approves.
 """
 
 from __future__ import annotations
@@ -42,16 +42,16 @@ def bash_reason(command: str, role: str) -> str | None:
         if head in {"gsutil"} or (head == "gcloud" and sub == "storage"):
             return "GCS publishing runs from the main checkout by the master, after the maintainer's yes."
         if head == "gh" and sub == "pr" and len(rest) > 1 and rest[1] == "merge":
-            return "Merges are run by the master session after the maintainer's OK for that PR."
+            return "Merges are run by the master session (grabar-orchestrate, step 6)."
         if head == "gh" and sub == "api" and re.search(r"/merge\b", segment):
-            return "Merges are run by the master session after the maintainer's OK for that PR."
+            return "Merges are run by the master session (grabar-orchestrate, step 6)."
         if head == "git" and sub == "push":
             if role == "reviewer":
                 return "Reviews are read-only: findings go back in your report."
             if re.search(r"(^|\s)(-f|--force)(\s|$)", segment):
                 return "Use --force-with-lease, never --force."
             if re.search(r"(^|[\s:])(main|master)(\s|$)", segment):
-                return "Nothing is pushed to main: it changes only by a merge the maintainer OKs."
+                return "Nothing is pushed to main: it changes only by a merge the master runs."
         if role == "reviewer":
             if head == "git" and sub in {"commit", "merge", "rebase", "cherry-pick", "revert"}:
                 return "Reviews are read-only: findings go back in your report."
