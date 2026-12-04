@@ -313,8 +313,9 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 
 ### The labeling screen
 
-- Modelled on Phase 10's `/transcribe`: the line text box with its prefill; Enter submits
-  and advances; Back/Next; a strip of pills per line; the character palette.
+- Modelled on Phase 10's `/transcribe`: the line text box; Enter submits and advances;
+  Back/Next; a strip of pills per line; the character palette. Each package line shows
+  its readings above the box (the pick screen, below; maintainer, 2026-12-04).
 - **Context view:** opens on the full line, legible, with some page around it. Zoom
   (wheel, ±), pan (drag), and one click (and a key) back to the opening view. The page
   image is loaded once per claim; the browser cuts the line views itself from the
@@ -340,14 +341,16 @@ the catchable ones, so weighting by them would make plants too easy. The realism
   warning that the audit is off. Optional later: once a trusted labeler's reports are
   almost always confirmed (say 19 of their last 20), accept theirs directly.
 - Desktop only.
-- **Flagged capitals** (decided 2026-11-26): a drop-cap capital the readers disagree on
-  (status `flagged`, `docs/phase_11_ocr_comparison.md`, "Drop-cap capitals") is a task of
-  its own, apart from correcting lines. The screen shows the capital's crop and its line,
-  on the pick screen (below): the readers' letters are the options, and a number key
-  picks one and advances. If none is printed, the letter is typed in the box and Enter
-  submits.
-  The answer is saved as the line's `initial` (status `typed`). It doesn't hold up the
-  line's own review. **To do before the app is deployed** (order of work, step 5).
+- **Flagged capitals go with the body text** (maintainer, 2026-12-04, replacing the
+  separate capital task of 2026-11-26). A drop-cap capital the readers disagree on
+  (`docs/phase_11_ocr_comparison.md`, "Drop-cap capitals") is reviewed on its line: the
+  line's options include a variant of the agreed reading for each reader's letter at the
+  capital's place, and a line whose body the trio agree on, with only its capital
+  flagged, joins the package as flagged. A change to the first letter counts as a
+  capital fix. E supplies each drop-cap line's `capital: {pos, letters: {reader:
+  letter|null}}` in the seed bundle; its status is derived (flagged when the letters
+  differ or one is missing). Until E exists the field is absent and lines behave as
+  before. Built in `labeler_app/` (D2).
 - **The pick screen** (maintainer, 2026-12-02), from Phase 11's `/pick` page
   (`dev/line_review/static/pick.html`): the line crop, the page around it, and two or
   three readings, each with the places it differs from the others highlighted. A number
@@ -379,29 +382,39 @@ the catchable ones, so weighting by them would make plants too easy. The realism
     them, every pick needs a whole-line confirm (the pick fills the box, Enter accepts).
 
   It is used for:
+  - **pass A's review** (below, "Readings in pass A");
   - **the adjudication queue** (R1): pass A against pass B, E's differences from the
     human-final text, changes on audit lines to confirm, and reports on lines outside a
     package to confirm. Only trusted labelers see it, so showing every reading hides
     nothing that must stay hidden. A change on an audit line, or a report, is confirmed
     by someone other than the person who made it and other than that page's pass-A and
     pass-B reviewers, for the same reason as the flagged audit ("Progressive review",
-    stage 5): a confirmed change counts as a found error in the bound;
-  - **flagged capitals** (above).
-- **Readings in pass A, decided later** (maintainer, 2026-12-02). A hybrid is a candidate:
-  the prefilled box as now, plus a strip under it showing the other corrector readings,
-  any of which one key copies into the box. It isn't adopted yet, because it conflicts
-  with the package rules in three ways:
-  - **Audit lines would stand out.** They have one reading (all three correctors agree),
-    so they would show no strip, unlike flagged lines.
-  - **Plants would need a separate catch rate.** A plant in only one reading is undone by
-    picking another, without anyone seeing it. So plants would go in the part the
-    readings share, and *c* would be measured apart for lines with and without the strip.
-  - **Attention.** The highlight may draw it away from the agreed part of the line, where
-    most of v4's remaining errors are (the same risk as in the adjudication queue,
-    above).
-
-  It is tested in R0 ("Risks to test in R0") and adopted only if the catch rate outside
-  the highlight holds up.
+    stage 5): a confirmed change counts as a found error in the bound. Built in
+    `labeler_app/` (D2) for changes on audit lines and reports, with 5-minute leases;
+    pass A against pass B and E's differences come with pass B and E. Known-answer lines
+    are D3.
+- **Readings in pass A: the pick screen is pass A's review screen** (maintainer,
+  2026-12-04). It replaces the prefilled box. Every package line goes through it with one
+  rule:
+  - **The options:** the trio's distinct readings; when that leaves fewer than two, one
+    raw engine reading (tess-calfa-n or paddle-calfa-tiny) that differs from them. When
+    both engines differ, the line's own draw picks one (sha256 of `seed:engine:region`).
+    So flagged lines show the trio's 2–3 readings, and audit lines the agreed reading
+    plus an engine's, which keeps audit lines from standing out. A line with one option
+    (the engines agree too) shows that option alone: key 1 confirms it, or the line is
+    typed. Blank lines (3%) are still typed from scratch.
+  - The options are shuffled, each with every span that differs from another marked; a
+    number key picks one and advances, otherwise the line is typed in the box and Enter
+    saves it. The readings travel only as the shown, shuffled texts under opaque keys;
+    the seed bundle (`labeler-seed` v3) carries both raw engine readings.
+  - **Plants** go in the part every option shares, the same change in each; a line with
+    no shared place gets none, and the skip is logged. A plant is scored against the
+    reading picked, or for a typed line the closest reading. *c* is measured apart for
+    single-option and multi-option lines ("Audit").
+  - **Attention** may still go to the highlight and away from the agreed part of the
+    line, where most of v4's errors are; the catch rate per stratum measures it in R0
+    ("Risks to test in R0"). **Fallback**, recorded but not built: if R0's catch rate is
+    too low, a pick fills the box and Enter confirms the whole line.
 - **Pass B shows no readings** (maintainer, 2026-12-02): blind, from the prefill, as
   under "How 99.9% is reached".
 
@@ -486,7 +499,17 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   any checked line (below), following the consensus error mix. A planted line counts
   toward *c*, not toward the audit. *c* is the pooled catch rate on plants, and the bound
   uses its lower limit (Phase 11, "Catch rate"). A change on an audit line counts as a
-  found error only once a trusted labeler confirms it.
+  found error only once a trusted labeler confirms it. A missed plant on an audit line
+  is put back before its change is judged, and the line goes to adjudication only if
+  more changed, as a fix, not an audit find (maintainer, 2026-12-04).
+- **Strata of the catch rate** (maintainer, 2026-12-04): pass A shows each line's
+  readings ("The labeling screen"), and a line with one option is read differently from
+  a line with several, so *c* is measured apart for the two strata, each with its own
+  lower limit, and E applies the audit correction per stratum. Plants are oversampled on
+  single-option lines, at `plant_rate_single` 0.04 beside the 1% rate, so that stratum
+  gets enough plants. Lines drawn for a plant with no place in the shared part are
+  counted per stratum, and the realized rate is reported beside *c*
+  (`GET /api/admin/catch-rate?alpha=`, with `grabar_shared.stats.clopper_pearson_lower`).
 - **Blank-typed lines** (maintainer, 2026-11-30): a small share of package lines show an
   empty box instead of the prefill, **under 5% of the lines any one reviewer gets**.
   - Each line gets a blank-mode random number at the book-wide run, apart from its audit
@@ -511,6 +534,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     ~0.83 (Phase 11, "Catch rate"). The rate may change later for workload, never
     because of what the plants showed.
   - Planted prefills are kept out of the engine's own error figures.
+  - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last
+    20 scored plants (every source) alert the maintainer, again on each new miss while
+    the window holds 2 or more. A done save on a gold line that differs from its answer
+    alerts too; the answer is never shown.
 - **Every miss** sends that page for an extra pass, even during pass A. So the draft
   has some `verified` pages.
 - **End-of-page reveal** (after the last line is confirmed): lines done, time taken, and
@@ -897,8 +924,15 @@ Both should have display lines and a drop cap, and no answers already in the pub
    rate limits of 10 saves a second (bursts of 30) and 1 claim a second; flagged
    capitals (D2) offer the readers' letters with none pre-selected. D1 is built
    (`labeler_app/`, see its README), with a contributor's way back to their finished
-   pages until pass B. Not yet: the gold picks (1–2 per page) and admin blank typing,
-   and the plant-miss and gold alerts (D2).
+   pages until pass B. D2 is built (`labeler_app/`, see its README), as decided
+   2026-12-04 (maintainer): the pick screen as pass A's review screen (the options, the
+   highlight, plants in the shared part scored against the pick, the catch rate per
+   stratum with `plant_rate_single` 0.04), capitals reviewed with their line, the seed
+   bundle v3 with the raw engine readings, the adjudication queue (derived items,
+   5-minute leases, changes on audit lines and reports), reports on lines outside a
+   package, the admin queue, the catch-rate route, and the plant-miss and
+   gold-disagreement alerts. Deferred to D3: gold picks (1–2 per page), admin blank
+   typing, extra passes after a miss, contributor stats and known-answer traps.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.

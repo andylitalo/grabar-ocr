@@ -10,10 +10,14 @@ src/labeler/
   app.py       the API (create_app); every route but health and text-rules checks the caller
   auth.py      Firebase ID tokens (google-auth's verify_firebase_token), or a local dev stub
   claims.py    claims, packages, saves, Can't Finish, retiring a region: the save race;
-               the reveal, my finished pages, alerts, the review queue
-  plants.py    plants: their types, drawing one, and whether a save undid it
+               the reveal, my finished pages, alerts, the admin queue
+  readings.py  what a package line shows: its options, and where each differs
+  adjudicate.py  the adjudication queue (derived items, leases, decisions), reports,
+               the catch rate
+  plants.py    plants: their types, drawing one in the shared part, whether a save
+               undid it
   limits.py    per-contributor rate limits (token buckets)
-  bundle.py    the seed bundle's format (labeler-seed v2)
+  bundle.py    the seed bundle's format (labeler-seed v3)
   schema.sql   the database (plain SQL, idempotent)
   db.py        the connection pool and the schema
   config.py    settings from the environment
@@ -38,30 +42,65 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
-| `GET /api/claims/{id}` | the package: page, lines in reading order, prefills, my saves |
-| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character), 429 (rate limit) |
+| `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves |
+| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character, an unknown key), 429 (rate limit) |
+| `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication |
 | `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
-| `GET /api/admin/review` | admins: lines whose latest save needs the maintainer's review (a pativ) |
+| `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
+| `GET /api/pick/{id}/image` | the item's page image, to its lease holder |
+| `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
+| `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
+| `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image (local files for now; cloud serving is decided at deploy) |
 
 Every `/api/` response is `Cache-Control: no-store`. Saves are limited to 10 a second per
 contributor (bursts of 30) and claims to 1 a second (bursts of 3), per instance: 429.
+Reports and the pick routes share the saves' limit.
 
 **Packages** (Phase 12, "Progressive review"). A pass-A claim's package is the page's
 `flagged` lines and its audit lines: `consensus` lines whose *u* (stream
 `consensus-audit`) is below the round's share, 0.10 for round 1. A package line whose *u*
-for `blank` is below 0.03 shows an empty box and carries no plant. Every other package
-line carries a plant with probability 0.01, drawn when the claim is made (`plants.py`: a
+for `blank` is below 0.03 is typed in an empty box and carries no plant.
+
+**The pick screen** is pass A's review screen (maintainer, 2026-12-04; `readings.py`).
+Every other package line shows its options: the trio's distinct readings, plus one raw
+engine reading that differs when that leaves fewer than two (tess-calfa-n or
+paddle-calfa-tiny; when both differ, the line's draw *u* in stream `engine` picks). A
+drop-cap capital the readers disagree on adds a variant of the agreed reading for each
+reader's letter, and makes the line flagged. A line with one option shows it alone; a
+line with no reading is typed. The options are shuffled under opaque keys, each marked
+wherever it differs from another (difflib's spans, merged). A number key picks one;
+otherwise the line is typed in the box. Which option came from where never leaves the
+server.
+
+**Plants** go in the part every option shares, the same change in each (`plants.py`: a
 tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
-types that apply). The three numbers are in the `config` table. A plant is scored once,
-when the claim is first done, by whether the line's save undid it; the reveal then shows
-it, with the changed span marked. A plant on a line marked illegible, bad crop or
-unlisted isn't checked: it is scored with `caught` null and left out of the catch rate.
-Readers of the catch rate and of plant-miss alerts (D2, E) filter on `caught IS NOT
-NULL`. A line's kind, blank draw and plant never leave the server, and gold answers are
-never shown. A page with a gold line not yet typed (`gold.answer` null) isn't served. A
-page released twice (by anyone, the same person included) writes an `alert` row and a
+types that apply), on a line with probability 0.01, or 0.04 on a line with one option
+(`plant_rate_single`). A line drawn for a plant with no shared place gets none, and the
+skip is logged and counted (`plant_skip`). The rates are in the `config` table, with the
+audit share and the blank rate. A plant is scored once, when the claim is first done, by
+whether the line's save undid it, against the option picked, or for a typed line the
+option it is closest to; the reveal then shows it, with the changed span marked. A plant
+on a line marked illegible, bad crop or unlisted isn't checked: it is scored with
+`caught` null and left out of the catch rate. `GET /api/admin/catch-rate` reports *c* per
+stratum (`single`, `multi`) with its lower limit, the lines that could carry a plant,
+the plants placed (the realized rate) and the skips. Two misses among a person's last 20
+scored plants alert the maintainer, again on each new miss while that holds.
+
+**Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
+line whose done pass-A save differs from the machine text (a missed plant put back
+first; a planted line's change is a fix, not an audit find), and a report against the
+line's current text. A trusted labeler or admin takes one with a 5-minute lease (`FOR
+UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
+decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
+held. The first decision settles it; a change touching a drop cap's letter is marked
+`capital`.
+
+A line's kind, blank draw, readings' sources and plant never leave the server, and gold
+answers are never shown. A done save on a gold line that differs from the answer alerts
+the maintainer. A page with a gold line not yet typed (`gold.answer` null) isn't served.
+A page released twice (by anyone, the same person included) writes an `alert` row and a
 log line.
 
 ## Run locally
@@ -89,8 +128,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 
 - **The seed bundle** (`labeler_app/seed/build.py`, root env; scratch under `runs/`):
   one `page_<N>.jsonl` per page with lines, a header and then one record per line of the
-  layout (region, line id, order, boundary, bbox, the prefill and every corrector's
-  reading). The prefill is the majority reading, compared folded, else argon's. Pages
+  layout (region, line id, order, boundary, bbox, the prefill, every corrector's reading
+  and the raw engines': `--raw`, by default the ceiling's `tess-calfa-n` and
+  `paddle-calfa-tiny`). The prefill is the majority reading, compared folded, else argon's. Pages
   with no lines are skipped. `seeding_report.jsonl` lists the prefills that still fail
   the check after folding (8 of the ceiling's), for text-rule fixes. Like `load`, it
   refuses while answer files sit in `data/transcriptions/`. It reads the layout through
@@ -98,13 +138,17 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   `group`, from the book-wide run's frozen `signals-trio` (`bookwide freeze`). Until the
   run is frozen, `--dev-groups` makes a line `consensus` when the three readings agree
   (no routing rules); it is labeled in the bundle and needs `LABELER_AUTH=dev`. A v1
-  bundle (no groups) is refused: rebuild it.
+  or v2 bundle (no groups, or no raw engine readings) is refused: rebuild it. A
+  drop-cap line may carry `capital` `{pos, letters: {reader: letter|null}}`, once E
+  supplies it.
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
-  bundle (its fields, and each seeded region's line id, order and prefill), and refused
+  bundle (its fields, and each seeded region's line id, order, prefill, group, readings
+  and capital), and refused
   otherwise with the differences listed: the layout and prefill are frozen once seeded.
   A region added since by a bad-crop fix doesn't count as a difference. Pages are served
   most-disagreed first (slice 1's stand-in for expected wrong lines). It draws each line's
-  *u* (`grabar_shared.audit.audit_u`) from the audit seed, `--seed
+  *u* (`grabar_shared.audit.audit_u`, streams `consensus-audit`, `blank` and `engine`)
+  from the audit seed, `--seed
   ../grabar-ocr-private/audit/review-2026/cycle1/seed.json`, which must be the seed the
   frozen groups were made with; *u* is stored only in the database. `--dev-seed` uses a
   fixed one. A dev seed or dev groups are recorded in `config`, need `LABELER_AUTH=dev`
@@ -130,7 +174,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - sign in; continue my page, take the next one, or search;
 - the page image is loaded once per claim, and the line view is cut from it in a canvas:
   wheel to zoom, drag to pan, Esc or "line" to return to the opening view;
-- the prefill sits in the box, and `CHAR_MAP` applies as you type, with a hint naming
+- each line's readings show above the box, numbered and shuffled, every differing span
+  marked: a number key picks one and shows the next line; any other key goes to the box,
+  where the line is typed (number keys type digits there) and Enter saves it;
+- `CHAR_MAP` applies as you type, with a hint naming
   what the server would refuse after its fold (a mirror of `grabar_shared.text.fold`).
   Enter is blocked while the hint lists anything. The palette offers the Armenian marks;
 - Enter saves and shows the next line at once. The save is queued in `localStorage`,
@@ -145,7 +192,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with the planted change and what to look for;
 - home lists my finished pages that I can still correct, and tells me once that pages
-  hold spot checks and planted errors.
+  hold spot checks and planted errors;
+- a correction on a grey line is reported from "Report a correction on a grey line";
+- trusted labelers get "Decide changes" (the adjudication queue on the same screen), and
+  admins the list of lines for the maintainer.
 
 ## Tests
 
