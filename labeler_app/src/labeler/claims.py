@@ -79,56 +79,107 @@ def claim(
     mine = _active(conn, me)
     if mine:
         if page is None or page == mine["page"]:
-            return mine
+            return _renew(conn, mine["id"], lease)
         raise Conflict(f"finish or release page {mine['page']} first")
     if page is None:
+        page = _next_free(conn, me)
+    else:
+        if (
+            conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone()
+            is None
+        ):
+            raise NotFound(f"no page {page}")
+        held = _held(conn, page)
+        if held:
+            raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
+    last = conn.execute(
+        "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
+    ).fetchone()
+    if last and last["contributor"] == me["id"]:  # nobody has claimed it since: resume
+        conn.execute(
+            "UPDATE claim SET state = 'active', ended_at = NULL WHERE id = %s", (last["id"],)
+        )
+        _refresh_package(conn, last["id"], page)
+        return _renew(conn, last["id"], lease)
+    try:
+        new = conn.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "VALUES (%s, %s, %s, now() + %s) RETURNING *",
+            (page, PASS_A, me["id"], lease),
+        ).fetchone()
+    except psycopg.errors.UniqueViolation:  # my own claim from another tab, at the same time
+        raise Conflict("you already hold a page: reload") from None
+    _refresh_package(conn, new["id"], page)
+    return new
+
+
+def _refresh_package(conn: psycopg.Connection, claim_id: int, page: int) -> None:
+    """Slice 1: the package is every live line of the page, prefilled with its reading.
+    On a resume, lines whose regions were retired meanwhile drop out (their saves stay)
+    and their successors come in."""
+    conn.execute(
+        "DELETE FROM claim_line cl USING region r WHERE cl.claim = %s AND r.region = cl.region "
+        "AND r.state <> 'live'",
+        (claim_id,),
+    )
+    conn.execute(
+        "INSERT INTO claim_line (claim, region, ord, kind, prefill) "
+        "SELECT %s, region, ord, 'flagged', prefill FROM region "
+        "WHERE page = %s AND state = 'live' ON CONFLICT DO NOTHING",
+        (claim_id, page),
+    )
+
+
+def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta) -> dict:
+    """Any activity renews an active claim's lease ("Claims")."""
+    return conn.execute(
+        "UPDATE claim SET last_active_at = now(), lease_until = now() + %s "
+        "WHERE id = %s RETURNING *",
+        (lease, claim_id),
+    ).fetchone()
+
+
+def _held(conn: psycopg.Connection, page: int) -> str | None:
+    """The state of the page's pass-A claim that holds it (active or done), if any."""
+    row = conn.execute(
+        "SELECT state FROM claim WHERE page = %s AND pass = %s AND state IN ('active', 'done')",
+        (page, PASS_A),
+    ).fetchone()
+    return row["state"] if row else None
+
+
+def _next_free(conn: psycopg.Connection, me: dict) -> int:
+    """The next free page, locked. ``SKIP LOCKED`` passes over pages others are claiming
+    right now; a page whose claim committed after this query's snapshot is locked but
+    held, so it is skipped too and the next one tried."""
+    skip: list[int] = []
+    while True:
         row = conn.execute(
             """SELECT p.page FROM page p
                WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state IN ('active', 'done'))
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state = 'released' AND c.contributor = %(me)s)
+                 AND p.page <> ALL(%(skip)s)
                ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
                LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            {"pass": PASS_A, "me": me["id"]},
+            {"pass": PASS_A, "me": me["id"], "skip": skip},
         ).fetchone()
         if row is None:
             raise NotFound("no free page")
-        page = row["page"]
-    elif conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone() is None:
-        raise NotFound(f"no page {page}")
-    held = conn.execute(
-        "SELECT state FROM claim WHERE page = %s AND pass = %s " "AND state IN ('active', 'done')",
-        (page, PASS_A),
-    ).fetchone()
-    if held:
-        raise Conflict(f"page {page} is {'being labeled' if held['state'] == 'active' else 'done'}")
-    last = conn.execute(
-        "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
-    ).fetchone()
-    if last and last["contributor"] == me["id"]:  # nobody has claimed it since: resume
-        return conn.execute(
-            "UPDATE claim SET state = 'active', ended_at = NULL, last_active_at = now(), "
-            "lease_until = now() + %s WHERE id = %s RETURNING *",
-            (lease, last["id"]),
-        ).fetchone()
-    new = conn.execute(
-        "INSERT INTO claim (page, pass, contributor, lease_until) "
-        "VALUES (%s, %s, %s, now() + %s) RETURNING *",
-        (page, PASS_A, me["id"], lease),
-    ).fetchone()
-    # Slice 1: the package is every live line of the page, prefilled with its reading.
-    conn.execute(
-        "INSERT INTO claim_line (claim, region, ord, kind, prefill) "
-        "SELECT %s, region, ord, 'flagged', prefill FROM region "
-        "WHERE page = %s AND state = 'live'",
-        (new["id"], page),
+        if _held(conn, row["page"]) is None:
+            return row["page"]
+        skip.append(row["page"])
+
+
+def own(conn: psycopg.Connection, me: dict, claim_id: int, for_update: bool = False) -> dict:
+    """My claim ``claim_id`` (locked if ``for_update``); NotFound or Forbidden."""
+    sql = (
+        "SELECT * FROM claim WHERE id = %s FOR UPDATE"
+        if for_update
+        else ("SELECT * FROM claim WHERE id = %s")
     )
-    return new
-
-
-def own(conn: psycopg.Connection, me: dict, claim_id: int, lock: str = "") -> dict:
-    c = conn.execute(f"SELECT * FROM claim WHERE id = %s {lock}", (claim_id,)).fetchone()
+    c = conn.execute(sql, (claim_id,)).fetchone()
     if c is None:
         raise NotFound(f"no claim {claim_id}")
     if c["contributor"] != me["id"]:
@@ -136,11 +187,16 @@ def own(conn: psycopg.Connection, me: dict, claim_id: int, lock: str = "") -> di
     return c
 
 
-def package(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
+def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta = LEASE) -> dict:
     """What the labeling screen shows for a claim: the page, and its lines in reading
     order. Package lines carry this claim's prefill and its latest save; the others show
-    their text in grey. A line's kind (flagged, audit) never leaves the server."""
+    their text in grey. A line's kind (flagged, audit) never leaves the server. Opening
+    an active claim renews its lease."""
+    lapse_expired(conn)
     c = own(conn, me, claim_id)
+    if c["state"] == "active":
+        _refresh_package(conn, claim_id, c["page"])
+        c = _renew(conn, claim_id, lease)
     p = conn.execute("SELECT * FROM page WHERE page = %s", (c["page"],)).fetchone()
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
@@ -150,7 +206,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
            LEFT JOIN claim_line cl ON cl.claim = %(c)s AND cl.region = r.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = %(c)s
                               AND s.region = r.region ORDER BY s.id DESC LIMIT 1) s ON true
-           WHERE r.page = %(page)s AND (r.state = 'live' OR cl.region IS NOT NULL)
+           WHERE r.page = %(page)s AND r.state = 'live'
            ORDER BY r.ord""",
         {"c": claim_id, "page": c["page"]},
     ).fetchall()
@@ -205,7 +261,7 @@ def summary(c: dict) -> dict:
 def release(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     """Can't Finish: the page goes back to the front of its queue, and isn't served
     again automatically to me."""
-    c = own(conn, me, claim_id, "FOR UPDATE")
+    c = own(conn, me, claim_id, for_update=True)
     if c["state"] != "active":
         raise Conflict(f"claim {claim_id} is {c['state']}")
     c = conn.execute(
@@ -240,17 +296,24 @@ def save(
         raise Invalid("client_id must be a UUID") from None
     first = _by_client_id(conn, client_id)
     if first is not None:
-        return _retry(first, claim_id, region)
+        return _retry(first, me, claim_id, region)
     r = conn.execute("SELECT state FROM region WHERE region = %s FOR SHARE", (region,)).fetchone()
     if r is None:
         raise NotFound(f"no region {region}")
     if r["state"] != "live":
         raise Conflict("this line changed shape since it was shown: reload the page")
-    c = own(conn, me, claim_id, "FOR UPDATE")
+    c = own(conn, me, claim_id, for_update=True)
     if c["state"] == "active" and c["lease_until"] < _now(conn):
         raise Conflict("this page's claim ran out: reload")
     if c["state"] not in ("active", "done"):
         raise Conflict(f"this page's claim was {c['state']}: reload")
+    if (
+        c["state"] == "done"
+        and conn.execute(
+            "SELECT 1 FROM claim WHERE page = %s AND pass = 'B'", (c["page"],)
+        ).fetchone()
+    ):
+        raise Conflict("pass B has started on this page: it can't be changed now")
     if (
         conn.execute(
             "SELECT 1 FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
@@ -259,6 +322,8 @@ def save(
     ):
         raise NotFound(f"{region} is not a line of this page's package")
     folded = tx.fold(text)
+    if status == "done" and not folded:
+        raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")
     bad = tx.unlisted(folded)
     if status == "done" and bad:
         chars = ", ".join(tx.describe(ch) for ch in dict.fromkeys(ch for _, ch in bad))
@@ -272,10 +337,11 @@ def save(
         (client_id, claim_id, region, me["id"], c["pass"], folded, text, status, seconds),
     ).fetchone()
     if row is None:  # the same client_id committed meanwhile
-        return _retry(_by_client_id(conn, client_id), claim_id, region)
+        return _retry(_by_client_id(conn, client_id), me, claim_id, region)
     if c["state"] == "active":
         left = conn.execute(
-            "SELECT count(*) AS n FROM claim_line cl WHERE cl.claim = %s AND NOT EXISTS "
+            "SELECT count(*) AS n FROM claim_line cl JOIN region r USING (region) "
+            "WHERE cl.claim = %s AND r.state = 'live' AND NOT EXISTS "
             "(SELECT 1 FROM submission s WHERE s.claim = cl.claim AND s.region = cl.region)",
             (claim_id,),
         ).fetchone()["n"]
@@ -301,8 +367,8 @@ def _by_client_id(conn: psycopg.Connection, client_id: str) -> dict | None:
     ).fetchone()
 
 
-def _retry(first: dict, claim_id: int, region: str) -> dict:
-    if first["claim"] != claim_id or first["region"] != region:
+def _retry(first: dict, me: dict, claim_id: int, region: str) -> dict:
+    if first["contributor"] != me["id"] or first["claim"] != claim_id or first["region"] != region:
         raise Conflict("client_id already used for another line")
     return _record(first, first["claim_state"])
 

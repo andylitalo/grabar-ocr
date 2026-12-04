@@ -275,3 +275,165 @@ def test_a_save_renews_the_lease(client: TestClient, pool) -> None:
             "SELECT lease_until - now() AS d FROM claim WHERE id = %s", (cid,)
         ).fetchone()["d"]
     assert left > timedelta(days=6)
+
+
+# --- review fixes: commit timing, validation, leases, pass B ---------------------------------
+
+
+def test_the_transaction_commits_before_the_response_starts(pool, seeded, monkeypatch) -> None:
+    """A 200 means the save is in the database: the request's transaction commits before
+    the response starts (Depends(scope="function"))."""
+    import contextlib
+
+    events: list[str] = []
+    real = pool.connection
+
+    @contextlib.contextmanager
+    def connection(*a, **k):
+        with real(*a, **k) as c:
+            yield c
+        events.append("committed")
+
+    monkeypatch.setattr(pool, "connection", connection)
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    app = create_app(Settings(database_url="unused", auth="dev"), pool=pool)
+
+    async def outer(scope, receive, send):
+        async def send2(m):
+            if m["type"] == "http.response.start":
+                events.append("response")
+            await send(m)
+
+        await app(scope, receive, send2)
+
+    c = TestClient(outer)
+    r = c.post("/api/claims", json={"page": 521}, headers=as_("alice"))
+    assert r.status_code == 200
+    assert events == ["committed", "response"]
+    events.clear()
+    r = save(c, "alice", r.json()["claim"]["id"], region(521, 1), "Ա")
+    assert r.status_code == 200 and events == ["committed", "response"]
+
+
+def test_save_request_is_validated(client: TestClient) -> None:
+    cid = claim(client, "alice", 521).json()["claim"]["id"]
+    url = f"/api/claims/{cid}/lines/{region(521, 1)}"
+    key = str(uuid.uuid4())
+    for body in (
+        {"client_id": key, "status": "done"},
+        {"client_id": key, "text": "Ա"},
+        {"client_id": key, "text": "Ա", "status": "done", "seconds": -1},
+    ):
+        assert client.put(url, json=body, headers=as_("alice")).status_code == 422
+    r = client.put(
+        url,
+        content=f'{{"client_id": "{key}", "text": "Ա", "status": "done", ' '"seconds": NaN}',
+        headers={**as_("alice"), "content-type": "application/json"},
+    )
+    assert r.status_code == 422
+    r = save(client, "alice", cid, region(521, 1), "  ")
+    assert r.status_code == 422 and "empty" in r.json()["detail"]
+    assert save(client, "alice", cid, region(521, 1), "", status="illegible").status_code == 200
+
+
+def test_a_client_id_is_only_the_senders(client: TestClient) -> None:
+    a = claim(client, "alice", 521).json()["claim"]["id"]
+    key = str(uuid.uuid4())
+    assert save(client, "alice", a, region(521, 1), client_id=key).status_code == 200
+    assert save(client, "bob", a, region(521, 1), client_id=key).status_code == 409
+
+
+def test_a_done_page_is_frozen_once_pass_b_claims_it(client: TestClient, pool) -> None:
+    cid = claim(client, "alice", 522).json()["claim"]["id"]
+    assert save(client, "alice", cid, region(522, 1), "Ա").json()["claim_state"] == "done"
+    assert save(client, "alice", cid, region(522, 1), "Բ").status_code == 200
+    with pool.connection() as c:
+        bob = c.execute("SELECT id FROM contributor WHERE uid = 'bob'").fetchone()["id"]
+        c.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "VALUES (522, 'B', %s, now() + interval '1 day')",
+            (bob,),
+        )
+    r = save(client, "alice", cid, region(522, 1), "Գ")
+    assert r.status_code == 409 and "pass B" in r.json()["detail"]
+
+
+def _lease_left(pool, cid: int) -> timedelta:
+    with pool.connection() as c:
+        return c.execute(
+            "SELECT lease_until - now() AS d FROM claim WHERE id = %s", (cid,)
+        ).fetchone()["d"]
+
+
+def _shorten(pool, cid: int) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE claim SET lease_until = now() + interval '1 hour' WHERE id = %s", (cid,))
+
+
+def test_opening_or_reclaiming_a_page_renews_the_lease(client: TestClient, pool) -> None:
+    cid = claim(client, "alice", 520).json()["claim"]["id"]
+    _shorten(pool, cid)
+    client.get(f"/api/claims/{cid}", headers=as_("alice"))
+    assert _lease_left(pool, cid) > timedelta(days=6)
+    _shorten(pool, cid)
+    assert claim(client, "alice").json()["claim"]["id"] == cid
+    assert _lease_left(pool, cid) > timedelta(days=6)
+
+
+def test_retired_lines_leave_the_package(client: TestClient, pool) -> None:
+    from labeler import claims as cl
+
+    cid = claim(client, "alice", 521).json()["claim"]["id"]
+    save(client, "alice", cid, region(521, 1), "Ա")
+    with pool.connection() as c:
+        cl.retire_region(c, region(521, 2))
+    pkg = client.get(f"/api/claims/{cid}", headers=as_("alice")).json()
+    assert [ln["region"] for ln in pkg["lines"]] == [region(521, 1)]
+    # only live lines count: the one live line is saved, so the next save finishes the page
+    assert save(client, "alice", cid, region(521, 1), "Բ").json()["claim_state"] == "done"
+
+
+def test_resume_drops_retired_lines(client: TestClient, pool) -> None:
+    from labeler import claims as cl
+
+    cid = claim(client, "alice", 521).json()["claim"]["id"]
+    client.post(f"/api/claims/{cid}/release", headers=as_("alice"))
+    with pool.connection() as c:
+        cl.retire_region(c, region(521, 2))
+    again = claim(client, "alice", 521).json()
+    assert again["claim"]["id"] == cid
+    assert [ln["region"] for ln in again["lines"]] == [region(521, 1)]
+    assert save(client, "alice", cid, region(521, 1), "Ա").json()["claim_state"] == "done"
+
+
+def test_google_certs_are_cached_until_max_age() -> None:
+    calls: list[str] = []
+    now = [0.0]
+
+    class Resp:
+        def __init__(self, status: int, cc: str) -> None:
+            self.status, self.headers, self.data = status, {"cache-control": cc}, b"{}"
+
+    def inner(url, method="GET", **kw):
+        calls.append(method)
+        return Resp(200, "public, max-age=100")
+
+    t = auth.CachingRequest(inner, clock=lambda: now[0])
+    t("https://certs")
+    t("https://certs")
+    assert calls == ["GET"]
+    now[0] = 101
+    t("https://certs")
+    assert calls == ["GET", "GET"]
+    t("https://certs", method="POST")
+    assert calls == ["GET", "GET", "POST"]
+
+
+def test_the_test_database_must_be_a_throwaway(pg_url: str, monkeypatch) -> None:
+    from conftest import _refuse_unless_throwaway
+
+    with pytest.raises(pytest.fail.Exception, match="_test"):
+        _refuse_unless_throwaway(pg_url)  # pgserver's database is "postgres"
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    with pytest.raises(pytest.fail.Exception, match="LABELER_DATABASE_URL"):
+        _refuse_unless_throwaway(pg_url)

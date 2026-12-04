@@ -122,3 +122,44 @@ def test_two_claims_at_once_never_share_a_page(pool, seeded, page) -> None:
     assert all(isinstance(p, int) for p in pages), got
     assert len(pages) == len(set(pages))
     assert len(pages) == (3 if page is None else 1)
+
+
+def test_one_person_claiming_twice_at_once_holds_one_page(pool, seeded) -> None:
+    me = _me(pool, "alice")
+    barrier = threading.Barrier(2)
+    got: list = []
+
+    def run() -> None:
+        barrier.wait()
+        try:
+            with pool.connection() as c:
+                got.append(claims.claim(c, me)["page"])
+        except Conflict:
+            got.append(None)
+        except Exception as e:  # noqa: BLE001
+            got.append(e)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert all(g is None or isinstance(g, int) for g in got), got
+    with pool.connection() as c:
+        n = c.execute("SELECT count(*) AS n FROM claim WHERE state = 'active'").fetchone()["n"]
+    assert n == 1
+
+
+def test_a_save_waits_for_a_lapse_and_is_refused(pool, seeded) -> None:
+    me = _me(pool, "alice")
+    cid = _claim(pool, me)
+    with pool.connection() as c:  # the lease runs out and the claim lapses ...
+        c.execute(
+            "UPDATE claim SET lease_until = now() - interval '1 second' WHERE id = %s", (cid,)
+        )
+        claims.lapse_expired(c)
+        t, out = _save_in_thread(pool, me, cid)
+        assert _blocked(t)  # ... while the save waits on the claim's lock
+    t.join(5)
+    assert isinstance(out.get("error"), Conflict)
+    assert "lapsed" in str(out["error"])
