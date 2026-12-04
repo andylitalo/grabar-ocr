@@ -13,7 +13,8 @@ drop its drop cap). The model directory and name come from ``armenian_ocr`` itse
         --set ceiling --drop-caps
 
 ``--confidence`` records each character's probability and runner-up instead
-(``confidence.py``), leaving the predictions file as it is; ``--sample`` limits it to the
+(``confidence.py``), leaving the predictions file as it is (with ``--drop-caps``, from the same
+crops the readings came from); ``--sample`` limits it to the
 set's sample picks:
 
     PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle \\
@@ -62,8 +63,6 @@ def main() -> None:
     add_set_arg(ap)
     add_drop_caps_arg(ap)
     a = ap.parse_args()
-    if a.drop_caps and a.confidence:
-        ap.error("--drop-caps reads predictions, not --confidence")
     if a.sample and not a.confidence:
         ap.error("--sample needs --confidence")
     use_set(a.set)
@@ -97,7 +96,7 @@ def main() -> None:
 
     confidence.run(ENGINE, {**settings, "paddlex": paddlex.__version__, "detail": "ctc-top2"},
                    read, keys=confidence.sample_keys(a.set) if a.sample else None,
-                   redo=a.redo)
+                   redo=a.redo, drop_caps=a.drop_caps)
 
 
 if __name__ == "__main__":
