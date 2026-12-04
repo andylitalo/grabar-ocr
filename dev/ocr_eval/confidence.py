@@ -220,7 +220,7 @@ def sample_keys(set_name: str) -> list[str]:
 
 
 def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
-        redo: bool = False) -> None:
+        redo: bool = False, drop_caps: bool = False) -> None:
     """Call ``read(png_path) -> record`` (a dict with ``text``) on every crop, or the crops
     of ``keys`` (regions or line ids of the layout), and save the confidence file, each
     record under its crop's region. Lines already recorded with the same
@@ -228,15 +228,22 @@ def run(engine: str, settings: dict, read, *, keys: list[str] | None = None,
     when given; records outside them stay). A keyed run with new settings is refused if it
     would drop records outside ``keys``. Never touches the predictions file; at the end,
     lists the records whose text differs from it (``common.reading``) or that it no longer
-    has, which should be none: the engines are deterministic."""
+    has, which should be none: the engines are deterministic.
+
+    ``drop_caps``: read the drop-cap list's lines from their ``scaled`` crop, as the runner
+    given ``--drop-caps`` does, so each record describes the reading in the predictions file;
+    the settings record the list (``common.drop_caps_settings``) under ``drop_caps``."""
+    if drop_caps:
+        settings = {**settings, "drop_caps": common.drop_caps_settings()}
     try:
         with common.lock(path(engine)):
-            _run(engine, settings, read, keys, redo)
+            _run(engine, settings, read, keys, redo, drop_caps)
     except common.Busy as e:
         sys.exit(str(e))
 
 
-def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) -> None:
+def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool,
+         drop_caps: bool = False) -> None:
     header, old = load(engine)
     if keys is not None:  # by region, as the records are; a key the layout lacks has no crop
         cache: dict = {}
@@ -257,6 +264,10 @@ def _run(engine: str, settings: dict, read, keys: list[str] | None, redo: bool) 
     if redo:
         records = {k: r for k, r in records.items() if keys is not None and k not in keys}
     crops = {common.crop_region(p): p for p in common.crop_paths(keys)}
+    if drop_caps:
+        scaled = common.drop_cap_crops(crops)
+        crops.update(scaled)
+        print(f"{engine} confidence: {len(scaled)} drop-cap lines read from their scaled crop")
     todo = [(r, p) for r, p in crops.items() if r not in records]
     if keys is not None:
         missing = sorted(set(keys) - set(crops))

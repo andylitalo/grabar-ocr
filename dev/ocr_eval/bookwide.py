@@ -1,0 +1,549 @@
+"""The book-wide OCR run: publish each stream per page, compute the routing signals, freeze.
+
+Plan: docs/phase_11_ocr_comparison.md, "Where this stands" (the run), "Routing rules beyond
+consensus" and "Planned: certainty score and the consensus audit"; the outputs' store:
+docs/backlog/region_keyed_data.md, "Book-wide outputs: GCS and a manifest" (``outputs.py``).
+Phase 12 (``docs/phase_12_hosted_labeler.md``, "Progressive review", "Seed and export")
+reads what this publishes.
+
+    uv run python -m dev.ocr_eval.bookwide estimate              # the trio's cost, before any call
+    uv run python -m dev.ocr_eval.bookwide publish tess-calfa-n paddle-calfa-tiny
+    uv run python -m dev.ocr_eval.bookwide publish conf-tess-calfa-n conf-paddle-calfa-tiny
+    uv run python -m dev.ocr_eval.bookwide publish corr-gemini-4-v4 corr-gemini-4-v4+rules …
+    uv run python -m dev.ocr_eval.bookwide signals               # groups and signals per line
+    uv run python -m dev.ocr_eval.bookwide freeze                # pins them before any review
+    uv run python -m dev.ocr_eval.bookwide status
+
+**Streams** (the manifest's ``engine``), all in layout ``review-2026``, one page file per page
+of the book (every page of the layout with lines but the Paschal table):
+
+- ``tess-calfa-n``, ``paddle-calfa-tiny``: the engines' readings;
+- ``conf-tess-calfa-n``, ``conf-paddle-calfa-tiny``: their confidence records
+  (``confidence.py``), the record's fields beside ``text`` as row extras;
+- the trio, ``corr-gemini-4-v4`` (argon), ``corr-opus-5.5-v4-all``, ``corr-gpt-6.2-v4``, and
+  each with ``+rules`` (the ``՚ի`` rule). Their header holds ``regions_sha256`` (the page's
+  regions in reading order, ``regions_sha256``), ``fallback`` (lines holding the OCR in
+  place of an answer, ``{region: {reason, asked}}``, with a row of that OCR) and
+  ``no_reading`` (lines with no row); a ``+rules`` page also names its ``source`` page file;
+- ``signals-trio``: one row per line, its draft text and what routes it (``signals``).
+
+**Local predictions** come from ``runs/bookwide/predictions/`` (the ``book`` set, scratch,
+gitignored), or ``--from`` another folder of predictions files (a dry run publishes the
+committed ceiling files). A page is published only when every line of it has a reading
+or a ``no_reading`` entry and none has a ``failures`` entry: run the engine again first.
+Publishing is idempotent, so every step can be re-run after a stop: a page whose readings
+are unchanged adds nothing, and a changed one supersedes its current record.
+
+**Groups** (Phase 11, "Groups"): a line is ``consensus`` when the trio's ``+rules`` readings
+agree (``consensus.agreed``), no member fell back or gave no reading on it (maintainer,
+B5, 2026-12-03: a fallback line goes to the human pass) and no adopted routing rule fires;
+every other line is ``flagged``. ``freeze`` pins the signals the groups came from (the
+manifest as of that moment) in ``data/ocr_outputs/freezes/``, before anyone reviews. The
+audit numbers *u* are drawn by the labeler's seed from a seed kept in
+``grabar-ocr-private``, with ``audit_u`` (maintainer, 2026-12-03); a later re-read
+supersedes readings but not the frozen groups (Phase 11, rule 2).
+
+Publishing to ``gs://`` runs from the main checkout only (``outputs.in_worktree``);
+``OCR_OUTPUTS_BUCKET=file:///…``, ``OCR_OUTPUTS_DIR`` and ``OCR_OUTPUTS_CACHE`` make a dry
+run anywhere. No engine or API calls here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+from dev.line_review import layout as layouts
+
+from . import common, outputs
+from .ceiling import EXCLUDED_PAGES
+from .consensus import PRICE, agreed
+from .routing import route_day_rows, route_hymn_tones, route_near_duplicates
+from .rules import apply_rules
+from .score import edits, normalize
+from .typed import same
+
+LAYOUT = layouts.LAYOUT_ID
+ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
+PADDLE = "paddle-calfa-tiny"
+# The trio, decided 2026-12-02; the first member's reading is the draft where no two agree
+# (maintainer, 2026-12-03: argon, the best on the 208 typed lines).
+TRIO = ("corr-gemini-4-v4", "corr-opus-5.5-v4-all", "corr-gpt-6.2-v4")
+RULES = "+rules"
+CONF = "conf-"
+SIGNALS = "signals-trio"
+STREAMS = (*ENGINES, *(CONF + e for e in ENGINES), *TRIO, *(m + RULES for m in TRIO))
+ROUTING = ("hymn tone codes", "day rows", "near-duplicates")
+
+PREDICTIONS_DIR = common.REPO_ROOT / "runs" / "bookwide" / "predictions"
+FREEZE_FORMAT = "grabar-ocr bookwide freeze"
+FREEZE_VERSION = 1
+
+
+def book_pages() -> list[int]:
+    """Every page of the layout with lines, but the Paschal table (``ceiling.export``'s)."""
+    return [p for p in layouts.pages()
+            if p not in EXCLUDED_PAGES and layouts.lines(p)]
+
+
+def regions_sha256(regions: Sequence[str]) -> str:
+    """The page's region list a correction was made with: sha256 of its regions in
+    reading order, one per line, first 16 hex characters."""
+    return hashlib.sha256("\n".join(regions).encode("utf-8")).hexdigest()[:16]
+
+
+def audit_u(seed: str, stream: str, region: str) -> float:
+    """A line's audit number *u* in [0, 1) for one ``stream`` of draws (``consensus-audit``,
+    ``blank``, …): the first 13 hex digits (52 bits) of sha256(``seed:stream:region``).
+    Each line gets its own number, whatever the other lines are (Poisson sampling, Phase 11,
+    "The model behind the bound"), and ``stream`` keeps the draws independent.
+
+    The labeler's seed draws with it, from the seed in ``grabar-ocr-private``. It moves to
+    the stdlib-only ``grabar_shared`` package (``grabar_shared.audit.audit_u``, same
+    signature) once that exists; ``tests/test_ocr_eval_bookwide.py`` pins its values."""
+    digest = hashlib.sha256(f"{seed}:{stream}:{region}".encode()).hexdigest()
+    return int(digest[:13], 16) / 16 ** 13
+
+
+# ---------------------------------------------------------------------------- publish
+
+
+def _page_split(lines: Mapping, page_regions: Sequence[str]) -> dict:
+    return {r: lines[r] for r in page_regions if r in lines}
+
+
+def predictions_pages(stream: str, rec: dict, pages: Iterable[int]) -> tuple[dict, list[str]]:
+    """``{page: (lines, header)}`` of a predictions file, for the pages it covers whole,
+    and the problems that hold the others back."""
+    lines, no_reading = rec.get("lines", {}), rec.get("no_reading", {})
+    fallback, failures = rec.get("fallback", {}), rec.get("failures", {})
+    out, problems = {}, []
+    for page in pages:
+        regions = [r for _, r in layouts.lines(page)]
+        bad = [r for r in regions if r in failures]
+        missing = [r for r in regions if r not in lines and r not in no_reading]
+        if bad:
+            problems.append(f"{stream} p{page}: {len(bad)} lines failed; run it again")
+            continue
+        if missing:
+            if len(missing) < len(regions):  # a page never read isn't worth a line each
+                problems.append(f"{stream} p{page}: {len(missing)} of {len(regions)} lines "
+                                "have no reading")
+            continue
+        header = {}
+        if stream.startswith("corr-"):
+            header = {"regions_sha256": regions_sha256(regions),
+                      "fallback": _page_split(fallback, regions),
+                      "no_reading": _page_split(no_reading, regions)}
+        out[page] = (_page_split(lines, regions), header)
+    return out, problems
+
+
+def confidence_pages(rows: Mapping[str, dict], pages: Iterable[int]) -> tuple[dict, list[str]]:
+    """``{page: (lines, extras)}`` of confidence records (``{region: record}``), for the
+    pages they cover whole."""
+    out, problems = {}, []
+    for page in pages:
+        regions = [r for _, r in layouts.lines(page)]
+        have = [r for r in regions if r in rows]
+        if len(have) < len(regions):
+            if have:
+                problems.append(f"confidence p{page}: {len(regions) - len(have)} of "
+                                f"{len(regions)} lines have no record")
+            continue
+        out[page] = ({r: rows[r]["text"] for r in regions},
+                     {r: {k: v for k, v in rows[r].items() if k not in outputs.ROW_KEYS}
+                      for r in regions})
+    return out, problems
+
+
+def load_confidence(path: Path) -> tuple[dict, dict[str, dict]]:
+    """Header and ``{region: record}`` of a confidence file (``confidence.write``)."""
+    rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s.strip()]
+    return rows[0], {r["region"]: r for r in rows[1:]}
+
+
+def publish(out: outputs.Outputs, stream: str, source: Path,
+            pages: Sequence[int]) -> tuple[Counter, list[str]]:
+    """Publish ``stream``'s pages from the predictions folder ``source``. Returns counts
+    (``published``, ``unchanged``, ``queued``) and the problems."""
+    if stream not in STREAMS:
+        raise ValueError(f"{stream}: not a stream of the run ({', '.join(STREAMS)})")
+    counts: Counter = Counter()
+    extras: dict = {}
+    if stream.startswith(CONF):
+        header, records = load_confidence(source / "confidence" / f"{stream[len(CONF):]}.jsonl")
+        settings = header["settings"]
+        split, problems = confidence_pages(records, pages)
+        split = {p: (lines, {}, ex) for p, (lines, ex) in split.items()}
+    else:
+        path = source / f"{stream}.json"
+        if not path.exists():
+            return counts, [f"{stream}: no predictions file {path}"]
+        rec = json.loads(path.read_text(encoding="utf-8"))
+        settings = rec["settings"]
+        split, problems = predictions_pages(stream, rec, pages)
+        split = {p: (lines, header, None) for p, (lines, header) in split.items()}
+    for page, (lines, header, extras) in sorted(split.items()):
+        if stream.endswith(RULES):
+            src = out.current(LAYOUT, stream.removesuffix(RULES), page)
+            header = {**header, "source": src.path if src else None}
+        before = out.current(LAYOUT, stream, page)
+        rec = out.publish(layout=LAYOUT, engine=stream, settings=settings, page=page,
+                          lines=lines, header=header, extras=extras)
+        counts["queued" if rec is None else "unchanged" if rec == before else "published"] += 1
+    return counts, problems
+
+
+# ---------------------------------------------------------------------------- signals
+
+
+def _drop_cap_regions() -> set[str]:
+    """The regions of the drop-cap list (``common.DROP_CAPS``, every rule's)."""
+    rows = common.DROP_CAPS.read_text(encoding="utf-8").splitlines()[1:]
+    return {json.loads(r)["region"] for r in rows if r.strip()}
+
+
+def drop_caps_problems(out: outputs.Outputs, pages: Sequence[int]) -> list[str]:
+    """Pages of the engines and the trio not read with today's drop-cap list and cut
+    (``common.drop_caps_settings``): read before the list changed (a re-run of the sweep
+    changes its ``list_sha256``), or without ``--drop-caps``."""
+    want = common.drop_caps_settings()
+    table = out.settings_table()
+    problems = []
+    for stream in (*ENGINES, *TRIO):
+        stale = [p for p in pages if (rec := out.current(LAYOUT, stream, p)) is not None
+                 and table.get(rec.settings, {}).get("drop_caps") != want]
+        if stale:
+            problems.append(f"{stream}: {len(stale)} pages read with other drop-cap settings "
+                            f"(e.g. p{stale[0]}); read them again with --drop-caps")
+    return problems
+
+
+def line_signals(order: Sequence[tuple[str, str]], engines: Mapping[str, Mapping[str, str]],
+                 members: Mapping[str, Mapping[str, str]],
+                 fell_back: Mapping[str, Mapping[str, str]],
+                 drop_caps: set[str] = frozenset()) -> dict[str, dict]:
+    """Each line's signals, by region. ``order``: ``(line id, region)`` of every line of the
+    book, in reading order; ``engines`` and ``members`` (the trio's ``+rules`` readings,
+    in ``TRIO`` order): ``{region: text}``; ``fell_back``: per member, ``{region: why}``
+    for its fallback, no-reading and missing lines.
+
+    A row: ``text`` (the draft: the shared reading where all three agree, else one two of
+    them give, else the first member's, else Paddle's with the rule), ``draft_from``,
+    ``voters`` (the members whose reading is the draft), ``agree`` (all three readings the
+    same), ``engines_agree``, ``distances`` (character edits between members' readings,
+    ``"a b": n``), ``fallback`` (``{member: why}``), ``routes`` (``{rule: reason}``),
+    ``drop_cap`` and ``group``."""
+    ids = {r: i for i, r in order}
+    names = list(members)
+    paddle_r = {r: apply_rules(t) for r, t in engines.get(PADDLE, {}).items()}
+    # The routing rules read the text the first pass would publish (as consensus.main): the
+    # first member's where it has one, Paddle + the rule elsewhere; hymn tones read Paddle.
+    text = {ids[r]: t for r, t in {**paddle_r, **members[names[0]]}.items() if r in ids}
+    by_id = [i for i, _ in order]
+    routed = {"hymn tone codes": route_hymn_tones(
+                  {ids[r]: t for r, t in engines.get(PADDLE, {}).items() if r in ids}),
+              "day rows": route_day_rows(text, by_id),
+              "near-duplicates": route_near_duplicates(text)}
+    out = {}
+    for lid, r in order:
+        readings = {m: members[m][r] for m in names if r in members[m]}
+        shared = agreed(r, [members[m] for m in names])
+        draft, src = shared, names[0] if shared is not None else None
+        if draft is None:
+            for m, t in readings.items():
+                if sum(same(t, u) for u in readings.values()) >= 2:
+                    draft, src = t, m
+                    break
+        if draft is None and readings:
+            src = names[0] if names[0] in readings else next(iter(readings))
+            draft = readings[src]
+        if draft is None and r in paddle_r:
+            draft, src = paddle_r[r], PADDLE + RULES
+        fallback = {m: fell_back[m][r] for m in names if r in fell_back.get(m, {})}
+        routes = {rule: hits[lid] for rule, hits in routed.items() if lid in hits}
+        e = [engines[x].get(r) for x in ENGINES]
+        out[r] = {
+            "text": draft, "draft_from": src,
+            "voters": [m for m, t in readings.items() if draft is not None and same(t, draft)],
+            "agree": shared is not None,
+            "engines_agree": None if None in e else normalize(e[0]) == normalize(e[1]),
+            "distances": {f"{a} {b}": edits(normalize(readings[a]), normalize(readings[b]))
+                          for i, a in enumerate(names) for b in names[i + 1:]
+                          if a in readings and b in readings},
+            "fallback": fallback, "routes": routes, "drop_cap": r in drop_caps,
+            "group": "consensus" if shared is not None and not fallback and not routes
+            else "flagged"}
+    return out
+
+
+def signals_settings() -> dict:
+    return {"members": [m + RULES for m in TRIO], "engines": list(ENGINES),
+            "routing": list(ROUTING), "consensus": "typed.same; no member fell back (B5)",
+            "draft": f"shared, else two of three, else {TRIO[0]}{RULES}",
+            "drop_caps": common.drop_caps_settings()}
+
+
+def signals(out: outputs.Outputs, pages: Sequence[int], partial: bool = False) -> dict:
+    """Compute every line's signals from the current published streams and publish them
+    per page as ``signals-trio``. Every page needs both engines; a member's page missing
+    stops it, and so does a page read with other drop-cap settings than today's
+    (``drop_caps_problems``), unless ``partial`` (a dry run on the files one has: a
+    member's missing page counts its lines as the member's ``missing``). Returns a summary."""
+    if not partial and (problems := drop_caps_problems(out, pages)):
+        raise SystemExit("\n".join(problems))
+    order = [(i, r) for p in pages for i, r in layouts.lines(p)]
+    engines: dict[str, dict] = {e: {} for e in ENGINES}
+    members: dict[str, dict] = {m + RULES: {} for m in TRIO}
+    fell_back: dict[str, dict] = {m: {} for m in members}
+    sources: dict[int, dict] = {}
+    missing = []
+    for page in pages:
+        sources[page] = {}
+        regions = [r for _, r in layouts.lines(page)]
+        for stream in (*ENGINES, *members):
+            rec = out.current(LAYOUT, stream, page)
+            if rec is None:
+                missing.append(f"{stream} p{page}")
+                if stream in members:
+                    fell_back[stream].update({r: "missing" for r in regions})
+                continue
+            sources[page][stream] = rec.path
+            head, lines = out.read(rec)
+            target = engines[stream] if stream in engines else members[stream]
+            target.update({r: t for r, t in lines.items() if t is not None})
+            if stream in members:
+                for r in regions:
+                    if r in head.get("fallback", {}):
+                        fell_back[stream][r] = f"fallback: {head['fallback'][r]['reason']}"
+                    elif r in head.get("no_reading", {}):
+                        fell_back[stream][r] = f"no reading: {head['no_reading'][r]['reason']}"
+                    elif r not in lines:
+                        fell_back[stream][r] = "missing"
+    no_engine = [m for m in missing if not m.startswith("corr-")]
+    if no_engine or (missing and not partial):
+        raise SystemExit(f"{len(missing)} pages not published yet, e.g. {', '.join(missing[:5])}"
+                         + ("" if no_engine else " (--partial: count their lines as missing)"))
+    rows = line_signals(order, engines, members, fell_back, _drop_cap_regions())
+    settings = signals_settings()
+    counts: Counter = Counter()
+    for page in pages:
+        regions = [r for _, r in layouts.lines(page)]
+        before = out.current(LAYOUT, SIGNALS, page)
+        rec = out.publish(
+            layout=LAYOUT, engine=SIGNALS, settings=settings, page=page,
+            lines={r: rows[r]["text"] for r in regions},
+            header={"sources": sources[page]},
+            extras={r: {k: v for k, v in rows[r].items() if k != "text"} for r in regions})
+        counts["queued" if rec is None else "unchanged" if rec == before else "published"] += 1
+    return {"pages": counts, **summarize(rows, {r for p in pages for _, r in layouts.lines(p)
+                                                if all(out.current(LAYOUT, m, p) for m in members)})}
+
+
+def summarize(rows: Mapping[str, dict], full: set[str]) -> dict:
+    """Counts over every line, and over ``full`` (the lines of pages every member has)."""
+    n = len(rows)
+    groups = Counter(row["group"] for row in rows.values())
+    on = [rows[r] for r in full if r in rows]
+    by_rule = Counter(rule for row in rows.values() for rule in row["routes"])
+    return {"lines": n, "groups": dict(groups),
+            "routed": dict(by_rule),
+            "fallback_lines": sum(bool(row["fallback"]) for row in on),
+            "full_pages_lines": len(on),
+            "agree_on_full": sum(row["agree"] for row in on),
+            "consensus_on_full": sum(row["group"] == "consensus" for row in on)}
+
+
+# ---------------------------------------------------------------------------- freeze
+
+
+def freeze_path(out: outputs.Outputs, cycle: str) -> Path:
+    return out.manifest_path.parent / "freezes" / f"{LAYOUT}-{cycle}.json"
+
+
+def freeze_problems(out: outputs.Outputs, pages: Sequence[int]) -> list[str]:
+    """Why the signals can't be frozen yet: a page without them, signals made with other
+    settings than today's (a changed drop-cap list) or from a stream page that has been
+    superseded since, or uploads still queued."""
+    problems = []
+    want = signals_settings()
+    for page in pages:
+        rec = out.current(LAYOUT, SIGNALS, page)
+        if rec is None:
+            problems.append(f"p{page}: no signals")
+            continue
+        if out.settings_table().get(rec.settings) != want:
+            problems.append(f"p{page}: signals made with other settings (the drop-cap list "
+                            "changed since?); run `signals` again")
+        head, _ = out.read(rec)
+        for stream, path in head["sources"].items():
+            cur = out.current(LAYOUT, stream, page)
+            if cur is None or cur.path != path:
+                problems.append(f"p{page}: signals read {path}, but {stream}'s current page is "
+                                f"{cur.path if cur else None}; run `signals` again")
+    if out.pending():
+        problems.append(f"{len(out.pending())} pages queued for upload: run `outputs push`")
+    return problems
+
+
+def freeze(out: outputs.Outputs, pages: Sequence[int], cycle: str = "cycle1") -> dict:
+    """Pin the groups: the manifest as of now (its records and the sha256 of those lines),
+    the signals' settings and each group's size. Written once; refused if the cycle is
+    frozen, or while ``freeze_problems`` finds any."""
+    path = freeze_path(out, cycle)
+    if path.exists():
+        raise SystemExit(f"{path} exists: the groups of {cycle} are frozen")
+    problems = freeze_problems(out, pages)
+    if problems:
+        raise SystemExit("can't freeze:\n  " + "\n  ".join(problems[:20]))
+    text = out.manifest_path.read_text(encoding="utf-8")
+    groups: Counter = Counter()
+    sids = set()
+    for page in pages:
+        rec = out.current(LAYOUT, SIGNALS, page)
+        sids.add(rec.settings)
+        groups.update(row["group"] for row in out.read_rows(rec)[1].values())
+    commit, dirty = outputs.git_commit()
+    rec = {"format": FREEZE_FORMAT, "version": FREEZE_VERSION, "layout": LAYOUT,
+           "cycle": cycle, "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
+           "commit": commit, "dirty": dirty, "bucket": out.bucket.url,
+           "manifest": {"records": len(text.splitlines()) - 1,
+                        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()},
+           "signals": {"engine": SIGNALS, "settings": sorted(sids), "pages": len(pages)},
+           "lines": sum(groups.values()), "groups": dict(sorted(groups.items()))}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    return rec
+
+
+def check_freeze(out: outputs.Outputs, cycle: str = "cycle1") -> list[str]:
+    """Whether the manifest still begins with the lines the freeze pinned (it is
+    append-only, so anything else means it was rewritten)."""
+    rec = json.loads(freeze_path(out, cycle).read_text(encoding="utf-8"))
+    lines = out.manifest_path.read_text(encoding="utf-8").splitlines(keepends=True)
+    head = "".join(lines[:rec["manifest"]["records"] + 1])
+    if hashlib.sha256(head.encode("utf-8")).hexdigest() != rec["manifest"]["sha256"]:
+        return [f"the manifest's first {rec['manifest']['records']} records are not the ones "
+                f"{cycle} froze"]
+    return []
+
+
+# ---------------------------------------------------------------------------- estimate
+
+# Tokens of each member's run on the 103 corrected ceiling pages (8,556 lines), from
+# docs/phase_11_ocr_comparison.md, "Book-wide cost of the trio" (argon: its fill of whole
+# pages). Argon's ``out`` leaves its thought tokens out (correct.call_gemini, to be fixed):
+# they're added below at the thinking budget per call.
+MEASURED_LINES = 8_556
+MEASURED_TOKENS = {"corr-gemini-4-v4": (3.69e6, 0.20e6),
+                   "corr-opus-5.5-v4-all": (1.26e6, 0.38e6),
+                   "corr-gpt-6.2-v4": (0.57e6, 0.16e6)}
+PROVIDER = {"corr-gemini-4-v4": "Google", "corr-opus-5.5-v4-all": "Anthropic",
+            "corr-gpt-6.2-v4": "OpenAI"}
+GEMINI_THINKING_BUDGET = 512  # correct.GEMINI_THINKING_BUDGET: thought tokens per call, at most
+
+
+def estimate(lines: int, pages: int, margin: float = 0.15) -> list[dict]:
+    """The trio's expected cost over ``lines`` lines on ``pages`` pages, per member: its
+    measured tokens per line × ``lines`` at ``consensus.PRICE``, plus Gemini's thought
+    tokens (the budget on every call, one call a page), all × (1 + ``margin``) for page
+    retries and re-asks, which the measured runs don't include."""
+    rows = []
+    for m in TRIO:
+        t_in, t_out = (t * lines / MEASURED_LINES for t in MEASURED_TOKENS[m])
+        thoughts = GEMINI_THINKING_BUDGET * pages if PROVIDER[m] == "Google" else 0
+        p_in, p_out = PRICE[m]
+        base = (t_in * p_in + (t_out + thoughts) * p_out) / 1e6
+        rows.append({"member": m, "provider": PROVIDER[m], "in": t_in, "out": t_out,
+                     "thoughts": thoughts, "price": (p_in, p_out), "cost": base,
+                     "with_margin": base * (1 + margin)})
+    return rows
+
+
+# ---------------------------------------------------------------------------- CLI
+
+
+def _pages(arg: str | None) -> list[int]:
+    book = book_pages()
+    if not arg:
+        return book
+    want = {int(x) for x in arg.split(",")}
+    unknown = sorted(want - set(book))
+    if unknown:
+        raise SystemExit(f"not pages of the book: {unknown}")
+    return [p for p in book if p in want]
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("estimate", help="the trio's cost over the book (or --pages), per provider")
+    e.add_argument("--margin", type=float, default=0.15,
+                   help="for page retries and re-asks (default 0.15)")
+    p = sub.add_parser("publish", help="publish streams from local predictions files")
+    p.add_argument("streams", nargs="+", choices=STREAMS, metavar="STREAM")
+    p.add_argument("--from", dest="source", type=Path, default=PREDICTIONS_DIR,
+                   help=f"folder of predictions files (default {PREDICTIONS_DIR})")
+    s = sub.add_parser("signals", help="every line's signals and group, from the published streams")
+    s.add_argument("--partial", action="store_true",
+                   help="dry run: a member's missing page counts its lines as missing, and "
+                        "pages read with other drop-cap settings are accepted")
+    f = sub.add_parser("freeze", help="pin the groups before any review")
+    f.add_argument("--cycle", default="cycle1")
+    st = sub.add_parser("status", help="pages published per stream")
+    st.add_argument("--cycle", default="cycle1")
+    for x in (e, p, s, f, st):
+        x.add_argument("--pages", help="comma-separated pages (default: the whole book)")
+    a = ap.parse_args(argv)
+    pages = _pages(a.pages)
+
+    if a.cmd == "estimate":
+        n = sum(len(layouts.lines(pg)) for pg in pages)
+        rows = estimate(n, len(pages), a.margin)
+        print(f"{len(pages)} pages, {n:,} lines; prices per MTok from consensus.PRICE; "
+              f"margin {a.margin:.0%}")
+        for r in rows:
+            print(f"  {r['provider']:<9} {r['member']:<22} in {r['in'] / 1e6:5.2f}M  "
+                  f"out {r['out'] / 1e6:4.2f}M + thoughts {r['thoughts'] / 1e6:4.2f}M  "
+                  f"at ${r['price'][0]} / ${r['price'][1]}:  ${r['cost']:6.2f}  "
+                  f"with margin ${r['with_margin']:6.2f}")
+        print(f"  {'trio':<32}{'':>52}${sum(r['cost'] for r in rows):6.2f}  "
+              f"with margin ${sum(r['with_margin'] for r in rows):6.2f}")
+        return
+
+    out = outputs.Outputs.from_env()
+    if a.cmd == "publish":
+        bad = False
+        for stream in a.streams:
+            counts, problems = publish(out, stream, a.source, pages)
+            for line in problems:
+                print(f"  {line}")
+            print(f"{stream}: {dict(counts)}; {len(problems)} pages held back")
+            bad = bad or bool(problems)
+        sys.exit(1 if bad else 0)
+    elif a.cmd == "signals":
+        summary = signals(out, pages, partial=a.partial)
+        print(json.dumps(summary, ensure_ascii=False, indent=1))
+    elif a.cmd == "freeze":
+        rec = freeze(out, pages, a.cycle)
+        print(f"froze {rec['lines']:,} lines: {rec['groups']} -> {freeze_path(out, a.cycle)}")
+    elif a.cmd == "status":
+        for stream in (*STREAMS, SIGNALS):
+            have = sum(out.current(LAYOUT, stream, pg) is not None for pg in pages)
+            print(f"{stream:<28} {have}/{len(pages)} pages")
+        if out.pending():
+            print(f"{len(out.pending())} pages queued for upload: run `outputs push`")
+        if freeze_path(out, a.cycle).exists():
+            problems = check_freeze(out, a.cycle)
+            print(f"{a.cycle} frozen" + (": " + "; ".join(problems) if problems else ", manifest intact"))
+
+
+if __name__ == "__main__":
+    main()

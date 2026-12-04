@@ -78,7 +78,25 @@ Page files of the book-wide run go to the GCS bucket `grabar-ocr-outputs`, track
 the committed manifest and settings table in `data/ocr_outputs/`. Writers publish (local,
 upload, manifest record); a failed upload is queued for `push`; readers refuse a file
 whose sha256 differs from its record; nothing is overwritten or deleted. Publish from the
-main checkout only, never from a worktree. Not used by the runners yet (step 5 of
-`docs/backlog/region_keyed_data.md`, where the design and the cloud setup are).
+main checkout only, never from a worktree (a `gs://` publish from one is refused). The
+design and the cloud setup are in `docs/backlog/region_keyed_data.md`.
 
     uv run python -m dev.ocr_eval.outputs list | verify | push | pull <layout> <engine>
+
+## The book-wide run (`bookwide.py`)
+
+The engines and the trio read the `book` set (`--set book`: the ceiling crops, predictions
+under `runs/bookwide/predictions/`, scratch), then `bookwide.py` publishes each stream per
+page, computes every line's signals and group, and freezes them before any review:
+
+    .venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps [--confidence]
+    PYTHONPATH=. dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book --drop-caps [--confidence]
+    uv run python -m dev.ocr_eval.bookwide estimate [--pages 520,522]
+    uv run python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt v4 --drop-caps
+    uv run python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt v4-all --drop-caps
+    uv run python -m dev.ocr_eval.correct --set book --model gpt-6.2 --prompt v4 --drop-caps
+    uv run python -m dev.ocr_eval.rules --set book corr-gemini-4-v4 corr-opus-5.5-v4-all corr-gpt-6.2-v4
+    uv run python -m dev.ocr_eval.bookwide publish <stream…> | signals | freeze | status
+
+Set `OCR_OUTPUTS_BUCKET=file:///…`, `OCR_OUTPUTS_DIR` and `OCR_OUTPUTS_CACHE` for a dry
+run (`publish --from data/ocr_predictions/ceiling` publishes the committed ceiling files).

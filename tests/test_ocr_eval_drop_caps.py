@@ -317,12 +317,13 @@ def test_the_runners_pass_the_flag_to_run(monkeypatch, flag):
     import sys
 
     tess = _import_runner(monkeypatch, "run_tesseract", {
-        "pytesseract": {}, "predict_lines_tesseract": {"CHAR_WHITELIST": "", "TESSDATA": "",
+        "pytesseract": {"get_tesseract_version": lambda: "5"}, "predict_lines_tesseract": {"CHAR_WHITELIST": "", "TESSDATA": "",
                                                        "recognize": lambda *a, **k: ""}})
 
     class Rec:
         def __init__(self, **kw):
-            self.paddlex_predictor = None
+            from types import SimpleNamespace
+            self.paddlex_predictor = SimpleNamespace(post_op=SimpleNamespace(character=[]))
 
     paddle = _import_runner(monkeypatch, "run_paddle", {
         "paddlex": {"__version__": "0"}, "armenian_ocr": {},
@@ -338,9 +339,12 @@ def test_the_runners_pass_the_flag_to_run(monkeypatch, flag):
         monkeypatch.setattr(sys, "argv", ["runner", *argv, *flag])
         mod.main()
         assert got["drop_caps"] is bool(flag), mod.__name__
-        monkeypatch.setattr(sys, "argv", ["runner", *argv, "--drop-caps", "--confidence"])
-        with pytest.raises(SystemExit):
-            mod.main()
+        # --confidence reads the same crops as the readings (the book-wide run records both)
+        conf = {}
+        monkeypatch.setattr(mod.confidence, "run", lambda *a, **k: conf.update(k))
+        monkeypatch.setattr(sys, "argv", ["runner", *argv, *flag, "--confidence"])
+        mod.main()
+        assert conf["drop_caps"] is bool(flag), mod.__name__
 
 
 # --- the sweep's list (sweep.py detect) ----------------------------------------------------

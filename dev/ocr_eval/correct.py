@@ -9,7 +9,13 @@ file in the ceiling set, `data/ocr_predictions/ceiling/corr-<model>.json`, score
 `ceiling.py score` like any engine.
 
 Only pages holding typed ceiling lines are corrected (the rest can't be scored); pass
-``--all`` for every sampled page. A page is sent again only if some of its lines have no
+``--all`` for every sampled page, or ``--pages`` for the pages named (``all``: every page of
+the book, as ``ceiling export`` crops it). The book-wide run corrects the ``book`` set
+(``common.use_set``; predictions under ``runs/bookwide/``, published by ``bookwide.py``),
+every page unless ``--pages`` names some:
+
+    uv run python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt v4 --drop-caps
+ A page is sent again only if some of its lines have no
 correction yet (e.g. lines the layout review reshaped) or fell back misaligned, and then
 only those lines are written: existing corrections are never replaced, so earlier scores
 don't move. Lines are
@@ -100,7 +106,7 @@ from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
 from . import common
-from .ceiling import ENGINES, SET, reference
+from .ceiling import ENGINES, EXCLUDED_PAGES, SET, reference
 from .score import edits, normalize
 
 # name -> (provider, API model id)
@@ -290,7 +296,7 @@ class Meter:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self.tokens = {"in": 0, "out": 0}
+        self.tokens = {"in": 0, "out": 0, "thoughts": 0}  # thoughts: Gemini's, within out
         self.calls = 0
         self.unmetered_calls = 0
         self.served_by: set[str] = set()
@@ -300,6 +306,7 @@ class Meter:
             self.calls += 1
             self.tokens["in"] += usage["in"]
             self.tokens["out"] += usage["out"]
+            self.tokens["thoughts"] += usage.get("thoughts", 0)
             if usage.get("served_by"):
                 self.served_by.add(usage["served_by"])
 
@@ -366,8 +373,12 @@ def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = ()
             thinking_config=types.ThinkingConfig(
                 thinking_budget=CALL_SETTINGS["gemini"]["thinking_budget"])))
     um = resp.usage_metadata
-    return resp.text or "", {"in": um.prompt_token_count or 0, "out": um.candidates_token_count or 0,
-                             "served_by": resp.model_version}
+    # Thought tokens are billed as output but counted apart from the answer's: ``out`` holds
+    # both, so a run's cost isn't undercounted; ``thoughts`` says how many were thinking.
+    thoughts = um.thoughts_token_count or 0
+    return resp.text or "", {"in": um.prompt_token_count or 0,
+                             "out": (um.candidates_token_count or 0) + thoughts,
+                             "thoughts": thoughts, "served_by": resp.model_version}
 
 
 def call_openai(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -898,6 +909,11 @@ def main() -> None:
                          "RUNS_DIR (default runs/correct) and list each accepted line it would "
                          "now reject")
     ap.add_argument("--all", action="store_true", help="every sampled page, not only pages with typed lines")
+    ap.add_argument("--set", default=SET, choices=(SET, common.BOOK),
+                    help=f"line set: {SET} (default) or {common.BOOK} (the book-wide run; every "
+                         "page unless --pages)")
+    ap.add_argument("--pages", help="'all' (every page of the book) or comma-separated pages, "
+                                    "in place of the sample's")
     ap.add_argument("--prompt", choices=list(PROMPTS), default="v2",
                     help="v2: Phase 5 rules; v3: + this book's common errors with examples; "
                          "v4: v3 + images of the lines where the engines disagree; "
@@ -924,10 +940,9 @@ def main() -> None:
     _load_env()
     provider, model = MODELS[a.model]
     context = 0 if a.no_reask else REASK_CONTEXT
-    common.use_set(SET)
+    common.use_set(a.set)
     preds = {e: common.load_predictions(e)["lines"] for e in ENGINES}
-    sample = tr.load_sample(SET)
-    pages = sorted({p["page"] for p in sample["picks"] if a.all or reference(p["id"]) is not None})
+    pages = select_pages(a.set, a.pages, a.all)
 
     system = PROMPTS[a.prompt]
     engine = f"corr-{a.model}" + ("" if a.prompt == "v2" else f"-{a.prompt}")
@@ -1042,10 +1057,35 @@ def main() -> None:
         raise SystemExit(130)
 
 
+def book_pages() -> list[int]:
+    """Every page of the layout with lines, but the Paschal table (``ceiling.export``'s)."""
+    return [p for p in layout.pages() if p not in EXCLUDED_PAGES and layout_lines(p)]
+
+
+def select_pages(set_name: str, pages: str | None, every_sampled: bool) -> list[int]:
+    """The pages to correct: ``pages`` (``all`` or ``520,521``) when given, every page of
+    the book for the ``book`` set, else the ceiling sample's pages with typed lines (all
+    its pages with ``every_sampled``)."""
+    if pages is None and set_name == common.BOOK:
+        pages = "all"
+    if pages is not None:
+        book = book_pages()
+        if pages == "all":
+            return book
+        want = {int(x) for x in pages.split(",")}
+        if want - set(book):
+            raise SystemExit(f"not pages of the book: {sorted(want - set(book))}")
+        return sorted(want)
+    sample = tr.load_sample(SET)
+    return sorted({p["page"] for p in sample["picks"]
+                   if every_sampled or reference(p["id"]) is not None})
+
+
 def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter: Meter,
                failed: list[int] = ()) -> None:
     """Append the run's entry to ``reports/phase11_correction_usage.json``: tokens of every
-    call (``meter``: failed pages' too), ``pages`` saved (``consensus.run_cost`` divides by
+    call (``meter``: failed pages' too; ``out`` includes Gemini's ``thoughts``, which runs
+    logged before 2026-12-03 left out), ``pages`` saved (``consensus.run_cost`` divides by
     them), ``pages_failed``, and the lines this run asked for that fell back
     (``needs_review``: those left to a person, ``needs_review()``)."""
     # Which lines fell back is logged by key: a fallback is saved as the OCR reading, and the
