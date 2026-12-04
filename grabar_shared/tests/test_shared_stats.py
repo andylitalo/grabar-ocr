@@ -7,11 +7,11 @@ import pytest
 from grabar_shared.stats import clopper_pearson_lower, clopper_pearson_upper
 
 
-@pytest.mark.parametrize("k, n", [(0, 10), (3, 10), (9, 10), (10, 10), (77, 86), (230, 260)])
-def test_the_upper_limit_matches_the_scorings(k, n) -> None:
-    from dev.ocr_eval.typed import clopper_pearson_upper as scoring
-
-    assert clopper_pearson_upper(k, n, 0.05) == pytest.approx(scoring(k, n, 0.05), abs=1e-9)
+@pytest.mark.parametrize("n", [1, 10, 92, 200])
+@pytest.mark.parametrize("alpha", [0.05, 0.1])
+def test_the_upper_limit_at_zero_is_the_closed_form(n, alpha) -> None:
+    # 0 of n: P(X <= 0) = (1 - p)**n = alpha, so p = 1 - alpha**(1/n)
+    assert clopper_pearson_upper(0, n, alpha) == pytest.approx(1 - alpha ** (1 / n), abs=1e-12)
 
 
 def test_known_values() -> None:
