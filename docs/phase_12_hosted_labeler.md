@@ -832,6 +832,10 @@ Both should have display lines and a drop cap, and no answers already in the pub
 4. The book-wide OCR run (Phase 11).
 5. Build `labeler_app/`, then the seed, with the layout frozen. The build includes the
    flagged-capital task ("The labeling screen"), which must be in before R0.
+   **Started 2026-12-03** (maintainer): `labeler_app/` is built now, ahead of steps 3
+   and 4, against the region-keyed ceiling data with a local database; the seed from the
+   book-wide outputs, the deploy, R0 and invites stay after step 4. Design under review
+   (branch `feat/labeler-app`).
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
