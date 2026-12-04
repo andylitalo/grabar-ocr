@@ -1,6 +1,6 @@
 # Phase 12 — hosted labeler: people correct the book-wide OCR
 
-**Status:** building (`labeler_app/`): A–C, D1 (#88), D2 (#89), E1 (#94) and E2 (#95) merged; next the seed and `load` from the frozen run ("Order of work", step 5) · **Created:** 2026-11-17 · **Owner:** maintainer
+**Status:** building (`labeler_app/`): A–C, D1 (#88), D2 (#89), E1 (#94), E2 (#95) and the deploy code (#98) merged; next the cloud setup and first deploy ("Deploy"), the page images and the seed `load`, then R0 ("Order of work", steps 5–6) · **Created:** 2026-11-17 · **Owner:** maintainer
 **Depends on:** Phase 9's gate and its "After the gate" steps; the region-keyed migration
 (`docs/backlog/region_keyed_data.md`), including moving the answers to private storage
 (step 4b); the book-wide OCR run with the chosen pipeline (Phase 11: hye-calfa-n + Paddle
@@ -26,10 +26,12 @@ are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
 (about 99.8% of characters) correct, so the work is finding the ~710 wrong lines without
 breaking the right ones.
 
-The first deliverable is the **machine draft**: every line, published at once with a
-measured accuracy estimate. Each later release (the release bars under "Progressive
-review") publishes the text with its estimate, which improves as people review. A second,
-blind pass covers what is still short of the target.
+The first deliverable is the **machine draft**: every line, published together with a
+measured accuracy estimate at step 9 of "Order of work", after R0, R1 and R2, through a
+draft-only export: the machine text only, exported as kind `draft`, locking no page
+(maintainer, 2026-12-04). Each later release (the release bars under "Progressive review") publishes the text with
+its estimate, which improves as people review. A second, blind pass covers what is still
+short of the target.
 
 ## Decisions (maintainer, 2026-10-11 → 2026-11-17)
 
@@ -113,10 +115,12 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 
 **Stages:**
 
-0. **Machine draft, published at once.** The text only: every line's corrector reading,
-   marked "machine text", with the per-group point estimate from the ceiling lines in
-   aggregate. Each line's group and score stay private until the final release, since
-   they would show which lines in a package are audit lines.
+0. **Machine draft, published after R0–R2.** The text only: every line's corrector
+   reading, marked "machine text", with the per-group point estimate from the ceiling
+   lines in aggregate. It goes out at step 9 of "Order of work", after R0, R1 and R2,
+   through a draft-only export: the machine text only, exported as kind `draft`, locking
+   no page (maintainer, 2026-12-04). Each line's group and score stay private until the
+   final release, since they would show which lines in a package are audit lines.
 1. **Flagged lines, worst pages first.** Pass A claims pages in order of expected wrong
    lines (the sum of 1 − score over the page's flagged lines). The reviewer works through
    the page's **package** (below), not every line.
@@ -834,8 +838,8 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
     have none or several, so there is no count per page to rely on. About 3 per practice
-    page. Over the whole review (~19,957 checked lines; Phase 11, "Catch rate *c*") that
-    is ~774 plants, ~541 on single-option and ~233 on multi-option lines, and at a 90%
+    page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that
+    is ~775 plants, ~542 on single-option and ~233 on multi-option lines, and at a 90%
     catch rate the strata's limits reach 0.85 and 0.83 (0.74 and 0.77 by the first
     consensus bound). The rate may change later for workload, never because of what the
     plants showed.
@@ -1052,15 +1056,21 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 
 ## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
 
-- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88), D2 (#89), E1 (#94) and
-  E2 (#95) are merged. E1 is the capital check (Phase 11, drop-cap step 4), each drop-cap
-  line's `capital` field ("Flagged capitals go with the body text"), the bound per
-  stratum (`grabar_shared.bound`) and plants at 4%. E2 is the release export, the release
-  lock, public ids and credit, and `certainty.json` ("Seed and export"). D3 is deferred.
-- **Next, before R0:** Phase 11's audit-plan follow-up (`dev/ocr_eval/audit_plan.py` and
-  the flagged group's stage-0 estimate, before the machine draft is published); the seed
-  and `load` from the frozen book-wide run and the deploy ("Order of work", step 5); and
-  step 3, the moves.
+- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88), D2 (#89), E1 (#94),
+  E2 (#95) and the deploy code (#98) are merged. E1 is the capital check (Phase 11,
+  drop-cap step 4), each drop-cap line's `capital` field ("Flagged capitals go with the
+  body text"), the bound per stratum (`grabar_shared.bound`) and plants at 4%. E2 is the
+  release export, the release lock, public ids and credit, and `certainty.json` ("Seed
+  and export"). D3 is deferred. The deploy code ("Deploy") is the deploy script, the
+  container, Hosting's config and Firebase sign-in, with page images through signed
+  URLs. The one-time setup is under way, run by the orchestrator batch by batch with the
+  maintainer's yes, and isn't finished. Phase 11's audit-plan check and both stage-0
+  estimates are in (#97).
+- **Next, before R0** ("Order of work", step 5): finishing the one-time cloud setup and
+  the first deploy ("Deploy", "One-time setup"), under way, run by the orchestrator batch
+  by batch with the maintainer's yes; then the page-image upload (`deploy.py images`) and the seed
+  `load` from the frozen book-wide run, with `load-gold`; then R0 (step 6). Step 3, the
+  moves, is still not done.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -1318,11 +1328,20 @@ Both should have display lines and a drop cap, and no answers already in the pub
    export", maintainer, 2026-12-04): the public files per page, `certainty.json`, the
    private export, the credits list, the release lock, and each contributor's random
    public id and credit choice. No export of real data is committed yet: the machine
-   draft's export is a data PR of its own.
+   draft's export is a data PR of its own. **The deploy code is merged** (#98, "Deploy"):
+   the one-time setup is under way, run by the orchestrator batch by batch with the
+   maintainer's yes, and isn't finished; the page images and the seed `load` follow it,
+   each with the maintainer's yes.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
-9. The machine draft (text only) is published with its point estimate.
+9. The machine draft (text only) is published with its point estimate, after R0, R1 and
+   R2, through a draft-only export: the machine text only, exported as kind `draft`,
+   locking no page (maintainer, 2026-12-04). The reason: a finished page stays editable
+   by its reviewer until pass B or a release of human-corrected text ("A finished page",
+   under "Claims"). E2 as built marks an export `release` once any page has human text,
+   so the draft-only mode is a small labeler PR, built before this step; not yet
+   started.
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
     F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.

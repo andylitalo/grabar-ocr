@@ -24,10 +24,10 @@ This matters because early phases test assumptions (e.g., "does off-the-shelf Tr
 
 **Current phase docs** (all phases: `docs/phase_*.md`; the staged order: `docs/backlog/README.md`):
 - `docs/phase_9_line_segmentation_review.md` — **review done, gate passed 2026-11-23**; "After the gate" done (steps 1–3 #30, step 4 the strata recomputed 2026-11-30); Vol I season headings marked (#44, 2026-11-30); region-keyed migration steps 1–5 on `main` 2026-12-03 (#51, #59, #52 with step 4b and step 5; answers in `grabar-ocr-private`), step 6 done (#75, 2026-12-03; `docs/backlog/region_keyed_data.md`, "Where the migration stands")
-- `docs/phase_11_ocr_comparison.md` — **decided 2026-12-02**: the first pass skips lines a consensus of correctors agrees on (the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol, `՚ի` rule). Book-wide run done 2026-12-04 (#90). Audit numbers recorded (#93); capital check built (#94, 120 typed / 279 agreed / 45 flagged of 444). Next: the audit-plan follow-up (`dev/ocr_eval/audit_plan.py`, the flagged group's stage-0 estimate)
+- `docs/phase_11_ocr_comparison.md` — **decided 2026-12-02**: the first pass skips lines a consensus of correctors agrees on (the trio argon + Opus 5.5 `v4-all` + GPT 6.2 Sol, `՚ի` rule). Book-wide run done 2026-12-04 (#90). Audit numbers recorded (#93); capital check built (#94, 120 typed / 279 agreed / 45 flagged of 444); `audit_plan.py` and the stage-0 estimates (#97: consensus 1.81%, flagged 9.52%). Next: none before R0; then human review of the output → v6 vs v4
 - `docs/phase_10_ocr_test_set.md` — built 2026-10-04 (12 lines typed), not scheduled: Phase 11 chose on the ceiling sample instead. The layout review it waited for is done; the 300-line set would check that choice on the display and drop-cap strata, which the ceiling sample under-covers
 - `docs/phase_8_line_segmentation_survey.md` — done: the `paddle-filled` line baseline
-- `docs/phase_12_hosted_labeler.md` — **building** (`labeler_app/`): contributors correct the book-wide OCR at `ocr.andylitalo.com`, uncertain lines first with a random audit of the rest ("Progressive review"). A–C (#79, #83, #85), D1 (#88), D2 (#89), E1 (#94: the capital field, the per-stratum bound) and E2 (#95: the release export, the release lock, public ids and credit, `certainty.json`) merged; D3 deferred. Before R0: the seed and `load` from the frozen book-wide run and the deploy ("Order of work", step 5), and step 3, the moves (`dev/line_review` → `layout_app/`, `labeling_ui/` retired)
+- `docs/phase_12_hosted_labeler.md` — **building** (`labeler_app/`): contributors correct the book-wide OCR at `ocr.andylitalo.com`, uncertain lines first with a random audit of the rest ("Progressive review"). A–C (#79, #83, #85), D1 (#88), D2 (#89), E1 (#94: the capital field, the per-stratum bound) and E2 (#95: the release export, the release lock, public ids and credit, `certainty.json`) merged; D3 deferred; deploy code merged (#98: Cloud Run behind Firebase Hosting, Firebase sign-in, signed image URLs). Next: the cloud setup and first deploy ("Deploy", "One-time setup"), the page images and the seed `load`, then R0; step 3, the moves (`dev/line_review` → `layout_app/`, `labeling_ui/` retired), is not done
 
 **Workflow:** read the current phase doc before touching any code. Update the doc with findings before moving on.
 
@@ -61,7 +61,8 @@ tests/              pytest suite (`uv run pytest`)
 
 ## Key Conventions
 - Python 3.11+; type-annotate all function signatures; `pathlib.Path` over `os.path`
-- Secrets (API keys) go in a gitignored `.env` — never in code or git
+- Secrets (API keys) go in a gitignored `.env` — never in code or git. The hosted
+  labeler's secrets live in Secret Manager (Phase 12, "Deploy")
 - GPU device selection via `CUDA_VISIBLE_DEVICES` env var — no hardcoded device indices
 - All training runs log to Weights & Biases; evaluation reports CER via `jiwer`
 - **Scratch: make a new directory, don't wipe one.** Every `rm -rf` stops for the

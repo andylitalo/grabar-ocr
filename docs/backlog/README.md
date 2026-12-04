@@ -23,15 +23,28 @@ derive   armenian-lectionary cites entries (by reference + content hash)
 (`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Its audit numbers are
 recorded (#93, Phase 11 "Fixed at the book-wide run"), and labeler E is merged: E1, the
 capital check and the per-stratum bound (#94), and E2, the release export (#95).
-`dev/ocr_eval` takes its bound from `grabar_shared.stats` (#92). Next, in order:
+`dev/ocr_eval` takes its bound from `grabar_shared.stats` (#92).
+`dev/ocr_eval/audit_plan.py` checks the plan file and prints the audit tables, with both
+stage-0 estimates from the frozen run (#97). The labeler's deploy code is merged (#98).
+Next, in order (`docs/phase_12_hosted_labeler.md`, "Deploy" and "Order of work"):
 
-1. The audit plan's follow-up: `dev/ocr_eval/audit_plan.py`, which reproduces the audit
-   numbers and checks `data/audit/review-2026-cycle1.json`, and the flagged group's
-   stage-0 estimate (Phase 11, "Fixed at the book-wide run"), before the machine draft
-   is published.
-2. The rest of Phase 12's step 5 before R0 (`docs/phase_12_hosted_labeler.md`, "Order of
-   work"): the seed and `load` from the frozen run, and the deploy. Step 3, the moves
-   (`dev/line_review` → `layout_app/`, `labeling_ui/` retired), is not done either.
+1. The one-time cloud setup and the first deploy ("Deploy", "One-time setup"). The
+   setup is under way, run by the orchestrator batch by batch with the maintainer's yes,
+   and isn't finished.
+2. The page images (`deploy.py images`) and the seed `load` from the frozen run, with the
+   gold lines (`load-gold`).
+3. R0: the maintainer types the practice keys and gold lines and labels real pages.
+4. R1 (recalibration and the trusted queue) and R2 (invites).
+5. The draft-only export, a small labeler PR (not yet started): E2 as built marks an
+   export `release` once any page has human text, and the machine draft needs an export
+   of kind `draft` that locks no page.
+6. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, through
+   the draft-only export: the machine text only, exported as kind `draft`, locking no page
+   (maintainer, 2026-12-04). A finished page stays editable by its reviewer until pass B
+   or a release of human-corrected text (Phase 12, "A finished page").
+
+Step 3 of Phase 12's order of work, the moves (`dev/line_review` → `layout_app/`,
+`labeling_ui/` retired), is still not done.
 
 Low-priority follow-ups:
 
