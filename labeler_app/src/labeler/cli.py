@@ -8,6 +8,7 @@
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
+    python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
 already loaded is left as it is if its lines are the same, and refused otherwise: the
@@ -26,7 +27,9 @@ out every line whose answer was published beside its id ("Seed and export").
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
 ``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
 the release and locks its pages; without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
-outside this repo, never committed.
+outside this repo, never committed. ``--draft`` writes the machine draft instead: every
+line's machine text, recorded as a draft release that locks no page (not with
+``--release``, ``--final`` or ``--credits``).
 """
 
 from __future__ import annotations
@@ -489,6 +492,12 @@ def main(argv: list[str] | None = None) -> None:
     ex_.add_argument("--private", type=Path, required=True, help="the private export's folder")
     ex_.add_argument("--release", help="record a release of this name and lock its pages")
     ex_.add_argument("--final", action="store_true", help="the final release: groups go public")
+    ex_.add_argument(
+        "--draft",
+        metavar="NAME",
+        help="the machine draft: every line's machine text only, recorded as a draft "
+        "release of this name that locks no page",
+    )
     ex_.add_argument("--credits", type=Path, help="write the credits list here (not committed)")
     args = ap.parse_args(argv)
 
@@ -547,6 +556,7 @@ def main(argv: list[str] | None = None) -> None:
                 PLAN,
                 release=args.release,
                 final_release=args.final,
+                draft=args.draft,
                 credits=args.credits,
                 repo=REPO if (REPO / "labeler_app").is_dir() else None,
             )

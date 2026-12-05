@@ -758,3 +758,194 @@ def test_a_failed_private_export_leaves_the_public_folder_as_it_was(
     assert [p.name for p in out.parent.iterdir()] == [out.name]  # no staged folder left
     with pool.connection() as c:  # the transaction rolled back: no release
         assert c.execute("SELECT count(*) AS n FROM release").fetchone()["n"] == 0
+
+
+# ------------------------------------------------------------------ the machine draft
+
+
+def export_to(pool, planned: Path, out: Path, private: str = "x", **kw) -> dict:
+    with pool.connection() as c:
+        return ex.export(
+            c,
+            out,
+            planned / "private" / private,
+            planned / "plan.json",
+            repo=Path(__file__).resolve().parents[2],
+            **kw,
+        )
+
+
+def public_files(out: Path) -> dict[str, object]:
+    """The public export, with each file's release left out."""
+    got: dict[str, object] = {}
+    for f in sorted(out.iterdir()):
+        if f.suffix == ".jsonl":
+            header, *rows = (json.loads(ln) for ln in f.read_text().splitlines())
+            got[f.name] = [{**header, "release": None}, *rows]
+        else:
+            got[f.name] = {**json.loads(f.read_text()), "release": None}
+    return got
+
+
+def test_the_machine_draft_is_the_machine_text_as_before_any_review(
+    client, pool, planned: Path
+) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.15")
+        c.execute("UPDATE region SET u_audit = 0.05 WHERE page = 520")
+    _, out, _ = run(pool, planned)  # before any review
+    before = public_files(out)
+    # a complete look: p520 reviewed, its audit change decided by a trusted labeler
+    _look_page(client, pool, texts=("Սկիզբն աւետայ", P2, "Ա"))
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    change = next(o for o in item["options"] if o["text"] == "Սկիզբն աւետայ")
+    body = {"client_id": str(uuid.uuid4()), "key": change["key"]}
+    assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
+    reviewed = export_to(pool, planned, planned / "dry")
+    assert reviewed["counts"]["resolved"] == 1
+    assert json.loads((planned / "dry" / "certainty.json").read_text())["groups"]["consensus"][
+        "look"
+    ]
+
+    summary, out, _ = run(pool, planned, draft="machine-draft")
+    assert summary["release"]["kind"] == "draft" and summary["locked"] == []
+    assert summary["counts"]["machine"] == 6 and summary["contributors"] == 0
+    assert public_files(out) == before  # the machine text, as if nobody had reviewed it
+    assert page(out, 520)[0]["release"]["name"] == "machine-draft"
+    cert = json.loads((out / "certainty.json").read_text())
+    assert cert["release"]["kind"] == "draft"
+    g = cert["groups"]["consensus"]
+    assert g["look"] is None and g["point"] == round(0.012 * 6, 1) and g["bound"] is None
+    assert all(v["plants"] == 0 for v in cert["catch_rate"].values())
+
+
+def test_the_machine_draft_locks_no_page(client, pool, planned: Path) -> None:
+    cid = done_page_520(client, pool)
+    run(pool, planned, draft="machine-draft")
+    with pool.connection() as c:
+        row = c.execute("SELECT kind, pages FROM release").fetchone()
+    assert (row["kind"], row["pages"]) == ("draft", [])
+    assert put(client, cid, R1, text="Սկիզբն").status_code == 200  # still editable
+    assert [e["page"] for e in client.get("/api/me", headers=as_("alice")).json()["editable"]] == [
+        520
+    ]
+    summary = export_to(pool, planned, planned / "release", release="r1")
+    assert summary["release"]["kind"] == "release" and summary["locked"] == [520]
+    with pytest.raises(ExportError, match="already exists"):
+        run(pool, planned, draft="r1")
+
+
+def test_the_machine_draft_holds_no_plant_gold_human_text_or_credit(
+    client, pool, planned: Path
+) -> None:
+    set_config(pool, plant_rate_single=1.0)
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET credit = true")
+    pkg = claim(client, "alice", 520)
+    (opt,) = next(ln for ln in pkg["lines"] if ln["region"] == R1)["options"]
+    assert opt["text"] != P1  # planted
+    cid = pkg["claim"]["id"]
+    put(client, cid, R1, key=opt["key"])  # the plant missed
+    put(client, cid, R2, text="Համար Ժամու")
+    put(client, cid, R3, text="Ա")
+    with pool.connection() as c:
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, 'Ոսկի տող')", (region(521, 1),))
+        public = [r["public_id"] for r in c.execute("SELECT public_id FROM contributor")]
+    export_to(pool, planned, planned / "dry", private="rel")  # it left the credit names
+    assert (planned / "private" / "rel" / "contributors.json").exists()
+    _, out, private = run(pool, planned, draft="machine-draft")
+    for f in out.glob("page_*.jsonl"):
+        _, *rows = (json.loads(ln) for ln in f.read_text().splitlines())
+        for r in rows:
+            assert not keys(r) & PRIVATE_KEYS and r["submissions"] == []
+            assert r["final"] == {"text": (r["prefill"] or {}).get("text"), "status": "machine"}
+    text = "".join(f.read_text() for f in out.iterdir())
+    for leak in (opt["text"], "Համար Ժամու", "Ոսկի տող", "Alice", "Bob", *public):
+        assert fold(leak) not in text and leak not in text, leak
+    assert not (private / "contributors.json").exists()  # nobody named
+    assert (private / "plants.jsonl").exists()
+
+
+def test_the_machine_draft_isnt_a_release_final_or_credited_export(pool, planned: Path) -> None:
+    for kw in (
+        {"release": "r1"},
+        {"final_release": True},
+        {"credits": planned / "credits.md"},
+    ):
+        with pytest.raises(ExportError, match="--draft"):
+            run(pool, planned, draft="machine-draft", **kw)
+    with pool.connection() as c:
+        c.execute("INSERT INTO config (key, value) VALUES ('seed', '\"dev\"')")
+    with pytest.raises(ExportError, match="dev"):
+        run(pool, planned, draft="machine-draft")
+
+
+def test_the_machine_draft_never_replaces_human_text(client, pool, planned: Path) -> None:
+    _, out, _ = run(pool, planned, draft="d1")
+    run(pool, planned, draft="d2")  # a draft over a draft: fine
+    done_page_520(client, pool)
+    run(pool, planned)  # a dry run with a reviewed page
+    with pytest.raises(ExportError, match="human text"):
+        run(pool, planned, draft="d3")
+    run(pool, planned, release="r1")
+    with pool.connection() as c:  # a release's folder, as if from another database
+        c.execute("DELETE FROM release")
+    with pytest.raises(ExportError, match="human text"):
+        run(pool, planned, draft="d3")
+    assert page(out, 520)[0]["release"]["name"] == "r1"
+    export_to(pool, planned, planned / "elsewhere", draft="d3")
+
+
+def test_the_machine_draft_never_replaces_a_releases_private_export(
+    client, pool, planned: Path
+) -> None:
+    export_to(pool, planned, planned / "dry", private="rel")  # a dry run's: replaced
+    export_to(pool, planned, planned / "d0", private="rel", draft="d0")
+    done_page_520(client, pool)
+    _, _, private = run(pool, planned, release="r1")
+    with pool.connection() as c:  # a release's folder, as if from another database
+        c.execute("DELETE FROM release")
+    before = {f.name: f.read_bytes() for f in private.iterdir()}
+    assert "contributors.json" in before
+    with pytest.raises(ExportError, match="private export of a release"):
+        export_to(pool, planned, planned / "d1", private="rel", draft="d1")
+    assert {f.name: f.read_bytes() for f in private.iterdir()} == before
+    assert not (planned / "d1").exists()
+    with pool.connection() as c:  # rolled back: no draft recorded
+        assert c.execute("SELECT 1 FROM release WHERE name = 'd1'").fetchone() is None
+
+
+def test_the_machine_draft_comes_before_any_release_of_the_database(
+    client, pool, planned: Path
+) -> None:
+    run(pool, planned, release="machine-only")  # no human text yet: kind draft
+    export_to(pool, planned, planned / "d1", draft="d1")  # drafts don't block a draft
+    done_page_520(client, pool)
+    export_to(pool, planned, planned / "rel", private="rel", release="r1")
+    for out in (planned / "public" / "review-2026", planned / "fresh"):  # whatever OUT holds
+        with pytest.raises(ExportError, match="release 'r1'.*its own database"):
+            export_to(pool, planned, out, draft="d2")
+    assert not (planned / "fresh").exists()
+    with pool.connection() as c:
+        assert c.execute("SELECT 1 FROM release WHERE name = 'd2'").fetchone() is None
+    with pool.connection() as c:
+        c.execute("UPDATE release SET kind = 'final' WHERE name = 'r1'")
+    with pytest.raises(ExportError, match="final 'r1'"):
+        export_to(pool, planned, planned / "fresh", draft="d2")
+
+
+def test_the_export_command_writes_the_machine_draft(
+    client, pool, planned: Path, pg_url: str, monkeypatch, capsys
+) -> None:
+    done_page_520(client, pool)
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    monkeypatch.setattr(cli, "PLAN", planned / "plan.json")
+    out, private = planned / "out", planned / "private"
+    cli.main(["export", str(out), "--private", str(private), "--draft", "machine-draft"])
+    got = json.loads(capsys.readouterr().out)
+    assert got["release"]["kind"] == "draft" and got["locked"] == []
+    assert got["counts"]["single"] == 0
+    with pytest.raises(ExportError, match="--draft"):
+        cli.main(["export", str(out), "--private", str(private), "--draft", "d", "--final"])
