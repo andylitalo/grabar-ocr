@@ -1,40 +1,120 @@
-body { font-family: system-ui, sans-serif; margin: 0; background: #fafafa; color: #222; }
-header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .5em 1em; background: #333; color: #fff; }
-header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
-main { padding: 1em; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+/* The dark theme of the local tools (dev/line_review/static/styles.css): more contrast
+   against the white page scans (maintainer, 2026-12-05). */
+:root {
+  --bg: #1e1f24;
+  --panel: #2a2c33;
+  --ink: #e8e8ec;
+  --muted: #9aa0ac;
+  --accent: #4c8bf5;
+  --danger: #e0564f;
+  --ok: #3fb37f;
+  --warn: #e0a64f;
+  --border: #3a3d46;
+  --armenian: "Noto Serif Armenian", "Noto Sans Armenian", "Sylfaen", "Arial Unicode MS", sans-serif;
+  --line-font: 28px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .5rem 1rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+header strong { font-size: 1rem; font-weight: 600; }
+header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+main { padding: 1rem; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+h2 { font-size: 1.3rem; font-weight: 600; }
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.4rem 0 .5rem; }
+a { color: var(--accent); }
+code { color: var(--warn); }
 input, select, button { max-width: 100%; }
-.hint { color: #666; font-size: .9em; min-height: 1.2em; }
-.error { color: #b00020; min-height: 1.2em; }
-.notice { background: #fff4ce; padding: .5em; border-radius: 4px; }
-.banner { background: #fde7e9; padding: .5em; border-radius: 4px; }
-.bar, .buttons, .line-row { display: flex; gap: .5em; align-items: center; margin: .5em 0; }
-.bar, .buttons { flex-wrap: wrap; }
+button, select {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 6px;
+  padding: .35rem .7rem; font-size: .9rem; font-family: inherit; cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.danger { border-color: var(--danger); color: var(--danger); }
+input {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 6px;
+  padding: .35rem .6rem; font-size: .95rem;
+}
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+input::placeholder { color: var(--muted); opacity: .8; }
+.hint { color: var(--muted); font-size: .85rem; min-height: 1.2em; }
+.error { color: var(--danger); min-height: 1.2em; }
+.notice { background: #3a3320; color: #f3dfa6; border: 1px solid #5a4a26; padding: .6rem .8rem; border-radius: 6px; }
+.banner { background: #4a2a24; color: #ffd2c8; padding: .5rem .8rem; border-radius: 6px; }
+.bar, .buttons { display: flex; gap: .5em; align-items: center; margin: .5em 0; flex-wrap: wrap; }
 .spacer { flex: 1; }
+#signin form p { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; }
+#signin label { display: flex; gap: .5em; align-items: center; }
+#search-results, #editable, #admin-queue { padding-left: 1.2em; }
+#search-results li, #editable li, #admin-queue li { margin: .3em 0; }
+#search-q { width: 22em; }
+.free { cursor: pointer; color: var(--accent); }
+.free:hover { text-decoration: underline; }
+/* the label screen, top to bottom: the line, its readings, the box, the actions, then the
+   page around the line (maintainer, 2026-12-05) */
+#page-title { font-weight: 600; }
+#progress { color: var(--muted); font-size: .9rem; }
+#line-id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .85rem; }
+#pills { display: flex; flex-wrap: wrap; gap: 3px; margin: .3em 0 .8em; }
+.pill { width: 14px; height: 14px; border-radius: 3px; background: #4a4d57; cursor: pointer; border: 2px solid transparent; }
+.pill.pending { background: var(--warn); }
+.pill.saved { background: var(--ok); }
+.pill.error { background: var(--danger); }
+.pill.current { border-color: #fff; }
+/* the line alone: app.js sizes the canvas's bitmap, and CSS keeps its aspect ratio */
+#line-wrap { background: #fff; border-radius: 6px; padding: 6px; }
+#line { display: block; width: 100%; height: auto; }
+/* The readings and the box take the size of the text in the line image: app.js puts one
+   of these classes on #label from the line's displayed height (FONT_STEPS). */
+#label.fs-20 { --line-font: 20px; }
+#label.fs-24 { --line-font: 24px; }
+#label.fs-28 { --line-font: 28px; }
+#label.fs-32 { --line-font: 32px; }
+#label.fs-36 { --line-font: 36px; }
+#label.fs-40 { --line-font: 40px; }
+#label.fs-44 { --line-font: 44px; }
+#label.fs-48 { --line-font: 48px; }
+#label.fs-52 { --line-font: 52px; }
+#label.fs-56 { --line-font: 56px; }
+#options-wrap { margin: .6em 0 0; }
+#options-wrap .hint { margin: .3em 0 0; }
+#options { list-style: none; padding: 0; margin: 0; outline: none; display: flex; flex-direction: column; gap: .35em; }
+#options li {
+  display: flex; gap: .8em; align-items: center; padding: .1em .6em; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px;
+}
+#options li:hover { border-color: var(--accent); }
+#options li.picked { border-color: var(--ok); background: #1f3a2c; }
+#options .n {
+  font-family: ui-monospace, Menlo, monospace; font-size: .95rem; color: var(--muted);
+  border: 1px solid var(--muted); border-radius: 4px; padding: 0 .45em; flex-shrink: 0;
+}
+#options:focus .n { background: var(--accent); border-color: var(--accent); color: #fff; }
+#options .reading { font-size: var(--line-font); line-height: 1.35; min-width: 0; }
+mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
+/* Some Armenian fonts draw ե+ւ as one և glyph though the text holds two characters: the
+   readings and the box show each character, as the local tools do. */
+#options .reading, #text, #report-text, #palette button {
+  font-family: var(--armenian);
+  font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;
+}
+#text { display: block; width: 100%; min-width: 0; margin-top: .6rem; font-size: var(--line-font); line-height: 1.35; padding: .2em .6em; }
+#palette { display: flex; flex-wrap: wrap; gap: .3rem; margin: .5rem 0; }
+#palette button { font-size: 1.2rem; min-width: 2.4rem; }
+.section-label { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.4rem 0 .4rem; }
 #view-wrap { position: relative; }
-#view { width: 100%; height: 300px; background: #ddd; cursor: grab; border-radius: 4px; }
+#view { display: block; width: 100%; height: 320px; background: var(--panel); cursor: grab; border-radius: 6px; border: 1px solid var(--border); }
 #view.dragging { cursor: grabbing; }
 .view-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
-#pills { display: flex; flex-wrap: wrap; gap: 3px; margin: .5em 0; }
-.pill { width: 14px; height: 14px; border-radius: 7px; background: #ccc; cursor: pointer; border: 2px solid transparent; }
-.pill.pending { background: #f0b429; }
-.pill.saved { background: #2e8540; }
-.pill.error { background: #b00020; }
-.pill.current { border-color: #1a5fb4; }
-.pill.grey { background: #eee; cursor: default; }
-#line-id { font-family: monospace; color: #555; width: 6em; }
-#text { flex: 1; min-width: 0; font-size: 1.6em; padding: .3em; font-family: "Noto Serif Armenian", serif; }
-#palette button { font-size: 1.2em; min-width: 2em; margin: 2px; }
-#search-results li { margin: .2em 0; }
-#search-results .free { cursor: pointer; color: #1a5fb4; text-decoration: underline; }
-#options { list-style: none; padding: 0; margin: .3em 0; outline: none; }
-#options:focus li .n { background: #1a5fb4; color: #fff; }
-#options li { display: flex; gap: .6em; align-items: baseline; padding: .25em .4em; cursor: pointer; border-radius: 4px; }
-#options li:hover { background: #eef3fb; }
-#options li.picked { background: #e3f1e6; }
-#options .n { font-family: monospace; border: 1px solid #999; border-radius: 3px; padding: 0 .4em; }
-#options .reading { font-size: 1.5em; font-family: "Noto Serif Armenian", serif; }
-#options mark { background: #ffe08a; }
-#report { margin: .8em 0; }
+#report { margin: 1em 0; color: var(--muted); }
+#report summary { cursor: pointer; }
+#report[open] summary { margin-bottom: .5em; }
 #report-text { width: 50%; font-size: 1.2em; }
+#done-plants li { margin: .4em 0; line-height: 1.5; }
 /* phones: iOS zooms into any field under 16px on focus, and stays zoomed */
 @media (hover: none) and (pointer: coarse) { input, select { font-size: max(16px, 1em); } }

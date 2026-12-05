@@ -19,14 +19,14 @@
     <form id="signin-dev" hidden>
       <p class="hint">Local run: type your contributor id (<code>LABELER_AUTH=dev</code>).</p>
       <input id="signin-uid" placeholder="contributor id" autocomplete="off">
-      <button>Sign in</button></form>
+      <button class="primary">Sign in</button></form>
     <form id="signin-firebase" hidden>
       <p><label>Email <input id="signin-email" type="email" autocomplete="username"
         required></label></p>
       <p><label>Password <input id="signin-password" type="password"
         autocomplete="current-password"></label></p>
-      <p><button>Sign in</button> <button type="button" id="signin-reset">Set or reset my
-        password</button></p>
+      <p><button class="primary">Sign in</button>
+        <button type="button" id="signin-reset">Set or reset my password</button></p>
       <p class="hint">Accounts are by invitation. The password email comes from a
         firebaseapp.com address: check your spam folder if it doesn't arrive.</p>
     </form>
@@ -38,7 +38,8 @@
     <p id="told" class="notice" hidden>Some pages hide planted OCR mistakes. Finding them
       measures how many errors are left in the book, so check every line against the
       page. <button id="told-ok">Got it</button></p>
-    <p><button id="continue" hidden></button> <button id="next-page">Label the next page</button>
+    <p><button id="continue" class="primary" hidden></button>
+      <button id="next-page" class="primary">Label the next page</button>
       <button id="decide" hidden>Decide changes</button></p>
     <h3>Find a page</h3>
     <form id="search-form"><input id="search-q" placeholder="page, printed number or title">
@@ -61,39 +62,40 @@
     <div class="bar">
       <span id="page-title"></span>
       <span id="progress"></span>
+      <span id="line-id"></span>
       <span class="spacer"></span>
       <button id="home-btn">Home</button>
       <button id="release">Can't finish</button>
     </div>
+    <div id="pills"></div>
+    <p id="banner" class="error banner" hidden></p>
+    <div id="line-wrap"><canvas id="line" width="1200" height="80"></canvas></div>
+    <div id="options-wrap" hidden>
+      <ol id="options" tabindex="0"></ol>
+      <p class="hint">Pick the reading that matches the page (its number), or type the line.</p>
+    </div>
+    <input id="text" spellcheck="false" autocomplete="off" lang="hy">
+    <div id="hint" class="hint"></div>
+    <div id="line-error" class="error"></div>
+    <div class="buttons">
+      <button id="back">◀ Back</button>
+      <button id="submit" class="primary">Save ⏎</button>
+      <button id="next">Next ▶</button>
+      <span class="spacer"></span>
+      <button id="illegible">Illegible</button>
+      <button id="bad-crop" class="danger">Bad crop</button>
+      <button id="unlisted">Unlisted character</button>
+    </div>
+    <div id="palette"></div>
+    <h2 class="section-label">The page around the line</h2>
     <div id="view-wrap">
-      <canvas id="view" width="1200" height="300"></canvas>
+      <canvas id="view" width="1200" height="320"></canvas>
       <div class="view-tools">
         <button id="zoom-in" title="zoom in">+</button>
         <button id="zoom-out" title="zoom out">−</button>
         <button id="reset-view" title="back to the line (Esc)">line</button>
       </div>
     </div>
-    <div id="pills"></div>
-    <div id="options-wrap" hidden>
-      <p class="hint">Pick the reading that matches the page (its number), or type the line.</p>
-      <ol id="options" tabindex="0"></ol>
-    </div>
-    <div class="line-row">
-      <span id="line-id"></span>
-      <input id="text" spellcheck="false" autocomplete="off" lang="hy">
-    </div>
-    <div id="hint" class="hint"></div>
-    <div id="line-error" class="error"></div>
-    <div class="buttons">
-      <button id="back">◀ Back</button>
-      <button id="submit">Save ⏎</button>
-      <button id="next">Next ▶</button>
-      <span class="spacer"></span>
-      <button id="illegible">Illegible</button>
-      <button id="bad-crop">Bad crop</button>
-      <button id="unlisted">Unlisted character</button>
-    </div>
-    <div id="palette"></div>
     <details id="report" hidden>
       <summary>Report a correction on a grey line</summary>
       <select id="report-line"></select>
@@ -101,7 +103,6 @@
       <button id="report-send">Send</button>
       <span id="report-msg" class="hint"></span>
     </details>
-    <p id="banner" class="error banner" hidden></p>
   </section>
 
   <section id="done" hidden>

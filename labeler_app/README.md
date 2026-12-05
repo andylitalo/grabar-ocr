@@ -274,8 +274,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   refuses (401), is told so and signed out; any other failure keeps the sign-in and says
   the server didn't answer;
 - continue my page, take the next one, or search;
-- the page image is loaded once per claim, and the line view is cut from it in a canvas:
-  wheel to zoom, drag to pan, Esc or "line" to return to the opening view;
+- the page image is loaded once per claim, and two canvases are cut from it: the line
+  image on top (the line's box alone, cut like the engines' crops), and below the actions
+  the page around the line, with its box drawn: wheel to zoom, drag to pan, Esc or "line"
+  to return to the opening view;
 - each line's readings show above the box, numbered and shuffled, every differing span
   marked: a number key picks one and shows the next line; any other key goes to the box,
   where the line is typed (number keys type digits there) and Enter saves it;
