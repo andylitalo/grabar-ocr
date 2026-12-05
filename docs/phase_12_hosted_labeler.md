@@ -1071,23 +1071,21 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-04)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-05)
 
-- **Building** (2026-12-04): A (#79), B (#83), C (#85), D1 (#88), D2 (#89), E1 (#94),
-  E2 (#95) and the deploy code (#98) are merged. E1 is the capital check (Phase 11,
+- **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
+  E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
+  export (#101) are merged. E1 is the capital check (Phase 11,
   drop-cap step 4), each drop-cap line's `capital` field ("Flagged capitals go with the
   body text"), the bound per stratum (`grabar_shared.bound`) and plants at 4%. E2 is the
   release export, the release lock, public ids and credit, and `certainty.json` ("Seed
   and export"). D3 is deferred. The deploy code ("Deploy") is the deploy script, the
   container, Hosting's config and Firebase sign-in, with page images through signed
-  URLs. The one-time setup is under way, run by the orchestrator batch by batch with the
-  maintainer's yes, and isn't finished. Phase 11's audit-plan check and both stage-0
-  estimates are in (#97).
-- **Next, before R0** ("Order of work", step 5): finishing the one-time cloud setup and
-  the first deploy ("Deploy", "One-time setup"), under way, run by the orchestrator batch
-  by batch with the maintainer's yes; then the page-image upload (`deploy.py images`) and the seed
-  `load` from the frozen book-wide run, with `load-gold`; then R0 (step 6). Step 3, the
-  moves, is still not done.
+  URLs. The one-time setup, the first deploy, the alerts and the cleanup after it are
+  done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
+  seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
+  11's audit-plan check and both stage-0 estimates are in (#97).
+- **Next:** R0 ("Order of work", step 6). Step 3, the moves, is still not done.
 - **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
   #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -1108,7 +1106,9 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     settings and budgets are in place for the real build.
 - **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
-  Phase 11 before its random numbers are drawn).
+  Phase 11 before its random numbers are drawn); how a later review is set up, such as
+  a machine draft from a better model: a new review with its own database and output
+  folder, since `load` freezes the prefills (maintainer, 2026-12-05; not designed yet).
 - **Audit numbers set:** the plant rate (4% on both strata), round shares and α were set
   at the book-wide run and recorded in Phase 11 (#93, "Fixed at the book-wide run").
 - **Progressive review added 2026-11-25** (consensus and flagged lines, page packages,
@@ -1345,10 +1345,9 @@ Both should have display lines and a drop cap, and no answers already in the pub
    export", maintainer, 2026-12-04): the public files per page, `certainty.json`, the
    private export, the credits list, the release lock, and each contributor's random
    public id and credit choice. No export of real data is committed yet: the machine
-   draft's export is a data PR of its own. **The deploy code is merged** (#98, "Deploy"):
-   the one-time setup is under way, run by the orchestrator batch by batch with the
-   maintainer's yes, and isn't finished; the page images and the seed `load` follow it,
-   each with the maintainer's yes.
+   draft's export is a data PR of its own. **Deployed** (#98, "Deploy"; setup fixes
+   #100): the one-time setup and the first deploy are done, and the page images, the
+   seed `load` and `load-gold` are in, 2026-12-05.
 6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
