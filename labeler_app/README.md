@@ -247,7 +247,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   is removed), and there is no credits list. It is refused with `--release`, `--final` or
   `--credits`, on a dev load, when `OUT` holds human text (a release, or a dry run with a
   submission or a reviewed line), and when `DIR` holds a release's private export (an
-  earlier draft's or dry run's is replaced).
+  earlier draft's or dry run's is replaced). It is refused once the database has a
+  `release` or `final` row, whatever `OUT` holds (maintainer, 2026-12-05).
+  A later model's machine draft is a new review, with its own database (`load` freezes
+  the prefills) and output folder, so this check doesn't block it.
 
   `load` copies the audit plan's fixed inputs (`--plan`, default
   `data/audit/review-2026-cycle1.json`: round shares, alphas, strata; skipped on a dev

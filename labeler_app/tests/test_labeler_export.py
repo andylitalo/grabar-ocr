@@ -890,6 +890,8 @@ def test_the_machine_draft_never_replaces_human_text(client, pool, planned: Path
     with pytest.raises(ExportError, match="human text"):
         run(pool, planned, draft="d3")
     run(pool, planned, release="r1")
+    with pool.connection() as c:  # a release's folder, as if from another database
+        c.execute("DELETE FROM release")
     with pytest.raises(ExportError, match="human text"):
         run(pool, planned, draft="d3")
     assert page(out, 520)[0]["release"]["name"] == "r1"
@@ -903,6 +905,8 @@ def test_the_machine_draft_never_replaces_a_releases_private_export(
     export_to(pool, planned, planned / "d0", private="rel", draft="d0")
     done_page_520(client, pool)
     _, _, private = run(pool, planned, release="r1")
+    with pool.connection() as c:  # a release's folder, as if from another database
+        c.execute("DELETE FROM release")
     before = {f.name: f.read_bytes() for f in private.iterdir()}
     assert "contributors.json" in before
     with pytest.raises(ExportError, match="private export of a release"):
@@ -911,6 +915,25 @@ def test_the_machine_draft_never_replaces_a_releases_private_export(
     assert not (planned / "d1").exists()
     with pool.connection() as c:  # rolled back: no draft recorded
         assert c.execute("SELECT 1 FROM release WHERE name = 'd1'").fetchone() is None
+
+
+def test_the_machine_draft_comes_before_any_release_of_the_database(
+    client, pool, planned: Path
+) -> None:
+    run(pool, planned, release="machine-only")  # no human text yet: kind draft
+    export_to(pool, planned, planned / "d1", draft="d1")  # drafts don't block a draft
+    done_page_520(client, pool)
+    export_to(pool, planned, planned / "rel", private="rel", release="r1")
+    for out in (planned / "public" / "review-2026", planned / "fresh"):  # whatever OUT holds
+        with pytest.raises(ExportError, match="release 'r1'.*its own database"):
+            export_to(pool, planned, out, draft="d2")
+    assert not (planned / "fresh").exists()
+    with pool.connection() as c:
+        assert c.execute("SELECT 1 FROM release WHERE name = 'd2'").fetchone() is None
+    with pool.connection() as c:
+        c.execute("UPDATE release SET kind = 'final' WHERE name = 'r1'")
+    with pytest.raises(ExportError, match="final 'r1'"):
+        export_to(pool, planned, planned / "fresh", draft="d2")
 
 
 def test_the_export_command_writes_the_machine_draft(

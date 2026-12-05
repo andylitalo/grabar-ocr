@@ -44,8 +44,9 @@ reviewed it, recorded as a ``release`` row of kind ``draft`` that locks no page,
 pages have human text. Each record's final text is its prefill (``machine``) and it has
 no submissions; ``certainty.json`` has the stage-0 point estimates and no plant, audit or
 review counts; the private export has no credit names and there is no credits list. It
-refuses a public folder whose export holds human text or a release of it, and a private
-folder that holds a release's private export.
+refuses a database with a ``release`` or ``final`` row (a later machine draft is a new
+review with its own database), a public folder whose export holds human text or a
+release of it, and a private folder that holds a release's private export.
 """
 
 from __future__ import annotations
@@ -767,6 +768,16 @@ def export(
             raise ExportError("this database was loaded with dev groups or a dev seed: no release")
         if conn.execute("SELECT 1 FROM release WHERE name = %s", (name,)).fetchone():
             raise ExportError(f"release {name!r} already exists")
+    if machine:  # under the release lock: no release is recorded meanwhile
+        done = conn.execute(
+            "SELECT name, kind FROM release WHERE kind <> 'draft' ORDER BY id LIMIT 1"
+        ).fetchone()
+        if done is not None:
+            raise ExportError(
+                f"this database has {done['kind']} {done['name']!r}: the machine draft comes "
+                "before any release (a later machine draft is a new review with its own "
+                "database)"
+            )
     finals = {
         r["region"]: final(
             r,
