@@ -413,14 +413,18 @@ gcloud sql instances create $I --region=$R --database-version=POSTGRES_16 \
   --retained-transaction-log-days=7 --maintenance-window-day=SUN \
   --maintenance-window-hour=9 --ssl-mode=ENCRYPTED_ONLY --deletion-protection
 gcloud sql databases create labeler --instance=$I
-# the password goes straight into the secret, never on a command line; the user gets it
-# at the prompt, pasted from the clipboard, which is then cleared
+# the password goes straight into the secret, never on a command line
 openssl rand -base64 30 | tr -d '/+=\n' | gcloud secrets create labeler-db-password \
   --replication-policy=automatic --data-file=-
-gcloud sql users create labeler --instance=$I
-gcloud secrets versions access latest --secret=labeler-db-password | pbcopy
-gcloud sql users set-password labeler --instance=$I --prompt-for-password
-pbcopy < /dev/null
+# Postgres needs the password when the user is created (`gcloud sql users create` without
+# one fails with HTTP 400), so the Cloud SQL Admin API creates it, the password piped in
+# from the secret: never in argv, on screen or on the clipboard. `-H @<(...)` needs zsh or
+# bash; success prints a `sql#operation` object
+gcloud secrets versions access latest --secret=labeler-db-password \
+ | python3 -I -c 'import json,sys; sys.stdout.write(json.dumps({"name":"labeler","password":sys.stdin.read()}))' \
+ | curl -sS --fail-with-body -X POST -H @<(printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-token)") \
+     -H 'Content-Type: application/json' --data-binary @- \
+     "https://sqladmin.googleapis.com/v1/projects/$P/instances/$I/users"
 gcloud projects add-iam-policy-binding $P --member=serviceAccount:$RUN \
   --role=roles/cloudsql.client --condition=None
 gcloud secrets add-iam-policy-binding labeler-db-password \
@@ -440,15 +444,24 @@ gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --loc
 # In the Firebase console: Project settings > Your apps > labeler-web > link it to the
 # Hosting site grabar-ocr, so /__/firebase/init.json carries its apiKey and authDomain.
 
+# `deploy.py db` needs cloud-sql-proxy on PATH: `brew install cloud-sql-proxy`
 uv run --extra dev python -m labeler_app.deploy.deploy db -- init-db
+# prints "schema applied", then a harmless "proxy server error: … use of closed network
+# connection" as the proxy shuts down
 # the maintainer's account: Firebase console > Authentication > Add user, then
 # "Set or reset my password" on the sign-in page; its uid from the console:
 uv run --extra dev python -m labeler_app.deploy.deploy db -- add-contributor UID Andy --role admin
 uv run --extra dev python -m labeler_app.deploy.deploy all
 
-CH=$(gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
-  --channel-labels=email_address=MAINTAINER_EMAIL --format='value(name)')
-# GCP makes the check's id from its display name; the policy filters on that id
+# the email channel: the maintainer makes it in the console (Monitoring > Alerting > Edit
+# notification channels > Email, display name "Maintainer"), then reads its name back. Two
+# channels with that display name would put two names in CH: keep one
+CH=$(gcloud beta monitoring channels list --filter='displayName="Maintainer"' --format='value(name)')
+# or create it from the shell, which puts the email in argv and the shell history:
+# gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
+#   --channel-labels=email_address=MAINTAINER_EMAIL
+# GCP makes the check's id from its display name plus a random suffix
+# (labeler-health-XXXXXXXXXXX), so it is read back; the policy filters on that id
 CHECK=$(gcloud monitoring uptime create "labeler health" --resource-type=uptime-url \
   --resource-labels=host=ocr.andylitalo.com,project_id=$P --protocol=https \
   --path=/api/health --period=15 --timeout=30 --regions=usa-iowa,usa-oregon,usa-virginia \
@@ -472,7 +485,11 @@ gcloud projects remove-iam-policy-binding $P \
   --member=serviceAccount:$N@cloudbuild.gserviceaccount.com \
   --role=roles/cloudbuild.builds.builder
 gcloud services disable containerregistry.googleapis.com
-gcloud projects get-iam-policy $P | grep -n containerregistry   # expect nothing; else remove it
+# disabling the API can leave its service agent's binding behind; if this shows it:
+gcloud projects get-iam-policy $P | grep -n containerregistry
+gcloud projects remove-iam-policy-binding $P \
+  --member=serviceAccount:service-$N@containerregistry.iam.gserviceaccount.com \
+  --role=roles/containerregistry.ServiceAgent --condition=None
 uv run --extra dev python -m labeler_app.deploy.deploy app      # source deploys still work
 ```
 
