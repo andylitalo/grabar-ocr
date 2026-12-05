@@ -389,12 +389,26 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     )
 
 
-def test_the_screen_fits_a_phone() -> None:
+def test_the_screen_fits_a_phone_without_inline_styles() -> None:
     """Without a viewport tag iOS Safari lays the page out 980 px wide; with it the page
-    takes the phone's width. No inline styles: the CSP's style-src is 'self'."""
-    html = (LABELER_APP / "web/index.html").read_text()
+    takes the phone's width, and the rows that would overflow it wrap. Styles live in
+    app.css only: the CSP's style-src 'self' blocks style attributes and <style>
+    elements (it allows ``.style.`` from a script, but the screen keeps none)."""
+    web = LABELER_APP / "web"
+    html = (web / "index.html").read_text()
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in html
     assert "style=" not in html and "<style" not in html
+    for js in ("app.js", "auth.js"):
+        src = (web / js).read_text()
+        for inline in ("style=", ".style.", '"style"', "cssText"):
+            assert inline not in src, (js, inline)
+    rules = {
+        sel.strip(): body
+        for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", (web / "app.css").read_text())
+    }
+    assert "flex-wrap: wrap" in rules["header"]
+    assert "flex-wrap: wrap" in rules[".bar, .buttons"]
+    assert "min-width: 0" in rules["#text"]
 
 
 def test_the_screen_commits_no_firebase_config() -> None:

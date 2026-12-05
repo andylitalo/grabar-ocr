@@ -418,10 +418,11 @@ openssl rand -base64 30 | tr -d '/+=\n' | gcloud secrets create labeler-db-passw
   --replication-policy=automatic --data-file=-
 # Postgres needs the password when the user is created (`gcloud sql users create` without
 # one fails with HTTP 400), so the Cloud SQL Admin API creates it, the password piped in
-# from the secret: never in argv, on screen or on the clipboard
+# from the secret: never in argv, on screen or on the clipboard. `-H @<(...)` needs zsh or
+# bash; success prints a `sql#operation` object
 gcloud secrets versions access latest --secret=labeler-db-password \
  | python3 -I -c 'import json,sys; sys.stdout.write(json.dumps({"name":"labeler","password":sys.stdin.read()}))' \
- | curl -sS -X POST -H @<(printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-token)") \
+ | curl -sS --fail-with-body -X POST -H @<(printf 'Authorization: Bearer %s\n' "$(gcloud auth print-access-token)") \
      -H 'Content-Type: application/json' --data-binary @- \
      "https://sqladmin.googleapis.com/v1/projects/$P/instances/$I/users"
 gcloud projects add-iam-policy-binding $P --member=serviceAccount:$RUN \
@@ -452,10 +453,13 @@ uv run --extra dev python -m labeler_app.deploy.deploy db -- init-db
 uv run --extra dev python -m labeler_app.deploy.deploy db -- add-contributor UID Andy --role admin
 uv run --extra dev python -m labeler_app.deploy.deploy all
 
-CH=$(gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
-  --channel-labels=email_address=MAINTAINER_EMAIL --format='value(name)')
-# or, with the channel made in the console, read its name back:
-# CH=$(gcloud beta monitoring channels list --filter='displayName=Maintainer' --format='value(name)')
+# the email channel: the maintainer makes it in the console (Monitoring > Alerting > Edit
+# notification channels > Email, display name "Maintainer"), then reads its name back. Two
+# channels with that display name would put two names in CH: keep one
+CH=$(gcloud beta monitoring channels list --filter='displayName="Maintainer"' --format='value(name)')
+# or create it from the shell, which puts the email in argv and the shell history:
+# gcloud beta monitoring channels create --type=email --display-name="Maintainer" \
+#   --channel-labels=email_address=MAINTAINER_EMAIL
 # GCP makes the check's id from its display name plus a random suffix
 # (labeler-health-XXXXXXXXXXX), so it is read back; the policy filters on that id
 CHECK=$(gcloud monitoring uptime create "labeler health" --resource-type=uptime-url \
@@ -481,7 +485,11 @@ gcloud projects remove-iam-policy-binding $P \
   --member=serviceAccount:$N@cloudbuild.gserviceaccount.com \
   --role=roles/cloudbuild.builds.builder
 gcloud services disable containerregistry.googleapis.com
-gcloud projects get-iam-policy $P | grep -n containerregistry   # expect nothing; else remove it
+# disabling the API can leave its service agent's binding behind; if this shows it:
+gcloud projects get-iam-policy $P | grep -n containerregistry
+gcloud projects remove-iam-policy-binding $P \
+  --member=serviceAccount:service-$N@containerregistry.iam.gserviceaccount.com \
+  --role=roles/containerregistry.ServiceAgent --condition=None
 uv run --extra dev python -m labeler_app.deploy.deploy app      # source deploys still work
 ```
 
