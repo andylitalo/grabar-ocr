@@ -17,7 +17,7 @@ src/labeler/
   plants.py    plants: their types, drawing one in the shared part, whether a save
                undid it
   export.py    the release export: public corrections, certainty.json, the private
-               export, the credits list, the release lock
+               export, the credits list, the release lock; the machine draft
   limits.py    per-contributor rate limits (token buckets)
   bundle.py    the seed bundle's format (labeler-seed v3)
   schema.sql   the database (plain SQL, idempotent)
@@ -194,7 +194,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without
   either leaves it as it is).
-- **`export OUT --private DIR [--release NAME] [--final] [--credits FILE]`** (Phase 12,
+- **`export OUT --private DIR [--release NAME] [--final] [--credits FILE]`**, or
+  **`export OUT --private DIR --draft NAME`** (Phase 12,
   "Seed and export"; `labeler/export.py`) reads one snapshot of the database and writes:
   - to `OUT` (`data/corrections/review-2026/`), `page_<N>.jsonl` per page: a header (the
     release, the region store's page file for the geometry, and what `final.status` and
@@ -229,13 +230,25 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   - with `--credits FILE` (outside this repo), the credits list: the names of those who
     opted in and a count of the anonymous ones, among the contributors in the export.
 
-  `--release NAME` records a `release` (`draft` if no page has human text yet, `release`,
-  or `final` with `--final`) with the pages that have a done claim, and locks them: a
+  `--release NAME` records a `release` (`draft` if no page has human text yet, else
+  `release`, or `final` with `--final`) with the pages that have a done claim, and locks them: a
   save on such a page's done claim is refused (409), and the page leaves "my finished
   pages". The export takes the `release` table first, so saves in flight finish before
   its snapshot and later ones wait for it and are refused. A dev load makes no release.
-  Without `--release` the export is a dry run and locks nothing. `load` copies the audit
-  plan's fixed inputs (`--plan`, default `data/audit/review-2026-cycle1.json`: round
+  Without `--release` the export is a dry run and locks nothing.
+
+  `--draft NAME` writes the **machine draft** instead (Phase 12, "Order of work", step 9;
+  maintainer, 2026-12-04): every line's machine text, as if nobody had reviewed it, even
+  once pages have human text. Each record's `final` is its prefill with status `machine`
+  and it has no submissions; `certainty.json` has the counts, the stage-0 point estimates
+  and no plant, look or review counts (`catch_rate` with no plants). It records a
+  `release` of kind `draft` that locks no page, so finished pages stay editable. The
+  private export is written as usual without `contributors.json` (an earlier one in `DIR`
+  is removed), and there is no credits list. It is refused with `--release`, `--final` or
+  `--credits`, on a dev load, and when `OUT` holds human text: a release, or a dry run
+  with a submission or a reviewed line.
+
+  `load` copies the audit plan's fixed inputs (`--plan`, default `data/audit/review-2026-cycle1.json`: round
   shares, alphas, strata; skipped on a dev load when the file is absent) into `config`.
   The export reads the plan at that path, refuses it if those inputs differ from
   `config`'s or if `audit_share` isn't one of its rounds (copying them if a dev load skipped them), and takes the stage-0 estimates

@@ -34,8 +34,17 @@ writes the audit seed. The certainty score isn't built yet.
 
 **A release** (``--release NAME``) records a ``release`` row with the pages whose human
 text it includes (a done claim): a save on such a page's done claim is refused (409) and
-it leaves "my finished pages". Without ``--release`` the export is a dry run and locks
-nothing.
+it leaves "my finished pages". Its kind is ``final`` with ``--final``, else ``release``
+once any page has a done claim, else ``draft``. Without ``--release`` the export is a dry
+run and locks nothing.
+
+**The machine draft** (``--draft NAME``; Phase 12, "Order of work", step 9; maintainer,
+2026-12-04) is the draft-only export: every line's machine text, as if nobody had
+reviewed it, recorded as a ``release`` row of kind ``draft`` that locks no page, even once
+pages have human text. Each record's final text is its prefill (``machine``) and it has
+no submissions; ``certainty.json`` has the stage-0 point estimates and no plant, audit or
+review counts; the private export has no credit names and there is no credits list. It
+refuses a folder whose export holds human text or a release of it.
 """
 
 from __future__ import annotations
@@ -47,7 +56,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -343,7 +352,14 @@ def _stratum(options: list | None) -> str:
     return bound.NONE if n == 0 else "single" if n == 1 else "multi"
 
 
-def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan: dict) -> dict:
+def certainty(
+    conn: psycopg.Connection,
+    st: State,
+    finals: dict[str, dict],
+    plan: dict,
+    *,
+    machine: bool = False,
+) -> dict:
     """The published estimate (Phase 11, "Published estimate"): counts per status, and
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
     the release bar the book's bound passes. A look counts only once its round is
@@ -352,9 +368,16 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
     rate's α per look over all strata (``grabar_shared.bound``), and the effective share:
     the look's share times the share of its due lines that carry no plant (planted lines
     count toward *c*, not the audit). ``plan``:
-    ``read_plan``'s, pinned by its sha256."""
+    ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
+    machine text alone: no plant, look or review counts, the stage-0 point estimates."""
     alpha = _looks(plan["fixed"])
-    cr = catch_rate(conn, alpha["c"])["strata"]
+    if machine:
+        cr = {
+            s: {"plants": 0, "caught": 0, "c": None, "c_lower": None}
+            for s in plan["fixed"]["catch_rate"]["strata"]
+        }
+    else:
+        cr = catch_rate(conn, alpha["c"])["strata"]
     strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
     c_hat = bound.c_hats(strata)
     live = [r for r in st.regions if r["state"] == "live"]
@@ -378,9 +401,12 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             alpha,
             strata,
             c_hat,
-            _planted(conn),
+            set() if machine else _planted(conn),
             confirmed,
-            {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
+            set()
+            if machine
+            else {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
+            looks=not machine,
         ),
         "flagged": _flagged(
             [r for r in live if r["grp"] == "flagged"],
@@ -388,7 +414,7 @@ def certainty(conn: psycopg.Connection, st: State, finals: dict[str, dict], plan
             plan,
             c_hat,
             confirmed,
-            _broken_rate(conn, st),
+            None if machine else _broken_rate(conn, st),
         ),
     }
     n = len(live)
@@ -456,10 +482,13 @@ def _consensus(
     planted: set[str],
     confirmed: dict,
     open_audit: set[str],
+    *,
+    looks: bool = True,
 ) -> dict:
     """The consensus group: at its last complete look (``certainty``), its point estimate
     and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
-    undecided change on an audit line."""
+    undecided change on an audit line. ``looks=False``: no look counts (the machine
+    draft)."""
     regs = {r["region"] for r in lines}
     # an audit line is audited once its pass-A save is done, or once it is decided: a
     # line marked illegible, bad crop or unlisted isn't, until it is resolved
@@ -483,7 +512,7 @@ def _consensus(
         return {**out, "point": 0.0, "bound": 0}
     look = None
     rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
-    if any(r["u_audit"] is None for r in lines):  # not drawn: no line is an audit line
+    if not looks or any(r["u_audit"] is None for r in lines):  # not drawn: no audit line
         rounds = []
     for f in rounds:  # a round is complete: every due line audited, and none undecided
         due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < f}
@@ -627,6 +656,25 @@ def _refuse_others(out: Path) -> None:
         raise ExportError(f"{out} holds files that aren't an export's: {sorted(others)[:5]}")
 
 
+def _refuse_reviewed(out: Path) -> None:
+    """A machine draft never replaces human text: ``out`` may hold no release or final
+    export, and no dry run with a reviewed line or a submission."""
+    if not out.exists():
+        return
+    for f in sorted(out.glob("page_*.jsonl")):
+        header, *rows = (json.loads(ln) for ln in f.read_text(encoding="utf-8").splitlines())
+        kind = (header.get("release") or {}).get("kind")
+        human = any(
+            r.get("submissions") or (r.get("final") or {}).get("status", "machine") != "machine"
+            for r in rows
+        )
+        if kind not in (None, "draft") or human:
+            raise ExportError(
+                f"{out} holds human text ({f.name}: release {kind or 'none, a dry run'}): "
+                "a machine draft never replaces it"
+            )
+
+
 def _swap_in(staged: Path, out: Path) -> None:
     """Put the staged export in place of ``out``. If the swap fails, the old export is put
     back; the caller removes the staged folder."""
@@ -662,24 +710,36 @@ def export(
     *,
     release: str | None = None,
     final_release: bool = False,
+    draft: str | None = None,
     credits: Path | None = None,
     repo: Path | None = None,
 ) -> dict:
     """Write the public export to ``out`` and the private one to ``private``, and, with
-    ``release``, record the release and lock its pages (module docstring). ``plan`` is the
-    audit plan file: its fixed inputs must be the ones ``load`` copied into ``config``
-    (copied now if it didn't), and ``certainty.json`` pins its sha256. ``conn`` must be at
+    ``release``, record the release and lock its pages; with ``draft``, write the machine
+    draft and record it as a draft release of that name, locking no page (module
+    docstring). ``plan`` is the audit plan file: its fixed inputs must be the ones
+    ``load`` copied into ``config`` (copied now if it didn't), and ``certainty.json`` pins
+    its sha256. ``conn`` must be at
     the start of its transaction: the export sets its isolation level. ``repo`` is the
     public checkout, which the private export and the credits list never go into."""
+    if draft is not None and (release is not None or final_release or credits is not None):
+        raise ExportError(
+            "the machine draft (--draft) is a release of its own, with no credits: "
+            "not with --release, --final or --credits"
+        )
     if final_release and release is None:
         raise ExportError("a final export is a release: name it with --release")
+    machine = draft is not None
+    name = draft if machine else release
     _refuse_public(private, repo, "the private export")
     if credits is not None:
         _refuse_public(credits, repo, "the credits list")
     if private.resolve() == out.resolve() or private.resolve().is_relative_to(out.resolve()):
         raise ExportError("the private export can't go into the public one")
+    if machine:
+        _refuse_reviewed(out)
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-    if release is not None:
+    if name is not None:
         # before the snapshot: waits for saves on done claims in flight, and holds new
         # ones until this commits (claims.released_in)
         conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
@@ -689,12 +749,14 @@ def export(
     if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
     st = _read(conn)
+    if machine:  # the machine text alone: as if nobody had reviewed a line
+        st = replace(st, subs={}, decisions={}, package={})
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
-    if release is not None:
+    if name is not None:
         if dev:
             raise ExportError("this database was loaded with dev groups or a dev seed: no release")
-        if conn.execute("SELECT 1 FROM release WHERE name = %s", (release,)).fetchone():
-            raise ExportError(f"release {release!r} already exists")
+        if conn.execute("SELECT 1 FROM release WHERE name = %s", (name,)).fetchone():
+            raise ExportError(f"release {name!r} already exists")
     finals = {
         r["region"]: final(
             r,
@@ -705,17 +767,21 @@ def export(
         for r in st.regions
         if r["state"] == "live"
     }
-    cert = certainty(conn, st, finals, audit_plan)
+    cert = certainty(conn, st, finals, audit_plan, machine=machine)
 
-    locked = sorted(
-        r["page"] for r in conn.execute("SELECT DISTINCT page FROM claim WHERE state = 'done'")
+    locked = (
+        []
+        if machine
+        else sorted(
+            r["page"] for r in conn.execute("SELECT DISTINCT page FROM claim WHERE state = 'done'")
+        )
     )
     rel = None
-    if release is not None:
+    if name is not None:
         kind = "final" if final_release else ("release" if locked else "draft")
         row = conn.execute(
             "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
-            (release, kind, locked),
+            (name, kind, locked),
         ).fetchone()
         rel = {"name": row["name"], "kind": row["kind"], "at": _iso(row["at"])}
 
@@ -746,7 +812,7 @@ def export(
             json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )
         # the private export and the credits first: the public folder goes in last
-        _private(conn, st, private, rel, final_release)
+        _private(conn, st, private, rel, final_release, credit_names=not machine)
         people = _contributed(st)
         if credits is not None:
             named = sorted(_credit_name(c) for c in people if c["credit"])
@@ -777,7 +843,13 @@ def _contributed(st: State) -> list[dict]:
 
 
 def _private(
-    conn: psycopg.Connection, st: State, private: Path, rel: dict | None, final_release: bool
+    conn: psycopg.Connection,
+    st: State,
+    private: Path,
+    rel: dict | None,
+    final_release: bool,
+    *,
+    credit_names: bool = True,
 ) -> None:
     private.mkdir(parents=True, exist_ok=True)
     line_id = {r["region"]: r["line_id"] for r in st.regions}
@@ -861,6 +933,9 @@ def _private(
         for a in conn.execute("SELECT * FROM alert ORDER BY id")
     ]
     _write_jsonl(private / "alerts.jsonl", {**head, "what": "alerts"}, alert_rows)
+    if not credit_names:  # the machine draft names nobody
+        (private / "contributors.json").unlink(missing_ok=True)
+        return
     names = {c["public_id"]: (_credit_name(c) if c["credit"] else None) for c in st.contributors}
     (private / "contributors.json").write_text(
         json.dumps({**head, "credit_names": names}, ensure_ascii=False, indent=1) + "\n",

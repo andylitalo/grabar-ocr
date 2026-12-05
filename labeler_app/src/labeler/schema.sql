@@ -228,11 +228,13 @@ CREATE TABLE IF NOT EXISTS decision (
     at           timestamptz NOT NULL DEFAULT now()
 );
 
--- A release (``labeler.cli export --release``): the export it was made from locks the
--- pages whose human text it includes (a done claim), so a finished page's saves can't
--- change what was published (a save on its done claim is refused, 409). ``draft``: no
--- human text (the machine draft); ``final``: the last release, which publishes each
--- line's group.
+-- A release (``labeler.cli export --release`` or ``--draft``): the export it was made
+-- from locks the pages whose human text it includes (a done claim), so a finished page's
+-- saves can't change what was published (a save on its done claim is refused, 409).
+-- ``draft``: an export with no human text, which locks no page: the machine draft
+-- (``--draft``: every line's machine text, even once pages have human text), or a
+-- ``--release`` made before any page was done; ``release``: one with human text;
+-- ``final``: the last release, which publishes each line's group.
 CREATE TABLE IF NOT EXISTS release (
     id     bigserial PRIMARY KEY,
     name   text NOT NULL UNIQUE,
