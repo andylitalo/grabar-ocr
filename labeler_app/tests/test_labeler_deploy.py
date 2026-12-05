@@ -389,6 +389,14 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     )
 
 
+def test_the_screen_fits_a_phone() -> None:
+    """Without a viewport tag iOS Safari lays the page out 980 px wide; with it the page
+    takes the phone's width. No inline styles: the CSP's style-src is 'self'."""
+    html = (LABELER_APP / "web/index.html").read_text()
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in html
+    assert "style=" not in html and "<style" not in html
+
+
 def test_the_screen_commits_no_firebase_config() -> None:
     for f in (LABELER_APP / "web").iterdir():
         assert "AIza" not in f.read_text(), f  # the web config comes from init.json

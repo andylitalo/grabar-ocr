@@ -1,12 +1,14 @@
 body { font-family: system-ui, sans-serif; margin: 0; background: #fafafa; color: #222; }
-header { display: flex; gap: 1em; align-items: center; padding: .5em 1em; background: #333; color: #fff; }
-header #who { margin-left: auto; }
-main { padding: 1em; max-width: 1240px; margin: 0 auto; }
+header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .5em 1em; background: #333; color: #fff; }
+header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
+main { padding: 1em; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+input, select, button { max-width: 100%; }
 .hint { color: #666; font-size: .9em; min-height: 1.2em; }
 .error { color: #b00020; min-height: 1.2em; }
 .notice { background: #fff4ce; padding: .5em; border-radius: 4px; }
 .banner { background: #fde7e9; padding: .5em; border-radius: 4px; }
 .bar, .buttons, .line-row { display: flex; gap: .5em; align-items: center; margin: .5em 0; }
+.bar, .buttons { flex-wrap: wrap; }
 .spacer { flex: 1; }
 #view-wrap { position: relative; }
 #view { width: 100%; height: 300px; background: #ddd; cursor: grab; border-radius: 4px; }
@@ -20,7 +22,7 @@ main { padding: 1em; max-width: 1240px; margin: 0 auto; }
 .pill.current { border-color: #1a5fb4; }
 .pill.grey { background: #eee; cursor: default; }
 #line-id { font-family: monospace; color: #555; width: 6em; }
-#text { flex: 1; font-size: 1.6em; padding: .3em; font-family: "Noto Serif Armenian", serif; }
+#text { flex: 1; min-width: 0; font-size: 1.6em; padding: .3em; font-family: "Noto Serif Armenian", serif; }
 #palette button { font-size: 1.2em; min-width: 2em; margin: 2px; }
 #search-results li { margin: .2em 0; }
 #search-results .free { cursor: pointer; color: #1a5fb4; text-decoration: underline; }
@@ -34,3 +36,5 @@ main { padding: 1em; max-width: 1240px; margin: 0 auto; }
 #options mark { background: #ffe08a; }
 #report { margin: .8em 0; }
 #report-text { width: 50%; font-size: 1.2em; }
+/* phones: iOS zooms into any field under 16px on focus, and stays zoomed */
+@media (hover: none) and (pointer: coarse) { input, select { font-size: max(16px, 1em); } }
