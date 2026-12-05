@@ -896,6 +896,23 @@ def test_the_machine_draft_never_replaces_human_text(client, pool, planned: Path
     export_to(pool, planned, planned / "elsewhere", draft="d3")
 
 
+def test_the_machine_draft_never_replaces_a_releases_private_export(
+    client, pool, planned: Path
+) -> None:
+    export_to(pool, planned, planned / "dry", private="rel")  # a dry run's: replaced
+    export_to(pool, planned, planned / "d0", private="rel", draft="d0")
+    done_page_520(client, pool)
+    _, _, private = run(pool, planned, release="r1")
+    before = {f.name: f.read_bytes() for f in private.iterdir()}
+    assert "contributors.json" in before
+    with pytest.raises(ExportError, match="private export of a release"):
+        export_to(pool, planned, planned / "d1", private="rel", draft="d1")
+    assert {f.name: f.read_bytes() for f in private.iterdir()} == before
+    assert not (planned / "d1").exists()
+    with pool.connection() as c:  # rolled back: no draft recorded
+        assert c.execute("SELECT 1 FROM release WHERE name = 'd1'").fetchone() is None
+
+
 def test_the_export_command_writes_the_machine_draft(
     client, pool, planned: Path, pg_url: str, monkeypatch, capsys
 ) -> None:

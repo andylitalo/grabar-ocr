@@ -44,7 +44,8 @@ reviewed it, recorded as a ``release`` row of kind ``draft`` that locks no page,
 pages have human text. Each record's final text is its prefill (``machine``) and it has
 no submissions; ``certainty.json`` has the stage-0 point estimates and no plant, audit or
 review counts; the private export has no credit names and there is no credits list. It
-refuses a folder whose export holds human text or a release of it.
+refuses a public folder whose export holds human text or a release of it, and a private
+folder that holds a release's private export.
 """
 
 from __future__ import annotations
@@ -401,11 +402,9 @@ def certainty(
             alpha,
             strata,
             c_hat,
-            set() if machine else _planted(conn),
+            _planted(conn),
             confirmed,
-            set()
-            if machine
-            else {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
+            {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
             looks=not machine,
         ),
         "flagged": _flagged(
@@ -414,7 +413,7 @@ def certainty(
             plan,
             c_hat,
             confirmed,
-            None if machine else _broken_rate(conn, st),
+            _broken_rate(conn, st),
         ),
     }
     n = len(live)
@@ -675,6 +674,19 @@ def _refuse_reviewed(out: Path) -> None:
             )
 
 
+def _refuse_released_private(private: Path) -> None:
+    """A machine draft never overwrites a release's private export: ``private`` may hold
+    a draft's or a dry run's, whose files it replaces."""
+    head = private / "release.json"
+    if not head.exists():
+        return
+    kind = (json.loads(head.read_text(encoding="utf-8")).get("release") or {}).get("kind")
+    if kind not in (None, "draft"):
+        raise ExportError(
+            f"{private} holds the private export of a {kind}: a machine draft never replaces it"
+        )
+
+
 def _swap_in(staged: Path, out: Path) -> None:
     """Put the staged export in place of ``out``. If the swap fails, the old export is put
     back; the caller removes the staged folder."""
@@ -736,8 +748,6 @@ def export(
         _refuse_public(credits, repo, "the credits list")
     if private.resolve() == out.resolve() or private.resolve().is_relative_to(out.resolve()):
         raise ExportError("the private export can't go into the public one")
-    if machine:
-        _refuse_reviewed(out)
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     if name is not None:
         # before the snapshot: waits for saves on done claims in flight, and holds new
@@ -786,6 +796,9 @@ def export(
         rel = {"name": row["name"], "kind": row["kind"], "at": _iso(row["at"])}
 
     _refuse_others(out)
+    if machine:  # after the release lock: no release is written meanwhile
+        _refuse_reviewed(out)
+        _refuse_released_private(private)
     out.parent.mkdir(parents=True, exist_ok=True)
     staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
     try:

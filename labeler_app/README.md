@@ -231,9 +231,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     opted in and a count of the anonymous ones, among the contributors in the export.
 
   `--release NAME` records a `release` (`draft` if no page has human text yet, else
-  `release`, or `final` with `--final`) with the pages that have a done claim, and locks them: a
-  save on such a page's done claim is refused (409), and the page leaves "my finished
-  pages". The export takes the `release` table first, so saves in flight finish before
+  `release`, or `final` with `--final`) with the pages that have a done claim, and locks
+  them: a save on such a page's done claim is refused (409), and the page leaves "my
+  finished pages". The export takes the `release` table first, so saves in flight finish before
   its snapshot and later ones wait for it and are refused. A dev load makes no release.
   Without `--release` the export is a dry run and locks nothing.
 
@@ -245,11 +245,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   `release` of kind `draft` that locks no page, so finished pages stay editable. The
   private export is written as usual without `contributors.json` (an earlier one in `DIR`
   is removed), and there is no credits list. It is refused with `--release`, `--final` or
-  `--credits`, on a dev load, and when `OUT` holds human text: a release, or a dry run
-  with a submission or a reviewed line.
+  `--credits`, on a dev load, when `OUT` holds human text (a release, or a dry run with a
+  submission or a reviewed line), and when `DIR` holds a release's private export (an
+  earlier draft's or dry run's is replaced).
 
-  `load` copies the audit plan's fixed inputs (`--plan`, default `data/audit/review-2026-cycle1.json`: round
-  shares, alphas, strata; skipped on a dev load when the file is absent) into `config`.
+  `load` copies the audit plan's fixed inputs (`--plan`, default
+  `data/audit/review-2026-cycle1.json`: round shares, alphas, strata; skipped on a dev
+  load when the file is absent) into `config`.
   The export reads the plan at that path, refuses it if those inputs differ from
   `config`'s or if `audit_share` isn't one of its rounds (copying them if a dev load skipped them), and takes the stage-0 estimates
   from it, so the group sizes and estimates can be filled in after `load`. A database made
