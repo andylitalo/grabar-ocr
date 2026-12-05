@@ -28,6 +28,20 @@ const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
 const ZERO_WIDTH = /[​‌‍⁠﻿­]/g;
 const LETTER = /[Ա-Ֆա-և]/;
 const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
+// The line image (maintainer, 2026-12-05): the line's bbox and LINE_PAD px of page around
+// it, the pixels outside its polygon white, as dev/line_review/crops.py's line_crop cuts
+// the engines' crops. On a claim's page every line is shown at the scale that fits the
+// page's typical line to the screen's width, so a short line isn't blown up; at most
+// LINE_MAX_HEIGHT CSS px tall and LINE_MAX_SCALE times the page image's size.
+const LINE_PAD = 6;
+const LINE_MAX_HEIGHT = 160;
+const LINE_MAX_SCALE = 3;
+// The readings and the box are set at about the size of the line image's text: the page's
+// typical line height (so it doesn't jump with each box's ascenders and descenders) at
+// the line image's scale, times TEXT_PER_LINE, rounded to one of these font sizes in px,
+// each a class `fs-N` in app.css (the CSP allows no inline style).
+const FONT_STEPS = [20, 24, 28, 32, 36, 40, 44, 48, 52, 56];
+const TEXT_PER_LINE = 0.7;
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -37,7 +51,10 @@ const S = {
   lines: [],            // its package lines, in reading order
   idx: 0,               // the current package line
   img: null,            // the page image
-  view: null,           // {s, ox, oy}: canvas = (page - o) * s
+  view: null,           // {s, ox, oy}: the context view, canvas = (page - o) * s in CSS px
+  typical: null,        // {w, h}: the median bbox of the page's lines in page px, or null
+  lineView: null,       // {s, ox, oy, w, h}: the line image, the same mapping; w, h
+                        // the box and its pad in page px
   shownAt: 0,
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
@@ -277,6 +294,7 @@ async function search(q) {
 async function enter(pkg) {
   S.pkg = pkg;
   S.lines = pkg.lines.filter((l) => l.in_package);
+  S.typical = typical(pkg.lines);
   const p = pkg.page;
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
@@ -394,6 +412,7 @@ function go(i) {
     box.setSelectionRange(box.value.length, box.value.length);
   }
   S.shownAt = Date.now();
+  layoutLine();
   resetView();
   hint();
   pills();
@@ -641,6 +660,7 @@ async function nextItem() {
   S.mode = "pick";
   S.item = it;
   S.pkg = null;
+  S.typical = null;
   show("label");
   banner(null);
   $("page-title").textContent = `Decide: ${it.line_id} (page ${it.page.page})`;
@@ -656,6 +676,7 @@ async function nextItem() {
   $("options").focus();
   S.shownAt = Date.now();
   S.img = null;
+  layoutLine();
   resetView();
   const img = await loadImageFrom(`/api/pick/${it.id}/image`);
   if (S.item !== it) return;
@@ -711,50 +732,113 @@ async function adminQueue() {
   }
 }
 
-// --- the context view --------------------------------------------------------------
+// --- the line image and the context view -------------------------------------------
 
-function canvas() {
-  const c = $("view");
+function fit(c) {
+  // The canvas's bitmap at the device's pixel ratio, for its CSS size; returns the CSS
+  // size. The context view takes its height from app.css.
+  const r = window.devicePixelRatio || 1;
   const w = c.clientWidth, h = c.clientHeight;
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  return c;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) {
+    c.width = Math.round(w * r);
+    c.height = Math.round(h * r);
+  }
+  return { w, h, r };
 }
 
 function focus() {
-  // What the view shows: the package line, or the adjudication item.
+  // What the views show: the package line, or the adjudication item.
   return S.mode === "pick" ? S.item : line();
 }
 
-function resetView() {
-  // Opens on the full line, legible, with some page around it.
-  const c = canvas();
+function layoutLine() {
+  // Sizes the line image for the line shown: as wide as the screen allows, at most
+  // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
+  // bitmap's aspect ratio, so only the bitmap is set here (drawn by draw()). The readings
+  // and the box get the font size class closest to the line's text.
+  const c = $("line");
+  const r = window.devicePixelRatio || 1;
   const [x1, y1, x2, y2] = focus().bbox;
-  const s = Math.min((c.width - 40) / (x2 - x1), (c.height * 0.4) / Math.max(1, y2 - y1));
-  S.view = { s, ox: (x1 + x2) / 2 - c.width / 2 / s, oy: (y1 + y2) / 2 - c.height / 2 / s };
-  draw();
+  const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
+  const cw = c.clientWidth || c.parentElement.clientWidth;
+  const page = S.typical ? cw / (S.typical.w + 2 * LINE_PAD) : Infinity;
+  const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
+  c.width = Math.round(cw * r);
+  c.height = Math.round(h * s * r);
+  S.lineView = { s, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
+  const px = (S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE;
+  const step = FONT_STEPS.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a));
+  const label = $("label");
+  for (const n of FONT_STEPS) label.classList.toggle(`fs-${n}`, n === step);
 }
 
-function draw() {
-  const c = canvas(), g = c.getContext("2d"), v = S.view;
-  g.fillStyle = "#ddd";
-  g.fillRect(0, 0, c.width, c.height);
-  if (!S.img || !v) return;
-  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
-  g.strokeStyle = "rgba(255, 140, 0, 0.9)";
-  g.lineWidth = 2;
+function typical(lines) {
+  // The median width and height of the lines' bboxes, or null for none.
+  if (!lines.length) return null;
+  const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  return { w: median(lines.map((l) => l.bbox[2] - l.bbox[0])),
+    h: median(lines.map((l) => l.bbox[3] - l.bbox[1])) };
+}
+
+function outline(g, boundary, v) {
   g.beginPath();
-  focus().boundary.forEach(([x, y], i) => {
+  boundary.forEach(([x, y], i) => {
     const px = (x - v.ox) * v.s, py = (y - v.oy) * v.s;
     if (i) g.lineTo(px, py); else g.moveTo(px, py);
   });
   g.closePath();
+}
+
+function drawLine() {
+  // The line's box alone, cut from the page image, on white.
+  const c = $("line"), g = c.getContext("2d"), v = S.lineView;
+  const r = c.width / (c.clientWidth || c.width);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  if (!S.img || !v) return;
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.save();
+  outline(g, focus().boundary, v);
+  g.clip();
+  g.imageSmoothingQuality = "high";
+  // only the box and its pad, cut from the page image
+  const sx = Math.max(0, v.ox), sy = Math.max(0, v.oy);
+  const sw = Math.min(S.img.width, v.ox + v.w) - sx, sh = Math.min(S.img.height, v.oy + v.h) - sy;
+  if (sw > 0 && sh > 0) {
+    g.drawImage(S.img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
+  }
+  g.restore();
+}
+
+function resetView() {
+  // Opens on the full line, legible, with some page around it.
+  const { w, h } = fit($("view"));
+  const [x1, y1, x2, y2] = focus().bbox;
+  const s = Math.min((w - 40) / (x2 - x1), (h * 0.4) / Math.max(1, y2 - y1));
+  S.view = { s, ox: (x1 + x2) / 2 - w / 2 / s, oy: (y1 + y2) / 2 - h / 2 / s };
+  draw();
+}
+
+function draw() {
+  drawLine();
+  const c = $("view"), g = c.getContext("2d"), v = S.view;
+  const { w, h, r } = fit(c);
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.fillStyle = "#2a2c33"; // app.css's --panel
+  g.fillRect(0, 0, w, h);
+  if (!S.img || !v) return;
+  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
+  g.strokeStyle = "rgba(255, 140, 0, 0.9)";
+  g.lineWidth = 2;
+  outline(g, focus().boundary, v);
   g.stroke();
 }
 
 function zoom(f, cx, cy) {
-  const v = S.view, c = canvas();
-  cx = cx ?? c.width / 2;
-  cy = cy ?? c.height / 2;
+  const v = S.view, c = $("view");
+  cx = cx ?? c.clientWidth / 2;
+  cy = cy ?? c.clientHeight / 2;
   const px = v.ox + cx / v.s, py = v.oy + cy / v.s;
   v.s *= f;
   v.ox = px - cx / v.s;
@@ -782,7 +866,11 @@ function wireView() {
     drag = { x: e.clientX, y: e.clientY };
     draw();
   });
-  window.addEventListener("resize", () => S.lines.length && draw());
+  window.addEventListener("resize", () => {
+    if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
+    layoutLine();
+    draw();
+  });
 }
 
 // --- wiring ------------------------------------------------------------------------
