@@ -1357,8 +1357,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
    locking no page (maintainer, 2026-12-04). The reason: a finished page stays editable
    by its reviewer until pass B or a release of human-corrected text ("A finished page",
    under "Claims"). E2 as built marks an export `release` once any page has human text,
-   so the draft-only mode is a small labeler PR, built before this step; not yet
-   started.
+   so the draft-only mode is a small labeler PR, built before this step: built (#101,
+   `labeler.cli export OUT --private DIR --draft NAME`).
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
     F → the first consensus bound once every page with a package has been claimed.
 11. Pass B by certainty, then the flagged audit's rounds.
