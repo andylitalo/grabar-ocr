@@ -7,8 +7,10 @@ from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own d
 ``u_engine`` picks). An engine reading is taken with the ``՚ի`` rule applied
 (``grabar_shared.text.apostrophe_i``), as the trio's are and as a save is stored, so one
 that differs from the trio's only by that ``՚`` adds no option (maintainer, 2026-12-06:
-it would draw attention to a difference the save normalizes anyway). A drop-cap capital the readers disagree on adds a variant of the
-agreed reading (when the trio disagree, their majority reading, else one chosen by the
+it would draw attention to a difference the save normalizes anyway). The trio's readings
+and the prefill already satisfy the rule: they come from the correctors' ``+rules``
+files, and on the frozen run none of the 14,127 prefills changes under it. A drop-cap
+capital the readers disagree on adds a variant of the agreed reading (when the trio disagree, their majority reading, else one chosen by the
 line's draw ``u_engine``: ``capital_base``) for each reader's letter as its capital
 (``grabar_shared.capitals.put``: it replaces the first letter when that is uppercase,
 else goes in front of it). A typed capital the draft gives wins: ``load`` puts it into

@@ -1355,26 +1355,28 @@ Why it holds:
   every look run, groups after `load`), the lines shown per stratum are (counted from
   the seed bundle of the frozen pages, as the pick screen composes each line's options;
   `dev/ocr_eval/audit_plan.py`, which prints this section's and "Projected bounds"'s
-  figures):
+  figures; recounted 2026-12-06, once an engine reading that differs from the trio's
+  only by the `՚` of `՚ի` stopped adding an option, Phase 12 "Text rules": it was 7,233
+  / 3,977 consensus and 901 / 2,016 flagged, and claims made before keep their strata):
 
   | stage | single | multi |
   |---|--:|--:|
-  | pass A, flagged lines | 901 | 2,016 |
-  | consensus audit, all six rounds | 7,233 | 3,977 |
+  | pass A, flagged lines | 952 | 1,965 |
+  | consensus audit, all six rounds | 8,079 | 3,131 |
   | pass B | 2,917 | – |
   | flagged audit, all five rounds | 2,917 | – |
-  | **total** (19,961) | **13,968** | **5,993** |
+  | **total** (19,961) | **14,865** | **5,096** |
 
-  About 3% of them are typed blank and carry no plant. At 4% in both strata that is ~542
-  single and ~233 multi plants, ~775 in all. At the earlier rates (4% single, 1% multi)
-  it was ~600, of which only ~58 multi: the extra 3% falls on the ~5,800 multi lines not
-  typed blank, ~175 more plants. At 1% the multi stratum would have ~23 plants by the
-  first consensus bound and ~58 at the end, *c*<sub>L</sub> about 0.6 to 0.7, and, as the
-  lowest limit, it would set every bound. At 4%, pass A and round 1 (4,038 lines) give
-  ~63 single and ~94 multi plants by the first consensus bound (*c*<sub>L</sub> 0.74 and
-  0.77, at 57 of 63 and 85 of 94 caught), and the whole review ~542 and ~233 (0.85 and
-  0.83). A missed plant sends its page for an extra pass: at 90% caught, ~77 pages over
-  the review, against ~60 at the earlier rates.
+  About 3% of them are typed blank and carry no plant. At 4% in both strata that is ~577
+  single and ~198 multi plants, ~775 in all. At the earlier rates (4% single, 1% multi)
+  it would be ~626, of which only ~49 multi: the extra 3% falls on the ~4,940 multi
+  lines not typed blank, ~148 more plants. At 1% the multi stratum would have ~22 plants
+  by the first consensus bound and ~49 at the end, *c*<sub>L</sub> about 0.58 to 0.70,
+  and, as the lowest limit, it would set every bound. At 4%, pass A and round 1 (4,038
+  lines) give ~68 single and ~88 multi plants by the first consensus bound
+  (*c*<sub>L</sub> 0.74 and 0.76, at 61 of 68 and 79 of 88 caught), and the whole review
+  ~577 and ~198 (0.85 and 0.82). A missed plant sends its page for an extra pass: at 90%
+  caught, ~77 pages over the review, against ~63 at the earlier rates.
 
   The rate may be changed later for reviewers' workload, never because of what the plants
   showed: a change driven by catches would bias *c*.
@@ -1515,8 +1517,19 @@ fixed above changes.
    the projection; in the simulation it passes 0.5% in 19.1% of runs, not 96.0%. With
    1% plants on multi-option lines, A ends at 120 and passes 0.5% in 1.8% of runs and 1%
    in 80.2%.
+3. **The `՚ի` rule on the pick screen** (2026-12-06; Phase 12, "Text rules"): an engine
+   reading that differs from the trio's only by that `՚` no longer adds an option, so
+   846 consensus and 51 flagged lines move from multi to single (`SHOWN` recounted).
+   The multi stratum gets fewer plants (~198 over the review instead of ~233; ~88 by
+   the first consensus bound instead of ~94), so its *c*<sub>L</sub> is a little lower
+   (0.76 instead of 0.77 at the first look, 0.82 instead of 0.83 at the end). A ends at 80 lines (0.57%) instead of 76, and passes 0.5% in 15.2%
+   of simulated runs instead of 19.1%; D passes 0.1% in 72.4% instead of 81.5%, C in
+   0.1% instead of 0.3%. Each bar is first passed at the same look as before. With 1%
+   plants on multi-option lines, A ends at 130 instead of 120 and passes 1% in 64.0% of
+   runs instead of 80.2%, 0.5% in 0.5% instead of 1.8%. Claims made before the change
+   keep the strata they were given.
 
-So in A, cycle 1 misses 0.5%: its bound ends at 76 lines against the bar's 70, and 19% of
+So in A, cycle 1 misses 0.5%: its bound ends at 80 lines against the bar's 70, and 15% of
 simulated runs pass. A's count rests on 3 wrong typed lines (95% upper 4.6% of the
 group), and a second cycle brings A to ~19 lines (0.13%; "Beyond the planned looks").
 0.5% stays the realistic top bar (maintainer, 2026-12-04).
@@ -1554,7 +1567,7 @@ Flagged audit (*N* = 2,917, α per look 0.003):
 
 The book's 0.1% is 14 lines for both groups together. The bound reaches 0.1% only if the
 true count is well below it. At the first look *c*<sub>L</sub> is lower than 0.82: ~0.74
-(single, ~63 plants), so the 10% row's bounds are 74 / 103 / 150 lines.
+(single, ~68 plants), so the 10% row's bounds are 74 / 103 / 151 lines.
 
 **Release bars, on the book's total** (maintainer, 2026-11-30). A bar is passed when the
 **book's bound**, the consensus bound plus the flagged bound, is within it. No share of a
@@ -1590,38 +1603,38 @@ are given single / multi; every bound uses the lower.
 
 | after | lines checked | plants | *c*<sub>L</sub> | A | B | C | D |
 |---|--:|--:|--:|---|---|---|---|
-| pass A + round C1 | 4,038 | 63 / 94 | 0.74 / 0.77 | 432 / – | 193 / – | 128 / – | 103 / – |
-| C2 (20%) | 5,159 | 91 / 109 | 0.77 / 0.78 | 319 / – | 131 / – | 78 / – | 58 / – |
-| pass B | 8,076 | 204 / 109 | 0.82 / 0.78 | 319 / – | 131 / – | 78 / – | 58 / – |
-| F1 (10%) | 8,368 | 216 / 109 | 0.82 / 0.78 | 319 / 102 → 421 (2.98%) | 131 / 102 → 233 (1.65%) | 78 / 74 → 152 (1.08%) | 58 / 74 → 132 (0.93%), **≤1%** |
-| F2 (25%) | 8,805 | 233 / 109 | 0.83 / 0.78 | 319 / 46 → 365 (2.58%) | 131 / 38 → 169 (1.20%) | 78 / 38 → 116 (0.82%), **≤1%** | 58 / 28 → 86 (0.61%) |
-| C3 (35%) | 10,486 | 275 / 132 | 0.83 / 0.80 | 242 / 46 → 288 (2.04%) | 91 / 38 → 129 (0.91%), **≤1%** | 52 / 38 → 90 (0.64%) | 34 / 28 → 62 (0.44%), **≤0.5%** |
-| F3 (50%) | 11,215 | 303 / 132 | 0.84 / 0.80 | 242 / 25 → 267 (1.89%) | 91 / 22 → 113 (0.80%) | 52 / 16 → 68 (0.48%), **≤0.5%** | 34 / 16 → 50 (0.35%) |
-| C4 (50%) | 12,897 | 345 / 155 | 0.84 / 0.81 | 194 / 25 → 219 (1.55%) | 70 / 22 → 92 (0.65%) | 39 / 16 → 55 (0.39%) | 24 / 16 → 40 (0.28%) |
-| C5 (70%) | 15,139 | 401 / 186 | 0.85 / 0.81 | 142 / 25 → 167 (1.18%) | 51 / 22 → 73 (0.52%) | 26 / 16 → 42 (0.30%) | 17 / 16 → 33 (0.23%) |
-| C6 (100%) | 18,502 | 485 / 233 | 0.85 / 0.83 | 67 / 25 → 92 (0.65%), **≤1%** | 25 / 22 → 47 (0.33%), **≤0.5%** | 13 / 16 → 29 (0.21%) | 9 / 16 → 25 (0.18%) |
-| F4 (70%) | 19,086 | 508 / 233 | 0.85 / 0.83 | 67 / 17 → 84 (0.59%) | 25 / 14 → 39 (0.28%) | 13 / 11 → 24 (0.17%) | 9 / 9 → 18 (0.13%) |
-| F5 (100%) | 19,961 | 542 / 233 | 0.85 / 0.83 | 67 / 9 → 76 (0.54%) | 25 / 7 → 32 (0.23%) | 13 / 6 → 19 (0.13%) | 9 / 5 → 14 (0.10%), **≤0.1%** |
+| pass A + round C1 | 4,038 | 68 / 88 | 0.74 / 0.76 | 433 / – | 194 / – | 128 / – | 103 / – |
+| C2 (20%) | 5,159 | 100 / 101 | 0.77 / 0.78 | 316 / – | 129 / – | 77 / – | 57 / – |
+| pass B | 8,076 | 213 / 101 | 0.82 / 0.78 | 316 / – | 129 / – | 77 / – | 57 / – |
+| F1 (10%) | 8,368 | 224 / 101 | 0.83 / 0.78 | 316 / 102 → 418 (2.96%) | 129 / 102 → 231 (1.64%) | 77 / 74 → 151 (1.07%) | 57 / 74 → 131 (0.93%), **≤1%** |
+| F2 (25%) | 8,805 | 241 / 101 | 0.83 / 0.78 | 316 / 46 → 362 (2.56%) | 129 / 38 → 167 (1.18%) | 77 / 38 → 115 (0.81%), **≤1%** | 57 / 28 → 85 (0.60%) |
+| C3 (35%) | 10,486 | 288 / 119 | 0.83 / 0.79 | 246 / 46 → 292 (2.07%) | 93 / 38 → 131 (0.93%), **≤1%** | 53 / 38 → 91 (0.64%) | 35 / 28 → 63 (0.45%), **≤0.5%** |
+| F3 (50%) | 11,215 | 316 / 119 | 0.84 / 0.79 | 246 / 26 → 272 (1.93%) | 93 / 23 → 116 (0.82%) | 53 / 16 → 69 (0.49%), **≤0.5%** | 35 / 16 → 51 (0.36%) |
+| C4 (50%) | 12,897 | 363 / 137 | 0.84 / 0.79 | 200 / 26 → 226 (1.60%) | 72 / 23 → 95 (0.67%) | 40 / 16 → 56 (0.40%) | 24 / 16 → 40 (0.28%) |
+| C5 (70%) | 15,139 | 426 / 161 | 0.85 / 0.81 | 144 / 26 → 170 (1.20%) | 52 / 23 → 75 (0.53%) | 27 / 16 → 43 (0.30%) | 17 / 16 → 33 (0.23%) |
+| C6 (100%) | 18,502 | 520 / 198 | 0.85 / 0.82 | 71 / 26 → 97 (0.69%), **≤1%** | 26 / 23 → 49 (0.35%), **≤0.5%** | 14 / 16 → 30 (0.21%) | 9 / 16 → 25 (0.18%) |
+| F4 (70%) | 19,086 | 543 / 198 | 0.85 / 0.82 | 71 / 17 → 88 (0.62%) | 26 / 14 → 40 (0.28%) | 14 / 11 → 25 (0.18%) | 9 / 9 → 18 (0.13%) |
+| F5 (100%) | 19,961 | 577 / 198 | 0.85 / 0.82 | 71 / 9 → 80 (0.57%) | 26 / 7 → 33 (0.23%) | 14 / 6 → 20 (0.14%) | 9 / 5 → 14 (0.10%), **≤0.1%** |
 
 What it shows (the simulations: `audit_plan.py --simulate 2000`, seed 0):
 
 - **1% is very likely in all four scenarios; 0.5% in B, C and D, but not in A.** A
   simulation with random finds and plant catches (2,000 runs each, this order) passed 1%
-  every time by the last look, and 0.5% every time in B, C and D but in only 19.1% of
-  runs in A. A's projected book bound ends at 76 lines (0.54%), just over the 0.5% bar
+  every time by the last look, and 0.5% every time in B, C and D but in only 15.2% of
+  runs in A. A's projected book bound ends at 80 lines (0.57%), just over the 0.5% bar
   (70 lines).
-- **0.1% is reached in D** (81.5% of runs, at F5), **in C in 0.3% of runs, and never in
+- **0.1% is reached in D** (72.4% of runs, at F5), **in C in 0.1% of runs, and never in
   B or A.** It needs about ≤10 consensus and ≤2 flagged wrong lines left after pass B,
   and in D the projected book bound meets it with no room: 14 lines. The consensus group
   is larger than the 2026-11-30 placeholder (11,210 against 6,500), so the same rate
   leaves more wrong lines in it. A is the stage-0 point estimate, and its 95% upper
   bound (4.6% of the group, ~516 lines) is about 2.5 times A.
 - **The plant rate on multi-option lines was the lever.** With 1% there instead of 4%, A
-  ends at 120 lines (0.85%) instead of 76, passes 1% in 80.2% of 2,000 simulated runs
-  and 0.5% in 1.8% (against 100% and 19.1%), because the multi stratum's
-  *c*<sub>L</sub> (0.60–0.72) becomes the lowest, for both groups' bounds.
+  ends at 130 lines (0.92%) instead of 80, passes 1% in 64.0% of 2,000 simulated runs
+  and 0.5% in 0.5% (against 100% and 15.2%), because the multi stratum's
+  *c*<sub>L</sub> (0.58–0.70) becomes the lowest, for both groups' bounds.
 - **A bound can't fall far below the errors it finds.** In A, auditing every consensus
-  line still leaves 67, because *c*<sub>L</sub> and the α spread over the looks add slack
+  line still leaves 71, because *c*<sub>L</sub> and the α spread over the looks add slack
   in proportion to the finds. So the final figure depends most on how few errors the trio
   leaves in the consensus group, which is what the corrector comparison above measures.
 - **Total effort:** about 18,500 checked lines (1.3 times the book) through C6, and about
@@ -1893,7 +1906,9 @@ How the capital's readings and status are recorded is decided in the next sectio
     *u* is drawn from it at the labeler's `load` with `grabar_shared.audit.audit_u`.
   - Single-option lines: 7,235 of the consensus (64.4%), counted with
     `labeler.readings.compose`'s rule (folded `+rules` text against folded engine
-    readings, allowlist applied) over the published outputs; flagged, 901. Round 1's
+    readings, allowlist applied) over the published outputs; flagged, 901 (frozen groups;
+    after `load` and with the `՚ի` rule on engine readings, 8,079 and 952: "Plant
+    count", recounted 2026-12-06). Round 1's
     packages hold about 4,000 lines (~28% of the book).
   - The line and group counts are in the freeze file and the single-option counts come
     from the published outputs; the others come from the run's `bookwide signals` and

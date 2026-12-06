@@ -167,8 +167,10 @@ is within it; no share is set aside for either group (Phase 11, "Release bars, o
 book's total"). The book-wide run gave 11,235 consensus and 2,892 flagged lines (frozen,
 `cycle1`); `load` makes 25 more flagged, the consensus lines whose drop-cap capital is
 flagged ("The labeling screen"; `reports/phase11_capitals.md`), so 11,210 and 2,917. By
-what pass A shows, the consensus lines are 7,235 with one option and 4,000 with several,
-the flagged lines 901 and 1,991 (frozen groups). The bars are 141, 70 and 14 lines of the
+what pass A shows, the consensus lines are 8,079 with one option and 3,131 with several,
+the flagged lines 952 and 1,965 (groups after `load`; recounted 2026-12-06, once an engine
+reading differing from the trio's only by the `՚` of `՚ի` stopped adding an option,
+"Text rules"; claims made before keep the strata they were given). The bars are 141, 70 and 14 lines of the
 book; when each is first passed, by scenario, is projected in Phase 11, "Projected bounds
 through the whole review".
 
@@ -770,7 +772,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     two options to one. Claims made before the change keep the options they were given.
     So flagged lines show the trio's 2–3 readings, and audit lines the agreed reading
     plus an engine's, which keeps audit lines from standing out. A line with one option
-    (the engines agree too) shows that option alone: key 1 confirms it, or the line is
+    (the engines agree too, up to the `՚ի` rule) shows that option alone: key 1 confirms it, or the line is
     typed. Blank lines (3%) are still typed from scratch.
   - The options are shuffled, each with every span that differs from another marked; a
     number key picks one and advances, otherwise the line is typed in the box and Enter
@@ -930,7 +932,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
-    reveal note. The catch rate per stratum doesn't depend on the types.
+    reveal note. *c* pools every plant type placed, so R0's early dropped-apostrophe
+    plants stay in its pool and the mix of types behind *c* shifts mid-R0; what replaces
+    the type, if anything, is the open question below.
   - **Open question: a replacement type.** Candidates from the engines' error kinds on
     the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
     rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
@@ -945,9 +949,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     independently with probability 4%, about one per 25 lines, on both strata. A page may
     have none or several, so there is no count per page to rely on. About 3 per practice
     page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that
-    is ~775 plants, ~542 on single-option and ~233 on multi-option lines, and at a 90%
-    catch rate the strata's limits reach 0.85 and 0.83 (0.74 and 0.77 by the first
-    consensus bound). The rate may change later for workload, never because of what the
+    is ~775 plants, ~577 on single-option and ~198 on multi-option lines, and at a 90%
+    catch rate the strata's limits reach 0.85 and 0.82 (0.74 and 0.76 by the first
+    consensus bound; strata recounted 2026-12-06, Phase 11 "Plant count"). The rate may change later for workload, never because of what the
     plants showed.
   - Planted prefills are kept out of the engine's own error figures.
   - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last

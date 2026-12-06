@@ -91,6 +91,8 @@ def items(conn: psycopg.Connection) -> list[dict]:
         elif r["type"] is not None:
             fix = True  # a planted line counts toward c, not toward the audit
         text = tx.apostrophe_i(text)  # a save made before the rule moved to saves
+        # the prefill already satisfies the rule (from the +rules correctors; none of the
+        # frozen run's 14,127 prefills changes under it)
         if r["prefill"] is None or text == r["prefill"]:
             continue
         out.append(
@@ -111,7 +113,8 @@ def items(conn: psycopg.Connection) -> list[dict]:
            ORDER BY rp.id"""
     ).fetchall():
         current = _current(conn, r["region"])
-        if current == r["text"]:
+        reported = tx.apostrophe_i(r["text"])  # a report made before the rule moved to saves
+        if current == reported:
             continue
         out.append(
             {
@@ -121,7 +124,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "by": r["contributor"],
                 "fix": True,
                 "stratum": None,
-                "options": ([(current, "current")] if current else []) + [(r["text"], "report")],
+                "options": ([(current, "current")] if current else []) + [(reported, "report")],
             }
         )
     return out
@@ -368,11 +371,14 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
         raise Invalid(f"not in the allowlist: {chars}")
     if folded == _current(conn, region):
         raise Invalid("that is the line's text already")
-    if conn.execute(
-        """SELECT 1 FROM report rp WHERE rp.region = %s AND rp.text = %s
-             AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)""",
-        (region, folded),
-    ).fetchone():
+    if any(  # compared with the rule: a report made before it was stored without it
+        tx.apostrophe_i(rp["text"]) == folded
+        for rp in conn.execute(
+            """SELECT rp.text FROM report rp WHERE rp.region = %s
+                 AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)""",
+            (region,),
+        )
+    ):
         raise Conflict("this correction is already reported and waiting to be checked")
     row = conn.execute(
         "INSERT INTO report (claim, region, contributor, text, raw_text) "

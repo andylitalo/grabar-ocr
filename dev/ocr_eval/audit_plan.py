@@ -85,10 +85,12 @@ BARS = (0.01, 0.005, 0.001)  # the release bars, on the book's 95% bound
 # the seed bundle of the frozen pages (``count_strata``; the bundle built by
 # labeler_app/seed/build.py from the frozen signals-trio with the book-wide `+rules`
 # readings and the raw engines, options by ``labeler.readings.compose``). Pass B and the
-# flagged audit show one text, so their lines are single.
+# flagged audit show one text, so their lines are single. Recounted 2026-12-06, once an
+# engine reading differing only by the `՚` of `՚ի` stopped adding an option (it was
+# 7,233 / 3,977 consensus and 901 / 2,016 flagged; claims made before keep their strata).
 SHOWN = {
-    "flagged": {"single": 901, "multi": 2016},
-    "consensus": {"single": 7233, "multi": 3977},
+    "flagged": {"single": 952, "multi": 1965},
+    "consensus": {"single": 8079, "multi": 3131},
 }
 # The order of rounds the projections follow: (label, group, round index) with round
 # index None for pass B. Pass A runs with consensus round 1 (its hidden audit lines).

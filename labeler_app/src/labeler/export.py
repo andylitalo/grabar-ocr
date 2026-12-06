@@ -266,7 +266,7 @@ def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
     at = s["plant_at"] or {}
     if s["options"]:
         o = next((o for o in s["options"] if o["key"] == s["pick"]), None)
-        o = o or rd.closest(s["options"], s["text"])
+        o = o or rd.closest(s["options"], fold(s["raw_text"]))  # as score_plants matches
         return None if o["key"] not in at else (o["text"], at[o["key"]])
     if prefill is not None:
         for pos in sorted(set(at.values())):
@@ -308,6 +308,8 @@ def _latest(subs: list[dict], pass_: str) -> dict | None:
 
 def final(region: dict, subs: list[dict], decisions: list[dict], package: dict | None) -> dict:
     """A live line's final ``{text, status}`` (module docstring)."""
+    # the prefill already satisfies the ՚ի rule: it comes from the correctors' +rules
+    # files (none of the frozen run's 14,127 prefills changes under it)
     machine = {"text": region["prefill"], "status": "machine"}
     if decisions:
         return {"text": decisions[-1]["text"], "status": "resolved"}

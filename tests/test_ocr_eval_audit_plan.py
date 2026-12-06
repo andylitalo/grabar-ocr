@@ -101,8 +101,8 @@ def test_the_effective_share_leaves_out_the_expected_plants(plan: dict) -> None:
 
 def test_every_bound_takes_the_lowest_stratum_and_the_effective_share(plan: dict) -> None:
     step = ap.project(plan)[0]
-    assert step.plants == {"single": 63, "multi": 94}
-    low = bound.c_lower_min({"single": (57, 63), "multi": (85, 94)}, 0.01 / 11)
+    assert step.plants == {"single": 68, "multi": 88}
+    low = bound.c_lower_min({"single": (61, 68), "multi": (79, 88)}, 0.01 / 11)
     assert low == min(step.c_low.values()) == step.c_low["single"]
     f_eff = 0.10 * (1 - 0.0388)
     k = round(203 * f_eff * 0.9)
@@ -193,7 +193,7 @@ def test_the_simulation_is_seeded(plan: dict) -> None:
 
 def test_the_simulation_results(plan: dict) -> None:
     r = ap.simulate(plan, 40, seed=0, scenarios={"D": (10, 2), "big": (2000, 200)})
-    # D: 1% and 0.5% every time; 0.1% in most runs (81.5% of 2,000), with the noise of 40
+    # D: 1% and 0.5% every time; 0.1% in most runs (72.4% of 2,000), with the noise of 40
     assert r["D"]["passed"][0.01] == r["D"]["passed"][0.005] == 1.0
     assert 0.6 <= r["D"]["passed"][0.001] <= 0.95
     assert 11 <= r["D"]["median_final"] <= 16
@@ -293,7 +293,7 @@ def test_main_checks_the_plan_and_prints_the_tables(capsys) -> None:
     ap.main([])
     out = capsys.readouterr().out
     assert "every bound uses the lowest over all strata" in out
-    assert "| pass A + round C1 | 4,038 | 63 / 94 | 0.74 / 0.77 |" in out
+    assert "| pass A + round C1 | 4,038 | 68 / 88 | 0.74 / 0.76 |" in out
     assert "Simulated" not in out
 
 

@@ -997,3 +997,34 @@ def test_the_export_command_writes_the_machine_draft(
     assert got["counts"]["single"] == 0
     with pytest.raises(ExportError, match="--draft"):
         cli.main(["export", str(out), "--private", str(private), "--draft", "d", "--final"])
+
+
+def test_gold_and_decisions_are_read_with_the_apostrophe_i_rule(client, pool, planned) -> None:
+    """A gold answer typed without the ՚ of ՚ի matches a right prefill and a save that has
+    it (the broken rate counts it right, not broken), and a decision stored before the
+    rule moved to saves is read with it (maintainer, 2026-12-06)."""
+    agreed = "՚ի տէր։"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page <> 520")
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, R2))
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, 'ի տէր։')", (R2,))
+    done_page_520(client, pool, texts=("Սկիզբն աւետա", "ի տէր։", "Ա"))
+    with pool.connection() as c:
+        assert c.execute(
+            "SELECT text, raw_text FROM submission WHERE region = %s", (R2,)
+        ).fetchone() == {"text": agreed, "raw_text": "ի տէր։"}
+        alice = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, raw_text, "
+            "fix, stratum) VALUES (%s, 'report:0', %s, %s, 'typed', 'ի տէր։', 'ի տէր։', true, "
+            "NULL)",
+            (str(uuid.uuid4()), R2, alice),
+        )
+        st = ex._read(c)
+        assert ex._broken_rate(c, st) == 0.0  # right: no gold line broken
+        assert [d["text"] for d in st.decisions[R2]] == [agreed]
+        r2 = next(r for r in st.regions if r["region"] == R2)
+        assert ex.final(r2, st.subs[R2], st.decisions[R2], None) == {
+            "text": agreed,
+            "status": "resolved",
+        }

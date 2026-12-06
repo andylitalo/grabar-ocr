@@ -162,3 +162,46 @@ def test_a_save_made_before_the_rule_is_no_change_on_an_audit_line(client, pool)
         c.execute("UPDATE submission SET text = 'ի տեր։', raw_text = 'ի տեր։'")
         (it,) = adjudicate.items(c)
     assert it["options"] == [("՚ի տէր։", "machine"), ("՚ի տեր։", "change")]
+
+
+def test_reports_and_decisions_are_stored_and_compared_with_the_rule(client, pool) -> None:
+    """A report that differs from the line only by the ՚ is its text already; a report or
+    a decision typed without it is stored with it, its raw text as sent; and a report
+    made before the rule moved to saves is read with it."""
+    agreed = "՚ի տէր։"
+    only_r1(pool)
+    r2 = region(520, 2)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, r2))
+    cid, _ = claim_r1(client)
+    url = f"/api/claims/{cid}/reports"
+    same = client.post(url, json={"region": r2, "text": "ի տէր։"}, headers=as_("alice"))
+    assert same.status_code == 422 and "already" in same.text
+    r = client.post(url, json={"region": r2, "text": "ի տեր։"}, headers=as_("alice"))
+    assert r.status_code == 200 and r.json()["text"] == "՚ի տեր։"
+    with pool.connection() as c:
+        assert c.execute("SELECT text, raw_text FROM report").fetchone() == {
+            "text": "՚ի տեր։",
+            "raw_text": "ի տեր։",
+        }
+        c.execute("UPDATE report SET text = 'ի տեր։'")  # as stored before the rule
+        (it,) = [i for i in adjudicate.items(c) if i["item"].startswith("report:")]
+    assert it["options"] == [(agreed, "current"), ("՚ի տեր։", "report")]
+    again = client.post(url, json={"region": r2, "text": "՚ի տեր։"}, headers=as_("alice"))
+    assert again.status_code == 409  # the same correction is already open
+    # a decision typed without the ՚
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    body = {"client_id": str(uuid.uuid4()), "text": "ի տեր։"}
+    d = client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob"))
+    assert d.status_code == 200 and d.json()["text"] == "՚ի տեր։"
+    with pool.connection() as c:
+        assert c.execute("SELECT text, raw_text FROM decision").fetchone() == {
+            "text": "՚ի տեր։",
+            "raw_text": "ի տեր։",
+        }
+        # a report made before the rule, equal to the line up to the ՚, is no item
+        c.execute("DELETE FROM decision")
+        c.execute("UPDATE report SET text = 'ի տէր։'")
+        assert [i for i in adjudicate.items(c) if i["item"].startswith("report:")] == []
