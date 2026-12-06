@@ -472,8 +472,9 @@ def save(
 ) -> dict:
     """Save one line of a claim (module docstring: the save race): an option picked
     (``key``, saved ``done`` with its text as shown) or ``text`` typed in the box.
-    ``text`` is folded (``grabar_shared.text.fold``) and kept raw beside it; a ``done``
-    line with a character outside the allowlist is refused (422, naming it). A retry with
+    ``text`` is stored folded with the ``՚ի`` rule (``grabar_shared.text.normalize``;
+    maintainer, 2026-12-06) and kept raw beside it, exactly as sent; a ``done`` line with
+    a character outside the allowlist is refused (422, naming it). A retry with
     the same ``client_id`` returns the first save. A done save on a gold line that differs
     from its answer alerts the maintainer (the answer is never shown)."""
     if status not in STATUSES:
@@ -521,7 +522,7 @@ def save(
             raise Invalid(f"no option {key!r} on this line")
         if tx.unlisted(tx.fold(text)):  # a trio reading with an unlisted character
             status = "invalid"
-    folded = tx.fold(text)
+    folded = tx.normalize(text)
     if status == "done" and not folded:
         raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")
     bad = tx.unlisted(folded)
@@ -578,9 +579,11 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     closest to. Later edits don't change it (the reveal has shown it). A plant on a line
     not saved as ``done`` (illegible, bad crop, unlisted) stays ``caught`` NULL: scored,
     but out of the catch rate and of plant-miss alerts. A miss may alert the maintainer
-    (``_plant_misses``)."""
+    (``_plant_misses``). The save is scored as the contributor gave it, folded but
+    before the ``՚ի`` rule, so the rule never undoes a plant for them (a dropped-apostrophe
+    plant placed before the rule moved to saves keeps scoring as it did)."""
     rows = conn.execute(
-        """SELECT p.*, cl.options, s.text AS submitted, s.status, s.pick, s.contributor
+        """SELECT p.*, cl.options, s.raw_text, s.status, s.pick, s.contributor
            FROM plant p
            JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
            JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
@@ -591,13 +594,12 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     missed = None
     for r in rows:
         opts = r["options"]
-        o = next((o for o in opts if o["key"] == r["pick"]), None) or rd.closest(
-            opts, r["submitted"]
-        )
+        submitted = tx.fold(r["raw_text"])
+        o = next((o for o in opts if o["key"] == r["pick"]), None) or rd.closest(opts, submitted)
         pos = r["at"][o["key"]]
         plant = plants.Plant(r["type"], pos, r["original"], r["planted"])
         # a line marked illegible or bad-crop wasn't checked: scored, but not counted
-        got = plants.caught(o["text"], plant, r["submitted"]) if r["status"] == "done" else None
+        got = plants.caught(o["text"], plant, submitted) if r["status"] == "done" else None
         conn.execute(
             "UPDATE plant SET caught = %s, shown = %s, shown_pos = %s, scored_at = now() "
             "WHERE claim = %s AND region = %s",
@@ -635,9 +637,10 @@ def _plant_misses(conn: psycopg.Connection, contributor: int, claim_id: int) -> 
 
 def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: str) -> None:
     """A done save on a gold line whose text differs from the answer: an alert (the
-    answer stays private; the reference could be wrong)."""
+    answer stays private; the reference could be wrong). Both sides are compared with
+    the ``՚ի`` rule applied, as a save is stored."""
     g = conn.execute("SELECT answer FROM gold WHERE region = %s", (region,)).fetchone()
-    if g is not None and g["answer"] is not None and g["answer"] != text:
+    if g is not None and g["answer"] is not None and tx.apostrophe_i(g["answer"]) != text:
         alert(conn, "gold disagreement", me["id"], c["page"], {"claim": c["id"], "region": region})
 
 

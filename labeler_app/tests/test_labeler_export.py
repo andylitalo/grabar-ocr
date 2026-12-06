@@ -334,6 +334,54 @@ def test_a_missed_plant_is_reverted_in_a_typed_raw_text(client, pool, planned: P
     assert s["text"] == s["raw_text"] == "Սկիզբն աւետա"
 
 
+def test_the_apostrophe_i_rule_reaches_saves_made_before_it_and_no_old_plant_leaks(
+    client, pool, planned: Path
+) -> None:
+    """A save stored before the ``՚ի`` rule moved to saves is published with it, its raw
+    text as typed; an old dropped-apostrophe plant the contributor missed is reverted in
+    both before the rule runs, so neither keeps it (maintainer, 2026-12-06)."""
+    agreed = "՚ի տէր։"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE region <> %s", (R1,))
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, R1))
+    pkg = claim(client, "alice", 520)
+    cid = pkg["claim"]["id"]
+    (opt,) = next(ln for ln in pkg["lines"] if ln["region"] == R1)["options"]
+    with pool.connection() as c:  # as a claim placed before the type was retired had it
+        c.execute(
+            "UPDATE claim_line SET options = jsonb_set(options, '{0,text}', %s) "
+            "WHERE claim = %s AND region = %s",
+            (json.dumps("ի տէր։"), cid, R1),
+        )
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted) "
+            "VALUES (%s, %s, 'rate', 'single', 'dropped-apostrophe', %s, '՚', '')",
+            (cid, R1, json.dumps({opt["key"]: 0})),
+        )
+    assert put(client, cid, R1, key=opt["key"]).json()["claim_state"] == "done"
+    with pool.connection() as c:
+        assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is False
+        assert c.execute("SELECT text, raw_text FROM submission").fetchone() == {
+            "text": agreed,  # the rule put the ՚ back
+            "raw_text": "ի տէր։",  # the plant, as picked
+        }
+    for stored in (agreed, "ի տէր։"):  # saved since the rule moved to saves, or before
+        with pool.connection() as c:
+            c.execute("UPDATE submission SET text = %s WHERE region = %s", (stored, R1))
+        _, out, _ = run(pool, planned)
+        rec = page(out, 520)[1][R1]
+        (s,) = rec["submissions"]
+        assert s["text"] == s["raw_text"] == agreed
+        assert rec["final"] == {"text": agreed, "status": "single"}
+    # a pre-rule save with no plant: published with the rule, raw as typed
+    with pool.connection() as c:
+        c.execute("DELETE FROM plant")
+        c.execute("UPDATE submission SET text = 'ի տէր։', raw_text = 'ի տէր:'")
+    _, out, _ = run(pool, planned)
+    (s,) = page(out, 520)[1][R1]["submissions"]
+    assert (s["text"], s["raw_text"]) == (agreed, "ի տէր:")
+
+
 def test_a_retired_region_carries_its_successor_and_no_final(client, pool, planned: Path) -> None:
     from labeler import claims
 
@@ -949,3 +997,34 @@ def test_the_export_command_writes_the_machine_draft(
     assert got["counts"]["single"] == 0
     with pytest.raises(ExportError, match="--draft"):
         cli.main(["export", str(out), "--private", str(private), "--draft", "d", "--final"])
+
+
+def test_gold_and_decisions_are_read_with_the_apostrophe_i_rule(client, pool, planned) -> None:
+    """A gold answer typed without the ՚ of ՚ի matches a right prefill and a save that has
+    it (the broken rate counts it right, not broken), and a decision stored before the
+    rule moved to saves is read with it (maintainer, 2026-12-06)."""
+    agreed = "՚ի տէր։"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page <> 520")
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, R2))
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, 'ի տէր։')", (R2,))
+    done_page_520(client, pool, texts=("Սկիզբն աւետա", "ի տէր։", "Ա"))
+    with pool.connection() as c:
+        assert c.execute(
+            "SELECT text, raw_text FROM submission WHERE region = %s", (R2,)
+        ).fetchone() == {"text": agreed, "raw_text": "ի տէր։"}
+        alice = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, raw_text, "
+            "fix, stratum) VALUES (%s, 'report:0', %s, %s, 'typed', 'ի տէր։', 'ի տէր։', true, "
+            "NULL)",
+            (str(uuid.uuid4()), R2, alice),
+        )
+        st = ex._read(c)
+        assert ex._broken_rate(c, st) == 0.0  # right: no gold line broken
+        assert [d["text"] for d in st.decisions[R2]] == [agreed]
+        r2 = next(r for r in st.regions if r["region"] == R2)
+        assert ex.final(r2, st.subs[R2], st.decisions[R2], None) == {
+            "text": agreed,
+            "status": "resolved",
+        }

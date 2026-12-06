@@ -6,6 +6,11 @@ The types are the engines' actual error kinds that need no typed answer. The mix
 uniform over the types that apply to a line, then over the places in it (maintainer,
 2026-12-04: the measured mix of types 1–2 is computed before R0 and replaces it). The
 texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored.
+
+**Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
+``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by
+itself, so no new one is placed. One placed before keeps scoring as it did (the save is
+scored before the rule, ``claims.score_plants``), and its reveal keeps its note.
 """
 
 from __future__ import annotations
@@ -34,11 +39,12 @@ CONFUSABLE = {
     "գ": "դ",
     "դ": "գ",
 }
-APOSTROPHE, FULL_STOP = "՚", "։"
+FULL_STOP = "։"
 
-TYPES = ("tone-code", "confusable", "dropped-apostrophe", "missing-full-stop")
+TYPES = ("tone-code", "confusable", "missing-full-stop")  # placed on new claims
+RETIRED = ("dropped-apostrophe",)  # no longer placed; old ones are scored and revealed
 
-# What the end-of-page reveal says about each type ("what to look for").
+# What the end-of-page reveal says about each type ("what to look for"), retired ones too.
 NOTES = {
     "tone-code": "Tone codes like բձ․ or դկ․ are easy to misread: check both letters "
     "against the page.",
@@ -80,8 +86,6 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
     for i, c in enumerate(text):
         if c in CONFUSABLE and i not in tone_letters:
             out["confusable"].append((i, c, list(CONFUSABLE[c])))
-        elif c == APOSTROPHE:
-            out["dropped-apostrophe"].append((i, c, [""]))
         elif c == FULL_STOP:
             out["missing-full-stop"].append((i, c, [""]))
     return {t: v for t, v in out.items() if v}

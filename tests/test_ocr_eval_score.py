@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
+
 from dev.ocr_eval import score
 
 
@@ -34,6 +39,22 @@ def test_apostrophe_rule_marks_only_standalone_i():
     assert apply_rules("Կուսին ի յԱննայէ։") == "Կուսին ՚ի յԱննայէ։"
     assert apply_rules("Կուսին ՚ի յԱննայէ") == "Կուսին ՚ի յԱննայէ"   # already there
     assert apply_rules("ինքն իմ ի") == "ինքն իմ ՚ի"                       # only the word ի
+    assert apply_rules("զի ի֊") == "զի ի֊"            # word-final ի, a broken word's first ի
+
+
+@pytest.mark.parametrize("rules_file", sorted(
+    (Path(__file__).resolve().parents[1] / "data" / "ocr_predictions").rglob("*+rules.json")),
+    ids=lambda p: p.name)
+def test_committed_rules_outputs_are_the_shared_rule_of_their_source(rules_file: Path):
+    """Every committed ``+rules`` file's lines are ``apply_rules`` (now
+    ``grabar_shared.text.apostrophe_i``) of the lines of the file it was made from, so the
+    rule's move to ``grabar_shared`` (with ``․`` added to its lookahead) left Phase 11's
+    outputs and scores as they were."""
+    from dev.ocr_eval.rules import apply_rules
+    rec = json.loads(rules_file.read_text(encoding="utf-8"))
+    base = rules_file.with_name(f"{rec['settings']['from']}.json")
+    src = json.loads(base.read_text(encoding="utf-8"))["lines"]
+    assert rec["lines"] == {k: apply_rules(v) for k, v in src.items()}
 
 
 def test_correction_parse_strips_a_kept_label_and_rejects_shifted_lines():

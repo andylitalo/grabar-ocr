@@ -97,7 +97,8 @@ CREATE TABLE IF NOT EXISTS claim_line (
     PRIMARY KEY (claim, region)
 );
 
--- Every save. `client_id` makes a retried save idempotent. `text` is folded,
+-- Every save. `client_id` makes a retried save idempotent. `text` is folded, with the
+-- `՚ի` rule (`grabar_shared.text.normalize`; saves before 2026-12-06 are folded only),
 -- `raw_text` as typed. Submissions are never updated or deleted: a later save of the
 -- same line in the same claim supersedes the earlier one.
 CREATE TABLE IF NOT EXISTS submission (

@@ -9,7 +9,9 @@ Rules (each from the maintainer's reading of the print, checked on the typed lin
   the ՚, and Paddle reads it only sometimes (as ASCII `'`). The correctors add it only
   sometimes: the base and v3 prompts never did, and on the 8,556 ceiling lines v4 writes
   it on 126 lines where neither engine had it, while the rule still changes 575 of v4's
-  lines (2026-11-25).
+  lines (2026-11-25). The rule itself is ``grabar_shared.text.apostrophe_i``, which the
+  hosted labeler applies too; its lookahead takes the folded dot ``․`` as well as ``.``,
+  which changes none of the Phase 11 outputs (no reading has a standalone ի before ``․``).
 
     uv run python -m dev.ocr_eval.rules corr-gemini-3.1-pro-v3 paddle-calfa-tiny
 """
@@ -17,17 +19,14 @@ Rules (each from the maintainer's reading of the print, checked on the typed lin
 from __future__ import annotations
 
 import argparse
-import re
+
+from grabar_shared.text import apostrophe_i
 
 from . import common
 
-# standalone ի (start of line or after a space, followed by a space/punctuation/end),
-# not already preceded by an apostrophe
-STANDALONE_I = re.compile(r"(^|\s)ի(?=\s|$|[։.,՝])")
-
 
 def apply_rules(text: str) -> str:
-    return STANDALONE_I.sub(lambda m: f"{m.group(1)}՚ի", text)
+    return apostrophe_i(text)
 
 
 def main() -> None:

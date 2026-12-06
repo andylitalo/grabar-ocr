@@ -19,11 +19,18 @@ Also Unicode NFC, zero-width characters (and the soft hyphen) removed, non-break
 spaces made plain spaces, runs of spaces collapsed and the ends trimmed. ``,`` is the
 Armenian comma and is never folded; ``՝`` (U+055D) is a different printed mark.
 
+**The ``՚ի`` rule** (``apostrophe_i``; Phase 11, "LLM correction"; Phase 12, "Text
+rules"): the preposition ի standing alone is printed ``՚ի``. It is not part of the fold:
+Phase 11 applies it to the correctors' outputs (``dev/ocr_eval/rules.py``, the ``+rules``
+files), and the hosted labeler to every text it stores (``normalize``) and to the raw
+engine readings it offers.
+
 Stdlib only.
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
 
 CAPITALS = "".join(chr(c) for c in range(0x0531, 0x0557))  # Ա..Ֆ
@@ -60,6 +67,25 @@ def fold(raw: str) -> str:
             c = DASH
         out.append(c)
     return "".join(out)
+
+
+# The preposition ի standing alone: at the line start or after a space, and followed by a
+# space, the line end, ``։``, ``.`` or ``․`` (the dot unfolded or folded), ``,`` or ``՝``.
+# Not word-final ի (``զի``, ``երկրի``), not ``ի֊`` (a word broken at the line end), and
+# not capital ``Ի`` (the numeral 20, or a sentence-initial preposition, never ``՚Ի``).
+STANDALONE_I = re.compile(r"(^|\s)ի(?=\s|$|[։.․,՝])")
+
+
+def apostrophe_i(text: str) -> str:
+    """``text`` with ``՚`` put before every standalone ի (``STANDALONE_I``). Idempotent:
+    an ի already after ``՚`` doesn't stand alone."""
+    return STANDALONE_I.sub(lambda m: f"{m.group(1)}՚ի", text)
+
+
+def normalize(raw: str) -> str:
+    """``raw`` as the labeler stores a save: folded (``fold``), then the ``՚ի`` rule
+    (``apostrophe_i``). Idempotent."""
+    return apostrophe_i(fold(raw))
 
 
 def unlisted(text: str) -> list[tuple[int, str]]:
