@@ -929,10 +929,11 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   errors (a tone-code letter, a confusable letter pair, a missing `։`, a letter dropped
   inside a word). Applied on the
   server, so the browser sees just "prefill". Scored by whether that change was undone,
-  so a plant needs no typed answer and can go on any line.
-  No plant goes where the fold ("Text rules") would change the planted text of any
-  option (a `։` dropped between spaces, or a change a fold rule added later would rewrite, such as
-  a numeral's case), so a plant a contributor keeps is never changed by the fold.
+  so a plant needs no typed answer and can go on any line. No plant goes where the fold
+  ("Text rules") would change the planted text of any option, or an exact restore of one
+  so that it no longer scores as a catch (a `։` dropped between spaces, or a change a
+  fold rule added later would rewrite, such as a numeral's case). So the fold never
+  changes a plant a contributor keeps or undoes.
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
@@ -952,10 +953,11 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     as a miss, since the alignment is difflib's. Neither the fold nor the `՚ի` rule can
     put the letter back: the letters on both sides are letters, so no hyphen or dash
     rule changes, Armenian letters have no canonical composition, and the word keeps two
-    letters or more, so no `ի` is left standing alone. A missed one is reverted in the
-    export like the dropped `։`, unless the save already has more of the letter within
-    two characters of its place than the shown text had (restored, with an edit nearby
-    that the alignment drew apart), so the letter is never put in twice. The reveal
+    letters or more, so no `ի` is left standing alone. A missed one, like a dropped
+    `։`, is reverted in the export only if putting it back brings the save closer, in
+    edit distance, to the shown text with the letter in it, or leaves it as close when
+    the save has no such letter right beside the place. A restore with an edit
+    nearby that the alignment drew apart is thus never given the letter twice. The reveal
     note: "A letter can go missing inside a word: check each word, letter by letter,
     against the page." Under the uniform mix the type applies to almost every line, so
     it becomes the most common type, ahead of the confusable letters, and the mix behind

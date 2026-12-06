@@ -132,14 +132,10 @@ def _inside(text: str, i: int) -> bool:
 
 
 def draw(text: str, rng: random.Random) -> Plant | None:
-    """A plant for ``text``: a type, uniform over those that apply, then a place and a
-    change, uniform. None if no type applies."""
-    places = _places(text)
-    if not places:
-        return None
-    kind = rng.choice(sorted(places))
-    pos, original, options = rng.choice(places[kind])
-    return Plant(kind, pos, original, rng.choice(options))
+    """A plant for ``text`` alone, as ``draw_shared`` draws one: a type, uniform over
+    those that apply, then a place and a change, uniform. None if no type applies."""
+    drawn = draw_shared([text], rng)
+    return None if drawn is None else drawn[0]
 
 
 def _aligned(shown: str, start: int, end: int, submitted: str) -> tuple[int, int] | None:
@@ -176,20 +172,27 @@ def caught(shown: str, plant: Plant, submitted: str) -> bool:
 
 def revert(shown: str, plant: Plant, submitted: str) -> str:
     """``submitted`` with a missed ``plant`` taken out again (its aligned span put back to
-    the original); unchanged if the plant was caught or can't be found."""
+    the original); unchanged if the plant was caught or can't be found.
+
+    A dropped character is put back where its place maps to, if that brings the save
+    closer (``_lev``) to the shown text with the character in it, or leaves it as close
+    and the save hasn't the character right beside the place. A restore with an edit
+    nearby that the alignment drew apart scores as a miss, but isn't given the
+    character twice."""
     if caught(shown, plant, submitted):
         return submitted
-    if not plant.planted:  # a dropped character: put it back where its place maps to
+    if not plant.planted:
+        unplanted = shown[: plant.pos] + plant.original + shown[plant.pos :]
         for tag, i1, i2, j1, _ in difflib.SequenceMatcher(
             None, shown, submitted, autojunk=False
         ).get_opcodes():
             if tag == "equal" and i1 <= plant.pos <= i2:
                 j = j1 + plant.pos - i1
-                # more of it near the place than the shown text has: restored, with an edit
-                # nearby that the alignment drew apart, so not put in twice
-                if _near(submitted, j, plant.original) > _near(shown, plant.pos, plant.original):
-                    return submitted
-                return submitted[:j] + plant.original + submitted[j:]
+                reverted = submitted[:j] + plant.original + submitted[j:]
+                before, after = _lev(submitted, unplanted), _lev(reverted, unplanted)
+                # a tie: put back unless the save already has it right at the place
+                beside = plant.original in (submitted[j - 1 : j], submitted[j : j + 1])
+                return reverted if after < before or (after == before and not beside) else submitted
         return submitted
     span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
     if span is None or submitted[span[0] : span[1]] != plant.planted:
@@ -197,14 +200,16 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
     return submitted[: span[0]] + plant.original + submitted[span[1] :]
 
 
-# How far from a dropped character's place ``revert`` looks for it already put back: the
-# alignment can slide an insertion across a repeated neighbour (``Փա|աւ``).
-NEAR = 2
-
-
-def _near(text: str, j: int, s: str) -> int:
-    """How many times ``s`` occurs within ``NEAR`` characters of position ``j``."""
-    return text[max(0, j - NEAR - len(s) + 1) : j + NEAR + len(s) - 1].count(s)
+def _lev(a: str, b: str) -> int:
+    """The Levenshtein distance between ``a`` and ``b``: insertions, deletions and
+    substitutions, each costing 1."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 def shared_map(options: list[str]) -> list[dict[int, int]]:
@@ -230,16 +235,21 @@ def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int
 
     A dropped-letter place must also be one in every option (``_inside``): its
     neighbours there can differ, and an exact restore of each option must score as a
-    catch. And for every type, a change is kept only if each planted option is left as
-    it is by the fold (``grabar_shared.text.fold``), so no fold rule, now or added later
-    (a numeral's case, spaces), changes a plant the contributor kept."""
+    catch. And for every type, a change is kept only if the fold
+    (``grabar_shared.text.fold``) leaves each planted option as it is and an exact
+    restore of each option, folded, still scores as a catch, so no fold rule, now or
+    added later (a numeral's case, spaces), changes a plant the contributor kept or
+    one they undid."""
     maps = shared_map(options)
     shared = set.intersection(*(set(m) for m in maps))
 
     def folds_alone(kind: str, pos: int, original: str, change: str) -> bool:
+        """The fold leaves each planted option as it is, and an exact restore of each
+        option, folded, still scores as a catch."""
         for o, m in zip(options, maps):
-            planted = Plant(kind, m[pos], original, change).apply(o)
-            if tx.fold(planted) != planted:
+            plant = Plant(kind, m[pos], original, change)
+            planted = plant.apply(o)
+            if tx.fold(planted) != planted or not caught(planted, plant, tx.fold(o)):
                 return False
         return True
 

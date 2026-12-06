@@ -201,10 +201,33 @@ def test_a_restore_with_an_edit_nearby_is_not_put_in_twice() -> None:
     # a real miss, with or without an edit elsewhere, is still reverted
     assert plants.revert(shown, p, shown) == "Փառաւորեալ"
     assert plants.revert(shown, p, "Փաաւորեալս") == "Փառաւորեալս"
-    # a dropped ։ with another ։ near its place in the shown text is still put back
-    stop = plants.Plant("missing-full-stop", 4, "։", "")
-    shown = stop.apply("Ա։ Բ։")
-    assert plants.revert(shown, stop, shown) == "Ա։ Բ։"
+
+
+def test_a_kept_plant_with_an_edit_nearby_is_still_reverted() -> None:
+    p = plants.Plant("dropped-letter", 5, "ր", "")
+    shown = p.apply("Մարգարէ")
+    assert shown == "Մարգաէ"
+    # the plant kept and the ա beside it deleted: a ա-ր-է window holds another ա, but
+    # putting ր back still brings the save closer to Մարգարէ
+    assert plants.caught(shown, p, "Մարգէ") is False
+    assert plants.revert(shown, p, "Մարգէ") == "Մարգրէ"
+
+
+@pytest.mark.parametrize(
+    "submitted, want",
+    [
+        ("տէր Ամէն", "տէր։ Ամէն"),  # kept
+        ("տէ Ամէն", "տէ։ Ամէն"),  # kept, a letter beside it deleted
+        ("տէր Աէն", "տէր։ Աէն"),  # kept, an edit further on
+        ("տէրԱմէն", "տէր։Ամէն"),  # kept, the space after it deleted
+        ("տէ։ Ամէն", "տէ։ Ամէն"),  # restored, a letter beside it deleted: not doubled
+    ],
+)
+def test_a_dropped_full_stop_is_reverted_once(submitted: str, want: str) -> None:
+    p = plants.Plant("missing-full-stop", 3, "։", "")
+    shown = p.apply("տէր։ Ամէն")
+    assert plants.caught(shown, p, submitted) is False
+    assert plants.revert(shown, p, submitted) == want
 
 
 def test_an_old_dropped_apostrophe_plant_still_scores() -> None:
@@ -307,6 +330,30 @@ def test_a_fold_rule_added_later_takes_places_out_by_itself(monkeypatch) -> None
     assert ("dropped-letter", 5, "") not in after
     assert ("confusable", 8, "Ձ") not in after and ("confusable", 8, "Չ") in after
     assert ("dropped-letter", 1, "") in after  # the rest stay
+
+
+def test_no_place_whose_restore_a_later_fold_rule_would_change(monkeypatch) -> None:
+    """A fold rule added after the prefills were stored can change an exact restore too:
+    such a place, which would score a contributor who undid the plant as missing it, is
+    no place either, for any type."""
+    text = "Սաղ իզ տուն"
+    rng = random.Random(0)
+
+    seen = {plants.draw_shared([text], rng)[0] for _ in range(300)}
+    assert plants.Plant("confusable", 5, "զ", "ղ") in seen
+    real = tx.fold
+
+    def fold(raw: str) -> str:  # a rule that upper-cases the word իզ
+        return " ".join(w.upper() if w == "իզ" else w for w in real(raw).split(" "))
+
+    monkeypatch.setattr(tx, "fold", fold)
+    # Սաղ իղ տուն is left as it is by the rule, but its restore Սաղ իզ տուն becomes
+    # Սաղ ԻԶ տուն, which no longer reads as the original; every other place keeps իզ, so
+    # the rule changes its planted text: no place is left on the line
+    p = plants.Plant("confusable", 5, "զ", "ղ")
+    assert tx.fold(p.apply(text)) == p.apply(text)
+    assert not plants.caught(p.apply(text), p, tx.fold(text))
+    assert plants.draw_shared([text], rng) is None
 
 
 def _all_places(text: str) -> list[tuple[str, int]]:
