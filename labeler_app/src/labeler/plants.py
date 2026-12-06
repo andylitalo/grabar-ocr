@@ -31,7 +31,7 @@ import random
 import re
 from dataclasses import dataclass
 
-from grabar_shared.text import LETTERS
+from grabar_shared import text as tx
 
 # A hymn's tone code, folded: a lowercase tone letter, a second letter, the dot
 # (dev/ocr_eval/routing.py, HYMN_TONE_CODE, on folded text).
@@ -124,7 +124,7 @@ def _inside(text: str, i: int) -> bool:
     if not 0 < i < len(text) - 1:
         return False
     left, c, right = text[i - 1 : i + 2]
-    if not {left, c, right} <= LETTERS or c in (left, right):
+    if not {left, c, right} <= tx.LETTERS or c in (left, right):
         return False
     plant = Plant("dropped-letter", i, c, "")
     shown = plant.apply(text)
@@ -226,23 +226,35 @@ def shared_map(options: list[str]) -> list[dict[int, int]]:
 def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int]] | None:
     """A plant in the part every option shares (maintainer, 2026-12-04): drawn on
     ``options[0]`` among the places whose characters every option has in the same
-    alignment, with its position in each option. None if there is no such place. A
-    dropped-letter place must also be one in every option (``_inside``): its neighbours
-    there can differ, and an exact restore of each option must score as a catch."""
+    alignment, with its position in each option. None if there is no such place.
+
+    A dropped-letter place must also be one in every option (``_inside``): its
+    neighbours there can differ, and an exact restore of each option must score as a
+    catch. And for every type, a change is kept only if each planted option is left as
+    it is by the fold (``grabar_shared.text.fold``), so no fold rule, now or added later
+    (a numeral's case, spaces), changes a plant the contributor kept."""
     maps = shared_map(options)
     shared = set.intersection(*(set(m) for m in maps))
 
-    def everywhere(kind: str, pl: tuple) -> bool:
-        if not all(i in shared for i in range(pl[0], pl[0] + len(pl[1]))):
-            return False
-        return kind != "dropped-letter" or all(
-            _inside(o, m[pl[0]]) for o, m in zip(options[1:], maps[1:])
-        )
+    def folds_alone(kind: str, pos: int, original: str, change: str) -> bool:
+        for o, m in zip(options, maps):
+            planted = Plant(kind, m[pos], original, change).apply(o)
+            if tx.fold(planted) != planted:
+                return False
+        return True
 
-    places = {
-        kind: [pl for pl in v if everywhere(kind, pl)] for kind, v in _places(options[0]).items()
-    }
-    places = {k: v for k, v in places.items() if v}
+    places: dict[str, list] = {}
+    for kind, v in _places(options[0]).items():
+        for pos, original, changes in v:
+            if not all(i in shared for i in range(pos, pos + len(original))):
+                continue
+            if kind == "dropped-letter" and not all(
+                _inside(o, m[pos]) for o, m in zip(options[1:], maps[1:])
+            ):
+                continue
+            kept = [c for c in changes if folds_alone(kind, pos, original, c)]
+            if kept:
+                places.setdefault(kind, []).append((pos, original, kept))
     if not places:
         return None
     kind = rng.choice(sorted(places))

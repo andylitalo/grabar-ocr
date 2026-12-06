@@ -930,6 +930,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   inside a word). Applied on the
   server, so the browser sees just "prefill". Scored by whether that change was undone,
   so a plant needs no typed answer and can go on any line.
+  No plant goes where the fold ("Text rules") would change the planted text of any
+  option (a `։` dropped between spaces, or a change a fold rule added later would rewrite, such as
+  a numeral's case), so a plant a contributor keeps is never changed by the fold.
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its

@@ -259,3 +259,55 @@ def test_a_dropped_letter_restored_is_caught(client, pool) -> None:
     assert _put(client, cid, text=WORD).json()["claim_state"] == "done"
     with pool.connection() as c:
         assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is True
+
+
+# ------------------------------------------------------------------ the fold
+
+
+def test_no_place_whose_plant_the_fold_would_change() -> None:
+    """A plant the fold would change is never placed, whatever the type: a contributor
+    who kept it would have it changed by the fold. On main, a
+    ։ standing between spaces or at the end after one leaves two spaces or a trailing
+    space when dropped, which the fold collapses or trims."""
+    rng = random.Random(0)
+    for options in (["տէր ։"], ["տէր ։ Ամէն"], ["տէր ։ Ամէն", "տեր ։ Ամէն"]):
+        assert any(t == "missing-full-stop" for t, *_ in _all_places(options[0]))
+        for _ in range(100):
+            drawn = plants.draw_shared(options, rng)
+            assert drawn is None or drawn[0].type != "missing-full-stop"
+    # the same ։ after a letter is a place
+    assert {plants.draw_shared(["տէր։"], rng)[0].type for _ in range(50)} >= {"missing-full-stop"}
+
+
+def test_a_fold_rule_added_later_takes_places_out_by_itself(monkeypatch) -> None:
+    """A fold rule added later (such as a numeral's case) applies with no change here:
+    a planted text it would change is no place, for a dropped letter or a confusable
+    swap alike."""
+    text = "Սաղ կաց Զէ տուն"
+    rng = random.Random(0)
+
+    def drawn() -> set[tuple[str, int, str]]:
+        out = set()
+        for _ in range(400):
+            plant, _ = plants.draw_shared([text], rng)
+            out.add((plant.type, plant.pos, plant.planted))
+        return out
+
+    before = drawn()
+    assert ("dropped-letter", 5, "") in before  # կաց → կց
+    assert ("confusable", 8, "Ձ") in before and ("confusable", 8, "Չ") in before
+    real = tx.fold
+
+    def fold(raw: str) -> str:  # a rule that upper-cases the words կց and Ձէ
+        words = real(raw).split(" ")
+        return " ".join(w.upper() if w in ("կց", "Ձէ") else w for w in words)
+
+    monkeypatch.setattr(tx, "fold", fold)
+    after = drawn()
+    assert ("dropped-letter", 5, "") not in after
+    assert ("confusable", 8, "Ձ") not in after and ("confusable", 8, "Չ") in after
+    assert ("dropped-letter", 1, "") in after  # the rest stay
+
+
+def _all_places(text: str) -> list[tuple[str, int]]:
+    return [(t, pos) for t, v in plants._places(text).items() for pos, _, _ in v]
