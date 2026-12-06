@@ -51,8 +51,9 @@ form (below, "Reusable work").
 
 The letter numerals are the lectionary's `ARM_NUM_CHARS`: the 28 letters with a value
 from Ա (1) to Ռ (1000), in upper or lower case. `Ց` is left out because it has no value
-there; including it would match the abbreviation `կց` in `Սաղ. կց.` (5 drafts). The stage-1 rule
-uses the same letters for the same reason. Each character of the draft text was tagged:
+there; including it would match the abbreviation `կց` in `Սաղ. կց.` (5 drafts). The
+stage-1 rule uses the same letters for the same reason. Each character of the draft text
+was tagged:
 
 - **numeral:** a chapter-and-verse match `([letter numerals]{1,4})[.․] *(\d{1,3})[.․]`;
   a verse end `վ[.․] *([letter numerals]{1,4}[.․] *)?\d{1,3}`; a psalm number
@@ -163,8 +164,8 @@ Also two find.bible pages and one web search. A plain `curl` also gets the index
   `Ժողովեցան առաքեալքն`. In one case the book's readings differ from the 1895 text
   (`հազարք` against `հազար`, above), so the lectionary's wording may not always be this
   edition's.
-- **URL scheme:** deterministic. Chapters are at `https://arak29.org/bible/book/t<Book>_<n>.htm`
-  (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
+- **URL scheme:** deterministic. Chapters are at
+  `https://arak29.org/bible/book/t<Book>_<n>.htm` (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
   `tFootnotes_<Book>.htm`. The index has about 1,300 chapter links. The codes follow the
   Septuagint's numbering of the Kingdoms: "Թագաւորութիւններ Ա / 1 Samuel" links to
   `t1Kings_*` (1 Kingdoms). Only the Գ heading appears twice. So the map from the book's
@@ -308,8 +309,7 @@ typings of one printed mark, like `.` → `․`.
 
 | place | covers | interactions |
 |---|---|---|
-| **a. a fold rule** in `grabar_shared.text.fold` only: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, the labeler's scoring of plants and gold | Phase 11's scores don't move. Its scoring and consensus use `dev/ocr_eval/score.normalize` through `typed.same`, not `fold`. The rule stays out of `normalize`, because changing it would change `same`, which defines the frozen groups. The database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves are never rewritten; they keep their raw text and are folded again when read or
-exported. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
+| **a. a fold rule** in `grabar_shared.text.fold` only: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, the labeler's scoring of plants and gold | Phase 11's scores don't move. Its scoring and consensus use `dev/ocr_eval/score.normalize` through `typed.same`, not `fold`. The rule stays out of `normalize`, because changing it would change `same`, which defines the frozen groups. The database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves are never rewritten: they keep their raw text and would be folded again on read and in the export (a change to the read and export paths; decision 5). A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
 | b. at seeding only | prefills and options | typed `ժԱ` stays. Gold comparison and scoring disagree with the prefill. Needs a fresh `load` |
 | c. at export only | the published text (the draft at step 9, every release) | the pick screen keeps showing the split, and reviewers keep deciding it by hand |
 
@@ -349,8 +349,8 @@ exported. A plant must never be a case-only change in a numeral, or the fold wou
 
    A separate investigation (with the maintainer) proposes applying the `՚ի` rule to
    engine readings in `readings.compose`. That changes nothing about the numeral case,
-   but with both rules 11 of the 18 are left with one option. Lines with one option move from the multi-option stratum of
-   *c* to the single one.
+   but with both rules 11 of the 18 are left with one option. Lines with one option
+   move from the multi-option stratum of *c* to the single one.
 
    Recommend a: the split is a convention no reviewer can see, and it is cheapest to fix
    before contributors arrive.
@@ -379,8 +379,11 @@ exported. A plant must never be a case-only change in a numeral, or the fold wou
    - **for use b:** replace a flagged line's prefill from a file, logged, before step 9;
    - **for decision 2a:** fold the loaded prefills and readings (`region.prefill` and
      `readings`) again with the current fold, logged. It never rewrites saves:
-     submissions are never updated or deleted (`labeler_app/src/labeler/schema.sql`). Saves are folded again
-     when they are read (`fold(raw_text)`) or in the export.
+     submissions are never updated or deleted (`labeler_app/src/labeler/schema.sql`);
+   - **with it, for decision 2a:** a change to the read and export paths, so that saves
+     are folded again from `raw_text` when read and in the export. Today both read the
+     stored `submission.text` (`export.py`, `claims.py`). This is part of the same
+     interface change.
 
    Re-folding is a new operation. Afterwards `load_page` refuses the original seed bundle,
    because `_differences` compares the prefill and the readings. So the command also
