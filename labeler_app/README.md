@@ -50,7 +50,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character, an unknown key), 429 (rate limit) |
-| `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication |
+| `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
 | `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
@@ -276,14 +276,17 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the server didn't answer;
 - home (maintainer, 2026-12-06): "Hi <first name>", then a dashboard from
   `GET /api/progress`: the changes waiting for a decider and, for admins, "Needs your
-  attention" (`GET /api/admin/queue`), each only when not empty; my page in progress, my
+  attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
+  when not empty; the tiles show once their numbers arrive, and a failure says so in one
+  line; my page in progress, my
   pages finished and lines saved, the book's pages done. "Continue labeling" resumes my
   page or claims the next free one. There is no page search on the screen;
 - the page image is loaded once per claim, and two canvases are cut from it: the line
   image on top (the line's box alone, cut like the engines' crops), and below the actions
   the page around the line, with its box drawn: ctrl/⌘ + wheel or a trackpad pinch to
   zoom (a plain wheel scrolls the page), ± too, drag to pan, Esc or "line" to return to
-  the opening view;
+  the opening view. The pinch arrives as a ctrlKey wheel in Chromium, Edge and Firefox;
+  Safari's gesture events are handled too, not yet tried in Safari;
 - each line's readings show above the box, numbered and shuffled, every differing span
   marked: a number key picks one and shows the next line; any other key goes to the box,
   where the line is typed (number keys type digits there) and Enter saves it;
@@ -302,10 +305,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with the planted change and what to look for;
 - home lists my finished pages that I can still correct. Before my first labeling on a
-  device, a pop-up tells me once that pages hold planted errors (closed with × or Got
-  it; `labeler.told` in `localStorage`);
-- a correction on one of the page's other lines (outside the package) is reported from
-  "Spot a mistake in another line on this page? Report it", under the page view;
+  device, a pop-up tells me once that pages hold planted errors (closed with ×, Got it
+  or Esc; `labeler.told` in `localStorage`). While it shows, the page behind it is
+  `inert`, so Tab can't reach the readings;
+- there is no link to report a correction on one of the page's other lines (outside the
+  package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
+  line if the transcription is not shown". The report route stays on the server;
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen).
 - **The font** (maintainer, 2026-12-06): Noto Sans Armenian v2.008, bundled as
   `web/fonts/NotoSansArmenian-v2.008.woff2` (the variable `wght` 400–700 font,

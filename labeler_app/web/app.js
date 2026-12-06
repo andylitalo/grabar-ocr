@@ -255,14 +255,25 @@ function home(me) {
   $("notice").textContent = me.notice || "";
   $("decide-card").hidden = true;
   $("attention-card").hidden = true;
+  for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
   dashboard();
   if (me.role === "admin") attention();
 }
 
 async function dashboard() {
   // GET /api/progress: my counts, my page in progress, the book's, the changes waiting.
-  const r = await api("/api/progress");
-  if (r.status !== 200) return;
+  // The tiles show only once their numbers are in; a failure says so in one quiet line.
+  let r;
+  try {
+    r = await api("/api/progress");
+  } catch (e) {
+    r = { status: 0 }; // offline
+  }
+  if (r.status !== 200) {
+    $("dash-note").hidden = false;
+    return;
+  }
+  $("stats").hidden = false;
   const { mine, current, book, decide } = r.data;
   const fresh = !current && !mine.pages_done && !mine.lines_saved;
   $("tile-pages").hidden = fresh;
@@ -360,8 +371,6 @@ async function enter(pkg) {
   banner(null);
   S.mode = "label";
   lineButtons(true);
-  $("report-msg").textContent = "";
-  fillReport();
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
   S.img = null;
@@ -489,7 +498,10 @@ function focusLine() {
 function told() {
   // Before the first labeling on this device: planted mistakes, once (maintainer,
   // 2026-12-06). Closed with × or Got it, it never shows again here.
+  // While it shows, the page behind it is inert: Tab can't reach the readings, where a
+  // number key or Enter would pick or save.
   if (localStorage.getItem("labeler.told") === "1") return;
+  behind(true);
   $("told").hidden = false;
   $("told-ok").focus();
 }
@@ -497,7 +509,12 @@ function told() {
 function closeTold() {
   localStorage.setItem("labeler.told", "1");
   $("told").hidden = true;
+  behind(false);
   if (!$("label").hidden) focusLine();
+}
+
+function behind(inert) {
+  for (const el of document.querySelectorAll("body > header, body > main")) el.inert = inert;
 }
 
 function pills() {
@@ -762,7 +779,6 @@ async function nextItem() {
   $("pills").innerHTML = "";
   $("line-id").textContent = it.line_id;
   $("line-error").textContent = "";
-  $("report").hidden = true;
   lineButtons(false);
   $("text").value = "";
   $("text").placeholder = "or type the line if neither is right";
@@ -791,29 +807,6 @@ async function decide(choice) {
 function lineButtons(on) {
   // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision.
   for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
-}
-
-// --- reports on lines outside the package -------------------------------------------
-
-function fillReport() {
-  // The grey lines of this page (not in the package), to report a correction on.
-  const sel = $("report-line");
-  sel.innerHTML = "";
-  for (const l of S.pkg.lines.filter((x) => !x.in_package)) {
-    const o = document.createElement("option");
-    o.value = l.region;
-    o.textContent = `${l.line_id}: ${l.text || ""}`;
-    sel.appendChild(o);
-  }
-  $("report").hidden = !sel.options.length;
-  $("report-text").value = sel.options.length ? S.pkg.lines.find((x) => x.region === sel.value).text || "" : "";
-}
-
-async function sendReport() {
-  const r = await api(`/api/claims/${S.pkg.claim.id}/reports`, { method: "POST",
-    body: { region: $("report-line").value, text: $("report-text").value } });
-  $("report-msg").textContent = r.status === 200
-    ? "Sent: a second person will check it. Thank you." : detail(r);
 }
 
 // --- the line image and the context view -------------------------------------------
@@ -942,6 +935,18 @@ function wireView() {
     const r = c.getBoundingClientRect();
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // Safari on macOS sends a trackpad pinch as gesture events, not a ctrlKey wheel: the
+  // view zooms by the change in e.scale, and the page itself doesn't zoom. Not yet tried
+  // in Safari.
+  let scale = 1;
+  c.addEventListener("gesturestart", (e) => { e.preventDefault(); scale = 1; });
+  c.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    zoom(e.scale / scale, e.clientX - r.left, e.clientY - r.top);
+    scale = e.scale;
+  });
+  c.addEventListener("gestureend", (e) => e.preventDefault());
   c.addEventListener("mousedown", (e) => {
     drag = { x: e.clientX, y: e.clientY };
     c.classList.add("dragging");
@@ -975,8 +980,9 @@ function wire() {
   $("sign-out").onclick = signOut;
   $("told-ok").onclick = closeTold;
   $("told-close").onclick = closeTold;
-  $("told").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { e.preventDefault(); closeTold(); }
+  document.addEventListener("keydown", (e) => {
+    // Esc closes the pop-up wherever the focus is (the page behind it is inert)
+    if (e.key === "Escape" && !$("told").hidden) { e.preventDefault(); closeTold(); }
   });
   $("continue").onclick = () => claim(null);
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
@@ -996,10 +1002,6 @@ function wire() {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
   $("decide").onclick = nextItem;
-  $("report-line").onchange = () => {
-    $("report-text").value = S.pkg.lines.find((x) => x.region === $("report-line").value).text || "";
-  };
-  $("report-send").onclick = sendReport;
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }

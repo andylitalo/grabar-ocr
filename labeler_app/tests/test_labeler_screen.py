@@ -17,11 +17,11 @@ def _label_section() -> str:
 
 def test_the_line_comes_first_then_its_readings_the_box_the_actions_and_the_page() -> None:
     """The line image sits right above the readings, the box below them, then the
-    palette and line statuses, Save, the page around the line as a reference, and the
-    report link under it (maintainer, 2026-12-05, 2026-12-06)."""
+    palette and line statuses, Save, and the page around the line as a reference
+    (maintainer, 2026-12-05, 2026-12-06)."""
     section = _label_section()
     order = ['id="line"', 'id="options"', 'id="text"', 'id="palette"', 'id="submit"',
-             'id="view"', 'id="report"']
+             'id="view"']
     at = [section.index(s) for s in order]
     assert at == sorted(at), dict(zip(order, at))
     # nothing sits between the line image and the readings
@@ -100,3 +100,32 @@ def test_the_armenian_font_is_bundled_with_its_licence() -> None:
     assert "font-display: swap" in face
     family = re.search(r'font-family: "([^"]+)";', face)[1]
     assert re.search(rf'--armenian: "{family}",', css)
+
+
+def test_the_pop_up_makes_the_page_behind_it_inert() -> None:
+    """While the plant notice shows, Tab can't reach the readings behind it, where a number
+    key or Enter would pick or save; closing it gives the page back."""
+    js = (WEB / "app.js").read_text()
+    told = js.split("function told()")[1].split("\nfunction ")[0]
+    close = js.split("function closeTold()")[1].split("\nfunction ")[0]
+    assert told.index("behind(true)") < told.index('$("told-ok").focus()')
+    assert "behind(false)" in close
+    behind = js.split("function behind(inert)")[1].split("\nfunction ")[0]
+    assert 'querySelectorAll("body > header, body > main")' in behind and ".inert = inert" in behind
+    html = (WEB / "index.html").read_text()
+    assert html.index("</main>") < html.index('id="told"')  # outside what goes inert
+
+
+def test_the_dashboard_shows_its_tiles_only_with_their_numbers() -> None:
+    html = (WEB / "index.html").read_text()
+    assert '<div id="stats" class="stats" hidden>' in html
+    js = (WEB / "app.js").read_text()
+    dash = js.split("async function dashboard()")[1].split("\nasync function ")[0]
+    assert dash.index('$("dash-note").hidden = false') < dash.index('$("stats").hidden = false')
+
+
+def test_the_screen_offers_no_report_on_another_line() -> None:
+    """The page's other lines show no text, so the screen can't ask for a mistake in one
+    (maintainer, 2026-12-06); the server's report route stays."""
+    web = "".join((WEB / f).read_text() for f in ("index.html", "app.js", "app.css"))
+    assert "report" not in web.lower().replace("reported", ""), "a report link is back"

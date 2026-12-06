@@ -58,7 +58,7 @@
       <progress id="current-bar"></progress>
       <div class="tile-note" id="current-note"></div>
     </div>
-    <div id="stats" class="stats">
+    <div id="stats" class="stats" hidden>
       <div id="tile-pages" class="tile">
         <div class="tile-value" id="mine-pages"></div>
         <div class="tile-label">pages you finished</div>
@@ -73,6 +73,8 @@
         <progress id="book-bar"></progress>
       </div>
     </div>
+    <p id="dash-note" class="hint" hidden>Your progress isn't available right now: reload the
+      page to try again.</p>
     <p id="empty" class="empty" hidden>Nothing labeled yet: your first page is one click away.</p>
     <p class="cta"><button id="continue" class="primary round big">Continue labeling</button></p>
     <div id="editable-wrap" hidden>
@@ -125,19 +127,6 @@
         <button id="reset-view" title="back to the line (Esc)">line</button>
       </div>
     </div>
-    <!-- Reports on lines outside the package; the wording is a stand-in (maintainer,
-         2026-12-06): easy to remove with its CSS and fillReport/sendReport. -->
-    <details id="report" hidden>
-      <summary>Spot a mistake in another line on this page? <span class="link">Report it</span></summary>
-      <p class="hint">The page's other lines are checked separately. Pick the line, correct
-        it, and send: a second person checks the correction.</p>
-      <div class="report-row">
-        <select id="report-line"></select>
-        <input id="report-text" spellcheck="false" autocomplete="off" lang="hy">
-        <button id="report-send">Send</button>
-      </div>
-      <span id="report-msg" class="hint"></span>
-    </details>
   </section>
 
   <section id="done" hidden>
