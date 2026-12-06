@@ -265,6 +265,8 @@ def test_private_repo_outside_audit_allowed(
         "tar -cf /tmp/s/p.tar ../grabar-ocr-private",
         "ditto ../grabar-ocr-private /tmp/s/priv",
         "zip -r /tmp/s/p.zip ../grabar-ocr-private",
+        "git clone ../grabar-ocr-private /tmp/s/priv",
+        "git clone -q $GRABAR_OCR_PRIVATE /tmp/s/priv",
         # recursive searches of it
         "grep -rn seed ../grabar-ocr-private",
         "grep -R u ../grabar-ocr-private/",
@@ -296,6 +298,7 @@ def test_audit_bash_blocked(dirs: tuple[Path, Path], role: str, command: str) ->
         "grep -n x ../grabar-ocr-private",
         "cp ../grabar-ocr-private/transcriptions/ceiling.json /tmp/s/",
         "find . -name '*.py'",
+        "git clone https://github.com/o/r /tmp/s/r",
     ],
 )
 def test_audit_bash_allowed(dirs: tuple[Path, Path], role: str, command: str) -> None:

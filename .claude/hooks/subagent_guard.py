@@ -13,10 +13,11 @@ exist. Bash is checked by the command's text, and by copies or recursive searche
 the private repo's root. A non-Markdown Write or Edit is checked by the text it writes.
 These checks are a tripwire, not a sandbox: shell wildcards (``aud*``), ``cd`` in steps
 (into the private repo, then into ``audit``), a script saved as ``.md`` and run, new code
-in a file that already names the path, ``grep -r`` from a parent directory, ``git``
-run inside the private repo, and a path built from pieces all get past them. Repo tools
-that read the seed by default (``dev/ocr_eval/bookwide.py``, the labeler's ``load``)
-print only its sha256, so they don't leak it.
+in a file that already names the path, ``grep -r`` from a parent directory, a Grep-tool
+search at a copy's root, ``git`` run inside the private repo, and a path built from
+pieces all get past them. One false positive is left in: a shallow search of the root
+(``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
+reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
     "Check with fixed test inputs, or return it as a decision. "
-    "To name the path in a commit or PR body, write it to a .md file and pass -F or "
+    "To name the path in a commit or PR body, write it to a .md file with the Write tool "
+    "and pass -F or "
     "--body-file; in code, write `<private>/audit/...` as dev/ocr_eval/bookwide.py does."
 )
 # The layout directory under audit/, in any copy (not data/audit/review-2026-cycle1.json).
@@ -53,7 +55,7 @@ PRIVATE_ROOT_WORD = re.compile(
     r"(^|/|=)(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)/*(\.|\*)?$", re.IGNORECASE
 )
 RECURSIVE_FLAG = re.compile(r"^(-[A-Za-z]*[rR][A-Za-z]*|--recursive|--dereference-recursive)$")
-COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}
+COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}  # and cp -r, git clone
 SEARCH_TOOLS = {"rg", "ag", "find"}
 MARKDOWN = {".md", ".markdown"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
@@ -71,7 +73,7 @@ def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
     args = [w.strip("'\"") for w in rest]
     if not any(PRIVATE_ROOT_WORD.search(a) for a in args):
         return None
-    if head in COPY_TOOLS or head in SEARCH_TOOLS:
+    if head in COPY_TOOLS or head in SEARCH_TOOLS or (head == "git" and "clone" in args):
         return AUDIT_REASON
     if head == "cp" and any(RECURSIVE_FLAG.match(a) or re.match(r"^-[A-Za-z]*a", a) for a in args):
         return AUDIT_REASON
