@@ -169,10 +169,10 @@ book's total"). The book-wide run gave 11,235 consensus and 2,892 flagged lines 
 flagged ("The labeling screen"; `reports/phase11_capitals.md`), so 11,210 and 2,917. By
 what pass A shows, the consensus lines are 8,079 with one option and 3,131 with several,
 the flagged lines 952 and 1,965 (groups after `load`; recounted 2026-12-06, once an engine
-reading differing from the trio's only by the `՚` of `՚ի` stopped adding an option,
-"Text rules"; claims made before keep the strata they were given). The bars are 141, 70 and 14 lines of the
-book; when each is first passed, by scenario, is projected in Phase 11, "Projected bounds
-through the whole review".
+reading differing from the trio's only by the `՚` of `՚ի` stopped adding an option, "Text
+rules"; claims made before keep the strata they were given). The bars are 141, 70 and 14
+lines of the book; when each is first passed, by scenario, is projected in Phase 11,
+"Projected bounds through the whole review".
 
 **Before pass B, no bar** (maintainer, 2026-11-30). The flagged lines get their bound only
 from the flagged audit, which follows pass B. Until then each release publishes the
@@ -769,11 +769,11 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     line that the reviewer should be looking at. The planted lines encourage reviewers
     to pay attention even to single-option labelings"). Tesseract never reads the `՚`:
     on the frozen run's seed bundle this takes 846 consensus and 51 flagged lines from
-    two options to one. Claims made before the change keep the options they were given.
-    So flagged lines show the trio's 2–3 readings, and audit lines the agreed reading
-    plus an engine's, which keeps audit lines from standing out. A line with one option
-    (the engines agree too, up to the `՚ի` rule) shows that option alone: key 1 confirms it, or the line is
-    typed. Blank lines (3%) are still typed from scratch.
+    two options to one. Claims made before the change keep the options they were given. So
+    flagged lines show the trio's 2–3 readings, and audit lines the agreed reading plus an
+    engine's, which keeps audit lines from standing out. A line with one option (the
+    engines agree too, up to the `՚ի` rule) shows that option alone: key 1 confirms it, or
+    the line is typed. Blank lines (3%) are still typed from scratch.
   - The options are shuffled, each with every span that differs from another marked; a
     number key picks one and advances, otherwise the line is typed in the box and Enter
     saves it. The readings travel only as the shown, shuffled texts under opaque keys;
@@ -933,26 +933,27 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
     reveal note. *c* pools every plant type placed, so R0's early dropped-apostrophe
-    plants stay in its pool and the mix of types behind *c* shifts mid-R0; what replaces
-    the type, if anything, is the open question below.
-  - **Open question: a replacement type.** Candidates from the engines' error kinds on
+    plants stay in its pool and the mix of types behind *c* shifts mid-R0; the type that
+    replaces it is below.
+  - **The replacement type: a letter dropped inside a word** (decided, maintainer,
+    2026-12-06; not built yet). The candidates, from the engines' error kinds on
     the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
     rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
     dropped letter inside a word 83 / 132 (the ceiling's p593 `եդեալքդ` → `եդեալդ` is one
     agreed-but-wrong), a dropped `․` 109 / 24 (on 6,234 lines with one), a comma read as
     `․` 7 / 13 (the ceiling's p543 is one agreed-but-wrong), `։` and `․` swapped 23 / 0, a
     dropped `՝` 6 / 0, a dropped line-end `֊` 2 / 6. For scale, the missing `։` type is
-    1 / 0 and confusable letters 1,181 / 468. Three types, with none added, is also an
-    option.
+    1 / 0 and confusable letters 1,181 / 468. Keeping three types, with none added, was
+    the other option.
   - **4% of checked lines** (maintainer, 2026-12-04; 1% from 2026-11-30): every
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
     have none or several, so there is no count per page to rely on. About 3 per practice
-    page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that
-    is ~775 plants, ~577 on single-option and ~198 on multi-option lines, and at a 90%
-    catch rate the strata's limits reach 0.85 and 0.82 (0.74 and 0.76 by the first
-    consensus bound; strata recounted 2026-12-06, Phase 11 "Plant count"). The rate may change later for workload, never because of what the
-    plants showed.
+    page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that is
+    ~775 plants, ~577 on single-option and ~198 on multi-option lines, and at a 90% catch
+    rate the strata's limits reach 0.85 and 0.82 (0.74 and 0.76 by the first consensus
+    bound; strata recounted 2026-12-06, Phase 11 "Plant count"). The rate may change later
+    for workload, never because of what the plants showed.
   - Planted prefills are kept out of the engine's own error figures.
   - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last
     20 scored plants (every source) alert the maintainer, again on each new miss while

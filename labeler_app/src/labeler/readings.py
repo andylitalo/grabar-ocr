@@ -10,16 +10,17 @@ that differs from the trio's only by that ``՚`` adds no option (maintainer, 202
 it would draw attention to a difference the save normalizes anyway). The trio's readings
 and the prefill already satisfy the rule: they come from the correctors' ``+rules``
 files, and on the frozen run none of the 14,127 prefills changes under it. A drop-cap
-capital the readers disagree on adds a variant of the agreed reading (when the trio disagree, their majority reading, else one chosen by the
-line's draw ``u_engine``: ``capital_base``) for each reader's letter as its capital
+capital the readers disagree on adds a variant of the agreed reading (when the trio
+disagree, their majority reading, else one chosen by the line's draw ``u_engine``:
+``capital_base``) for each reader's letter as its capital
 (``grabar_shared.capitals.put``: it replaces the first letter when that is uppercase,
 else goes in front of it). A typed capital the draft gives wins: ``load`` puts it into
 every other reading (``put_typed``), and it isn't flagged; one the draft doesn't give is
 flagged, and offered as a variant like any reader's letter. An engine reading with a
 character outside the allowlist isn't offered (the other engine's is, if it differs); a
 trio reading with one is, and picking it saves the line as ``invalid`` (unlisted
-character), for the admin list. A line with one option
-shows that option alone; a line with none (no reading at all) is typed in the box.
+character), for the admin list. A line with one option shows that option alone; a line
+with none (no reading at all) is typed in the box.
 
 Marks are computed on the options as read, before any plant, and shifted by the plant's
 edit, so a plant never moves a mark (``planted_marks``).

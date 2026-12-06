@@ -1518,16 +1518,16 @@ fixed above changes.
    1% plants on multi-option lines, A ends at 120 and passes 0.5% in 1.8% of runs and 1%
    in 80.2%.
 3. **The `՚ի` rule on the pick screen** (2026-12-06; Phase 12, "Text rules"): an engine
-   reading that differs from the trio's only by that `՚` no longer adds an option, so
-   846 consensus and 51 flagged lines move from multi to single (`SHOWN` recounted).
-   The multi stratum gets fewer plants (~198 over the review instead of ~233; ~88 by
-   the first consensus bound instead of ~94), so its *c*<sub>L</sub> is a little lower
-   (0.76 instead of 0.77 at the first look, 0.82 instead of 0.83 at the end). A ends at 80 lines (0.57%) instead of 76, and passes 0.5% in 15.2%
-   of simulated runs instead of 19.1%; D passes 0.1% in 72.4% instead of 81.5%, C in
-   0.1% instead of 0.3%. Each bar is first passed at the same look as before. With 1%
-   plants on multi-option lines, A ends at 130 instead of 120 and passes 1% in 64.0% of
-   runs instead of 80.2%, 0.5% in 0.5% instead of 1.8%. Claims made before the change
-   keep the strata they were given.
+   reading that differs from the trio's only by that `՚` no longer adds an option, so 846
+   consensus and 51 flagged lines move from multi to single (`SHOWN` recounted). The multi
+   stratum gets fewer plants (~198 over the review instead of ~233; ~88 by the first
+   consensus bound instead of ~94), so its *c*<sub>L</sub> is a little lower (0.76 instead
+   of 0.77 at the first look, 0.82 instead of 0.83 at the end). A ends at 80 lines (0.57%)
+   instead of 76, and passes 0.5% in 15.2% of simulated runs instead of 19.1%; D passes
+   0.1% in 72.4% instead of 81.5%, C in 0.1% instead of 0.3%. Each bar is first passed at
+   the same look as before. With 1% plants on multi-option lines, A ends at 130 instead of
+   120 and passes 1% in 64.0% of runs instead of 80.2%, 0.5% in 0.5% instead of 1.8%.
+   Claims made before the change keep the strata they were given.
 
 So in A, cycle 1 misses 0.5%: its bound ends at 80 lines against the bar's 70, and 15% of
 simulated runs pass. A's count rests on 3 wrong typed lines (95% upper 4.6% of the
