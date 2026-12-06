@@ -165,7 +165,8 @@ Also two find.bible pages and one web search. A plain `curl` also gets the index
   (`հազարք` against `հազար`, above), so the lectionary's wording may not always be this
   edition's.
 - **URL scheme:** deterministic. Chapters are at
-  `https://arak29.org/bible/book/t<Book>_<n>.htm` (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
+  `https://arak29.org/bible/book/t<Book>_<n>.htm`
+  (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
   `tFootnotes_<Book>.htm`. The index has about 1,300 chapter links. The codes follow the
   Septuagint's numbering of the Kingdoms: "Թագաւորութիւններ Ա / 1 Samuel" links to
   `t1Kings_*` (1 Kingdoms). Only the Գ heading appears twice. So the map from the book's
