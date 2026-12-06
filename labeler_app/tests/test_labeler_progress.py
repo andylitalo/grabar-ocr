@@ -52,7 +52,7 @@ def test_a_new_contributor_sees_zeros_and_the_books_pages(client) -> None:
     assert _progress(client, "carol") == {
         "mine": {"pages_done": 0, "lines_saved": 0},
         "current": None,
-        "book": {"pages_done": 0, "pages": 3},  # every fixture line is flagged
+        "book": {"pages_done": 0, "pages": 3, "total": 3},  # every fixture line is flagged
         "decide": None,  # not a decider
     }
 
@@ -70,14 +70,15 @@ def test_the_page_in_progress_counts_its_package_lines_saved(client) -> None:
     p = _progress(client, "alice")
     assert p["current"] is None
     assert p["mine"] == {"pages_done": 1, "lines_saved": 3}
-    assert p["book"] == {"pages_done": 1, "pages": 3}
-    assert _progress(client, "bob")["book"] == {"pages_done": 1, "pages": 3}
+    assert p["book"] == {"pages_done": 1, "pages": 3, "total": 3}
+    assert _progress(client, "bob")["book"] == {"pages_done": 1, "pages": 3, "total": 3}
 
 
 def test_the_book_counts_only_pages_with_a_package(client, pool) -> None:
     with pool.connection() as c:  # p521's lines agreed on and not drawn for the audit
         c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page = 521")
-    assert _progress(client, "alice")["book"]["pages"] == 2
+    book = _progress(client, "alice")["book"]
+    assert (book["pages"], book["total"]) == (2, 3)  # p521 is still loaded, nothing to label
 
 
 def test_a_decider_sees_how_many_changes_wait_and_their_lines_only(client, pool) -> None:

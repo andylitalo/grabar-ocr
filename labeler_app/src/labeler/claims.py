@@ -718,7 +718,8 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
     see, and nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and
     the lines I have saved; ``current``: my page in progress, its package lines saved out
     of all of them, or None; ``book``: pages whose pass A is done, out of the pages that
-    have a package (only those are ever served)."""
+    have a package (only those are ever served), and every loaded page (``total``), so the
+    tile shows how far through the book the work reaches (maintainer, 2026-12-06)."""
     claim, _ = current(conn, me)
     mine = conn.execute(
         """SELECT (SELECT count(*) FROM claim WHERE contributor = %(me)s AND state = 'done')
@@ -744,7 +745,8 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
         """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done')
                     AS pages_done,
                   (SELECT count(DISTINCT page) FROM region WHERE state = 'live'
-                     AND (grp = 'flagged' OR u_audit < %(share)s)) AS pages""",
+                     AND (grp = 'flagged' OR u_audit < %(share)s)) AS pages,
+                  (SELECT count(*) FROM page) AS total""",
         {"a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
     return {"mine": dict(mine), "current": now, "book": dict(book)}

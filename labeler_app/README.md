@@ -44,7 +44,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
 | `GET /api/me` | name, role, my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
-| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages}` (pages whose pass A is done, of the pages with a package), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others). Never a line's kind, plants, gold, *u* or the readings |
+| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
@@ -279,7 +279,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
   when not empty; the tiles show once their numbers arrive, and a failure says so in one
   line; my page in progress, my
-  pages finished and lines saved, the book's pages done. "Continue labeling" resumes my
+  pages finished and lines saved, the book's pages done of the pages to label ("12 of
+  103"), and how many of the book's pages have lines to label ("103 of 183"). "Continue labeling" resumes my
   page or claims the next free one. There is no page search on the screen;
 - the page image is loaded once per claim, and two canvases are cut from it: the line
   image on top (the line's box alone, cut like the engines' crops), and below the actions

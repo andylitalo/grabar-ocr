@@ -289,7 +289,10 @@ async function dashboard() {
     $("current-bar").max = Math.max(1, current.lines);
     $("current-bar").value = current.saved;
   }
+  // the pages done of the pages to label, and how far those reach into the book
+  // (maintainer, 2026-12-06)
   $("book-pages").textContent = `${book.pages_done} of ${book.pages}`;
+  $("book-note").textContent = `${book.pages} of ${book.total} pages in the book have lines to label`;
   $("book-bar").max = Math.max(1, book.pages);
   $("book-bar").value = book.pages_done;
   const waiting = decide && decide.count;

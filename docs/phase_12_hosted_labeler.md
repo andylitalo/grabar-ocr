@@ -634,8 +634,12 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     ids, never the readings or what kind of change it is), only when there are some; for
     admins, "Needs your attention", the lines whose latest save needs the maintainer,
     with who saved each (the admin needs to know; only the admin-only
-    `/api/admin/queue` returns it), only when there are some; the page in progress with its lines saved; the pages
-    finished and lines saved; and the book's pages done out of the pages with a package.
+    `/api/admin/queue` returns it), only when there are some; the page in progress with
+    its lines saved; the pages finished and lines saved; and the book's pages done out
+    of the pages with a package ("12 of 103"), with how many of the book's pages have a
+    package ("103 of 183 pages in the book have lines to label"), so the tile shows how
+    far through the book the work reaches (maintainer, 2026-12-06). The dashboard has
+    its own route, `GET /api/progress`, not part of `/api/me` (maintainer, 2026-12-06).
     Then one "Continue labeling" button: the page in progress, else the next free page.
     The page search is gone from the screen. The notice that some pages hide planted
     mistakes shows as a pop-up before the first labeling, closed with ×, Got it or Esc;
