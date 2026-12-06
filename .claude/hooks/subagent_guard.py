@@ -6,10 +6,17 @@ Reads the hook event on stdin. Exits 2 with a reason on stderr to block the
 call; exits 0 to allow it. The master session isn't guarded: it does the merges
 and publishing that the maintainer approves.
 
-Both roles are kept out of the private repo's ``audit/`` directory (the audit seed):
-file tools by the resolved path, Bash by the command's text, and a non-Markdown
-Write or Edit by the text it writes. The text checks are a tripwire, not a sandbox:
-a path built from pieces gets past them.
+Both roles are kept out of the private repo's ``audit/`` directory (the audit seed).
+File tools are checked by the resolved path, and by an ``audit/review-<year>`` in it,
+which catches a copy; Grep and Glob are checked too, for sessions where those tools
+exist. Bash is checked by the command's text, and by copies or recursive searches of
+the private repo's root. A non-Markdown Write or Edit is checked by the text it writes.
+These checks are a tripwire, not a sandbox: shell wildcards (``aud*``), ``cd`` in steps
+(into the private repo, then into ``audit``), a script saved as ``.md`` and run, new code
+in a file that already names the path, ``grep -r`` from a parent directory, ``git``
+run inside the private repo, and a path built from pieces all get past them. Repo tools
+that read the seed by default (``dev/ocr_eval/bookwide.py``, the labeler's ``load``)
+print only its sha256, so they don't leak it.
 """
 
 from __future__ import annotations
@@ -27,15 +34,27 @@ WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
 
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
-    "Check with fixed test inputs, or return it as a decision."
+    "Check with fixed test inputs, or return it as a decision. "
+    "To name the path in a commit or PR body, write it to a .md file and pass -F or "
+    "--body-file; in code, write `<private>/audit/...` as dev/ocr_eval/bookwide.py does."
 )
+# The layout directory under audit/, in any copy (not data/audit/review-2026-cycle1.json).
+AUDIT_LAYOUT = r"(^|[^\w-])audit/+review-\d{4}(?![\w.-])"
 # The audit directory named in text: through the private repo's name or its env var,
-# or by the layout directory under it (audit/review-2026, not data/audit/review-2026-cycle1.json).
+# or by the layout directory under it.
 AUDIT_TEXT = re.compile(
-    r"(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)[\"']?/+audit(?![\w.-])"
-    r"|(^|[^\w-])audit/+review-\d{4}(?![\w.-])",
+    r"(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)[\"']?/+audit(?![\w.-])|" + AUDIT_LAYOUT,
     re.IGNORECASE,
 )
+AUDIT_LAYOUT_TEXT = re.compile(AUDIT_LAYOUT, re.IGNORECASE)
+# The private repo's root by name, as one shell word (quotes stripped): `../grabar-ocr-private`,
+# `$GRABAR_OCR_PRIVATE/`, `~/x/grabar-ocr-private/.`, `grabar-ocr-private/*`.
+PRIVATE_ROOT_WORD = re.compile(
+    r"(^|/|=)(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)/*(\.|\*)?$", re.IGNORECASE
+)
+RECURSIVE_FLAG = re.compile(r"^(-[A-Za-z]*[rR][A-Za-z]*|--recursive|--dereference-recursive)$")
+COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}
+SEARCH_TOOLS = {"rg", "ag", "find"}
 MARKDOWN = {".md", ".markdown"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
 
@@ -47,9 +66,27 @@ def _words(segment: str) -> list[str]:
     return words
 
 
+def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
+    """A recursive copy or search of the private repo's root by name: it would reach audit/."""
+    args = [w.strip("'\"") for w in rest]
+    if not any(PRIVATE_ROOT_WORD.search(a) for a in args):
+        return None
+    if head in COPY_TOOLS or head in SEARCH_TOOLS:
+        return AUDIT_REASON
+    if head == "cp" and any(RECURSIVE_FLAG.match(a) or re.match(r"^-[A-Za-z]*a", a) for a in args):
+        return AUDIT_REASON
+    if head == "grep" and any(RECURSIVE_FLAG.match(a) for a in args):
+        return AUDIT_REASON
+    return None
+
+
 def bash_reason(command: str, role: str) -> str | None:
     if AUDIT_TEXT.search(command):
         return AUDIT_REASON
+    for segment in SEGMENT_SPLIT.split(command):
+        words = _words(segment)
+        if words and (reason := _audit_bash_reason(words[0], words[1:])):
+            return reason
     if KEY_NAME.search(command):
         return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
     for segment in SEGMENT_SPLIT.split(command):
@@ -152,6 +189,8 @@ def audit_reason(tool: str, tool_input: dict, project_dir: Path, cwd: Path) -> s
     targets: list[Path] = []
     path = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path")
     if path:
+        if AUDIT_LAYOUT_TEXT.search(str(path)):
+            return AUDIT_REASON
         targets.append(_resolve(str(path), cwd))
     if tool == "Glob" and (pattern := str(tool_input.get("pattern") or "")):
         if AUDIT_TEXT.search(pattern):
@@ -165,7 +204,7 @@ def audit_reason(tool: str, tool_input: dict, project_dir: Path, cwd: Path) -> s
             base = _resolve(str(path), cwd) if path else cwd
             targets.append(_resolve(str(Path(*literal)), base))
     for target in targets:
-        if any(_within(target, a) for a in audit):
+        if AUDIT_LAYOUT_TEXT.search(str(target)) or any(_within(target, a) for a in audit):
             return AUDIT_REASON
         # Grep searches below its path: one above audit/ would print the seed.
         if tool == "Grep" and any(_within(a, target) for a in audit):
@@ -184,13 +223,12 @@ def audit_reason(tool: str, tool_input: dict, project_dir: Path, cwd: Path) -> s
     return None
 
 
-def file_reason(tool: str, path: str, role: str, project_dir: Path) -> str | None:
-    p = Path(path).expanduser()
-    if p.name == ".env":
+def file_reason(tool: str, path: str, role: str, project_dir: Path, cwd: Path) -> str | None:
+    if Path(path).name == ".env":
         return "API keys stay out of agent context and out of worktrees."
     if tool == "Read":
         return None
-    resolved = p.resolve() if p.is_absolute() else (Path.cwd() / p).resolve()
+    resolved = _resolve(path, cwd)
     if resolved == project_dir or project_dir in resolved.parents:
         return "The main checkout stays untouched: write only in your own worktree."
     if role == "reviewer" and resolved.parent != resolved:
@@ -208,18 +246,14 @@ def main() -> int:
     tool_input = event.get("tool_input", {}) or {}
     project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR", event.get("cwd", "."))).resolve()
     cwd = Path(event.get("cwd") or Path.cwd())
-    if tool in {"Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"}:
-        reason = audit_reason(tool, tool_input, project_dir, cwd)
-        if reason:
-            print(f"Blocked by the grabar-{role} guard: {reason}", file=sys.stderr)
-            return 2
+    reason = None
     if tool == "Bash":
         reason = bash_reason(tool_input.get("command", ""), role)
-    elif tool in {"Edit", "Write", "MultiEdit", "NotebookEdit", "Read"}:
+    elif tool in {"Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"}:
+        reason = audit_reason(tool, tool_input, project_dir, cwd)
         path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-        reason = file_reason(tool, path, role, project_dir) if path else None
-    else:
-        reason = None
+        if not reason and path and tool not in {"Grep", "Glob"}:
+            reason = file_reason(tool, path, role, project_dir, cwd)
     if reason:
         print(f"Blocked by the grabar-{role} guard: {reason}", file=sys.stderr)
         return 2
