@@ -612,12 +612,12 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   them, the box, the palette (left) and Illegible / Bad crop / Unlisted character
   (right), Save as a large centred button between Back and Next, then the context view
   as a reference. There is no link to report a line outside the package (below). The
-  line image
-  is the line's box alone: its bbox and 6 px, the pixels outside its polygon white, as
-  the engines' crops are cut (`dev/line_review/crops.py`). The readings and the box are
-  set a little above the size of the line image's text, so they can be compared letter
-  by letter, in Noto Sans Armenian bundled with the screen (`labeler_app/web/fonts/`,
-  v2.008, OFL), with ligatures off, so `եւ` shows as two letters.
+  line image is the line's box alone: its bbox and 6 px, the pixels outside its polygon
+  white, as the engines' crops are cut (`dev/line_review/crops.py`). The readings and
+  the box are set a little above the size of the line image's text, so they can be
+  compared letter by letter, in Noto Sans Armenian bundled with the screen
+  (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
+  letters.
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
@@ -633,15 +633,15 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     labelers and admins, the changes waiting to be decided (a count and the first line
     ids, never the readings or what kind of change it is), only when there are some; for
     admins, "Needs your attention", the lines whose latest save needs the maintainer,
-    with who saved each (the admin needs to know; only the admin-only
-    `/api/admin/queue` returns it), only when there are some; the page in progress with
-    its lines saved; the pages finished and lines saved; and the book's pages done out
-    of the pages with a package ("12 of 103"), with how many of the book's pages have a
-    package ("103 of 183 pages in the book have lines to label"), so the tile shows how
-    far through the book the work reaches (maintainer, 2026-12-06). The dashboard has
-    its own route, `GET /api/progress`, not part of `/api/me` (maintainer, 2026-12-06).
-    Then one "Continue labeling" button: the page in progress, else the next free page.
-    The page search is gone from the screen. The notice that some pages hide planted
+    with who saved each (the admin needs to know; only the admin-only `/api/admin/queue`
+    returns it), only when there are some; the page in progress with its lines saved;
+    the pages finished and lines saved; and the book's pages done out of the pages with
+    a package (e.g. "12 of 103"), with how many of the book's pages have a package (e.g.
+    "103 of 183 pages in the book have lines to label"), so the tile shows how far
+    through the book the work reaches (maintainer, 2026-12-06). The dashboard has its
+    own route, `GET /api/progress`, not part of `/api/me` (maintainer, 2026-12-06). Then
+    one "Continue labeling" button: the page in progress, else the next free page. The
+    page search is gone from the screen. The notice that some pages hide planted
     mistakes shows as a pop-up before the first labeling, closed with ×, Got it or Esc;
     once dismissed it doesn't show again on that device (`localStorage`; confirmed,
     maintainer, 2026-12-06). While it shows, the page behind it is inert.
@@ -670,12 +670,14 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   reported. **The screen doesn't offer it** (maintainer, 2026-12-06): "don't see how you
   would spot a mistake on another line if the transcription is not shown". The server
   side stays (the report route, the `report` table, reports in adjudication and in the
-  bound), so this text describes what a report does if the screen offers it again. The text isn't accepted: the line becomes `flagged` and goes to a second
-  person (for the bound it stays in the consensus group: Phase 11, rule 2), since one person's edit on a line three models agree on is as likely to break
-  it as fix it. A report never counts toward the audit (it wasn't drawn at random), but
-  it counts as a fix when confirmed. Many confirmed reports against a clean audit is a
-  warning that the audit is off. Optional later: once a trusted labeler's reports are
-  almost always confirmed (say 19 of their last 20), accept theirs directly.
+  bound), so this text describes what a report does if the screen offers it again. The
+  text isn't accepted: the line becomes `flagged` and goes to a second person (for the
+  bound it stays in the consensus group: Phase 11, rule 2), since one person's edit on a
+  line three models agree on is as likely to break it as fix it. A report never counts
+  toward the audit (it wasn't drawn at random), but it counts as a fix when confirmed.
+  Many confirmed reports against a clean audit is a warning that the audit is off.
+  Optional later: once a trusted labeler's reports are almost always confirmed (say 19
+  of their last 20), accept theirs directly.
 - Desktop only.
 - **Flagged capitals go with the body text** (maintainer, 2026-12-04, replacing the
   separate capital task of 2026-11-26). A drop-cap capital the readers disagree on

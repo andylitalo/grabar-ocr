@@ -278,10 +278,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   `GET /api/progress`: the changes waiting for a decider and, for admins, "Needs your
   attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
   when not empty; the tiles show once their numbers arrive, and a failure says so in one
-  line; my page in progress, my
-  pages finished and lines saved, the book's pages done of the pages to label ("12 of
-  103"), and how many of the book's pages have lines to label ("103 of 183"). "Continue labeling" resumes my
-  page or claims the next free one. There is no page search on the screen;
+  line; my page in progress, my pages finished and lines saved, the book's pages done of
+  the pages to label (e.g. "12 of 103"), and how many of the book's pages have lines to
+  label (e.g. "103 of 183"). "Continue labeling" resumes my page or claims the next free
+  one. There is no page search on the screen;
 - the page image is loaded once per claim, and two canvases are cut from it: the line
   image on top (the line's box alone, cut like the engines' crops), and below the actions
   the page around the line, with its box drawn: ctrl/⌘ + wheel or a trackpad pinch to
