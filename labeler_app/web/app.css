@@ -200,6 +200,14 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 #options:focus .n { background: var(--accent); border-color: var(--accent); color: #fff; }
 #options .reading { font-size: var(--line-font); line-height: 1.35; min-width: 0; }
 mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
+/* ՛ ՜ ՞ stand over the letter before them (the font kerns it under them): an opaque box
+   on the accent would hide that letter, so a changed accent at a span's start is drawn
+   in the highlight color on a see-through tint with a bar below, and the letter shows
+   through (app.js, SIGNS). */
+mark.sign {
+  background: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn);
+  box-shadow: inset 0 -.12em var(--warn);
+}
 /* Some Armenian fonts draw ե+ւ as one և glyph though the text holds two characters: the
    readings, the box and the lines show each character, as the local tools do. */
 #options .reading, #text, #palette button, .line-list .text, .armenian {
@@ -228,7 +236,7 @@ mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
 #done-plants .plant-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-weight: 400; margin-right: .4rem; }
 #done-plants .was { color: var(--muted); font-size: .85rem; margin-top: .7rem; }
 #done-plants .armenian { font-size: 1.7rem; line-height: 1.4; }
-#done-plants .armenian mark { padding: 0 .08em; }
+#done-plants .armenian mark:not(.sign) { padding: 0 .08em; }
 #done-plants .note { color: var(--muted); margin-top: .7rem; }
 /* phones: iOS zooms into any field under 16px on focus, and stays zoomed */
 @media (hover: none) and (pointer: coarse) { input, select { font-size: max(16px, 1em); } }

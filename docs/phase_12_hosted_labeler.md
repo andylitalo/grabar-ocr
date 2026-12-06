@@ -620,7 +620,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   the box are set a little above the size of the line image's text, so they can be
   compared letter by letter, in Noto Sans Armenian bundled with the screen
   (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
-  letters.
+  letters. A changed ՛ ՜ ՞ is tinted, not boxed, so the letter under it shows (2026-12-06).
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label

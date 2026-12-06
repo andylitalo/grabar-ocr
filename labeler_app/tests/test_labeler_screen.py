@@ -129,3 +129,21 @@ def test_the_screen_offers_no_report_on_another_line() -> None:
     (maintainer, 2026-12-06); the server's report route stays."""
     web = "".join((WEB / f).read_text() for f in ("index.html", "app.js", "app.css"))
     assert "report" not in web.lower().replace("reported", ""), "a report link is back"
+
+
+def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
+    """՛ ՜ ՞ stand over the letter before them: the bundled Noto Sans Armenian kerns that
+    letter back under the accent, so an opaque highlight on the accent hid it (maintainer,
+    2026-12-06). Every mark goes through markSpan, which sets a span's leading accents
+    apart as `mark.sign`, and that style keeps a see-through background."""
+    js = (WEB / "app.js").read_text()
+    assert re.search(r"const SIGNS = /\^\[([^\]]+)\]\+/;", js)[1] == "՛՜՞"
+    assert js.count('createElement("mark")') == 1
+    mark_span = js.split("function markSpan(")[1].split("\nfunction ")[0]
+    assert 'createElement("mark")' in mark_span and '"sign"' in mark_span
+    assert js.count("markSpan(") == 3  # its definition, the readings, the reveal
+    css = (WEB / "app.css").read_text()
+    rule = re.search(r"\nmark\.sign \{([^}]*)\}", css)[1]
+    assert "transparent" in rule and "var(--bg)" not in rule, rule
+    # the reveal's padding would push the accent off its letter
+    assert "#done-plants .armenian mark:not(.sign) { padding" in css
