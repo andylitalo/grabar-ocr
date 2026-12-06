@@ -1,0 +1,332 @@
+# Bible verse lookup and capitalized chapter numerals
+
+**Status: scoped 2026-12-06, nothing built.** The request (maintainer, 2026-12-06): many
+disagreements seem to be in Bible verse snippets. Could they be resolved by looking up
+the verse's wording on arak29 (`https://arak29.org/bible/book/index.htm`) from the chapter
+and verse the line cites? And chapter numerals should be normalized to capitals (`ԺԱ`, not
+`ժԱ`). This plan scopes both as a future investigation. Every open choice is under
+"Decisions for the maintainer".
+
+**Do after:** R0 (`docs/phase_12_hosted_labeler.md`, "Order of work"). Stage 0 and the
+permission request in stage 2 can start any time. "Where it fits" places each stage.
+
+**Examples are named by region id** (`p478/9a43fd2931364752`), not by line id. `labeler.cli
+load-gold` leaves out of gold every line whose line id appears anywhere in `docs/` (Phase
+12, "Gold can grow"). These are machine readings, not answers. "The print" below means a
+line crop looked at for this plan, with no answer file read.
+
+## What the frozen run shows
+
+All counts come from the frozen `cycle1` run, read in place: the trio's `+rules` readings
+and the two engines' readings in `runs/bookwide/predictions/`, and the `signals-trio` page
+files (group, draft, `agree`, routes) in `runs/ocr_outputs/review-2026/signals-trio/`.
+Lines are in `data/verified_lines/` reading order. The scan was a scratch script, not
+committed. Stage 0 commits it, so the numbers can be rebuilt. Every rate below counts the
+whole book, not a sample, so it carries no interval. The exception is the detector's
+precision.
+
+### How citations and snippets were found
+
+The book prints a reading as `<book>. <chapter>. <verse>. <incipit>. վ. [<chapter>.]
+<verse>. <explicit>։`, for example `Եսայ. ԽԵ. 1. Այսպէս ասէ տէր. վ. 13.`. The chapter is in
+letter numerals, the verse in digits. The incipit and explicit are the first and last
+few words of the passage, usually 2–5 words each. Psalms are cited by number only
+(`Սաղ. ԻԶ. Լուր`). `armenian-lectionary/dev/volume_one_readings.py` already parses this
+form (below, "Reusable work").
+
+Each character of the draft text was tagged:
+
+- **numeral:** a chapter-and-verse match `([letter numerals]{1,4})[.․] *(\d{1,3})[.․]`;
+  a verse end `վ[.․] *([letter numerals]{1,4}[.․] *)?\d{1,3}`; a psalm number
+  `Սաղ(մոս)?[.․]? *[letter numerals]{1,4}[.․]`;
+- **book:** the abbreviation before a chapter match (`Եսայ.`, `բ. Կորն.`);
+- **snippet:** the text after a citation, up to `վ.` or `։` and at most 14 words. It is
+  carried across lines in reading order, so the incipit or explicit on the next line is
+  counted;
+- **rubric:** everything else.
+
+**Precision:** in 30 random lines with a tagged span, every tagged span was citation or
+snippet text: 30/30, a one-sided 95% lower bound of 90.5% (Clopper–Pearson). **Recall
+was not measured.** One known miss is a verse number at the start of a line whose
+chapter ends the line before, as in `17. Գան առ նա սադուկեցիքն.`. The counts below are
+therefore a little low.
+
+### How big it is
+
+| | lines | share |
+|---|--:|--:|
+| the book (frozen run) | 14,127 | |
+| Vol I | 7,354 | |
+| lines with a citation numeral or a snippet | 3,295 | 23% of the book |
+| … in Vol I | 3,294 | 45% of Vol I |
+| … in Vol II | 1 | |
+
+By characters, 13.3% of the draft text is snippet (54,457 of 408,866), 4.0% citation
+numerals and 1.8% book abbreviations. Vol II has no citations. Its lists name saints and
+days, not readings.
+
+Over the drafts, the lectionary's parser finds **1,347 citations**: 1,340 with a book it
+knows and 1,299 with a verse end. Of the 1,340, 14 have a misread book abbreviation that it
+corrects (`Եղեկ`→`Եզեկ`), and 7 more have an abbreviation it doesn't know. They make
+1,036 distinct readings over 54 books and 434 distinct chapters, plus 284
+psalm-number citations. A full lookup needs those chapters, roughly 434 chapter pages
+plus the cited psalms.
+
+### Are snippets where the disagreements are?
+
+**Not more than other text, by the trio's readings.** Of the 2,892 frozen flagged lines,
+769 are flagged because the trio disagree. The other 2,123 have the trio agreeing: 2,120
+were sent by a routing rule (1,959 by hymn tone codes alone) and 3 by a fallback. All
+the citation lines are in Vol I:
+
+| Vol I | lines | trio disagree | rate |
+|---|--:|--:|--:|
+| lines with a citation or snippet | 3,294 | 146 | 4.4% |
+| other lines | 4,060 | 299 | 7.4% |
+
+So a citation line is *less* likely than other Vol I lines to split the trio. Of the 445
+Vol I lines where the trio disagree, **113 (25%) have a marked difference inside a
+citation or snippet**. In 111 of them, every difference is there. By part: snippet 79,
+numeral 28, book abbreviation 8 (a line can count in more than one).
+
+**Why it looks like more.** Pass A shows every package line on the pick screen. When the
+trio agree, the screen shows the trio's reading plus one differing raw engine reading
+(Phase 12, "Readings in pass A"). Audit lines are such lines. Of the 2,189 Vol I
+consensus lines with a differing engine reading, **738 have that difference inside a
+citation or snippet**. In 254 of those 738 lines, the only difference is `՚ի` against
+`ի`, because the raw engine reading lacks the apostrophe-i rule. On a Vol I page,
+then, about a third of the audit lines that show two options mark a difference in a
+snippet. Most of these are engine misreads the trio already fixed. This probably explains
+the impression.
+
+### Examples (machine readings: Gemini || Opus || GPT)
+
+| region | readings | what a lookup could say |
+|---|---|---|
+| `p478/9a43fd2931364752` | `Զաքար. ԺԱ. 11.` &#124;&#124; `Զաքար. ժԱ. 11.` &#124;&#124; `Զաքար. ժԱ. 11.` | nothing: a case question (the numeral case section) |
+| `p458/583f0ee1dd9310be` | `Գիրք Յեսուայ։ Դ. 14. Եւ` &#124;&#124; `… Գ. 14. Եւ` &#124;&#124; `… Գ. 14. Եւ` | the incipit, which continues on the next line (`եղեւ իբրեւ չուեաց`), settles chapter Գ or Դ |
+| `p491/98057b8b1ad82a18` | `Գործք. ԺԳ. 44. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` | the next line ends the reading at `վ. ԺԴ. 6.`. The book prints an end chapter only when the reading starts in an earlier one, so that favours `ԺԳ`, and the incipit lookup settles it |
+| `p527/982143c3dbcdd66a` | `վ. 41. հինգ հազարք։` &#124;&#124; `վ. 44. հինգ հաղարք։` &#124;&#124; `վ. 41. հինգ հազարք։` | on arak29, Mark 6:41 ends `բաշխեաց ամենեցուն`, and 6:44 ends `իբրեւ արք հինգ հազար`. The explicit fits verse 44, so the majority's 41 is suspect. All three readings end in `ք`, which the 1895 text lacks: either they all misread it, or the book's wording differs. A lookup can't tell which |
+| `p464/b86ceca77d6f15b0` | `վ. 19. զոգիս ձեր։` &#124;&#124; `վ. 19. զոզիս ձեր։` &#124;&#124; `վ. 19. զոգիս ձեր։` | Luke 21:19 on arak29 ends `զոգիս ձեր`. The line before cites `Ղուկ։ ԻԱ. 10.` |
+| `p461/9bb252be6497a893` | `Մարգարէ Եզեկ. ԺԲ. 17.` &#124;&#124; `Մարգարէ Եղեկ. ԺԲ. 17.` &#124;&#124; `Մարգարէ Եզեկ. ԺԲ. 17.` | the book table alone settles it (`Եղեկ` is a known misreading of `Եզեկ`), with no Bible text |
+
+## The arak29 source
+
+Seven requests to arak29 on 2026-12-06, with no identifying details: the index (twice:
+one plain request, refused, and one through a fetch tool), the `/bible/` page, Matthew 6,
+Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
+
+- **Edition:** "Classical Armenian Bible [1895 Constantinople] - English Concordance
+  [KJV]". find.bible (the Forum of Bible Agencies' directory, `find.bible/bibles/XCLZHR/`)
+  lists the same site as "Zohrab Bible, Classical Armenian", 1805, "Public Domain". This
+  plan doesn't check whether the 1895 Constantinople edition reprints Zohrab's text.
+- **Orthography:** classical, the same system as the book (`եւ` as a digraph, `-ութիւն`).
+  The differences that matter for matching:
+  - the preposition is `ի` without the book's `՚`;
+  - the full stop shows as an ASCII `:` in the fetched text. This is not checked against
+    the raw bytes (below);
+  - verse starts are not always capitalized (Matthew 6:10 begins `եկեսցէ`).
+- **Wording:** in the verses fetched, the incipits on the book's lines match word for word:
+  Luke 21:10 `Յայնժամ ասէ ցնոսա`, Luke 21:12 `Բայց յառաջ քան զայս`, Mark 6:30
+  `Ժողովեցան առաքեալքն`. In one case the book's readings differ from the 1895 text
+  (`հազարք` against `հազար`, above), so the lectionary's wording may not always be this
+  edition's.
+- **URL scheme:** deterministic. Chapters are at `https://arak29.org/bible/book/t<Book>_<n>.htm`
+  (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
+  `tFootnotes_<Book>.htm`. The index has about 1,300 chapter links. Some index headings
+  are mislabeled: the heading "Թագաւորութիւններ Ա / 1 Samuel" links to `t1Kings_*`, and
+  "1 Kings" appears twice. So the map from the book's abbreviations to arak29's codes
+  (`Մատթ`→`Mt`, `Ա. Թագ`→?) has to be written and checked by hand, book by book.
+- **Page structure:** the header reads `Գրք. Mt, Գլ. 6 [(1895)]`. Each verse is numbered
+  `6:1` in bold Western digits, and its KJV verse follows it. Every Armenian word links
+  to a word-study page (`w12875.htm`) with a grammar tooltip and an English gloss.
+  Footnote markers look like `[15]`, and some verses carry stray backticks. A parser
+  strips the links, footnote markers and KJV blocks, and keys verses by `c:v`.
+- **Psalms:** Septuagint numbering (Psalm 50 is the KJV's 51), and the superscription is
+  verse 1 (`Ողորմեա ինձ, Աստուած` is 50:3). The book's psalm citations give the number
+  only, so a psalm incipit is matched against the first verse after the superscription.
+- **Encoding:** not confirmed. A plain scripted request (`curl` with a generic client
+  name) got **HTTP 406 Not Acceptable**. The pages above were read through a fetch tool
+  that returns converted text. The site evidently filters automated clients, and this
+  plan doesn't get around that.
+- **Terms:** "Copyright (C) 2023", with no holder named, no licence, no terms of use, no
+  contact and no download. The 1805 and 1895 texts are old enough to be public domain. The
+  digitization (the word links, the glosses) is the site's own work.
+- **Alternatives found:** none with a download. Phase 11 ("Rare word forms") already
+  recorded that there is no Grabar Bible on disk. `bahk`'s `hub/data/bible_hy` is modern
+  Eastern Armenian. A Zohrab New Testament PDF is listed in the AWOL index
+  (`rbedrosian.com/Downloads/Zohrab_NT.pdf`), New Testament only and not opened.
+  TITUS, Wikisource and SWORD turned up no Grabar Bible in one search. Print reprints
+  exist.
+
+**So:** a lookup by book, chapter and verse is easy once the text is on disk. Getting it
+there means up to about 580 page requests to a site that refuses scripted clients and states no
+terms. That is a crawl, and it needs the site's permission or another source (decision 3).
+
+## Reusable work in `armenian-lectionary`
+
+Read only, at its `HEAD` (`568d7b8`):
+
+- `dev/volume_one_readings.py` parses the citation form over the old `corpus/` text: the
+  letter-numeral parser (`arm_to_int`); the book abbreviations with ordinals (`BOOK_MAP`,
+  84 forms naming 61 books); misread abbreviations (`OCR_VARIANTS`, 13);
+  abbreviations that need an ordinal (`NEEDS_ORDINAL`); misread ordinals (`ORDINAL_NORM`);
+  the citation and verse-end regexes; and the reading slots (Gospel, Apostle, Prophet,
+  Psalm, Alleluia). Run unchanged over this run's drafts, it gives the 1,347 citations
+  above. Its regexes accept upper-case chapter numerals only, so a `ժԱ` drops out of its
+  extraction.
+- `reports/volume_one_vs_engine.md`: the Vol I readings against its engine table (75%
+  match exactly; most of the rest differ in verse span).
+- `armenian_lectionary/data/book_names_hy.json`: English to Armenian book names, from
+  sacredtradition.am. Neither repo holds any Bible text.
+
+## Matching (stage 3)
+
+1. **Parse** the drafts joined in reading order per page, with line-end `֊` breaks
+   rejoined, using the lectionary's grammar and tables. Each citation keeps the lines
+   and character spans of its numerals, its incipit and its explicit. A citation on a
+   heading line and its snippet on the next lines are one record. A cross-chapter end
+   (`վ. ԺԴ. 6.`) means the reading starts in an earlier chapter, which checks the start
+   chapter.
+2. **Normalize both sides for comparison only:** `grabar_shared.text.fold`; lower case;
+   `՚` dropped (so `՚ի` = `ի`); `և` → `եւ`; punctuation removed; spaces collapsed. The
+   stored text never changes.
+3. **Align.** The incipit should be a prefix of verse *v*, and the explicit a suffix of
+   the last verse, word by word, allowing a small edit distance per word. Each citation
+   gets one outcome:
+   - `ok`: both ends fit;
+   - `letters`: the words fit, with *k* letters different. This gives a candidate letter
+     and its position;
+   - `number`: the text fits another verse or chapter better, a candidate numeral;
+   - `none`: no fit, which is expected where the book's wording or versification differs.
+4. **Psalms:** the incipit is matched against the psalm's first verse after the
+   superscription. Psalm verses quoted with no number (`փոխ` antiphons, 166 lines; `Ալէ.`
+   lines, 371, many of them only a tone reference) would need a full-text search of the
+   Psalter. They are left out of this plan.
+
+**Gate for stage 3** (to set; decision 6):
+
+- on consensus citations, the share `ok`, `letters`, `number` and `none`, and a reviewed
+  sample of `letters` and `number` outcomes. That shows how often the book really
+  differs from the 1895 text;
+- the precision of `letters` and `number` suggestions against lines already settled
+  by people (pass-A saves, or gold privately, reporting counts only), with its 95%
+  lower bound.
+
+## How a match could be used
+
+| use | what it changes | risk | in cycle 1? |
+|---|---|---|---|
+| **a. F-check reports** (Phase 12, "How 99.9% is reached", F already names "the Grabar Bible texts") | a consensus line whose agreed snippet or numeral conflicts with the lookup is reported, like a contributor's report on a line outside the package | none to the bound: under Phase 11 rule 2 it stays in the consensus group, and a confirmed report counts as a fix, never as an audit find. It runs on stored text, which never holds a plant (plants are applied per claim and reverted in exports), and reads no gold answer | yes, at step 10 with E and F |
+| **b. the draft of a flagged line** | where the trio disagree and exactly one existing reading fits the lookup on the differing span, that reading becomes the flagged line's draft (the machine draft at step 9, pass B's prefill) | it picks among the existing readings only, never new text, and never on a consensus line. Pass A's options are unchanged. Wrong if the book departs from the 1895 text, which the stage-3 gate measures. The labeler needs a way to replace a loaded prefill (decision 5) | yes, before step 9 |
+| **c. a hint on the pick screen** (the verse beside the line, not an option) | what reviewers see on every citation line, audit lines included | a plant inside a snippet becomes easy to spot against the hint, while real errors elsewhere don't, so *c* would be measured too high. It would need plants kept out of snippet spans, or a stratum of its own | no: a measured trial in a later cycle |
+| **d. a routing tie-breaker** | the groups | the groups are fixed at the freeze (Phase 11 rule 2). A new rule changes nothing in cycle 1's bound | no: a second cycle only, recorded before its *u* is drawn |
+| **e. auto-resolution** (write the Bible's wording into the text) | the text | the book's wording can differ (`՚ի`, `հազարք`, liturgical openers), so it would add errors. On consensus lines it would also change the audited text outside the audit | never |
+
+## Capitalized chapter numerals (stage 1)
+
+**How often.** Chapter numerals were counted where they stand before `. <verse>.`, after
+`վ.`, and after `Սաղ.`. Counts are occurrences, all-capital out of all:
+
+| reading | all capitals | lines with a lower-case or mixed numeral |
+|---|--:|--:|
+| Gemini 4 v4 | 1,827 of 1,828 | 1 |
+| Opus 5.5 v4-all | 1,818 of 1,825 | 7 |
+| GPT 6.2 v4 | 1,809 of 1,826 | 17 |
+| tess-calfa-n | 1,729 of 1,825 | 96 |
+| paddle-calfa-tiny | 1,799 of 1,805 | 6 |
+| the draft | 1,821 of 1,825 | 4 |
+
+- **The draft:** 3 lines carry a lower-case chapter numeral (`ժԱ`, `ժԵ`, `ժԴ`; for
+  example `p478/9a43fd2931364752` and `p478/a4339210579882e6`, where two of the trio give
+  `ժ`). The fourth is a garbled line (`… եմ. մ. 8. ոոօ.եոո։`, page 550), where `մ` is
+  probably not a numeral. A rule must leave such a line alone or accept the change; it
+  is flagged either way.
+- **Flagged for nothing else:** on 18 lines the trio's readings differ only in a chapter
+  numeral's case, and 17 of them hit no routing rule. Those 17 are flagged only because
+  of case, and the pick screen shows the case split as two options. Groups are fixed
+  (Phase 11 rule 2), so they stay flagged in cycle 1.
+- **Book ordinals are already consistent:** `բ. Կորն.` and the like are lower case in
+  176 of 177 drafts. A numeral rule must not touch them, nor tone codes (`աձ.`, `գկ.`),
+  which are lower case by rule.
+- **The incipit's first letter is not uniform** (1,171 capital, 184 lower case after a
+  citation in the drafts), so no rule there.
+
+**Is a capital always right?** The print can't settle it. On four Vol I line crops (two
+where the trio split `ԺԱ`/`ժԱ`, two where all three give `Ժ`), the numeral's `Ժ` is the
+same glyph as the small `ժ` inside a word on the same line (`ժամանակին`). This Bolorgir
+type doesn't distinguish the two in this position. So the case of a numeral is a
+transcription convention, not a reading, and a reviewer can't decide it from the image.
+The convention is capitals:
+
+- Phase 12's text rules give `Ղուկ. Բ. 8.` and `ՌՅԿԴ`;
+- 1,821 of the draft's 1,825 numerals are capitals;
+- the lectionary's parser reads capitals only.
+
+The typed answers were not consulted. Before the rule ships, the maintainer checks in
+the private checkout that it changes no typed answer (decision 1), reporting the count
+only.
+
+**Where it goes.** A convention the print doesn't show is what the fold is for: two
+typings of one printed mark, like `.` → `․`.
+
+| place | covers | interactions |
+|---|---|---|
+| **a. a fold rule** in `grabar_shared.text.fold`: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, scoring | the database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves keep their raw text, so they can be folded again. Phase 11's scores move a little and are re-scored and recorded. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
+| b. at seeding only | prefills and options | typed `ժԱ` stays. Gold comparison and scoring disagree with the prefill. Needs a fresh `load` |
+| c. at export only | the published text (the draft at step 9, every release) | the pick screen keeps showing the split, and reviewers keep deciding it by hand |
+
+**Recommended: a.** It also makes the lectionary's extraction see every citation.
+
+## Plan
+
+| stage | what | gate | effort | where it sits |
+|---|---|---|---|---|
+| 0 | commit the scan (`dev/ocr_eval/scripture.py` and `reports/scripture_scan.md`: the tables above, examples by region id) so the numbers can be rebuilt; recall measured on a few hand-checked pages | none: a measurement | ½ day | any time; no labeler change |
+| 1 | the numeral case rule as a fold rule, its tests, the re-score, the one-off re-fold of the loaded database (if decided) | the rule changes only numeral case in a chapter position on the frozen run (the 3 drafts and the 18 trio splits above, plus the one garbled line or not), and no typed answer (counted privately) | ½–1 day | after R0, before R2 invites, so contributors never see the split |
+| 2 | the Bible text: arak29's permission or another source; fetch the cited chapters into a cache, with a manifest of hashes; parse to `{book: {c: {v: text}}}`; the abbreviation-to-code table checked by hand | every cited chapter parses; the verse counts match the site's | ½ day after permission | ask now; build when answered |
+| 3 | the matcher ("Matching") over the frozen run | decision 6's thresholds | 1–2 days | after stage 2, before step 9 |
+| 4b | the flagged-line draft choice (use b) | stage 3's precision on `letters` and `number` | ½ day, plus the labeler's prefill update | before step 9's machine draft |
+| 4a | F-check reports on consensus lines (use a) | confirmed reports counted as fixes; a high confirm rate against a clean audit is Phase 12's warning sign | 1 day | step 10, with E and F |
+
+## Decisions for the maintainer
+
+1. **Numeral case: scope and convention.** The scope is chapter numerals in a citation:
+   before `. <verse>.`, after `վ.`, and after `Սաղ.`. The rule leaves ordinals, tone
+   codes, years and Vol II's day numbers alone. Record "letter numerals in a citation are
+   capitals" in Phase 12's text rules. The maintainer checks it against the typed answers
+   privately. Options: a) chapter numerals only; b) every letter numeral, ordinals and
+   tone codes aside. Recommend a: the other numerals show no case problem in this run.
+2. **Where the case rule goes, and when the database is folded again.** Options: a) a
+   fold rule, with the loaded prefills and options folded again before R2. The 18 split
+   lines then show one option (they move from the multi-option stratum to the single one)
+   before invites; b) a fold rule, with the database left as loaded until cycle 2;
+   c) export only. Recommend a: the split is a convention no reviewer can see, and it is
+   cheapest to fix before contributors arrive.
+3. **The Bible source.** arak29 states no terms, refuses scripted clients and offers no
+   download. Options: a) ask the site for permission or a dump, and fetch only the cited
+   chapters (up to about 580) slowly; b) look further for a Grabar text with a download;
+   c) drop the lookup and keep only stage 1. Recommend a, with b alongside. Who contacts
+   the site is the maintainer's call. Also: where the text lives. Until a licence is
+   clear, recommend a gitignored cache with a committed manifest (or
+   `grabar-ocr-private`), not this public repo.
+4. **Which uses.** Recommend: a (F-check reports) and b (flagged drafts) after their
+   gates; c (a pick-screen hint) only as a measured trial in a later cycle; d (routing)
+   only in a second cycle; e (auto-resolution) never.
+5. **A labeler change for use b:** a maintainer command that replaces a flagged line's
+   prefill from a file, logged, before step 9. This is a new interface, so it is listed
+   here.
+6. **Stage 3's gate:** say, the precision of `letters` and `number` suggestions with a
+   95% lower bound of at least 0.9 on lines people have settled, before use b; use a
+   needs no bar, since every report is confirmed by a person.
+7. **Where the parser lives.** Options: a) copy the lectionary's tables into
+   `dev/ocr_eval/` with a note of their source; b) a shared package both repos use.
+   Recommend a for now: only the dev tools need it.
+8. **Naming examples in docs by region id**, to keep their lines in gold, as this plan
+   does. Recommend: keep it as a convention for machine-reading examples.
+
+**Side finding, outside this plan's scope:** the engine option on the pick screen is the
+raw engine reading, without the apostrophe-i rule. On 254 Vol I audit-type lines the only
+marked difference is `՚ի` against `ի`. Whether the shown engine reading should carry the
+rule is a labeler question. It would change those lines' stratum mid-cycle, as decision
+2a would.
