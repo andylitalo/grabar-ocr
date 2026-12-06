@@ -4,7 +4,10 @@ the pick screen is pass A's review screen; maintainer, 2026-12-04).
 **Options.** One rule for every package line: the trio's distinct readings (folded, in
 corrector order); when that leaves fewer than two, one raw engine reading that differs
 from them (tess-calfa-n or paddle-calfa-tiny; when both differ, the line's own draw
-``u_engine`` picks). A drop-cap capital the readers disagree on adds a variant of the
+``u_engine`` picks). An engine reading is taken with the ``՚ի`` rule applied
+(``grabar_shared.text.apostrophe_i``), as the trio's are and as a save is stored, so one
+that differs from the trio's only by that ``՚`` adds no option (maintainer, 2026-12-06:
+it would draw attention to a difference the save normalizes anyway). A drop-cap capital the readers disagree on adds a variant of the
 agreed reading (when the trio disagree, their majority reading, else one chosen by the
 line's draw ``u_engine``: ``capital_base``) for each reader's letter as its capital
 (``grabar_shared.capitals.put``: it replaces the first letter when that is uppercase,
@@ -98,10 +101,9 @@ def compose(
         for letter in dict.fromkeys(v for v in capital["letters"].values() if v):
             add(caps.put(base, letter), f"capital:{letter}")
     if len(out) < 2:
+        engines = {e: tx.apostrophe_i(t) for e, t in (readings.get("engines") or {}).items() if t}
         differ = [
-            (t, e)
-            for e, t in (readings.get("engines") or {}).items()
-            if t and all(t != o for o, _ in out) and not tx.unlisted(t)
+            (t, e) for e, t in engines.items() if all(t != o for o, _ in out) and not tx.unlisted(t)
         ]
         if differ:
             i = 0 if len(differ) == 1 or u_engine is None or u_engine < ENGINE_SPLIT else 1

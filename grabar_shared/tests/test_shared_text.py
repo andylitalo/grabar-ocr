@@ -95,6 +95,41 @@ def test_char_map_targets_are_allowed() -> None:
         assert folded in ALLOWED
 
 
+APOSTROPHE_I = [
+    # the preposition standing alone: at the line start or end, before a space or a mark
+    ("ի վերդ ես։", "՚ի վերդ ես։"),
+    ("Կուսին ի յԱննայէ", "Կուսին ՚ի յԱննայէ"),
+    ("մնայ ի", "մնայ ՚ի"),
+    ("ի", "՚ի"),
+    ("ա ի։ բ", "ա ՚ի։ բ"),
+    ("ա ի, բ", "ա ՚ի, բ"),
+    ("ա ի՝ բ", "ա ՚ի՝ բ"),
+    ("ա ի. բ", "ա ՚ի. բ"),  # the dot unfolded (Phase 11's outputs)
+    ("ա ի․ բ", "ա ՚ի․ բ"),  # and folded (the labeler's texts)
+    ("ի ի", "՚ի ՚ի"),
+    # already there, or not the preposition
+    ("Կուսին ՚ի յԱննայէ", "Կուսին ՚ի յԱննայէ"),
+    ("Ի ՚ի Ի", "Ի ՚ի Ի"),  # capital Ի: the numeral 20, or a sentence-initial preposition
+    ("զի երկրի ինքն իմ", "զի երկրի ինքն իմ"),  # word-final, word-initial
+    ("զ՚ի ներքոյ", "զ՚ի ներքոյ"),  # printed with ՚, but left to the labeler (no rule)
+    ("Տես ի֊", "Տես ի֊"),  # a word broken at the line end
+]
+
+
+@pytest.mark.parametrize("raw, want", APOSTROPHE_I)
+def test_apostrophe_i_marks_only_the_standalone_preposition(raw: str, want: str) -> None:
+    assert text.apostrophe_i(raw) == want
+    assert text.apostrophe_i(want) == want  # idempotent
+
+
+def test_normalize_is_the_fold_then_the_rule() -> None:
+    assert text.normalize(" ի  տէր. ") == "՚ի տէր․"
+    assert text.normalize("'ի տէր") == "՚ի տէր"  # the typed apostrophe, folded
+    for raw, _ in FOLDS + APOSTROPHE_I:
+        assert text.normalize(raw) == text.apostrophe_i(fold(raw))
+        assert text.normalize(text.normalize(raw)) == text.normalize(raw)
+
+
 def _failing(corrector: str) -> dict[str, list[str]]:
     """The lines of a committed ceiling output that still fail the check after folding:
     region -> the unlisted characters."""

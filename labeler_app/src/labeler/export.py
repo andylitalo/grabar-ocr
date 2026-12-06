@@ -27,6 +27,11 @@ until a decision confirms one. A report never changes the final text by itself.
 has the plant reverted in ``text`` and ``raw_text`` (``plants.revert``), so the final
 text is the reverted one too. The header says so.
 
+**The ``՚ի`` rule** (maintainer, 2026-12-06): a submission's and a decision's ``text`` is
+written with the rule applied (``grabar_shared.text.apostrophe_i``), as saves are stored
+since then, so a save made before is published the same way; ``raw_text`` stays as the
+contributor gave it. Gold answers are compared with the rule on both sides.
+
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
 release), gold answers, alerts, and the map from public id to credit name. It never
@@ -64,7 +69,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
-from grabar_shared.text import fold
+from grabar_shared.text import apostrophe_i, fold
 
 from . import plants
 from . import readings as rd
@@ -230,12 +235,13 @@ def _read(conn: psycopg.Connection) -> State:
            ORDER BY s.id"""
     ):
         s["text"], s["raw_text"] = _unplant(s, prefill.get(s["region"]))
+        s["text"] = apostrophe_i(s["text"])  # a save made before the rule moved to saves
         subs[s["region"]].append(s)
     decisions: dict[str, list[dict]] = defaultdict(list)
     for d in conn.execute(
         "SELECT id, item, region, contributor, text, fix, stratum FROM decision ORDER BY id"
     ):
-        decisions[d["region"]].append(d)
+        decisions[d["region"]].append({**d, "text": apostrophe_i(d["text"])})
     package = {
         r["region"]: r
         for r in conn.execute(
@@ -270,9 +276,12 @@ def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
 
 
 def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
-    """A submission's ``text`` and ``raw_text`` with a missed plant reverted. The raw text
-    is reverted the same way; if its fold still differs from the reverted text, the
-    reverted (folded) text stands for it, so no plant is left in either."""
+    """A submission's ``text`` and ``raw_text`` with a missed plant reverted. The plant
+    is judged on the save as given (folded, before the ``՚ի`` rule), as it was scored
+    (``claims.score_plants``), so the rule never hides one. The raw text is reverted the
+    same way; if its fold still differs from the reverted text, the reverted (folded)
+    text stands for it, so no plant is left in either. The returned text may predate the
+    rule; ``_read`` applies it."""
     text, raw = s["text"], s["raw_text"]
     got = None if s["plant_type"] is None else _shown(s, prefill)
     if got is None:
@@ -281,8 +290,9 @@ def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
     if shown[pos : pos + len(s["planted"])] != s["planted"]:
         return text, raw
     plant = plants.Plant(s["plant_type"], pos, s["original"], s["planted"])
-    new = plants.revert(shown, plant, text)
-    if new == text:
+    given = fold(raw)
+    new = plants.revert(shown, plant, given)
+    if new == given:
         return text, raw
     new_raw = plants.revert(shown, plant, raw)
     return new, (new_raw if fold(new_raw) == new else new)
@@ -618,8 +628,8 @@ def _flagged(
 def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
     """Of the gold lines whose prefill was right and that pass A saved done, the share
     whose save differs from the answer: pass A's rate of breaking a right line."""
-    gold = {
-        r["region"]: r["answer"]
+    gold = {  # with the ``՚ի`` rule, as saves are stored
+        r["region"]: apostrophe_i(r["answer"])
         for r in conn.execute("SELECT region, answer FROM gold WHERE answer IS NOT NULL")
     }
     right = broken = 0

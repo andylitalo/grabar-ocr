@@ -334,6 +334,54 @@ def test_a_missed_plant_is_reverted_in_a_typed_raw_text(client, pool, planned: P
     assert s["text"] == s["raw_text"] == "Սկիզբն աւետա"
 
 
+def test_the_apostrophe_i_rule_reaches_saves_made_before_it_and_no_old_plant_leaks(
+    client, pool, planned: Path
+) -> None:
+    """A save stored before the ``՚ի`` rule moved to saves is published with it, its raw
+    text as typed; an old dropped-apostrophe plant the contributor missed is reverted in
+    both before the rule runs, so neither keeps it (maintainer, 2026-12-06)."""
+    agreed = "՚ի տէր։"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE region <> %s", (R1,))
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, R1))
+    pkg = claim(client, "alice", 520)
+    cid = pkg["claim"]["id"]
+    (opt,) = next(ln for ln in pkg["lines"] if ln["region"] == R1)["options"]
+    with pool.connection() as c:  # as a claim placed before the type was retired had it
+        c.execute(
+            "UPDATE claim_line SET options = jsonb_set(options, '{0,text}', %s) "
+            "WHERE claim = %s AND region = %s",
+            (json.dumps("ի տէր։"), cid, R1),
+        )
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted) "
+            "VALUES (%s, %s, 'rate', 'single', 'dropped-apostrophe', %s, '՚', '')",
+            (cid, R1, json.dumps({opt["key"]: 0})),
+        )
+    assert put(client, cid, R1, key=opt["key"]).json()["claim_state"] == "done"
+    with pool.connection() as c:
+        assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is False
+        assert c.execute("SELECT text, raw_text FROM submission").fetchone() == {
+            "text": agreed,  # the rule put the ՚ back
+            "raw_text": "ի տէր։",  # the plant, as picked
+        }
+    for stored in (agreed, "ի տէր։"):  # saved since the rule moved to saves, or before
+        with pool.connection() as c:
+            c.execute("UPDATE submission SET text = %s WHERE region = %s", (stored, R1))
+        _, out, _ = run(pool, planned)
+        rec = page(out, 520)[1][R1]
+        (s,) = rec["submissions"]
+        assert s["text"] == s["raw_text"] == agreed
+        assert rec["final"] == {"text": agreed, "status": "single"}
+    # a pre-rule save with no plant: published with the rule, raw as typed
+    with pool.connection() as c:
+        c.execute("DELETE FROM plant")
+        c.execute("UPDATE submission SET text = 'ի տէր։', raw_text = 'ի տէր:'")
+    _, out, _ = run(pool, planned)
+    (s,) = page(out, 520)[1][R1]["submissions"]
+    assert (s["text"], s["raw_text"]) == (agreed, "ի տէր:")
+
+
 def test_a_retired_region_carries_its_successor_and_no_final(client, pool, planned: Path) -> None:
     from labeler import claims
 

@@ -175,7 +175,10 @@ hye-calfa-n never); left out of v3 until confirmed.
 - **The missing ՚ before standalone ի was most of what was left**: 8 of v3's 13 wrong
   lines, 6 of them where both engines agree. The print has ՚ before standalone ի
   (maintainer; 10 of 10 in the first 87 typed lines), so `dev/ocr_eval/rules.py` adds it
-  deterministically after correction, written as `<engine>+rules`. Neither prompt made the
+  deterministically after correction, written as `<engine>+rules`. The rule itself now
+  lives in `grabar_shared.text.apostrophe_i` (2026-12-06), shared with the hosted
+  labeler, with the folded dot `․` added to its lookahead; every committed and book-wide
+  `+rules` file regenerates with the same lines. Neither prompt made the
   model add it.
 - **With the rule, correction clears the 90% target**; the interval's lower end (~88%)
   needs more typed lines to confirm.

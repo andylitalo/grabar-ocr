@@ -64,6 +64,12 @@ Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options:
 Saves are limited to 10 a second per contributor (bursts of 30) and claims to 1 a second
 (bursts of 3), per instance: 429. Reports and the pick routes share the saves' limit.
 
+A save's `text` (and a decision's or a report's) is stored folded with the `՚ի` rule
+(`grabar_shared.text.normalize`: a standalone ի gets its `՚`; maintainer, 2026-12-06),
+and `raw_text` exactly as sent. Plants are scored on the save as given (folded, before the
+rule); gold, adjudication and the export compare texts with the rule on both sides, and
+read a save made before the rule moved to saves with it.
+
 **Packages** (Phase 12, "Progressive review"). A pass-A claim's package is the page's
 `flagged` lines and its audit lines: `consensus` lines whose *u* (stream
 `consensus-audit`) is below the round's share, 0.10 for round 1. A package line whose *u*
@@ -74,7 +80,9 @@ Every other package line shows its options: the trio's distinct readings, plus o
 engine reading that differs when that leaves fewer than two (tess-calfa-n or
 paddle-calfa-tiny; when both differ, the line's draw *u* in stream `engine` picks; an
 engine reading with an unlisted character isn't offered, and picking a trio reading with
-one saves the line as `invalid`). A
+one saves the line as `invalid`). An engine reading is taken with the `՚ի` rule applied
+(`grabar_shared.text.apostrophe_i`), so one that differs from the trio's only by that `՚`
+adds no option (maintainer, 2026-12-06). A
 drop-cap capital the readers disagree on adds a variant of the agreed reading for each
 reader's letter (in place of its first letter when that is uppercase, else in front of
 it: `grabar_shared.capitals`), and makes the line flagged. A typed capital the draft
@@ -88,8 +96,9 @@ otherwise the line is typed in the box. Which option came from where never leave
 server.
 
 **Plants** go in the part every option shares, the same change in each (`plants.py`: a
-tone-code letter, a confusable letter, a dropped `՚` or a missing `։`, uniform over the
-types that apply), on a line with probability 0.04, on lines with several options
+tone-code letter, a confusable letter or a missing `։`, uniform over the types that
+apply; the dropped `՚` is retired, since the `՚ի` rule on saves would undo it, and one
+placed before keeps scoring and its reveal note; maintainer, 2026-12-06), on a line with probability 0.04, on lines with several options
 (`plant_rate`) and with one (`plant_rate_single`) alike (maintainer, 2026-12-04, Phase
 12 "Audit: gold lines and plants"; it was 0.01 on lines with several); these have
 `source` `rate`, and only they count in the catch rate. A line drawn for a plant with no
@@ -210,7 +219,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     a line marked illegible, bad crop or unlisted is `invalid` until resolved, and a
     change on an audit line keeps the machine text until it is decided. A missed plant is
     reverted in the final text and in every submission that kept it, `text` and
-    `raw_text` alike;
+    `raw_text` alike; `text` is written with the `՚ի` rule, a save made before it was
+    too;
   - `OUT/certainty.json`: counts per status; per group the lines, audited lines, errors
     found, the look (the last audit round complete: every line of the group with *u*
     below its share in a done package and saved done or decided, and no change on one

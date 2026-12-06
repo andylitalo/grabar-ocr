@@ -12,6 +12,10 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 An audit line's change counts whether the line was shown blank or with options (Phase
 12, "Audit": any confirmed change on an audit line is a find).
 
+Texts are compared with the ``՚ի`` rule applied (``grabar_shared.text.apostrophe_i``;
+maintainer, 2026-12-06): saves, decisions and reports are stored with it, and a save made
+before it was is read with it, so a ``՚`` the rule puts back is never a change.
+
 A decider (trusted or admin) takes the next item with a 5-minute lease (``pick_lease``,
 ``FOR UPDATE SKIP LOCKED``), sees the two texts shuffled under opaque keys, and picks one
 or types the line. The first decision settles the item, if it is still open (a later
@@ -45,14 +49,15 @@ _RNG = random.SystemRandom()
 
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
-    """A line's current text: its latest done save, else the machine text."""
+    """A line's current text: its latest done save, else the machine text (with the
+    ``՚ի`` rule)."""
     row = conn.execute(
         """SELECT coalesce((SELECT text FROM submission WHERE region = %(r)s AND status = 'done'
                             ORDER BY id DESC LIMIT 1), prefill) AS t
            FROM region WHERE region = %(r)s""",
         {"r": region},
     ).fetchone()
-    return None if row is None else row["t"]
+    return None if row is None or row["t"] is None else tx.apostrophe_i(row["t"])
 
 
 def items(conn: psycopg.Connection) -> list[dict]:
@@ -62,7 +67,8 @@ def items(conn: psycopg.Connection) -> list[dict]:
     in pass A (``single``, ``multi``, or ``none`` for an empty box: a blank-typed line or
     one with no reading; None for a report)."""
     out = []
-    rows = conn.execute("""SELECT s.id, s.region, s.text, s.contributor, r.page, r.prefill,
+    rows = conn.execute("""SELECT s.id, s.region, s.text, s.raw_text, s.contributor, r.page,
+                  r.prefill,
                   p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
                   CASE jsonb_array_length(cl.options) WHEN 0 THEN 'none'
                        WHEN 1 THEN 'single' ELSE 'multi' END AS stratum
@@ -79,10 +85,12 @@ def items(conn: psycopg.Connection) -> list[dict]:
     for r in rows:
         text, fix = r["text"], False
         if r["caught"] is False:  # a missed plant: put it back, then see what's left
+            # (on the save as given, before the ՚ի rule, as the plant was scored)
             plant = plants.Plant(r["type"], r["shown_pos"], r["original"], r["planted"])
-            text, fix = plants.revert(r["shown"], plant, text), True
+            text, fix = plants.revert(r["shown"], plant, tx.fold(r["raw_text"])), True
         elif r["type"] is not None:
             fix = True  # a planted line counts toward c, not toward the audit
+        text = tx.apostrophe_i(text)  # a save made before the rule moved to saves
         if r["prefill"] is None or text == r["prefill"]:
             continue
         out.append(
@@ -248,8 +256,9 @@ def decide(
     text: str | None = None,
     seconds: float | None = None,
 ) -> dict:
-    """Decide an item: an option picked (``key``) or the line typed (``text``, folded and
-    checked like a save). A retry with the same ``client_id`` returns the first decision."""
+    """Decide an item: an option picked (``key``) or the line typed (``text``, stored
+    like a save: ``grabar_shared.text.normalize``, and checked). A retry with the same
+    ``client_id`` returns the first decision."""
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
     try:
@@ -274,7 +283,7 @@ def decide(
         raw, choice = o["text"], o["src"]
     else:
         raw, choice = text, "typed"
-    folded = tx.fold(raw)
+    folded = tx.normalize(raw)
     if not folded:
         raise Invalid("the line is empty: type it")
     bad = tx.unlisted(folded)
@@ -350,7 +359,7 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
         "SELECT 1 FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
     ).fetchone():
         raise Invalid("this line is in your package: correct it there")
-    folded = tx.fold(text)
+    folded = tx.normalize(text)
     if not folded:
         raise Invalid("the correction is empty")
     bad = tx.unlisted(folded)

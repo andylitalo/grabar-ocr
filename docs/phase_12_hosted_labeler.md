@@ -759,7 +759,15 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     raw engine reading (tess-calfa-n or paddle-calfa-tiny) that differs from them. When
     both engines differ, the line's own draw picks one (sha256 of `seed:engine:region`).
     An engine reading with a character outside the allowlist isn't offered; a trio
-    reading with one is, and picking it saves the line as "unlisted character".
+    reading with one is, and picking it saves the line as "unlisted character". An
+    engine reading is taken with the `՚ի` rule applied ("Text rules"), as the trio's
+    are, so one that differs from the trio's only by that `՚` adds no option and the
+    line shows one option (maintainer, 2026-12-06: a second option "will draw attention
+    to the discrepancy (which will be normalized anyway) and away from the rest of the
+    line that the reviewer should be looking at. The planted lines encourage reviewers
+    to pay attention even to single-option labelings"). Tesseract never reads the `՚`:
+    on the frozen run's seed bundle this takes 846 consensus and 51 flagged lines from
+    two options to one. Claims made before the change keep the options they were given.
     So flagged lines show the trio's 2–3 readings, and audit lines the agreed reading
     plus an engine's, which keeps audit lines from standing out. A line with one option
     (the engines agree too) shows that option alone: key 1 confirms it, or the line is
@@ -815,6 +823,26 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   folded `—` into `-`; scoring moves to this table, and the re-score records any change
   in the Phase 11 doc.
 - The raw text is stored beside the folded text.
+- **The `՚ի` rule on saves** (maintainer, 2026-12-06). The preposition ի standing alone
+  is printed `՚ի` (Phase 11's rule, `grabar_shared.text.apostrophe_i`, which Phase 11's
+  `+rules` files use too): at the line start or after a space, and before a space, the
+  line end, `։`, `․` (or `.`), `,` or `՝`. Word-final ի (`զի`, `երկրի`), `ի֊` at a line
+  end and capital `Ի` (the numeral 20, or a sentence-initial preposition) are untouched.
+  It isn't part of the fold: a save, a decision and a report are stored folded *and*
+  with the rule (`grabar_shared.text.normalize`), the raw text exactly as sent, and the
+  engine readings on the pick screen get it too. Plants are scored on the save as given
+  (folded, before the rule), so the rule never undoes a plant for the reviewer. Gold,
+  adjudication and the export compare texts with the rule on both sides, and read a save
+  made before the rule moved to saves with it. On the typed public refs (`reports/
+  phase4_*.csv`, `phase5_*.csv`, 657 distinct refs) lowercase standalone ի is `՚ի` in 77 of 77 cases; no
+  stored prefill or trio reading of the frozen run changes under it (14,127 prefills,
+  42,381 trio readings). `՛ ՜ ՞ ) »` were considered for the lookahead and left out: none
+  follows a standalone ի anywhere in the book's readings, and the preposition takes none.
+  - **Labeling guidance, not a rule** (maintainer, 2026-12-06, checked on the scans):
+    `զ՚ի ներքոյ` is printed with `՚` (p567.020, p612.061). There is no automatic rule
+    for it: `զի` is a very common conjunction ("for", "that"), so rewriting it would be
+    wrong. Those lines are left to the labeler's judgement. `մնայ ՚ի` (p489.089) is
+    printed with `՚` and is covered by the rule (a standalone ի after a space).
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review
@@ -896,9 +924,22 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   - In the bound, blank lines get the same catch rate as prefilled ones. Comparing their
     find rates is a realism check on the plants (Phase 11, "Catch rate").
 - **Plants:** a realistic corruption of the prefill, drawn from the engines' actual
-  errors (a tone-code letter, a confusable letter pair, a dropped `՚`, a missing `։`).
-  Applied on the server, so the browser sees just "prefill". Scored by whether that
-  change was undone, so a plant needs no typed answer and can go on any line.
+  errors (a tone-code letter, a confusable letter pair, a missing `։`). Applied on the
+  server, so the browser sees just "prefill". Scored by whether that change was undone,
+  so a plant needs no typed answer and can go on any line.
+  - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
+    ("Text rules") would put most of them back by itself. No new one is placed; one
+    placed before keeps scoring as it did (on the save before the rule) and keeps its
+    reveal note. The catch rate per stratum doesn't depend on the types.
+  - **Open question: a replacement type.** Candidates from the engines' error kinds on
+    the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
+    rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
+    dropped letter inside a word 83 / 132 (the ceiling's p593 `եդեալքդ` → `եդեալդ` is one
+    agreed-but-wrong), a dropped `․` 109 / 24 (on 6,234 lines with one), a comma read as
+    `․` 7 / 13 (the ceiling's p543 is one agreed-but-wrong), `։` and `․` swapped 23 / 0, a
+    dropped `՝` 6 / 0, a dropped line-end `֊` 2 / 6. For scale, the missing `։` type is
+    1 / 0 and confusable letters 1,181 / 468. Three types, with none added, is also an
+    option.
   - **4% of checked lines** (maintainer, 2026-12-04; 1% from 2026-11-30): every
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
