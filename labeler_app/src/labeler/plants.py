@@ -176,9 +176,11 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
 
     A dropped character is put back where its place maps to, if that brings the save
     closer (``_lev``) to the shown text with the character in it, or leaves it as close
-    and the save hasn't the character right beside the place. A restore with an edit
-    nearby that the alignment drew apart scores as a miss, but isn't given the
-    character twice."""
+    and the save hasn't the character right beside the place. So it never leaves the
+    save farther from the original. A restore with an edit nearby that the alignment
+    drew apart scores as a miss, and isn't given the character twice when the character
+    sits beside the place (on a tie with it elsewhere, it can be: ``աբա աաա`` from
+    ``աբա բաա`` with the first բ dropped becomes ``աբա աբաա``)."""
     if caught(shown, plant, submitted):
         return submitted
     if not plant.planted:

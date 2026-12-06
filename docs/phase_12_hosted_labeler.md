@@ -956,8 +956,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     letters or more, so no `ի` is left standing alone. A missed one, like a dropped
     `։`, is reverted in the export only if putting it back brings the save closer, in
     edit distance, to the shown text with the letter in it, or leaves it as close when
-    the save has no such letter right beside the place. A restore with an edit
-    nearby that the alignment drew apart is thus never given the letter twice. The reveal
+    the save has no such letter right beside the place. So the revert never leaves a
+    save farther from the original, and a restore with an edit nearby that the
+    alignment drew apart isn't given the letter twice when the letter sits beside the
+    place. The reveal
     note: "A letter can go missing inside a word: check each word, letter by letter,
     against the page." Under the uniform mix the type applies to almost every line, so
     it becomes the most common type, ahead of the confusable letters, and the mix behind
