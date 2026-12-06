@@ -15,7 +15,9 @@ stage.
 load-gold` leaves out of gold every line whose line id appears anywhere in `docs/` (Phase
 12, "Gold can grow"). Its `LINE_ID` pattern doesn't match region ids. But a region id next
 to commentary that settles the line would leak the answer just the same. So the seven
-regions named here were checked privately, and none is in any answer set (decision 8).
+regions named here were checked privately, and none has a record typed blank, the kind
+that can become gold (decision 8). Two of the p478 regions have GPT-check pick records.
+Picks count as answers under AGENTS.md, but a pick is never gold.
 The readings quoted are machine readings, not answers. "The print" below means a line
 crop looked at for this plan, with no answer file read.
 
@@ -49,7 +51,7 @@ form (below, "Reusable work").
 
 The letter numerals are the lectionary's `ARM_NUM_CHARS`: the 28 letters with a value
 from Ա (1) to Ռ (1000), in upper or lower case. `Ց` is left out because it has no value
-there; including it would match the tone code in `Սաղ. կց.` (5 drafts). The stage-1 rule
+there; including it would match the abbreviation `կց` in `Սաղ. կց.` (5 drafts). The stage-1 rule
 uses the same letters for the same reason. Each character of the draft text was tagged:
 
 - **numeral:** a chapter-and-verse match `([letter numerals]{1,4})[.․] *(\d{1,3})[.․]`;
@@ -113,10 +115,11 @@ character outside the allowlist). Audit lines are such lines.
 
 - 2,167 Vol I consensus lines have a differing engine reading. Whether a line has one
   doesn't depend on the draw.
-- On **720–730 of them, depending on the engine draw, the difference shown is inside a
-  citation or snippet**.
-- On 253–270 of those, the only difference is `՚ի` against `ի`, because the raw engine
-  reading lacks the apostrophe-i rule.
+- On **713–737 of them, depending on each line's engine draw, the difference shown is
+  inside a citation or snippet** (720 or 730 if every line drew the same engine).
+- On 245–278 of those (253 or 270 if every line drew the same engine), the only
+  difference is `՚ի` against `ի`, because the raw engine reading lacks the apostrophe-i
+  rule.
 
 So on a Vol I page, about a third of the audit lines that show two options mark a
 difference in a snippet. Most of these are engine misreads the trio already fixed. This
@@ -305,7 +308,8 @@ typings of one printed mark, like `.` → `․`.
 
 | place | covers | interactions |
 |---|---|---|
-| **a. a fold rule** in `grabar_shared.text.fold` only: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, the labeler's scoring of plants and gold | Phase 11's scores don't move. Its scoring and consensus use `dev/ocr_eval/score.normalize` through `typed.same`, not `fold`. The rule stays out of `normalize`, because changing it would change `same`, which defines the frozen groups. The database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves keep their raw text, so they can be folded again. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
+| **a. a fold rule** in `grabar_shared.text.fold` only: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, the labeler's scoring of plants and gold | Phase 11's scores don't move. Its scoring and consensus use `dev/ocr_eval/score.normalize` through `typed.same`, not `fold`. The rule stays out of `normalize`, because changing it would change `same`, which defines the frozen groups. The database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves are never rewritten; they keep their raw text and are folded again when read or
+exported. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
 | b. at seeding only | prefills and options | typed `ժԱ` stays. Gold comparison and scoring disagree with the prefill. Needs a fresh `load` |
 | c. at export only | the published text (the draft at step 9, every release) | the pick screen keeps showing the split, and reviewers keep deciding it by hand |
 
@@ -343,9 +347,9 @@ typings of one printed mark, like `.` → `․`.
    engine draw, which picks which engine reading is shown, not whether one is. It
    assumes the engine readings are folded with the rule too.
 
-   A separate task (IA, in progress) applies the `՚ի` rule to the engine readings in
-   `compose`. It changes nothing about the numeral case, but with both rules 11 of the 18
-   are left with one option. Lines with one option move from the multi-option stratum of
+   A separate investigation (with the maintainer) proposes applying the `՚ի` rule to
+   engine readings in `readings.compose`. That changes nothing about the numeral case,
+   but with both rules 11 of the 18 are left with one option. Lines with one option move from the multi-option stratum of
    *c* to the single one.
 
    Recommend a: the split is a convention no reviewer can see, and it is cheapest to fix
@@ -373,8 +377,10 @@ typings of one printed mark, like `.` → `․`.
 5. **Two new maintainer commands in the labeler** (new interfaces, so they are listed
    here):
    - **for use b:** replace a flagged line's prefill from a file, logged, before step 9;
-   - **for decision 2a:** fold the loaded prefills, options and saves again with the
-     current fold, logged.
+   - **for decision 2a:** fold the loaded prefills and readings (`region.prefill` and
+     `readings`) again with the current fold, logged. It never rewrites saves:
+     submissions are never updated or deleted (`labeler_app/src/labeler/schema.sql`). Saves are folded again
+     when they are read (`fold(raw_text)`) or in the export.
 
    Re-folding is a new operation. Afterwards `load_page` refuses the original seed bundle,
    because `_differences` compares the prefill and the readings. So the command also
@@ -390,12 +396,14 @@ typings of one printed mark, like `.` → `․`.
    `dev/ocr_eval/` with a note of their source; b) a shared package both repos use.
    Recommend a for now: only the dev tools need it.
 8. **Naming examples in docs.** Options:
-   a) name a line by region id only after a private check that it is in no answer set,
-   as this plan does;
+   a) name a line by region id only after a private check that it has no record typed
+   blank (none that can become gold), as this plan does. A GPT-check pick is allowed:
+   picks count as answers, but are never gold;
    b) extend `published_line_ids` to region ids, so that a named region leaves gold like a
    named line id.
 
    Recommend a: it keeps examples usable without shrinking gold.
 
-The `՚ի` difference on the pick screen's engine option is handled by the separate IA
-task, not here.
+The `՚ի` difference on the pick screen's engine option is outside this plan. A separate
+investigation (with the maintainer) proposes applying the `՚ի` rule to engine readings
+in `readings.compose`.
