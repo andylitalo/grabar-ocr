@@ -7,6 +7,16 @@ uniform over the types that apply to a line, then over the places in it (maintai
 2026-12-04: the measured mix of types 1–2 is computed before R0 and replaces it). The
 texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored.
 
+**Dropped-letter** (maintainer, 2026-12-06): a letter dropped inside a word, the
+replacement for the dropped ``՚``. Its places are the letters with a letter on both
+sides, except a letter beside the same letter (``նն``), a tone code's letters, and the
+letters of a letter numeral before a dot (``ՃԺԸ․``, a chapter or psalm number), and
+only where restoring the letter scores as a catch and leaving it out as a miss
+(``caught``), so the alignment never misreads one. Neither the fold nor the ``՚ի`` rule
+can put it back: a letter beside a letter on both sides is no part of a hyphen or a
+dash, Armenian letters have no canonical composition, and the word keeps two letters or
+more, so no ի is left standing alone.
+
 **Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
 ``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by
 itself, so no new one is placed. One placed before keeps scoring as it did (the save is
@@ -19,6 +29,8 @@ import difflib
 import random
 import re
 from dataclasses import dataclass
+
+from grabar_shared.text import LETTERS
 
 # A hymn's tone code, folded: a lowercase tone letter, a second letter, the dot
 # (dev/ocr_eval/routing.py, HYMN_TONE_CODE, on folded text).
@@ -40,8 +52,17 @@ CONFUSABLE = {
     "դ": "գ",
 }
 FULL_STOP = "։"
+# The letter numerals, Ա (1) to Ռ (1000) in either case (docs/backlog/bible_verse_lookup.md,
+# "How citations and snippets were found"); a run of up to four of them before a dot is a
+# chapter, verse-end or psalm number, and no dropped-letter plant goes in it.
+NUMERAL = re.compile(r"(?<![Ա-Ֆա-և])[Ա-Ռա-ռ]{1,4}(?=[․.])")
 
-TYPES = ("tone-code", "confusable", "missing-full-stop")  # placed on new claims
+TYPES = (  # placed on new claims
+    "tone-code",
+    "confusable",
+    "missing-full-stop",
+    "dropped-letter",
+)
 RETIRED = ("dropped-apostrophe",)  # no longer placed; old ones are scored and revealed
 
 # What the end-of-page reveal says about each type ("what to look for"), retired ones too.
@@ -53,6 +74,8 @@ NOTES = {
     "dropped-apostrophe": "The apostrophe of ՚ի is small and easy to miss: check that "
     "every one printed is in the line.",
     "missing-full-stop": "Check the end of each sentence for the full stop ։.",
+    "dropped-letter": "A letter can go missing inside a word: check each word, letter "
+    "by letter, against the page.",
 }
 
 
@@ -83,12 +106,28 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
             (m.start(2), m.group(2), [c for c in _second(m.group(2)) if c != m.group(2)])
         )
     tone_letters = {p for p, _, _ in out["tone-code"]}
+    numerals = {i for m in NUMERAL.finditer(text) for i in range(m.start(), m.end())}
     for i, c in enumerate(text):
         if c in CONFUSABLE and i not in tone_letters:
             out["confusable"].append((i, c, list(CONFUSABLE[c])))
         elif c == FULL_STOP:
             out["missing-full-stop"].append((i, c, [""]))
+        if i not in tone_letters and i not in numerals and _inside(text, i):
+            out["dropped-letter"].append((i, c, [""]))
     return {t: v for t, v in out.items() if v}
+
+
+def _inside(text: str, i: int) -> bool:
+    """Whether a dropped-letter plant can go at ``i`` (module docstring): a letter with a
+    different letter on both sides, whose drop scores as it should."""
+    if not 0 < i < len(text) - 1:
+        return False
+    left, c, right = text[i - 1 : i + 2]
+    if not {left, c, right} <= LETTERS or c in (left, right):
+        return False
+    plant = Plant("dropped-letter", i, c, "")
+    shown = plant.apply(text)
+    return caught(shown, plant, text) and not caught(shown, plant, shown)
 
 
 def draw(text: str, rng: random.Random) -> Plant | None:
