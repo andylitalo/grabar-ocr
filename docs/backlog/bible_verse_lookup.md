@@ -8,12 +8,16 @@ and verse the line cites? And chapter numerals should be normalized to capitals 
 "Decisions for the maintainer".
 
 **Do after:** R0 (`docs/phase_12_hosted_labeler.md`, "Order of work"). Stage 0 and the
-permission request in stage 2 can start any time. "Where it fits" places each stage.
+request to the site in stage 2 can start any time. The plan's last column places each
+stage.
 
 **Examples are named by region id** (`p478/9a43fd2931364752`), not by line id. `labeler.cli
 load-gold` leaves out of gold every line whose line id appears anywhere in `docs/` (Phase
-12, "Gold can grow"). These are machine readings, not answers. "The print" below means a
-line crop looked at for this plan, with no answer file read.
+12, "Gold can grow"). Its `LINE_ID` pattern doesn't match region ids. But a region id next
+to commentary that settles the line would leak the answer just the same. So the seven
+regions named here were checked privately, and none is in any answer set (decision 8).
+The readings quoted are machine readings, not answers. "The print" below means a line
+crop looked at for this plan, with no answer file read.
 
 ## What the frozen run shows
 
@@ -21,9 +25,18 @@ All counts come from the frozen `cycle1` run, read in place: the trio's `+rules`
 and the two engines' readings in `runs/bookwide/predictions/`, and the `signals-trio` page
 files (group, draft, `agree`, routes) in `runs/ocr_outputs/review-2026/signals-trio/`.
 Lines are in `data/verified_lines/` reading order. The scan was a scratch script, not
-committed. Stage 0 commits it, so the numbers can be rebuilt. Every rate below counts the
-whole book, not a sample, so it carries no interval. The exception is the detector's
-precision.
+committed. Stage 0 commits it, so the numbers can be rebuilt.
+
+- **Comparisons:** every reading was folded with `grabar_shared.text.fold` before it was
+  compared.
+- **Volumes:** the split is `book_structure.md`'s: Vol I pp.453–551, Vol II pp.553–639,
+  the back matter pp.640–643. It is not `routing.SECOND_VOLUME`.
+- **Groups:** the frozen ones, before `load` moved 25 lines.
+- **Pick-screen counts depend on the engine draw.** When both engine readings differ from
+  the trio's, the line's draw `u_engine` picks the one shown. Those counts are given as a
+  range over the two draws. No *u* was computed for this plan.
+- **No intervals:** every rate below counts the whole book, not a sample. The exception
+  is the detector's precision.
 
 ### How citations and snippets were found
 
@@ -34,7 +47,10 @@ few words of the passage, usually 2–5 words each. Psalms are cited by number o
 (`Սաղ. ԻԶ. Լուր`). `armenian-lectionary/dev/volume_one_readings.py` already parses this
 form (below, "Reusable work").
 
-Each character of the draft text was tagged:
+The letter numerals are the lectionary's `ARM_NUM_CHARS`: the 28 letters with a value
+from Ա (1) to Ռ (1000), in upper or lower case. `Ց` is left out because it has no value
+there; including it would match the tone code in `Սաղ. կց.` (5 drafts). The stage-1 rule
+uses the same letters for the same reason. Each character of the draft text was tagged:
 
 - **numeral:** a chapter-and-verse match `([letter numerals]{1,4})[.․] *(\d{1,3})[.․]`;
   a verse end `վ[.․] *([letter numerals]{1,4}[.․] *)?\d{1,3}`; a psalm number
@@ -59,7 +75,8 @@ therefore a little low.
 | Vol I | 7,354 | |
 | lines with a citation numeral or a snippet | 3,295 | 23% of the book |
 | … in Vol I | 3,294 | 45% of Vol I |
-| … in Vol II | 1 | |
+| … in Vol II (6,647 lines) | 0 | |
+| … in the back matter (126 lines) | 1 | the colophon's note, p.642 |
 
 By characters, 13.3% of the draft text is snippet (54,457 of 408,866), 4.0% citation
 numerals and 1.8% book abbreviations. Vol II has no citations. Its lists name saints and
@@ -91,13 +108,19 @@ numeral 28, book abbreviation 8 (a line can count in more than one).
 
 **Why it looks like more.** Pass A shows every package line on the pick screen. When the
 trio agree, the screen shows the trio's reading plus one differing raw engine reading
-(Phase 12, "Readings in pass A"). Audit lines are such lines. Of the 2,189 Vol I
-consensus lines with a differing engine reading, **738 have that difference inside a
-citation or snippet**. In 254 of those 738 lines, the only difference is `՚ի` against
-`ի`, because the raw engine reading lacks the apostrophe-i rule. On a Vol I page,
-then, about a third of the audit lines that show two options mark a difference in a
-snippet. Most of these are engine misreads the trio already fixed. This probably explains
-the impression.
+(Phase 12, "Readings in pass A"; `readings.compose`, which skips an engine reading with a
+character outside the allowlist). Audit lines are such lines.
+
+- 2,167 Vol I consensus lines have a differing engine reading. Whether a line has one
+  doesn't depend on the draw.
+- On **720–730 of them, depending on the engine draw, the difference shown is inside a
+  citation or snippet**.
+- On 253–270 of those, the only difference is `՚ի` against `ի`, because the raw engine
+  reading lacks the apostrophe-i rule.
+
+So on a Vol I page, about a third of the audit lines that show two options mark a
+difference in a snippet. Most of these are engine misreads the trio already fixed. This
+probably explains the impression.
 
 ### Examples (machine readings: Gemini || Opus || GPT)
 
@@ -105,16 +128,22 @@ the impression.
 |---|---|---|
 | `p478/9a43fd2931364752` | `Զաքար. ԺԱ. 11.` &#124;&#124; `Զաքար. ժԱ. 11.` &#124;&#124; `Զաքար. ժԱ. 11.` | nothing: a case question (the numeral case section) |
 | `p458/583f0ee1dd9310be` | `Գիրք Յեսուայ։ Դ. 14. Եւ` &#124;&#124; `… Գ. 14. Եւ` &#124;&#124; `… Գ. 14. Եւ` | the incipit, which continues on the next line (`եղեւ իբրեւ չուեաց`), settles chapter Գ or Դ |
-| `p491/98057b8b1ad82a18` | `Գործք. ԺԳ. 44. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` | the next line ends the reading at `վ. ԺԴ. 6.`. The book prints an end chapter only when the reading starts in an earlier one, so that favours `ԺԳ`, and the incipit lookup settles it |
+| `p491/98057b8b1ad82a18` | `Գործք. ԺԳ. 44. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` &#124;&#124; `Գործք. ԺԴ. 41. Եւ` | Acts 14 has 28 verses, so `ԺԴ. 41` is impossible. A verse-count table catches this with no Bible text. The next line ends the reading at `վ. ԺԴ. 6.`, and the book prints an end chapter only when the reading starts in an earlier one, so that also points to `ԺԳ` |
 | `p527/982143c3dbcdd66a` | `վ. 41. հինգ հազարք։` &#124;&#124; `վ. 44. հինգ հաղարք։` &#124;&#124; `վ. 41. հինգ հազարք։` | on arak29, Mark 6:41 ends `բաշխեաց ամենեցուն`, and 6:44 ends `իբրեւ արք հինգ հազար`. The explicit fits verse 44, so the majority's 41 is suspect. All three readings end in `ք`, which the 1895 text lacks: either they all misread it, or the book's wording differs. A lookup can't tell which |
 | `p464/b86ceca77d6f15b0` | `վ. 19. զոգիս ձեր։` &#124;&#124; `վ. 19. զոզիս ձեր։` &#124;&#124; `վ. 19. զոգիս ձեր։` | Luke 21:19 on arak29 ends `զոգիս ձեր`. The line before cites `Ղուկ։ ԻԱ. 10.` |
 | `p461/9bb252be6497a893` | `Մարգարէ Եզեկ. ԺԲ. 17.` &#124;&#124; `Մարգարէ Եղեկ. ԺԲ. 17.` &#124;&#124; `Մարգարէ Եզեկ. ԺԲ. 17.` | the book table alone settles it (`Եղեկ` is a known misreading of `Եզեկ`), with no Bible text |
 
 ## The arak29 source
 
-Seven requests to arak29 on 2026-12-06, with no identifying details: the index (twice:
-one plain request, refused, and one through a fetch tool), the `/bible/` page, Matthew 6,
-Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
+Eight requests to arak29 on 2026-12-06, with no identifying details:
+
+- the index twice: one `curl` request that got HTTP 406 (its headers weren't recorded),
+  and one through a fetch tool;
+- through the fetch tool: the `/bible/` page, Matthew 6, Psalm 50, Mark 6 and Luke 21;
+- Mark 6 again with a plain `curl`, which got 200 and the raw bytes.
+
+Also two find.bible pages and one web search. A plain `curl` also gets the index with a
+200. `robots.txt` blocks only `/wp-admin/`.
 
 - **Edition:** "Classical Armenian Bible [1895 Constantinople] - English Concordance
   [KJV]". find.bible (the Forum of Bible Agencies' directory, `find.bible/bibles/XCLZHR/`)
@@ -123,8 +152,8 @@ Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
 - **Orthography:** classical, the same system as the book (`եւ` as a digraph, `-ութիւն`).
   The differences that matter for matching:
   - the preposition is `ի` without the book's `՚`;
-  - the full stop shows as an ASCII `:` in the fetched text. This is not checked against
-    the raw bytes (below);
+  - the full stop is an ASCII `:` in the raw bytes, never `։` (Mark 6:44 reads `հինգ
+    հազար:`);
   - verse starts are not always capitalized (Matthew 6:10 begins `եկեսցէ`).
 - **Wording:** in the verses fetched, the incipits on the book's lines match word for word:
   Luke 21:10 `Յայնժամ ասէ ցնոսա`, Luke 21:12 `Բայց յառաջ քան զայս`, Mark 6:30
@@ -133,10 +162,11 @@ Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
   edition's.
 - **URL scheme:** deterministic. Chapters are at `https://arak29.org/bible/book/t<Book>_<n>.htm`
   (`tMt_6`, `tMk_6`, `tLk_21`, `tPs_50`, `tGen_1`, `tRev_1`), and footnotes at
-  `tFootnotes_<Book>.htm`. The index has about 1,300 chapter links. Some index headings
-  are mislabeled: the heading "Թագաւորութիւններ Ա / 1 Samuel" links to `t1Kings_*`, and
-  "1 Kings" appears twice. So the map from the book's abbreviations to arak29's codes
-  (`Մատթ`→`Mt`, `Ա. Թագ`→?) has to be written and checked by hand, book by book.
+  `tFootnotes_<Book>.htm`. The index has about 1,300 chapter links. The codes follow the
+  Septuagint's numbering of the Kingdoms: "Թագաւորութիւններ Ա / 1 Samuel" links to
+  `t1Kings_*` (1 Kingdoms). Only the Գ heading appears twice. So the map from the book's
+  abbreviations to arak29's codes (`Մատթ`→`Mt`, `ա. Թագ`→`1Kings`) is written and checked
+  by hand, book by book.
 - **Page structure:** the header reads `Գրք. Mt, Գլ. 6 [(1895)]`. Each verse is numbered
   `6:1` in bold Western digits, and its KJV verse follows it. Every Armenian word links
   to a word-study page (`w12875.htm`) with a grammar tooltip and an English gloss.
@@ -145,13 +175,13 @@ Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
 - **Psalms:** Septuagint numbering (Psalm 50 is the KJV's 51), and the superscription is
   verse 1 (`Ողորմեա ինձ, Աստուած` is 50:3). The book's psalm citations give the number
   only, so a psalm incipit is matched against the first verse after the superscription.
-- **Encoding:** not confirmed. A plain scripted request (`curl` with a generic client
-  name) got **HTTP 406 Not Acceptable**. The pages above were read through a fetch tool
-  that returns converted text. The site evidently filters automated clients, and this
-  plan doesn't get around that.
+- **Encoding:** UTF-8 (`<meta charset=utf8>`; the file is UTF-8 with CRLF line ends),
+  served by nginx. Confirmed on the raw bytes of Mark 6.
 - **Terms:** "Copyright (C) 2023", with no holder named, no licence, no terms of use, no
-  contact and no download. The 1805 and 1895 texts are old enough to be public domain. The
-  digitization (the word links, the glosses) is the site's own work.
+  contact and no download. find.bible lists the text as Zohrab 1805, Public Domain. The
+  digitization (the typed text, the word links, the glosses) is the site's own work, so
+  fetching it in bulk is a question of courtesy and of that work's licence, not of access
+  (decision 3).
 - **Alternatives found:** none with a download. Phase 11 ("Rare word forms") already
   recorded that there is no Grabar Bible on disk. `bahk`'s `hub/data/bible_hy` is modern
   Eastern Armenian. A Zohrab New Testament PDF is listed in the AWOL index
@@ -160,8 +190,8 @@ Psalm 50, Mark 6 and Luke 21. Also two find.bible pages and one web search.
   exist.
 
 **So:** a lookup by book, chapter and verse is easy once the text is on disk. Getting it
-there means up to about 580 page requests to a site that refuses scripted clients and states no
-terms. That is a crawl, and it needs the site's permission or another source (decision 3).
+there means up to about 580 page requests to a site that states no terms for its
+digitization (decision 3).
 
 ## Reusable work in `armenian-lectionary`
 
@@ -204,21 +234,23 @@ Read only, at its `HEAD` (`568d7b8`):
    lines, 371, many of them only a tone reference) would need a full-text search of the
    Psalter. They are left out of this plan.
 
-**Gate for stage 3** (to set; decision 6):
+**Gate for stage 3** (to set; decision 6). It has to be met before step 9, when there
+are no pass-A saves yet (pass A is step 10). Before then there are only R0's saves and
+gold, too few to show that a citation's reading is right. A 95% lower bound of 0.9 needs at
+least 29 right suggestions with no wrong one.
 
-- on consensus citations, the share `ok`, `letters`, `number` and `none`, and a reviewed
-  sample of `letters` and `number` outcomes. That shows how often the book really
-  differs from the 1895 text;
-- the precision of `letters` and `number` suggestions against lines already settled
-  by people (pass-A saves, or gold privately, reporting counts only), with its 95%
-  lower bound.
+- On consensus citations: the share `ok`, `letters`, `number` and `none`. That shows how
+  often the book really differs from the 1895 text.
+- **A maintainer-checked sample:** a random sample of the `letters` and `number`
+  suggestions on flagged lines, checked against the page crops. With 29 of 29 right, the
+  lower bound reaches 0.9. One wrong in about 46 keeps it at 0.9.
 
 ## How a match could be used
 
 | use | what it changes | risk | in cycle 1? |
 |---|---|---|---|
 | **a. F-check reports** (Phase 12, "How 99.9% is reached", F already names "the Grabar Bible texts") | a consensus line whose agreed snippet or numeral conflicts with the lookup is reported, like a contributor's report on a line outside the package | none to the bound: under Phase 11 rule 2 it stays in the consensus group, and a confirmed report counts as a fix, never as an audit find. It runs on stored text, which never holds a plant (plants are applied per claim and reverted in exports), and reads no gold answer | yes, at step 10 with E and F |
-| **b. the draft of a flagged line** | where the trio disagree and exactly one existing reading fits the lookup on the differing span, that reading becomes the flagged line's draft (the machine draft at step 9, pass B's prefill) | it picks among the existing readings only, never new text, and never on a consensus line. Pass A's options are unchanged. Wrong if the book departs from the 1895 text, which the stage-3 gate measures. The labeler needs a way to replace a loaded prefill (decision 5) | yes, before step 9 |
+| **b. the draft of a flagged line** | where the trio disagree and exactly one existing reading fits the lookup on the differing span, that reading becomes the flagged line's draft (the machine draft at step 9, pass B's prefill) | it picks among the existing readings only, never new text, and never on a consensus line. Pass A's options are unchanged. It is wrong where the book departs from the 1895 text, which the stage-3 gate measures. It changes the draft rule frozen in the signals ("shared, else two of three, else corr-gemini-4-v4+rules"), so step 9's per-group point estimate is recomputed with the new rule. It also departs from "pass B corrects from the same prefill" as pass A (Phase 12, "How 99.9% is reached"). The labeler needs a way to replace a loaded prefill (decision 5) | yes, before step 9 |
 | **c. a hint on the pick screen** (the verse beside the line, not an option) | what reviewers see on every citation line, audit lines included | a plant inside a snippet becomes easy to spot against the hint, while real errors elsewhere don't, so *c* would be measured too high. It would need plants kept out of snippet spans, or a stratum of its own | no: a measured trial in a later cycle |
 | **d. a routing tie-breaker** | the groups | the groups are fixed at the freeze (Phase 11 rule 2). A new rule changes nothing in cycle 1's bound | no: a second cycle only, recorded before its *u* is drawn |
 | **e. auto-resolution** (write the Bible's wording into the text) | the text | the book's wording can differ (`՚ի`, `հազարք`, liturgical openers), so it would add errors. On consensus lines it would also change the audited text outside the audit | never |
@@ -247,8 +279,9 @@ Read only, at its `HEAD` (`568d7b8`):
   of case, and the pick screen shows the case split as two options. Groups are fixed
   (Phase 11 rule 2), so they stay flagged in cycle 1.
 - **Book ordinals are already consistent:** `բ. Կորն.` and the like are lower case in
-  176 of 177 drafts. A numeral rule must not touch them, nor tone codes (`աձ.`, `գկ.`),
-  which are lower case by rule.
+  176 of 177 drafts. A numeral rule must not touch them. Nor may it touch tone codes,
+  whose first letter is lower case by rule and whose second may be a capital
+  (`TONE_SECOND` in `labeler_app/src/labeler/plants.py` includes `ՁԿՉԶ`).
 - **The incipit's first letter is not uniform** (1,171 capital, 184 lower case after a
   citation in the drafts), so no rule there.
 
@@ -272,7 +305,7 @@ typings of one printed mark, like `.` → `․`.
 
 | place | covers | interactions |
 |---|---|---|
-| **a. a fold rule** in `grabar_shared.text.fold`: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, scoring | the database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves keep their raw text, so they can be folded again. Phase 11's scores move a little and are re-scored and recorded. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
+| **a. a fold rule** in `grabar_shared.text.fold` only: a run of letter numerals in a chapter position is upper-cased | typing (on the server, like the hyphen rule; the browser's `CHAR_MAP` is context-free), seeding, gold before comparing, the labeler's scoring of plants and gold | Phase 11's scores don't move. Its scoring and consensus use `dev/ocr_eval/score.normalize` through `typed.same`, not `fold`. The rule stays out of `normalize`, because changing it would change `same`, which defines the frozen groups. The database holds prefills and options folded at `load`, so they stay split until they are folded again (decision 2). Saves keep their raw text, so they can be folded again. A plant must never be a case-only change in a numeral, or the fold would undo it and score it as caught. Today's plant types (tone-code letters, confusable pairs, `՚`, `։`) aren't, which is to be checked |
 | b. at seeding only | prefills and options | typed `ժԱ` stays. Gold comparison and scoring disagree with the prefill. Needs a fresh `load` |
 | c. at export only | the published text (the draft at step 9, every release) | the pick screen keeps showing the split, and reviewers keep deciding it by hand |
 
@@ -283,10 +316,11 @@ typings of one printed mark, like `.` → `․`.
 | stage | what | gate | effort | where it sits |
 |---|---|---|---|---|
 | 0 | commit the scan (`dev/ocr_eval/scripture.py` and `reports/scripture_scan.md`: the tables above, examples by region id) so the numbers can be rebuilt; recall measured on a few hand-checked pages | none: a measurement | ½ day | any time; no labeler change |
-| 1 | the numeral case rule as a fold rule, its tests, the re-score, the one-off re-fold of the loaded database (if decided) | the rule changes only numeral case in a chapter position on the frozen run (the 3 drafts and the 18 trio splits above, plus the one garbled line or not), and no typed answer (counted privately) | ½–1 day | after R0, before R2 invites, so contributors never see the split |
-| 2 | the Bible text: arak29's permission or another source; fetch the cited chapters into a cache, with a manifest of hashes; parse to `{book: {c: {v: text}}}`; the abbreviation-to-code table checked by hand | every cited chapter parses; the verse counts match the site's | ½ day after permission | ask now; build when answered |
-| 3 | the matcher ("Matching") over the frozen run | decision 6's thresholds | 1–2 days | after stage 2, before step 9 |
-| 4b | the flagged-line draft choice (use b) | stage 3's precision on `letters` and `number` | ½ day, plus the labeler's prefill update | before step 9's machine draft |
+| 1 | the numeral case rule as a fold rule and its tests; the re-fold command and its run (if decided; decision 5) | the rule changes only numeral case in a chapter position on the frozen run (the 3 drafts and the 18 trio splits above, plus the one garbled line or not), and no typed answer (counted privately) | ½–1 day | after R0, before R2 invites, so contributors never see the split |
+| 1b | a verse-count check: a citation whose verse is past the chapter's last verse (`ԺԴ. 41` in Acts) goes on the stage-0 report. It needs a verse-count table, not Bible text. The table's versification is checked against the book's (the Psalms differ) | the check flags no citation that a hand look finds possible | ½ day | any time, before stage 2 |
+| 2 | the Bible text: the site's answer or another source; fetch the cited chapters into a cache, with a manifest of hashes; parse to `{book: {c: {v: text}}}`; the abbreviation-to-code table checked by hand | every cited chapter parses; the verse counts match the site's | ½ day after permission | ask now; build when answered |
+| 3 | the matcher ("Matching") over the frozen run | decision 6: the maintainer-checked sample | 1–2 days, plus the maintainer's sample | after stage 2, before step 9 |
+| 4b | the flagged-line draft choice (use b), with step 9's point estimate recomputed under the new draft rule | stage 3's gate | ½ day, plus the labeler's prefill update | before step 9's machine draft |
 | 4a | F-check reports on consensus lines (use a) | confirmed reports counted as fixes; a high confirm rate against a clean audit is Phase 12's warning sign | 1 day | step 10, with E and F |
 
 ## Decisions for the maintainer
@@ -297,36 +331,71 @@ typings of one printed mark, like `.` → `․`.
    capitals" in Phase 12's text rules. The maintainer checks it against the typed answers
    privately. Options: a) chapter numerals only; b) every letter numeral, ordinals and
    tone codes aside. Recommend a: the other numerals show no case problem in this run.
-2. **Where the case rule goes, and when the database is folded again.** Options: a) a
-   fold rule, with the loaded prefills and options folded again before R2. The 18 split
-   lines then show one option (they move from the multi-option stratum to the single one)
-   before invites; b) a fold rule, with the database left as loaded until cycle 2;
-   c) export only. Recommend a: the split is a convention no reviewer can see, and it is
-   cheapest to fix before contributors arrive.
-3. **The Bible source.** arak29 states no terms, refuses scripted clients and offers no
-   download. Options: a) ask the site for permission or a dump, and fetch only the cited
-   chapters (up to about 580) slowly; b) look further for a Grabar text with a download;
-   c) drop the lookup and keep only stage 1. Recommend a, with b alongside. Who contacts
-   the site is the maintainer's call. Also: where the text lives. Until a licence is
-   clear, recommend a gitignored cache with a committed manifest (or
-   `grabar-ocr-private`), not this public repo.
-4. **Which uses.** Recommend: a (F-check reports) and b (flagged drafts) after their
-   gates; c (a pick-screen hint) only as a measured trial in a later cycle; d (routing)
-   only in a second cycle; e (auto-resolution) never.
-5. **A labeler change for use b:** a maintainer command that replaces a flagged line's
-   prefill from a file, logged, before step 9. This is a new interface, so it is listed
-   here.
-6. **Stage 3's gate:** say, the precision of `letters` and `number` suggestions with a
-   95% lower bound of at least 0.9 on lines people have settled, before use b; use a
-   needs no bar, since every report is confirmed by a person.
+2. **Where the case rule goes, and when the database is folded again.** Options:
+   a) a fold rule, with the loaded prefills and options folded again before R2 (the
+   command is in decision 5);
+   b) a fold rule, with the database left as loaded until cycle 2;
+   c) export only.
+
+   Under a, the 18 split lines lose their case split before invites. 8 of the 18 are
+   left with one option; the other 10 still show a differing engine reading, which
+   `compose` adds when fewer than two options are left. That count doesn't depend on the
+   engine draw, which picks which engine reading is shown, not whether one is. It
+   assumes the engine readings are folded with the rule too.
+
+   A separate task (IA, in progress) applies the `՚ի` rule to the engine readings in
+   `compose`. It changes nothing about the numeral case, but with both rules 11 of the 18
+   are left with one option. Lines with one option move from the multi-option stratum of
+   *c* to the single one.
+
+   Recommend a: the split is a convention no reviewer can see, and it is cheapest to fix
+   before contributors arrive.
+3. **The Bible source: courtesy and the licence of the site's own digitization.**
+   arak29 answers plain requests, `robots.txt` blocks only `/wp-admin/`, and the text is
+   Zohrab's (public domain). The typed text and its markup are the site's work, though,
+   under "Copyright (C) 2023" with no licence. Options:
+   a) a polite, rate-limited fetch of the cited chapters (up to about 580) into a
+   gitignored cache with a committed manifest;
+   b) ask the site first;
+   c) another source.
+
+   Recommend b, then a if there is no answer within N days (the maintainer sets N). Who
+   writes to the site is the maintainer's call. Until a licence is clear, the text stays
+   out of this public repo (a gitignored cache, or `grabar-ocr-private`).
+4. **Which uses.** Recommend:
+   - a (F-check reports) after its gate;
+   - b (flagged drafts) after its gate. It changes the frozen draft rule, so step 9's
+     per-group point estimate is recomputed, and it departs from "pass B corrects from
+     the same prefill" as pass A;
+   - c (a pick-screen hint) only as a measured trial in a later cycle;
+   - d (routing) only in a second cycle;
+   - e (auto-resolution) never.
+5. **Two new maintainer commands in the labeler** (new interfaces, so they are listed
+   here):
+   - **for use b:** replace a flagged line's prefill from a file, logged, before step 9;
+   - **for decision 2a:** fold the loaded prefills, options and saves again with the
+     current fold, logged.
+
+   Re-folding is a new operation. Afterwards `load_page` refuses the original seed bundle,
+   because `_differences` compares the prefill and the readings. So the command also
+   rebuilds the bundle with the new fold, and the rebuilt bundle becomes the one `load`
+   is checked against. Replacing a prefill (use b) raises the same question, answered
+   the same way.
+6. **Stage 3's gate**, before use b. The maintainer checks a random sample of the
+   `letters` and `number` suggestions against the page crops, and use b goes ahead when
+   the precision's 95% lower bound is at least 0.9: 29 of 29 right, or about 1 wrong in
+   46. Pass-A saves come too late (step 10). Use a needs no bar, since a person confirms
+   every report.
 7. **Where the parser lives.** Options: a) copy the lectionary's tables into
    `dev/ocr_eval/` with a note of their source; b) a shared package both repos use.
    Recommend a for now: only the dev tools need it.
-8. **Naming examples in docs by region id**, to keep their lines in gold, as this plan
-   does. Recommend: keep it as a convention for machine-reading examples.
+8. **Naming examples in docs.** Options:
+   a) name a line by region id only after a private check that it is in no answer set,
+   as this plan does;
+   b) extend `published_line_ids` to region ids, so that a named region leaves gold like a
+   named line id.
 
-**Side finding, outside this plan's scope:** the engine option on the pick screen is the
-raw engine reading, without the apostrophe-i rule. On 254 Vol I audit-type lines the only
-marked difference is `՚ի` against `ի`. Whether the shown engine reading should carry the
-rule is a labeler question. It would change those lines' stratum mid-cycle, as decision
-2a would.
+   Recommend a: it keeps examples usable without shrinking gold.
+
+The `՚ի` difference on the pick screen's engine option is handled by the separate IA
+task, not here.
