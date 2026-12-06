@@ -19,6 +19,13 @@ Also Unicode NFC, zero-width characters (and the soft hyphen) removed, non-break
 spaces made plain spaces, runs of spaces collapsed and the ends trimmed. ``,`` is the
 Armenian comma and is never folded; ``՝`` (U+055D) is a different printed mark.
 
+**Letter numerals in a citation are capitals** (maintainer, 2026-12-06;
+docs/backlog/bible_verse_lookup.md, decision 1): a chapter numeral is upper-cased
+(``ժԱ․ 11․`` -> ``ԺԱ․ 11․``), the last step of the fold (``chapter_numerals``). The
+print doesn't tell the two cases apart there, so the case is a transcription convention,
+like ``.`` -> ``․``. Ordinals (``բ․ Կորն․``), tone codes, years and Vol II's day numbers
+are left alone.
+
 **The ``՚ի`` rule** (``apostrophe_i``; Phase 11, "LLM correction"; Phase 12, "Text
 rules"): the preposition ի standing alone is printed ``՚ի``. It is not part of the fold:
 Phase 11 applies it to the correctors' outputs (``dev/ocr_eval/rules.py``, the ``+rules``
@@ -53,7 +60,8 @@ _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 
 
 def fold(raw: str) -> str:
-    """``raw`` as stored: the fold table applied (module docstring). Idempotent."""
+    """``raw`` as stored: the fold table applied (module docstring), chapter numerals
+    last (``chapter_numerals``). Idempotent."""
     text = unicodedata.normalize("NFC", raw).translate(_ZERO_WIDTH)
     # str.split() also splits on non-breaking spaces (U+00A0, U+2007, U+202F), so they
     # become plain spaces here
@@ -66,7 +74,45 @@ def fold(raw: str) -> str:
         elif c == "-" and (prev is None or prev == " " or prev in PUNCTUATION):
             c = DASH
         out.append(c)
-    return "".join(out)
+    return chapter_numerals("".join(out))
+
+
+# Chapter numerals (docs/backlog/bible_verse_lookup.md, "Capitalized chapter numerals").
+# The letters with a value from Ա (1) to Ռ (1000), U+0531..U+054C, as armenian-lectionary's
+# ARM_NUM_CHARS, and their small letters. Not Ց: the abbreviation կց in ``Սաղ․ կց․``.
+NUMERALS = "".join(chr(c) for c in range(0x0531, 0x054D))
+_NUM = f"[{NUMERALS}{NUMERALS.lower()}]{{1,4}}"
+# A word of its own: not after a letter or a mark (``՚ի`` keeps its ի; ``՞`` sits inside
+# a word).
+_WORD = f"(?<![{''.join(sorted(LETTERS))}{MARKS}])"
+# Each letter's decimal place: units Ա..Թ, tens Ժ..Ղ, hundreds Ճ..Ջ, thousands Ռ.
+_PLACE = {c: i // 9 for i, c in enumerate(NUMERALS)}
+CHAPTER = (
+    # before ``․ <verse>․``: ``Զաքար․ ԺԱ․ 11․``, ``վ․ ԺԴ․ 6․``
+    re.compile(f"{_WORD}({_NUM})(?=․ *[0-9]{{1,3}}․)"),
+    # after ``վ․``, before ``․ <verse>`` (the verse end, which needs no dot after it)
+    re.compile(f"{_WORD}վ․ *{_WORD}({_NUM})(?=․ *[0-9]{{1,3}})"),
+    # a psalm's number: ``Սաղ․ ԻԶ․``, ``Սաղմոս ԻԶ․``
+    re.compile(f"{_WORD}Սաղ(?:մոս)?(?:․ *| +){_WORD}({_NUM})(?=․)"),
+)
+
+
+def numeral(word: str) -> bool:
+    """Whether ``word`` is written as a numeral: at most one letter per decimal place,
+    the places falling (``ԺԱ`` 11, ``ՃԾ`` 150; not ``ժամ``, ``այն``, nor a tone code's
+    ``բձ``, whose places rise)."""
+    places = [_PLACE.get(c.upper()) for c in word]
+    return None not in places and all(a > b for a, b in zip(places, places[1:]))
+
+
+def chapter_numerals(text: str) -> str:
+    """``text`` (folded: dots are ``․``) with every chapter numeral in a citation
+    upper-cased (``CHAPTER``): before ``․ <verse>․``, after ``վ․`` and after ``Սաղ․``, when
+    the word is written as a numeral (``numeral``). Idempotent."""
+    spans = {m.span(1) for p in CHAPTER for m in p.finditer(text) if numeral(m.group(1))}
+    for a, b in spans:
+        text = text[:a] + text[a:b].upper() + text[b:]
+    return text
 
 
 # The preposition ի standing alone: at the line start or after a space, and followed by a

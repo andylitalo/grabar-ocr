@@ -167,10 +167,11 @@ is within it; no share is set aside for either group (Phase 11, "Release bars, o
 book's total"). The book-wide run gave 11,235 consensus and 2,892 flagged lines (frozen,
 `cycle1`); `load` makes 25 more flagged, the consensus lines whose drop-cap capital is
 flagged ("The labeling screen"; `reports/phase11_capitals.md`), so 11,210 and 2,917. By
-what pass A shows, the consensus lines are 8,079 with one option and 3,131 with several,
-the flagged lines 952 and 1,965 (groups after `load`; recounted 2026-12-06, once an engine
-reading differing from the trio's only by the `՚` of `՚ի` stopped adding an option, "Text
-rules"; claims made before keep the strata they were given). The bars are 141, 70 and 14
+what pass A shows, the consensus lines are 8,118 with one option and 3,092 with several,
+the flagged lines 963 and 1,954 (groups after `load`; recounted 2026-12-06, once an engine
+reading differing from the trio's only by the `՚` of `՚ի` stopped adding an option, and
+again once the fold upper-cased chapter numerals, "Text rules"; claims made before keep
+the strata they were given). The bars are 141, 70 and 14
 lines of the book; when each is first passed, by scenario, is projected in Phase 11,
 "Projected bounds through the whole review".
 
@@ -835,7 +836,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   engine readings on the pick screen get it too. Plants are scored on the save as given
   (folded, before the rule), so the rule never undoes a plant for the reviewer. Gold,
   adjudication and the export compare texts with the rule on both sides, and read a save
-  made before the rule moved to saves with it. On the typed public refs (`reports/
+  made before the rule moved to saves with it (from its raw text: below). On the typed public refs (`reports/
   phase4_*.csv`, `phase5_*.csv`, 657 distinct refs) lowercase standalone ի is `՚ի` in 77 of 77 cases; no
   stored prefill or trio reading of the frozen run changes under it (14,127 prefills,
   42,381 trio readings). `՛ ՜ ՞ ) »` were considered for the lookahead and left out: none
@@ -845,6 +846,38 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     for it: `զի` is a very common conjunction ("for", "that"), so rewriting it would be
     wrong. Those lines are left to the labeler's judgement. `մնայ ՚ի` (p489.089) is
     printed with `՚` and is covered by the rule (a standalone ի after a space).
+- **Letter numerals in a citation are capitals** (maintainer, 2026-12-06;
+  `docs/backlog/bible_verse_lookup.md`, decision 1). The fold upper-cases a chapter
+  numeral in a citation (`grabar_shared.text.chapter_numerals`, the fold's last step):
+  before `․ <verse>․` (`Զաքար․ ժԱ․ 11․` → `ԺԱ`), after `վ․` (`վ․ ժԴ․ 6։`), and a psalm's
+  number after `Սաղ․` or `Սաղմոս`. The print doesn't tell the two cases apart there (the
+  numeral's `Ժ` is the glyph of `ժ` inside a word), so the case is a transcription
+  convention, like `.` → `․`. A numeral is one to four of the 28 letters with a value
+  from `Ա` to `Ռ` (armenian-lectionary's `ARM_NUM_CHARS`; not `Ց`, so `Սաղ․ կց․` stays),
+  a word of its own, written with falling decimal places (`ԺԱ`, `ՃԽԷ`; not `ժամ․ 3․` or
+  `Համբ․ 43․`, nor a tone code's `բձ`). Ordinals (`բ․ Կորն․`), tone codes, years and Vol
+  II's day numbers are left alone. The fold comes before the `՚ի` rule, so `ի․ 3․` is the
+  chapter `Ի`, while a typed `՚ի․` keeps its ի.
+  - **On the frozen run:** it changes 4 prefills (the 3 drafts with `ժԱ`, `ժԵ`, `ժԴ`, and
+    the garbled p550 line's `մ․ 8․`), 25 trio readings (Gemini 1, Opus 7, GPT 17) and 73
+    raw engine readings, all in Vol I and all chapter or psalm numerals (the backlog
+    plan's tables). The 18 lines whose trio differed only in a numeral's case agree; with
+    the `՚ի` rule on engine readings, 11 of them and 39 consensus lines now show one
+    option (`SHOWN` recounted, Phase 11 "Plant count"). It changes no typed answer
+    (`labeler_app/tests/test_labeler_numerals.py`, run against the private checkout),
+    and the stage-0 estimates don't move.
+  - **Only in the fold.** Phase 11's scoring and the frozen groups compare with
+    `dev/ocr_eval/score.normalize` (`typed.same`), which the rule doesn't change.
+  - **Saves are never rewritten.** The screen, the admin queue, gold, adjudication and
+    the export read a save, a decision or a report from its raw text with today's rules
+    (`claims.saved_text`), and the machine text and gold answers folded again, so a save
+    made before a rule changed reads like one made after. `labeler.cli refold` folds the
+    loaded prefills, readings and gold answers again from the seed bundle (a logged
+    maintainer command; `labeler_app/README.md`). Claims made before it keep the options
+    they showed.
+  - **Plants:** none is a change of case alone, so the fold never undoes one; on every
+    committed ceiling reading with a citation, each plant place scores the same with the
+    rule as without (`test_the_rule_never_undoes_a_plant`).
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review

@@ -46,7 +46,64 @@ FOLDS = [
     ("ա\u2007բ\u202fգ", "ա բ գ"),
     ("  Ա   Բ  ", "Ա Բ"),
     ("ՌՅԿԴ =1364", "ՌՅԿԴ =1364"),
+    # chapter numerals in a citation are capitals (maintainer, 2026-12-06)
+    ("Մարգարէ Զաքար. ժԱ. 11. Եւ ծա-", "Մարգարէ Զաքար․ ԺԱ․ 11․ Եւ ծա֊"),
+    ("Աւետարան Մարկ. ժԵ. 1.", "Աւետարան Մարկ․ ԺԵ․ 1․"),
 ]
+
+CHAPTERS = [
+    # before `. <verse>.`, with or without a space, and at the line start
+    ("Զաքար. ժԱ. 11.", "Զաքար․ ԺԱ․ 11․"),
+    ("Կորն.ա.3.", "Կորն․Ա․3․"),
+    ("ժդ. 1. Եւ", "ԺԴ․ 1․ Եւ"),
+    ("Եսայ. Իթ. 11.", "Եսայ․ ԻԹ․ 11․"),
+    # after `վ.`, the verse with no dot after it
+    ("վ. ժԴ. 6:", "վ․ ԺԴ․ 6։"),
+    ("վ.ժբ. 4 պսակ", "վ․ԺԲ․ 4 պսակ"),
+    # a psalm's number, after `Սաղ.` or `Սաղմոս`
+    ("Սաղ. իզ. Լուր", "Սաղ․ ԻԶ․ Լուր"),
+    ("Սաղմոս ճժէ.", "Սաղմոս ՃԺԷ․"),
+    ("Սաղ Ձէ. Եդին", "Սաղ ՁԷ․ Եդին"),
+    # left alone: an ordinal, the abbreviation կց (no Ց), a tone code, a word whose
+    # letters aren't a numeral's, a word too long, a mistyped numeral, the ՚ի
+    ("բ. Կորն. ա. 3.", "բ․ Կորն․ Ա․ 3․"),
+    ("Սաղ. կց. Քեզ", "Սաղ․ կց․ Քեզ"),
+    ("Սաղմոսն. 3.", "Սաղմոսն․ 3․"),
+    ("ձայն բձ. 3.", "ձայն բձ․ 3․"),
+    ("Համբ. 43.", "Համբ․ 43․"),
+    ("ի ժամ. 3.", "՚ի ժամ․ 3․"),
+    ("ժամանակին. 12.", "ժամանակին․ 12․"),
+    ("վ. ժէԷ. 13.", "վ․ ժէԷ․ 13․"),
+    ("'ի. 3.", "՚ի․ 3․"),
+    ("Մատթ. 5.", "Մատթ․ 5․"),
+    # left alone: no verse follows (a year, a day number, a numeral in a sentence)
+    ("ռյկդ =1364", "ռյկդ =1364"),
+    ("ամսոյ ժա. Տօն", "ամսոյ ժա․ Տօն"),
+    ("Կորն. ա. Այլ", "Կորն․ ա․ Այլ"),
+]
+
+
+@pytest.mark.parametrize("raw, want", CHAPTERS)
+def test_chapter_numerals_are_capitals(raw: str, want: str) -> None:
+    assert text.normalize(raw) == want
+    assert text.normalize(want) == want  # idempotent
+    assert fold(fold(raw)) == fold(raw)
+
+
+def test_a_numeral_is_written_with_falling_places() -> None:
+    assert text.NUMERALS[0] == "Ա" and text.NUMERALS[-1] == "Ռ" and len(text.NUMERALS) == 28
+    assert "Ց" not in text.NUMERALS
+    for word in ("Ա", "ԺԱ", "ժա", "ՃԾ", "ՃԽԷ", "ՌՅԿԴ", "Մ"):
+        assert text.numeral(word)
+    for word in ("ժամ", "այն", "բձ", "ԺԺԱ", "ԱԺ", "կց", "Համբ"):
+        assert not text.numeral(word)
+
+
+def test_a_standalone_i_before_a_verse_is_the_numeral() -> None:
+    """The fold comes before the ``՚ի`` rule: ``ի․ 3․`` is the chapter Ի, and an
+    apostrophe already typed keeps its ի (not a word of its own)."""
+    assert text.normalize("ի. 3.") == "Ի․ 3․"
+    assert text.normalize("՚ի. 3.") == "՚ի․ 3․"
 
 
 @pytest.mark.parametrize("raw, stored", FOLDS)
@@ -125,7 +182,7 @@ def test_apostrophe_i_marks_only_the_standalone_preposition(raw: str, want: str)
 def test_normalize_is_the_fold_then_the_rule() -> None:
     assert text.normalize(" ի  տէր. ") == "՚ի տէր․"
     assert text.normalize("'ի տէր") == "՚ի տէր"  # the typed apostrophe, folded
-    for raw, _ in FOLDS + APOSTROPHE_I:
+    for raw, _ in FOLDS + APOSTROPHE_I + CHAPTERS:
         assert text.normalize(raw) == text.apostrophe_i(fold(raw))
         assert text.normalize(text.normalize(raw)) == text.normalize(raw)
 

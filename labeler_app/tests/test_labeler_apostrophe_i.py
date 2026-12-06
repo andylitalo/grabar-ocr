@@ -201,7 +201,8 @@ def test_reports_and_decisions_are_stored_and_compared_with_the_rule(client, poo
             "text": "՚ի տեր։",
             "raw_text": "ի տեր։",
         }
-        # a report made before the rule, equal to the line up to the ՚, is no item
+        # a report made before the rule, equal to the line up to the ՚, is no item: it
+        # is read from its raw text with today's rules
         c.execute("DELETE FROM decision")
-        c.execute("UPDATE report SET text = 'ի տէր։'")
+        c.execute("UPDATE report SET text = 'ի տէր։', raw_text = 'ի տէր։'")
         assert [i for i in adjudicate.items(c) if i["item"].startswith("report:")] == []

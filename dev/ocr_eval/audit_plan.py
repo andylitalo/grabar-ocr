@@ -87,10 +87,12 @@ BARS = (0.01, 0.005, 0.001)  # the release bars, on the book's 95% bound
 # readings and the raw engines, options by ``labeler.readings.compose``). Pass B and the
 # flagged audit show one text, so their lines are single. Recounted 2026-12-06, once an
 # engine reading differing only by the `՚` of `՚ի` stopped adding an option (it was
-# 7,233 / 3,977 consensus and 901 / 2,016 flagged; claims made before keep their strata).
+# 7,233 / 3,977 consensus and 901 / 2,016 flagged), and again once the fold upper-cased
+# chapter numerals (`grabar_shared.text.chapter_numerals`; it was 8,079 / 3,131 and
+# 952 / 1,965). Claims made before keep their strata.
 SHOWN = {
-    "flagged": {"single": 952, "multi": 1965},
-    "consensus": {"single": 8079, "multi": 3131},
+    "flagged": {"single": 963, "multi": 1954},
+    "consensus": {"single": 8118, "multi": 3092},
 }
 # The order of rounds the projections follow: (label, group, round index) with round
 # index None for pass B. Pass A runs with consensus round 1 (its hidden audit lines).

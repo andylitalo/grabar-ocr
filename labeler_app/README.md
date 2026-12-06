@@ -65,10 +65,13 @@ Saves are limited to 10 a second per contributor (bursts of 30) and claims to 1 
 (bursts of 3), per instance: 429. Reports and the pick routes share the saves' limit.
 
 A save's `text` (and a decision's or a report's) is stored folded with the `՚ի` rule
-(`grabar_shared.text.normalize`: a standalone ի gets its `՚`; maintainer, 2026-12-06),
-and `raw_text` exactly as sent. Plants are scored on the save as given (folded, before the
-rule); gold, adjudication and the export compare texts with the rule on both sides, and
-read a save made before the rule moved to saves with it.
+(`grabar_shared.text.normalize`: a standalone ի gets its `՚`, and the fold upper-cases a
+chapter numeral in a citation; maintainer, 2026-12-06), and `raw_text` exactly as sent.
+Saves are never rewritten: the screen, the admin queue, gold, adjudication and the export
+read each one from its `raw_text` with today's rules (`claims.saved_text`), and the
+machine text and gold answers folded again, so a save made before a rule changed reads
+like one made after. Plants are scored on the save as given (folded, before the `՚ի`
+rule).
 
 **Packages** (Phase 12, "Progressive review"). A pass-A claim's package is the page's
 `flagged` lines and its audit lines: `consensus` lines whose *u* (stream
@@ -204,6 +207,17 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   default; maintainer, 2026-12-04): of the 218 typed lines, 46 are named there, leaving
   172. Gold rows the exclusion leaves out (say, from an earlier `--no-exclude-docs` run)
   are removed, and counted.
+- **`refold`** folds a loaded database again after a change to the fold (chapter
+  numerals, 2026-12-06): each seeded region's `prefill` and `readings` become what `load`
+  stores from the bundle today, a bad-crop fix's successor's are folded again from what
+  it holds, and gold answers are folded again. Saves, decisions, reports and the options
+  a claim already showed are never rewritten. It refuses a bundle frozen from other
+  groups, one that lacks a loaded page or differs from what was loaded (the readings
+  aside), and one whose capital (the draft's letter) today's fold would read differently,
+  which is rebuilt instead. A dry run unless `--apply`, which writes a new log outside this
+  repo (`--log ../grabar-ocr-private/labeler/refold-DATE.jsonl`: the counts, then each
+  changed region's prefill and readings before and after; a gold answer's text is never
+  logged). Afterwards `load` accepts the same bundle as unchanged.
 - **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without

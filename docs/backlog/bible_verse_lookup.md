@@ -1,6 +1,34 @@
 # Bible verse lookup and capitalized chapter numerals
 
-**Status: scoped 2026-12-06, nothing built.** The request (maintainer, 2026-12-06): many
+**Status: scoped 2026-12-06; stage 1 built 2026-12-06.** The maintainer's answers
+(2026-12-06): decision 1 a, decision 2 a, decision 8 a, and of decision 5 the re-fold
+command and the folded reads (the prefill replacement is out of scope with use b).
+Decisions 3, 4, 6 and 7, the arak29 source, the verse lookup and every use of a match
+(stages 0, 1b and 2 to 4) are out of scope for now (maintainer, 2026-12-06).
+
+- **Stage 1, built:** the rule is in `grabar_shared.text.fold` (`chapter_numerals`;
+  Phase 12, "Text rules"), with `labeler.cli refold` and the folded reads. Its gate
+  holds on the frozen run: it changes only chapter and psalm numerals' case, in 4
+  prefills (the 3 drafts and the garbled p550 line), 25 trio readings and 73 engine
+  readings, all in Vol I; the 18 case-only trio splits agree; and it changes no typed
+  record in the private checkout (`test_the_rule_changes_no_typed_answer`, counts only).
+  With the `՚ի` rule on engine readings, 11 of the 18 and 39 consensus lines show one
+  option (`audit_plan.count_strata` over the bundle). The other counts come from a
+  scratch scan of the `cycle1` bundle, like this plan's (stage 0 commits the scan). The
+  rule asks a little more than the scan's regexes: the numeral is a word of its own with
+  falling decimal places, which leaves `Համբ․ 43․` and misreads like `ժէԷ` alone. The re-fold on the live database is the maintainer's, after the merge.
+- **Open (for the maintainer): the rebuilt bundle.** Decision 5 expected `load` to refuse
+  the original bundle after a re-fold. It doesn't: the bundle holds the raw readings and
+  `load` folds them when it compares, so after `refold` the original bundle is accepted
+  as unchanged, and before it, refused. Only a line's `capital` (its position and the
+  draft's letter) is read off the folded prefill at build time; `refold` refuses a bundle
+  where today's fold would read one differently (none on the frozen run), and that bundle
+  would be rebuilt into a new directory with `labeler_app/seed/build.py`. So no bundle is
+  rebuilt now.
+- **Naming examples in docs** (decision 8 a, the convention): a line is named by region
+  id only after a private check that it has no record typed blank, as here.
+
+The request (maintainer, 2026-12-06): many
 disagreements seem to be in Bible verse snippets. Could they be resolved by looking up
 the verse's wording on arak29 (`https://arak29.org/bible/book/index.htm`) from the chapter
 and verse the line cites? And chapter numerals should be normalized to capitals (`ԺԱ`, not
