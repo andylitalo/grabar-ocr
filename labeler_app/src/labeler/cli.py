@@ -26,8 +26,9 @@ out every line whose answer was published beside its id ("Seed and export").
 
 ``refold`` folds the loaded prefills, readings and gold answers again after a change to
 the fold (``grabar_shared.text.fold``), from the bundle the database was loaded from; a
-dry run unless ``--apply``, which writes the log ``--log`` names (``refold``). Saves are
-never rewritten: every read folds them again from their raw text.
+dry run unless ``--apply``, which checks the log ``--log`` names first, writes it before
+the commit and marks it committed after (``write_refold_log``). Saves are never
+rewritten: every read folds them again from their raw text.
 
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
@@ -352,7 +353,9 @@ REFOLD_LOG = "labeler refold log"
 def _capital_drift(line: dict) -> bool:
     """Whether a bundle line's capital (``pos`` and the draft's letter, which
     ``labeler_app/seed/build.py`` reads off the folded prefill) differs from what today's
-    fold gives: such a bundle is rebuilt, not folded again."""
+    fold gives. Such a bundle isn't folded again: stop and raise it with the maintainer
+    (a bundle rebuilt from the predictions wouldn't load either, since the prefill's
+    majority, its engine and raw text, can change with the fold)."""
     cap, raw = line.get("capital"), line.get("prefill")
     if cap is None:
         return False
@@ -377,7 +380,7 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     Refuses, before any write: a bundle frozen from other groups than the database's;
     a loaded page the bundle lacks; a page loaded differently (``_differences``, the
     readings aside); and a bundle line whose capital today's fold would place
-    differently (``_capital_drift``: rebuild that bundle, into a new directory). Afterwards
+    differently (``_capital_drift``: stop and raise it with the maintainer). Afterwards
     ``load`` accepts ``bundle`` as unchanged: it compares the raw prefill and the readings
     folded with today's fold."""
     groups_from = conn.execute("SELECT value FROM config WHERE key = 'groups_from'").fetchone()
@@ -399,10 +402,11 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     problems = []
     for header, lines in pages:
         if header["page"] in loaded:
+            # everything load froze but the folded readings, which are what refold rewrites
             problems += _differences(conn, header, lines, readings=False)
             problems += [
                 f"{ln['region']} ({ln['line_id']}): its capital was built with another fold: "
-                "rebuild the bundle into a new directory"
+                "stop and raise it with the maintainer"
                 for ln in lines
                 if _capital_drift(ln)
             ]
@@ -472,12 +476,33 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     return counts, changes
 
 
-def write_refold_log(path: Path, bundle: Path, counts: dict, changes: list[dict]) -> None:
-    """The refold's log, a new file outside this public repo (the readings are private;
-    e.g. ``../grabar-ocr-private/labeler/refold-<date>.jsonl``): a header with the bundle,
-    the time and the counts, then one change record per line. Never overwrites."""
+def check_refold_log(path: Path) -> None:
+    """Refuse a refold log path before anything is folded: inside this public repo (the
+    log holds private readings), in a folder that doesn't exist, or a file that does (a
+    log is never overwritten)."""
     if (REPO / "labeler_app").is_dir() and path.resolve().is_relative_to(REPO.resolve()):
         raise SeedError(f"{path} is inside this public repo: the log holds private readings")
+    if not path.parent.is_dir():
+        raise SeedError(f"{path.parent} doesn't exist: make it first")
+    if path.exists():
+        raise SeedError(f"{path} exists: a log is never overwritten")
+
+
+def _write_synced(f, recs: list[dict]) -> None:
+    for rec in recs:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def write_refold_log(path: Path, bundle: Path, counts: dict, changes: list[dict]) -> None:
+    """The refold's log (``check_refold_log``; e.g.
+    ``../grabar-ocr-private/labeler/refold-<date>.jsonl``), written and synced before the
+    database commits: a header with the bundle, the time and the counts, then one change
+    record per line. ``mark_refold_committed`` appends the last line once the commit is
+    done; a log without it records a refold that may not have been applied (a dry run
+    tells)."""
+    check_refold_log(path)
     head = {
         "format": REFOLD_LOG,
         "version": 1,
@@ -486,8 +511,13 @@ def write_refold_log(path: Path, bundle: Path, counts: dict, changes: list[dict]
         "counts": counts,
     }
     with path.open("x", encoding="utf-8") as f:
-        for rec in (head, *changes):
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        _write_synced(f, [head, *changes])
+
+
+def mark_refold_committed(path: Path) -> None:
+    """The refold log's last line, appended once the database has committed."""
+    with path.open("a", encoding="utf-8") as f:
+        _write_synced(f, [{"committed": datetime.now(UTC).isoformat(timespec="seconds")}])
 
 
 def published_line_ids(repo: Path = REPO, docs: bool = True) -> set[str]:
@@ -711,12 +741,13 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "refold":
             if args.apply and args.log is None:
                 raise SeedError("--apply needs --log")
-            if args.log is not None and args.log.exists():
-                raise SeedError(f"{args.log} exists: a log is never overwritten")
-            counts, changes = refold(conn, args.bundle, apply=args.apply)
             if args.apply:
-                conn.commit()
+                check_refold_log(args.log)  # before anything is folded
+            counts, changes = refold(conn, args.bundle, apply=args.apply)
+            if args.apply:  # the log is on disk before the commit, marked after it
                 write_refold_log(args.log, args.bundle, counts, changes)
+                conn.commit()
+                mark_refold_committed(args.log)
             else:
                 counts["dry_run"] = "nothing written: --apply --log FILE to write"
             print(json.dumps(counts))

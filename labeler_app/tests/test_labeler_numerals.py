@@ -9,9 +9,11 @@ import random
 import re
 from pathlib import Path
 
+import psycopg
 import pytest
 from grabar_shared import text as tx
 from labeler_fixtures import region
+from psycopg.rows import dict_row
 
 from dev.line_review import transcribe as tr
 from labeler import adjudicate, claims, cli, plants
@@ -188,10 +190,43 @@ def test_refold_folds_gold_answers_and_logs_no_answer(pool, loaded: Path, tmp_pa
     assert head["format"] == cli.REFOLD_LOG and head["counts"] == counts
     assert {"region": SPLIT, "line_id": f"p{PAGE}.001", "gold": True} in recs
     assert all(set(r) <= {"region", "line_id", "prefill", "readings", "gold"} for r in recs)
-    with pytest.raises(FileExistsError):  # never overwritten
+    with pytest.raises(cli.SeedError, match="never overwritten"):
         cli.write_refold_log(log, loaded, counts, changes)
     with pytest.raises(cli.SeedError, match="public repo"):
         cli.write_refold_log(cli.REPO / "runs" / "refold.jsonl", loaded, counts, changes)
+
+
+def test_the_refold_command_checks_its_log_before_it_folds(
+    pool, pg_url: str, loaded: Path, tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """``refold --apply`` refuses a bad log path before anything is folded; a good one
+    is written before the commit and marked committed after it."""
+    monkeypatch.setattr(cli, "_connect", lambda: psycopg.connect(pg_url, row_factory=dict_row))
+    with pool.connection() as c:
+        before = _region(c, SPLIT)
+    existing = tmp_path / "old.jsonl"
+    existing.write_text("")
+    for log, match in (
+        (None, "needs --log"),
+        (cli.REPO / "runs" / "refold.jsonl", "public repo"),
+        (tmp_path / "missing" / "refold.jsonl", "doesn't exist"),
+        (existing, "never overwritten"),
+    ):
+        args = ["refold", str(loaded), "--apply"] + ([] if log is None else ["--log", str(log)])
+        with pytest.raises(cli.SeedError, match=match):
+            cli.main(args)
+        with pool.connection() as c:
+            assert _region(c, SPLIT) == before
+    cli.main(["refold", str(loaded)])  # the dry run
+    assert json.loads(capsys.readouterr().out)["prefill"] == 1
+    with pool.connection() as c:
+        assert _region(c, SPLIT) == before
+    log = tmp_path / "refold.jsonl"
+    cli.main(["refold", str(loaded), "--apply", "--log", str(log)])
+    head, *recs, last = map(json.loads, log.read_text(encoding="utf-8").splitlines())
+    assert head["counts"]["prefill"] == 1 and len(recs) == 2 and "committed" in last
+    with pool.connection() as c:
+        assert _region(c, SPLIT)["prefill"] == tx.fold(UPPER)
 
 
 def test_refold_refuses_another_bundle(pool, loaded: Path, tmp_path: Path) -> None:

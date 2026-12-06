@@ -32,7 +32,7 @@ the ``՚ի`` rule; maintainer, 2026-12-06): a submission's and a decision's ``te
 written as its raw text folded again (``claims.saved_text``), so a save made before a
 rule changed (the ``՚ի`` rule on saves, chapter numerals in the fold) is published like
 one made after; ``raw_text`` stays as the contributor gave it. The machine text and gold
-answers are folded again the same way (``adjudicate.machine``), and compared so.
+answers are folded again the same way (``claims.machine``), and compared so.
 
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
@@ -76,7 +76,7 @@ from grabar_shared.text import fold, normalize
 from . import plants
 from . import readings as rd
 from .adjudicate import catch_rate, items
-from .adjudicate import machine as machine_text
+from .claims import machine as machine_text
 
 
 class ExportError(Exception):
@@ -228,7 +228,7 @@ def _read(conn: psycopg.Connection) -> State:
     prefill = {r["region"]: r["prefill"] for r in regions}
     subs: dict[str, list[dict]] = defaultdict(list)
     for s in conn.execute(
-        """SELECT s.id, s.claim, s.region, s.pass, s.text, s.raw_text, s.status, s.at,
+        """SELECT s.id, s.claim, s.region, s.pass, s.raw_text, s.status, s.at,
                   s.seconds, s.pick, s.contributor, k.public_id, c.state AS claim_state,
                   cl.options, cl.kind, p.type AS plant_type, p.original, p.planted,
                   p.at AS plant_at, p.shown, p.shown_pos

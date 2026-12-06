@@ -213,11 +213,30 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   it holds, and gold answers are folded again. Saves, decisions, reports and the options
   a claim already showed are never rewritten. It refuses a bundle frozen from other
   groups, one that lacks a loaded page or differs from what was loaded (the readings
-  aside), and one whose capital (the draft's letter) today's fold would read differently,
-  which is rebuilt instead. A dry run unless `--apply`, which writes a new log outside this
-  repo (`--log ../grabar-ocr-private/labeler/refold-DATE.jsonl`: the counts, then each
-  changed region's prefill and readings before and after; a gold answer's text is never
-  logged). Afterwards `load` accepts the same bundle as unchanged.
+  aside), and one whose capital (the draft's letter) today's fold would read differently:
+  that stops for the maintainer. A dry run unless `--apply`, which needs `--log`, a new
+  file in an existing folder outside this repo, checked before anything is folded. The
+  log (the counts, then each changed region's prefill and readings before and after; a
+  gold answer's text is never logged) is written and synced before the database commits,
+  and its last line, `{"committed": …}`, is appended after; a log without it records a
+  refold that may not have been applied, which a dry run tells. Afterwards `load` accepts
+  the same bundle as unchanged.
+
+  **The live re-fold**, in this order, from the main checkout (`D` as under "Deploy"):
+  1. `$D app`: deploy the code with the new fold first. The old app compares the stored
+     `submission.text` with the machine text as stored, so against re-folded prefills it
+     would raise false audit items; the new one reads both with today's rules.
+  2. `mkdir -p ../grabar-ocr-private/labeler`: the log's folder.
+  3. `$D db -- refold runs/labeler_seed/cycle1`: the dry run.
+  4. Compare its counts with the expected ones (for the chapter-numeral fold: pages 183,
+     regions 14,127, prefill 4, readings 74, gold 0, plus any bad-crop successors); stop
+     on a difference or a refusal.
+  5. `$D db -- refold runs/labeler_seed/cycle1 --apply --log
+     ../grabar-ocr-private/labeler/refold-DATE.jsonl`, then commit the log there.
+  6. `$D db -- refold runs/labeler_seed/cycle1` again: prefill and readings 0.
+
+  Checking with `load` that the bundle is accepted as unchanged needs the audit seed, so
+  that is the maintainer's step (`$D db -- load runs/labeler_seed/cycle1 --seed …`).
 - **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without

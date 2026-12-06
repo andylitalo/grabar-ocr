@@ -16,15 +16,17 @@ Decisions 3, 4, 6 and 7, the arak29 source, the verse lookup and every use of a 
   option (`audit_plan.count_strata` over the bundle). The other counts come from a
   scratch scan of the `cycle1` bundle, like this plan's (stage 0 commits the scan). The
   rule asks a little more than the scan's regexes: the numeral is a word of its own with
-  falling decimal places, which leaves `Համբ․ 43․` and misreads like `ժէԷ` alone. The re-fold on the live database is the maintainer's, after the merge.
-- **Open (for the maintainer): the rebuilt bundle.** Decision 5 expected `load` to refuse
-  the original bundle after a re-fold. It doesn't: the bundle holds the raw readings and
+  falling decimal places, which leaves `Համբ․ 43․` and misreads like `ժէԷ` alone. The re-fold on the live
+  database is the maintainer's, after the merge (`labeler_app/README.md`, `refold`).
+- **No rebuilt bundle (decided 2026-12-06).** Decision 5 expected `load` to refuse the
+  original bundle after a re-fold. It doesn't: the bundle holds the raw readings and
   `load` folds them when it compares, so after `refold` the original bundle is accepted
-  as unchanged, and before it, refused. Only a line's `capital` (its position and the
-  draft's letter) is read off the folded prefill at build time; `refold` refuses a bundle
-  where today's fold would read one differently (none on the frozen run), and that bundle
-  would be rebuilt into a new directory with `labeler_app/seed/build.py`. So no bundle is
-  rebuilt now.
+  as unchanged, and before it, refused. So the original bundle stays the one `load` is
+  checked against. Only a line's `capital` (its position and the draft's letter) is read
+  off the folded prefill at build time; `refold` refuses a bundle where today's fold
+  would read one differently (none on the frozen run). That case stops for the
+  maintainer: a bundle rebuilt from the predictions wouldn't load either, since the
+  prefill's majority (its engine and raw text) can change with the fold.
 - **Naming examples in docs** (decision 8 a, the convention): a line is named by region
   id only after a private check that it has no record typed blank, as here.
 

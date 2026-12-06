@@ -55,6 +55,12 @@ def saved_text(s: dict) -> str:
     return tx.normalize(s["raw_text"])
 
 
+def machine(prefill: str | None) -> str | None:
+    """The machine text as read: folded again with today's rules (it is stored folded
+    at ``load``, and ``labeler.cli refold`` folds it again after a fold change)."""
+    return None if prefill is None else tx.normalize(prefill)
+
+
 def lapse_expired(conn: psycopg.Connection) -> None:
     """Mark active claims whose lease has run out as lapsed."""
     conn.execute(
@@ -397,7 +403,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
                 }
             )
         else:
-            line["text"] = r["machine"]
+            line["text"] = machine(r["machine"])
         lines.append(line)
     return {
         "claim": summary(c),

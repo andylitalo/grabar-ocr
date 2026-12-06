@@ -41,19 +41,13 @@ from grabar_shared.stats import clopper_pearson_lower
 
 from . import plants
 from . import readings as rd
-from .claims import own, saved_text, shown_options
+from .claims import machine, own, saved_text, shown_options
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
 LEASE = timedelta(minutes=5)
 QUEUES = ("adjudication",)
 DECIDERS = ("trusted", "admin")
 _RNG = random.SystemRandom()
-
-
-def machine(prefill: str | None) -> str | None:
-    """The machine text as read: folded again with today's rules (it is stored folded
-    at ``load``, and ``labeler.cli refold`` folds it again after a fold change)."""
-    return None if prefill is None else tx.normalize(prefill)
 
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
@@ -77,6 +71,11 @@ def items(conn: psycopg.Connection) -> list[dict]:
     in pass A (``single``, ``multi``, or ``none`` for an empty box: a blank-typed line or
     one with no reading; None for a report)."""
     out = []
+    # A save whose stored text is the stored machine text made no change, whatever the
+    # rules: skipped in SQL, so only the rest are read again. When both were stored with
+    # older rules they also read the same with today's, but for one case: a standalone ի
+    # before a verse (``ի․ 3․``), which today's fold reads as the chapter Ի where the
+    # stored ``՚ի`` stays. Such a save changed nothing, and stays no item.
     rows = conn.execute("""SELECT s.id, s.region, s.raw_text, s.contributor, r.page,
                   r.prefill,
                   p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
@@ -89,6 +88,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
                          AND s.region = cl.region ORDER BY s.id DESC LIMIT 1) s ON true
            LEFT JOIN plant p ON p.claim = c.id AND p.region = cl.region
            WHERE c.pass = 'A' AND c.state = 'done' AND s.status = 'done'
+             AND s.text IS DISTINCT FROM r.prefill
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'audit:' || s.id)
            ORDER BY s.id""").fetchall()
     for r in rows:
@@ -350,7 +350,7 @@ def _decision(d: dict) -> dict:
     return {
         "client_id": str(d["client_id"]),
         "region": d["region"],
-        "text": d["text"],
+        "text": saved_text(d),
         "at": d["at"].isoformat(),
     }
 
