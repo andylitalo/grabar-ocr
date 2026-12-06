@@ -69,8 +69,10 @@ tests/              pytest suite (`uv run pytest`)
   maintainer's approval. For each scratch run, make a fresh directory inside the Scratchpad
   directory your environment section names: `mktemp -d <that dir>/<name>.XXXX` prints its
   path. Shell variables don't carry between your commands, so use that printed path
-  literally afterwards, e.g. `cp -R ../grabar-ocr-private <printed path>/priv`. To start
-  over, make another one. Leave old ones in place: the scratchpad is cleaned up on its own.
+  literally afterwards, e.g.
+  `mkdir <printed path>/priv && cp -R ../grabar-ocr-private/transcriptions <printed path>/priv/`.
+  To start over, make another one. Leave old ones in place: the scratchpad is cleaned up
+  on its own.
 - **Venvs.** To change the project `.venv`'s Python, run `uv sync --python 3.11`: uv
   replaces the venv itself. The engine venvs (`.venv_ml`, `dev/lineseg_survey/.venv-hyocr`)
   stay in the main checkout: a worker returns a change to them as a decision.

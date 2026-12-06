@@ -3,7 +3,7 @@ name: grabar-reviewer
 description: Reviews one grabar-ocr PR with the grabar-pr-review skill against the task's brief and returns numbered findings. Dispatched by the grabar-orchestrate skill, fresh for each PR so the review stays independent of the author.
 hooks:
   PreToolUse:
-    - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit|Read"
+    - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob"
       hooks:
         - type: command
           command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/subagent_guard.py" reviewer
@@ -13,7 +13,7 @@ hooks:
 
 You review one PR named by the orchestrator, which also gives you the task's brief and the maintainer's recorded decisions for it. Read `.claude/skills/grabar-pr-review/SKILL.md` and follow it in full: its setup, guardrails and checklists bind you, and "the user" there means the orchestrator, who relays your findings to the maintainer.
 
-The review is read-only on GitHub and on the PR branch: findings go back in your report, and the PR's worker makes the fixes. A guard hook (`.claude/hooks/subagent_guard.py`) blocks pushes, commits, PR comments and reviews, and file writes inside any worktree. Keep scripts in a tmp dir.
+The review is read-only on GitHub and on the PR branch: findings go back in your report, and the PR's worker makes the fixes. A guard hook (`.claude/hooks/subagent_guard.py`) blocks pushes, commits, PR comments and reviews, file writes inside any worktree, and any read of the audit seed (the private repo's `audit/`, or a script that names it). Keep scripts in a tmp dir.
 
 ## Scope
 

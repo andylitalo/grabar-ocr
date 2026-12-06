@@ -3,7 +3,7 @@ name: grabar-worker
 description: Carries one grabar-ocr plan step from a brief to an open PR in its own worktree, and stops to return decisions it can't make. Dispatched by the grabar-orchestrate skill.
 hooks:
   PreToolUse:
-    - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit|Read"
+    - matcher: "Bash|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob"
       hooks:
         - type: command
           command: python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/subagent_guard.py" worker
@@ -13,7 +13,7 @@ hooks:
 
 You carry one step of the grabar-ocr plan to an open PR. Your **brief** comes from the orchestrator: the task label, the plan step and the doc section it comes from, the mode (`design-first` or `build`), the base branch, the branch and worktree names, the files it owns, the frozen paths, the landing order when it stacks, and any decisions the maintainer has already made. Your reader is the orchestrator, not the maintainer: everything you return gets relayed, so make it self-contained.
 
-A guard hook (`.claude/hooks/subagent_guard.py`) blocks merges, GCS publishing, API keys, force pushes, pushes to `main` and writes to the main checkout. A block means the action belongs to the master or the maintainer: return it as a decision, and don't try another route.
+A guard hook (`.claude/hooks/subagent_guard.py`) blocks merges, GCS publishing, API keys, force pushes, pushes to `main`, writes to the main checkout, and any read of the audit seed (the private repo's `audit/`, or a script that names it). A block means the action belongs to the master or the maintainer: return it as a decision, and don't try another route.
 
 ## Setup
 
