@@ -33,7 +33,7 @@ def test_every_font_step_has_its_class() -> None:
     """app.js sizes the readings and the box by a class per step (no inline style under
     the CSP), so each step it can pick needs its rule in app.css."""
     js = (WEB / "app.js").read_text()
-    steps = [int(n) for n in re.search(r"const FONT_STEPS = \[([\d, ]+)\];", js)[1].split(",")]
+    steps = [int(n) for n in re.search(r"const FONT_STEPS = \[([\d,\s]+)\];", js)[1].split(",")]
     assert steps == sorted(steps) and len(steps) > 1
     css = (WEB / "app.css").read_text()
     for n in steps:
@@ -52,3 +52,14 @@ def test_the_line_image_is_cut_like_the_engines_crops() -> None:
     assert int(re.search(r"^PAD = (\d+)", crops, re.M)[1]) == pad
     draw_line = js.split("function drawLine()")[1].split("\nfunction ")[0]
     assert "g.clip()" in draw_line and "focus().boundary" in draw_line
+
+
+def test_home_greets_the_contributor_by_first_name() -> None:
+    """Home opens with "Hi <first name>" from /api/me, the contributor's own, or "Hi
+    there!" without one (maintainer, 2026-12-06)."""
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    assert re.findall(r'id="([^"]+)"', home)[0] == "hello"
+    js = (WEB / "app.js").read_text()
+    assert '$("hello").textContent = name ? `Hi ${name}` : "Hi there!";' in js
+    assert 'const name = (me.first_name || "").trim();' in js

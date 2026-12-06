@@ -34,14 +34,16 @@ const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 // page's typical line to the screen's width, so a short line isn't blown up; at most
 // LINE_MAX_HEIGHT CSS px tall and LINE_MAX_SCALE times the page image's size.
 const LINE_PAD = 6;
-const LINE_MAX_HEIGHT = 160;
+const LINE_MAX_HEIGHT = 200;
 const LINE_MAX_SCALE = 3;
-// The readings and the box are set at about the size of the line image's text: the page's
-// typical line height (so it doesn't jump with each box's ascenders and descenders) at
-// the line image's scale, times TEXT_PER_LINE, rounded to one of these font sizes in px,
-// each a class `fs-N` in app.css (the CSP allows no inline style).
-const FONT_STEPS = [20, 24, 28, 32, 36, 40, 44, 48, 52, 56];
-const TEXT_PER_LINE = 0.7;
+// The readings and the box are set a little above the size of the line image's text: the
+// page's typical line height (so it doesn't jump with each box's ascenders and descenders)
+// at the line image's scale, times TEXT_PER_LINE, rounded to one of the font sizes in px
+// FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows no inline style). The
+// line image follows the screen's width, so the size is recomputed on a resize.
+const FONT_STEPS = [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54,
+  56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
+const TEXT_PER_LINE = 0.75;
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -181,6 +183,8 @@ async function flush() {
 
 function show(id) {
   for (const s of ["signin", "home", "label", "done"]) $(s).hidden = s !== id;
+  // the label screen may be wider than the others (app.css)
+  document.body.classList.toggle("labeling", id === "label");
 }
 
 function banner(text) {
@@ -229,6 +233,8 @@ async function start() {
 function home(me) {
   show("home");
   S.mode = "label";
+  const name = (me.first_name || "").trim();
+  $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
   $("decide").hidden = !["trusted", "admin"].includes(me.role);
   $("admin-wrap").hidden = me.role !== "admin";
   $("told").hidden = localStorage.getItem("labeler.told") === "1";
@@ -866,10 +872,15 @@ function wireView() {
     drag = { x: e.clientX, y: e.clientY };
     draw();
   });
+  let resized = null;
   window.addEventListener("resize", () => {
-    if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
-    layoutLine();
-    draw();
+    // the line image and the readings' size follow the width, once the resize settles
+    clearTimeout(resized);
+    resized = setTimeout(() => {
+      if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
+      layoutLine();
+      draw();
+    }, 100);
   });
 }
 

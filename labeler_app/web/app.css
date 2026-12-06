@@ -23,6 +23,8 @@ header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; pad
 header strong { font-size: 1rem; font-weight: 600; }
 header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 main { padding: 1rem; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+/* the label screen grows with a wide screen, and the line image and readings with it */
+body.labeling main { max-width: 1800px; }
 h2 { font-size: 1.3rem; font-weight: 600; }
 h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.4rem 0 .5rem; }
 a { color: var(--accent); }
@@ -48,9 +50,12 @@ input::placeholder { color: var(--muted); opacity: .8; }
 .banner { background: #4a2a24; color: #ffd2c8; padding: .5rem .8rem; border-radius: 6px; }
 .bar, .buttons { display: flex; gap: .5em; align-items: center; margin: .5em 0; flex-wrap: wrap; }
 .spacer { flex: 1; }
-#signin form p { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; }
+/* sign-in and home, centred (maintainer, 2026-12-06) */
+#signin, #home { max-width: 44rem; margin: 2rem auto 0; text-align: center; }
+#hello { font-size: 1.6rem; margin: 0 0 1.2rem; }
+#signin form p { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; justify-content: center; }
 #signin label { display: flex; gap: .5em; align-items: center; }
-#search-results, #editable, #admin-queue { padding-left: 1.2em; }
+#search-results, #editable, #admin-queue { list-style: none; padding: 0; }
 #search-results li, #editable li, #admin-queue li { margin: .3em 0; }
 #search-q { width: 22em; }
 .free { cursor: pointer; color: var(--accent); }
@@ -69,18 +74,44 @@ input::placeholder { color: var(--muted); opacity: .8; }
 /* the line alone: app.js sizes the canvas's bitmap, and CSS keeps its aspect ratio */
 #line-wrap { background: #fff; border-radius: 6px; padding: 6px; }
 #line { display: block; width: 100%; height: auto; }
-/* The readings and the box take the size of the text in the line image: app.js puts one
-   of these classes on #label from the line's displayed height (FONT_STEPS). */
+/* The readings and the box take about the size of the text in the line image: app.js
+   puts one of these classes on #label from the line's displayed height (FONT_STEPS: 20
+   to 88 px in 2 px steps), and again after a resize. */
 #label.fs-20 { --line-font: 20px; }
+#label.fs-22 { --line-font: 22px; }
 #label.fs-24 { --line-font: 24px; }
+#label.fs-26 { --line-font: 26px; }
 #label.fs-28 { --line-font: 28px; }
+#label.fs-30 { --line-font: 30px; }
 #label.fs-32 { --line-font: 32px; }
+#label.fs-34 { --line-font: 34px; }
 #label.fs-36 { --line-font: 36px; }
+#label.fs-38 { --line-font: 38px; }
 #label.fs-40 { --line-font: 40px; }
+#label.fs-42 { --line-font: 42px; }
 #label.fs-44 { --line-font: 44px; }
+#label.fs-46 { --line-font: 46px; }
 #label.fs-48 { --line-font: 48px; }
+#label.fs-50 { --line-font: 50px; }
 #label.fs-52 { --line-font: 52px; }
+#label.fs-54 { --line-font: 54px; }
 #label.fs-56 { --line-font: 56px; }
+#label.fs-58 { --line-font: 58px; }
+#label.fs-60 { --line-font: 60px; }
+#label.fs-62 { --line-font: 62px; }
+#label.fs-64 { --line-font: 64px; }
+#label.fs-66 { --line-font: 66px; }
+#label.fs-68 { --line-font: 68px; }
+#label.fs-70 { --line-font: 70px; }
+#label.fs-72 { --line-font: 72px; }
+#label.fs-74 { --line-font: 74px; }
+#label.fs-76 { --line-font: 76px; }
+#label.fs-78 { --line-font: 78px; }
+#label.fs-80 { --line-font: 80px; }
+#label.fs-82 { --line-font: 82px; }
+#label.fs-84 { --line-font: 84px; }
+#label.fs-86 { --line-font: 86px; }
+#label.fs-88 { --line-font: 88px; }
 #options-wrap { margin: .6em 0 0; }
 #options-wrap .hint { margin: .3em 0 0; }
 #options { list-style: none; padding: 0; margin: 0; outline: none; display: flex; flex-direction: column; gap: .35em; }
