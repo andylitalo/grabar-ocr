@@ -611,17 +611,19 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   bottom: the line image, its readings, the box, the actions and palette, then the
   context view as a reference. The line image is the line's box alone: its bbox and 6 px,
   the pixels outside its polygon white, as the engines' crops are cut
-  (`dev/line_review/crops.py`). On a claim's page every line is drawn at the scale that
-  fits the page's typical line to the screen's width (up to 1800 px wide), at most 200 px
-  tall. The readings and the box are set a little above the size of the line image's
-  text (0.75 of the page's typical line height at that scale, in 2 px steps from 20 to
-  88 px, recomputed when the window is resized), so they can be compared letter by
-  letter, with ligatures off. Sign-in and home are centred, and home greets the
+  (`dev/line_review/crops.py`). On a claim's page no line is drawn larger than the scale
+  that fits the page's typical line to the screen's width (up to 1800 px wide), nor above
+  3 times the page image's size; a wider line, or one over 200 px tall, is shrunk to fit.
+  The readings and the box are set a little above the size of the line image's text
+  (0.75 of the page's typical line height at that line's scale, in 2 px steps from 20 to
+  88 px, recomputed when the window is resized), so a shrunk line's readings are smaller
+  too. They can be compared letter by letter, with ligatures off. Sign-in and home are centred, and home greets the
   contributor by first name (maintainer, 2026-12-06).
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom (wheel, ±), pan (drag), and one click (and a
   key) back to the opening view. The page image is loaded once per claim; the browser
-  cuts the line image and the context view itself from the polygons.
+  cuts the line image from it along the line's polygon, and the context view draws the
+  page with the polygon outlined.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
   `invalid` instead of submitting).
 - **Optimistic submit:** the next line shows at once; the save runs in the background,

@@ -30,17 +30,19 @@ const LETTER = /[Ա-Ֆա-և]/;
 const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 // The line image (maintainer, 2026-12-05): the line's bbox and LINE_PAD px of page around
 // it, the pixels outside its polygon white, as dev/line_review/crops.py's line_crop cuts
-// the engines' crops. On a claim's page every line is shown at the scale that fits the
-// page's typical line to the screen's width, so a short line isn't blown up; at most
-// LINE_MAX_HEIGHT CSS px tall and LINE_MAX_SCALE times the page image's size.
+// the engines' crops. On a claim's page no line is drawn larger than the scale that fits
+// the page's typical line to the screen's width, so a short line isn't blown up; a wider
+// line, or one over LINE_MAX_HEIGHT CSS px tall, is shrunk to fit. No line is drawn above
+// LINE_MAX_SCALE times the page image's size.
 const LINE_PAD = 6;
 const LINE_MAX_HEIGHT = 200;
 const LINE_MAX_SCALE = 3;
 // The readings and the box are set a little above the size of the line image's text: the
-// page's typical line height (so it doesn't jump with each box's ascenders and descenders)
-// at the line image's scale, times TEXT_PER_LINE, rounded to one of the font sizes in px
-// FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows no inline style). The
-// line image follows the screen's width, so the size is recomputed on a resize.
+// page's typical line height (not the box's own, which varies with its ascenders and
+// descenders) at this line image's scale, times TEXT_PER_LINE, rounded to one of the
+// font sizes in px FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows no
+// inline style). A line shrunk to fit gets a smaller size with it. The line image
+// follows the screen's width, so the size is recomputed on a resize.
 const FONT_STEPS = [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54,
   56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
 const TEXT_PER_LINE = 0.75;
@@ -55,8 +57,8 @@ const S = {
   img: null,            // the page image
   view: null,           // {s, ox, oy}: the context view, canvas = (page - o) * s in CSS px
   typical: null,        // {w, h}: the median bbox of the page's lines in page px, or null
-  lineView: null,       // {s, ox, oy, w, h}: the line image, the same mapping; w, h
-                        // the box and its pad in page px
+  lineView: null,       // {s, r, ox, oy, w, h}: the line image, the same mapping; r the
+                        // pixel ratio of its bitmap; w, h the box and its pad in page px
   shownAt: 0,
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
@@ -316,6 +318,7 @@ async function enter(pkg) {
   const img = await loadImage(pkg.claim.id);
   if (S.pkg !== pkg) return;
   S.img = img;
+  drawLine();
   draw();
 }
 
@@ -687,6 +690,7 @@ async function nextItem() {
   const img = await loadImageFrom(`/api/pick/${it.id}/image`);
   if (S.item !== it) return;
   S.img = img;
+  drawLine();
   draw();
 }
 
@@ -760,8 +764,8 @@ function focus() {
 function layoutLine() {
   // Sizes the line image for the line shown: as wide as the screen allows, at most
   // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
-  // bitmap's aspect ratio, so only the bitmap is set here (drawn by draw()). The readings
-  // and the box get the font size class closest to the line's text.
+  // bitmap's aspect ratio, so only the bitmap is set here, at the device's pixel ratio.
+  // The readings and the box get the font size class closest to the line's text.
   const c = $("line");
   const r = window.devicePixelRatio || 1;
   const [x1, y1, x2, y2] = focus().bbox;
@@ -771,11 +775,12 @@ function layoutLine() {
   const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
   c.width = Math.round(cw * r);
   c.height = Math.round(h * s * r);
-  S.lineView = { s, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
+  S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
   const px = (S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE;
   const step = FONT_STEPS.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a));
   const label = $("label");
   for (const n of FONT_STEPS) label.classList.toggle(`fs-${n}`, n === step);
+  drawLine();
 }
 
 function typical(lines) {
@@ -796,14 +801,14 @@ function outline(g, boundary, v) {
 }
 
 function drawLine() {
-  // The line's box alone, cut from the page image, on white.
+  // The line's box alone, cut from the page image, on white. Drawn when the line is laid
+  // out and when the page image arrives; panning the context view leaves it alone.
   const c = $("line"), g = c.getContext("2d"), v = S.lineView;
-  const r = c.width / (c.clientWidth || c.width);
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = "#fff";
   g.fillRect(0, 0, c.width, c.height);
   if (!S.img || !v) return;
-  g.setTransform(r, 0, 0, r, 0, 0);
+  g.setTransform(v.r, 0, 0, v.r, 0, 0); // layoutLine's ratio, which sized the bitmap
   g.save();
   outline(g, focus().boundary, v);
   g.clip();
@@ -827,7 +832,7 @@ function resetView() {
 }
 
 function draw() {
-  drawLine();
+  // The context view.
   const c = $("view"), g = c.getContext("2d"), v = S.view;
   const { w, h, r } = fit(c);
   g.setTransform(r, 0, 0, r, 0, 0);
