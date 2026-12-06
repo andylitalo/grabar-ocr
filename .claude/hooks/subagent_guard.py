@@ -36,9 +36,9 @@ WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
     "Check with fixed test inputs, or return it as a decision. "
-    "To name the path in a commit or PR body, write it to a .md file with the Write tool "
-    "and pass -F or "
-    "--body-file; in code, write `<private>/audit/...` as dev/ocr_eval/bookwide.py does."
+    "To name the path in a commit or PR body, "
+    "write it to a .md file with the Write tool and pass -F or --body-file; "
+    "in code, write `<private>/audit/...` as dev/ocr_eval/bookwide.py does."
 )
 # The layout directory under audit/, in any copy (not data/audit/review-2026-cycle1.json).
 AUDIT_LAYOUT = r"(^|[^\w-])audit/+review-\d{4}(?![\w.-])"
