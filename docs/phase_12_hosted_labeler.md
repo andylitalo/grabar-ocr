@@ -944,15 +944,19 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     numeral of up to four letters before a dot (`ՃԺԸ.`, a psalm, chapter or verse-end
     number; the numeral letters are Ա to Ռ, as in `docs/backlog/bible_verse_lookup.md`).
     The letters of `՚ի` are never inside a word (`՚` isn't a letter, and `ի` follows it).
-    A place is kept only if restoring the letter scores as a catch and keeping the
-    planted text as a miss. Neither the fold nor the `՚ի` rule can put the letter back:
-    the letters on both sides are letters, so no hyphen or dash rule changes, Armenian
-    letters have no canonical composition, and the word keeps two letters or more, so no
-    `ի` is left standing alone. A missed one is reverted in the export like the dropped
-    `։`. The reveal note: "A letter can go missing inside a word: check each word, letter
-    by letter, against the page." Under the uniform mix the type applies to almost every
-    line, so it becomes about as common as the confusable letters, and the mix behind *c*
-    shifts again when it goes live. The candidates, from the engines' error kinds on
+    The place must pass these checks in every option shown, and typing any option back
+    exactly must score as a catch. A restore with another edit nearby can still score
+    as a miss, since the alignment is difflib's. Neither the fold nor the `՚ի` rule can
+    put the letter back: the letters on both sides are letters, so no hyphen or dash
+    rule changes, Armenian letters have no canonical composition, and the word keeps two
+    letters or more, so no `ի` is left standing alone. A missed one is reverted in the
+    export like the dropped `։`, unless the save already has more of the letter within
+    two characters of its place than the shown text had (restored, with an edit nearby
+    that the alignment drew apart), so the letter is never put in twice. The reveal
+    note: "A letter can go missing inside a word: check each word, letter by letter,
+    against the page." Under the uniform mix the type applies to almost every line, so
+    it becomes the most common type, ahead of the confusable letters, and the mix behind
+    *c* shifts again when it goes live. The candidates, from the engines' error kinds on
     the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
     rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
     dropped letter inside a word 83 / 132 (the ceiling's p593 `եդեալքդ` → `եդեալդ` is one

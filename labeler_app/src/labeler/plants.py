@@ -10,12 +10,13 @@ texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored
 **Dropped-letter** (maintainer, 2026-12-06): a letter dropped inside a word, the
 replacement for the dropped ``՚``. Its places are the letters with a letter on both
 sides, except a letter beside the same letter (``նն``), a tone code's letters, and the
-letters of a letter numeral before a dot (``ՃԺԸ․``, a chapter or psalm number), and
-only where restoring the letter scores as a catch and leaving it out as a miss
-(``caught``), so the alignment never misreads one. Neither the fold nor the ``՚ի`` rule
-can put it back: a letter beside a letter on both sides is no part of a hyphen or a
-dash, Armenian letters have no canonical composition, and the word keeps two letters or
-more, so no ի is left standing alone.
+letters of a letter numeral before a dot (``ՃԺԸ․``, a chapter or psalm number). The
+place must pass those checks in every option shown (``draw_shared``), and typing each
+option back exactly must score as a catch (``caught``); a restore with another edit
+nearby can still score as a miss, since the alignment is difflib's. Neither the fold nor
+the ``՚ի`` rule can put the letter back: a letter beside a letter on both sides is no
+part of a hyphen or a dash, Armenian letters have no canonical composition, and the
+word keeps two letters or more, so no ի is left standing alone.
 
 **Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
 ``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by
@@ -119,7 +120,7 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
 
 def _inside(text: str, i: int) -> bool:
     """Whether a dropped-letter plant can go at ``i`` (module docstring): a letter with a
-    different letter on both sides, whose drop scores as it should."""
+    different letter on both sides, whose exact restore scores as a catch."""
     if not 0 < i < len(text) - 1:
         return False
     left, c, right = text[i - 1 : i + 2]
@@ -127,7 +128,7 @@ def _inside(text: str, i: int) -> bool:
         return False
     plant = Plant("dropped-letter", i, c, "")
     shown = plant.apply(text)
-    return caught(shown, plant, text) and not caught(shown, plant, shown)
+    return caught(shown, plant, text)
 
 
 def draw(text: str, rng: random.Random) -> Plant | None:
@@ -184,12 +185,26 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
         ).get_opcodes():
             if tag == "equal" and i1 <= plant.pos <= i2:
                 j = j1 + plant.pos - i1
+                # more of it near the place than the shown text has: restored, with an edit
+                # nearby that the alignment drew apart, so not put in twice
+                if _near(submitted, j, plant.original) > _near(shown, plant.pos, plant.original):
+                    return submitted
                 return submitted[:j] + plant.original + submitted[j:]
         return submitted
     span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
     if span is None or submitted[span[0] : span[1]] != plant.planted:
         return submitted
     return submitted[: span[0]] + plant.original + submitted[span[1] :]
+
+
+# How far from a dropped character's place ``revert`` looks for it already put back: the
+# alignment can slide an insertion across a repeated neighbour (``Փա|աւ``).
+NEAR = 2
+
+
+def _near(text: str, j: int, s: str) -> int:
+    """How many times ``s`` occurs within ``NEAR`` characters of position ``j``."""
+    return text[max(0, j - NEAR - len(s) + 1) : j + NEAR + len(s) - 1].count(s)
 
 
 def shared_map(options: list[str]) -> list[dict[int, int]]:
@@ -211,12 +226,21 @@ def shared_map(options: list[str]) -> list[dict[int, int]]:
 def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int]] | None:
     """A plant in the part every option shares (maintainer, 2026-12-04): drawn on
     ``options[0]`` among the places whose characters every option has in the same
-    alignment, with its position in each option. None if there is no such place."""
+    alignment, with its position in each option. None if there is no such place. A
+    dropped-letter place must also be one in every option (``_inside``): its neighbours
+    there can differ, and an exact restore of each option must score as a catch."""
     maps = shared_map(options)
     shared = set.intersection(*(set(m) for m in maps))
+
+    def everywhere(kind: str, pl: tuple) -> bool:
+        if not all(i in shared for i in range(pl[0], pl[0] + len(pl[1]))):
+            return False
+        return kind != "dropped-letter" or all(
+            _inside(o, m[pl[0]]) for o, m in zip(options[1:], maps[1:])
+        )
+
     places = {
-        kind: [pl for pl in v if all(i in shared for i in range(pl[0], pl[0] + len(pl[1])))]
-        for kind, v in _places(options[0]).items()
+        kind: [pl for pl in v if everywhere(kind, pl)] for kind, v in _places(options[0]).items()
     }
     places = {k: v for k, v in places.items() if v}
     if not places:

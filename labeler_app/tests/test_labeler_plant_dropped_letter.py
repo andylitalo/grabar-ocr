@@ -169,6 +169,44 @@ def test_a_missed_one_is_reverted_in_the_export() -> None:
     )
 
 
+def test_a_place_must_be_one_in_every_option() -> None:
+    """In ``Երրա`` the ր of ``Եբրա`` sits beside another ր: an exact restore of that
+    option would score as a miss and the export would put a third ր in, so no option
+    gets that place."""
+    options = ["Եբրա տուն", "Երրա տուն"]
+    assert (2, "ր") in _drops(options[0])
+    p = plants.Plant("dropped-letter", 2, "ր", "")
+    shown = p.apply(options[1])
+    assert not plants.caught(shown, p, options[1])  # why it is left out
+    rng = random.Random(0)
+    for _ in range(300):
+        plant, at = plants.draw_shared(options, rng)
+        assert (plant.type, plant.pos) != ("dropped-letter", 2)
+        if plant.type == "dropped-letter":
+            for o, i in zip(options, at):
+                at_i = plants.Plant(plant.type, i, plant.original, "")
+                assert plants.caught(at_i.apply(o), at_i, o)
+
+
+def test_a_restore_with_an_edit_nearby_is_not_put_in_twice() -> None:
+    """The alignment can draw a restored letter away from its place when the save has
+    another edit beside it: the plant scores as a miss (``caught`` is left as it is),
+    but the export doesn't put the letter in a second time."""
+    p = plants.Plant("dropped-letter", 2, "ռ", "")
+    shown = p.apply("Փառաւորեալ")
+    assert shown == "Փաաւորեալ"
+    restored = "Փառաաւորեալ"  # ռ restored, and an ա typed twice
+    assert plants.caught(shown, p, restored) is False
+    assert plants.revert(shown, p, restored) == restored
+    # a real miss, with or without an edit elsewhere, is still reverted
+    assert plants.revert(shown, p, shown) == "Փառաւորեալ"
+    assert plants.revert(shown, p, "Փաաւորեալս") == "Փառաւորեալս"
+    # a dropped ։ with another ։ near its place in the shown text is still put back
+    stop = plants.Plant("missing-full-stop", 4, "։", "")
+    shown = stop.apply("Ա։ Բ։")
+    assert plants.revert(shown, stop, shown) == "Ա։ Բ։"
+
+
 def test_an_old_dropped_apostrophe_plant_still_scores() -> None:
     p = plants.Plant("dropped-apostrophe", 0, "՚", "")
     assert "dropped-apostrophe" in plants.RETIRED and "dropped-apostrophe" not in plants.TYPES
