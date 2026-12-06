@@ -130,6 +130,12 @@ def create_app(
             "editable": claims.editable(c, who),
         }
 
+    @app.get("/api/progress")
+    def get_progress(c: Conn, who: Me) -> dict:
+        """The home page's dashboard: my counts, my page in progress, the book's, and for
+        deciders the changes waiting (claims.progress, adjudicate.waiting)."""
+        return {**claims.progress(c, who), "decide": adjudicate.waiting(c, who)}
+
     @app.get("/api/pages")
     def pages(c: Conn, who: Me, q: str = "") -> list[dict]:
         return claims.search_pages(c, q)

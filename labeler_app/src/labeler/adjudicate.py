@@ -127,6 +127,40 @@ def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
     }
 
 
+def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
+    """The open items I may decide: not my own change or report, and not on a page I
+    review or reviewed."""
+    return [
+        it
+        for it in items(conn)
+        if it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
+    ]
+
+
+def waiting(conn: psycopg.Connection, me: dict, first: int = 3) -> dict | None:
+    """For the home page (maintainer, 2026-12-06): how many items I may decide now (not
+    held by someone else's live lease), and the first ``first`` as ``{line_id, page}``;
+    None if I'm not a decider. Read-only: no lease is taken, and neither the readings nor
+    what kind of item it is is shown."""
+    if me["role"] not in DECIDERS:
+        return None
+    open_ = _mine(conn, me)
+    held = {
+        r["item"]
+        for r in conn.execute(
+            "SELECT item FROM pick_lease WHERE item = ANY(%s) AND until >= now() "
+            "AND contributor <> %s",
+            ([it["item"] for it in open_], me["id"]),
+        )
+    }
+    regions = [it["region"] for it in open_ if it["item"] not in held]
+    lines = []
+    for reg in regions[:first]:
+        r = conn.execute("SELECT line_id, page FROM region WHERE region = %s", (reg,)).fetchone()
+        lines.append({"line_id": r["line_id"], "page": r["page"]})
+    return {"count": len(regions), "lines": lines}
+
+
 def _decider(me: dict) -> None:
     if me["role"] not in DECIDERS:
         raise Forbidden("trusted labelers only")
@@ -141,9 +175,7 @@ def next_item(
     if queue not in QUEUES:
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
     mine = []
-    for it in items(conn):
-        if it["by"] == me["id"] or me["id"] in _reviewers(conn, it["page"]):
-            continue
+    for it in _mine(conn, me):
         mine.append(it["item"])
         opts = [{"key": rd.key(_RNG), "text": t, "src": s} for t, s in it["options"]]
         _RNG.shuffle(opts)

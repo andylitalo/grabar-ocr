@@ -44,12 +44,13 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
 | `GET /api/me` | name, role, my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
+| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character, an unknown key), 429 (rate limit) |
-| `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication |
+| `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
 | `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
@@ -273,9 +274,20 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   stub; nowhere else). An account that isn't a contributor (403), or a sign-in the server
   refuses (401), is told so and signed out; any other failure keeps the sign-in and says
   the server didn't answer;
-- continue my page, take the next one, or search;
-- the page image is loaded once per claim, and the line view is cut from it in a canvas:
-  wheel to zoom, drag to pan, Esc or "line" to return to the opening view;
+- home (maintainer, 2026-12-06): "Hi <first name>", then a dashboard from
+  `GET /api/progress`: the changes waiting for a decider and, for admins, "Needs your
+  attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
+  when not empty; the tiles show once their numbers arrive, and a failure says so in one
+  line; my page in progress, my pages finished and lines saved, the book's pages done of
+  the pages to label (e.g. "12 of 103"), and how many of the book's pages have lines to
+  label (e.g. "103 of 183"). "Continue labeling" resumes my page or claims the next free
+  one. There is no page search on the screen;
+- the page image is loaded once per claim, and two canvases are cut from it: the line
+  image on top (the line's box alone, cut like the engines' crops), and below the actions
+  the page around the line, with its box drawn: ctrl/⌘ + wheel or a trackpad pinch to
+  zoom (a plain wheel scrolls the page), ± too, drag to pan, Esc or "line" to return to
+  the opening view. The pinch arrives as a ctrlKey wheel in Chromium, Edge and Firefox;
+  Safari's gesture events are handled too, not yet tried in Safari;
 - each line's readings show above the box, numbered and shuffled, every differing span
   marked: a number key picks one and shows the next line; any other key goes to the box,
   where the line is typed (number keys type digits there) and Enter saves it;
@@ -293,11 +305,25 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with the planted change and what to look for;
-- home lists my finished pages that I can still correct, and tells me once that pages
-  hold spot checks and planted errors;
-- a correction on a grey line is reported from "Report a correction on a grey line";
-- trusted labelers get "Decide changes" (the adjudication queue on the same screen), and
-  admins the list of lines for the maintainer.
+- home lists my finished pages that I can still correct. Before my first labeling on a
+  device, a pop-up tells me once that pages hold planted errors (closed with ×, Got it
+  or Esc; `labeler.told` in `localStorage`). While it shows, the page behind it is
+  `inert`, so Tab can't reach the readings;
+- there is no link to report a correction on one of the page's other lines (outside the
+  package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
+  line if the transcription is not shown". The report route stays on the server;
+- trusted labelers get "Decide changes" (the adjudication queue on the same screen).
+- **The font** (maintainer, 2026-12-06): Noto Sans Armenian v2.008, bundled as
+  `web/fonts/NotoSansArmenian-v2.008.woff2` (the variable `wght` 400–700 font,
+  14,544 bytes) with its licence `web/fonts/OFL.txt`, so every reader sees the same
+  letters. Source: <https://github.com/notofonts/armenian/releases/tag/NotoSansArmenian-v2.008>,
+  `NotoSansArmenian-v2.008.zip` (sha256 `eab89b99e134177ca6a3f9f0412a7cb812aafceb13175d686b4c45cb237f64ac`
+  as downloaded; the release publishes no checksum), its
+  `NotoSansArmenian/unhinted/slim-variable-ttf/NotoSansArmenian[wght].ttf` converted with
+  fontTools (`TTFont(path)`, `flavor = "woff2"`, `save`). It covers the Armenian block
+  only (`unicode-range`); digits and Latin punctuation come from the system font.
+  Firebase Hosting serves `/fonts/**` with `Cache-Control: public, max-age=31536000,
+  immutable` (the file name carries the version) and the CSP has `font-src 'self'`.
 
 ## Deploy
 

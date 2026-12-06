@@ -28,6 +28,24 @@ const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
 const ZERO_WIDTH = /[​‌‍⁠﻿­]/g;
 const LETTER = /[Ա-Ֆա-և]/;
 const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
+// The line image (maintainer, 2026-12-05): the line's bbox and LINE_PAD px of page around
+// it, the pixels outside its polygon white, as dev/line_review/crops.py's line_crop cuts
+// the engines' crops. On a claim's page no line is drawn larger than the scale that fits
+// the page's typical line to the screen's width, so a short line isn't blown up; a wider
+// line, or one over LINE_MAX_HEIGHT CSS px tall, is shrunk to fit. No line is drawn above
+// LINE_MAX_SCALE times the page image's size.
+const LINE_PAD = 6;
+const LINE_MAX_HEIGHT = 200;
+const LINE_MAX_SCALE = 3;
+// The readings and the box are set a little above the size of the line image's text: the
+// page's typical line height (not the box's own, which varies with its ascenders and
+// descenders) at this line image's scale, times TEXT_PER_LINE, rounded to one of the
+// font sizes in px FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows no
+// inline style). A line shrunk to fit gets a smaller size with it. The line image
+// follows the screen's width, so the size is recomputed on a resize.
+const FONT_STEPS = [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54,
+  56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
+const TEXT_PER_LINE = 0.75;
 const $ = (id) => document.getElementById(id);
 
 const S = {
@@ -37,7 +55,10 @@ const S = {
   lines: [],            // its package lines, in reading order
   idx: 0,               // the current package line
   img: null,            // the page image
-  view: null,           // {s, ox, oy}: canvas = (page - o) * s
+  view: null,           // {s, ox, oy}: the context view, canvas = (page - o) * s in CSS px
+  typical: null,        // {w, h}: the median bbox of the page's lines in page px, or null
+  lineView: null,       // {s, r, ox, oy, w, h}: the line image, the same mapping; r the
+                        // pixel ratio of its bitmap; w, h the box and its pad in page px
   shownAt: 0,
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
@@ -163,7 +184,10 @@ async function flush() {
 // --- screens ---------------------------------------------------------------------
 
 function show(id) {
-  for (const s of ["signin", "home", "label", "done"]) $(s).hidden = s !== id;
+  for (const s of ["signin", "home", "label", "done"]) {
+    $(s).hidden = s !== id;
+    document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
+  }
 }
 
 function banner(text) {
@@ -210,11 +234,12 @@ async function start() {
 }
 
 function home(me) {
+  // The dashboard (maintainer, 2026-12-06): a greeting, the changes waiting for a decider,
+  // the lines needing an admin, my progress and the book's, then Continue labeling.
   show("home");
   S.mode = "label";
-  $("decide").hidden = !["trusted", "admin"].includes(me.role);
-  $("admin-wrap").hidden = me.role !== "admin";
-  $("told").hidden = localStorage.getItem("labeler.told") === "1";
+  const name = (me.first_name || "").trim();
+  $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
   const ed = $("editable");
   ed.innerHTML = "";
   $("editable-wrap").hidden = !(me.editable || []).length;
@@ -228,12 +253,92 @@ function home(me) {
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
-  const c = $("continue");
-  c.hidden = !me.claim;
-  $("next-page").hidden = !!me.claim; // one page at a time
-  if (me.claim) {
-    c.textContent = `Continue page ${me.claim.page}`;
-    c.onclick = () => openClaim(me.claim.id);
+  $("decide-card").hidden = true;
+  $("attention-card").hidden = true;
+  for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
+  dashboard();
+  if (me.role === "admin") attention();
+}
+
+async function dashboard() {
+  // GET /api/progress: my counts, my page in progress, the book's, the changes waiting.
+  // The tiles show only once their numbers are in; a failure says so in one quiet line.
+  let r;
+  try {
+    r = await api("/api/progress");
+  } catch (e) {
+    r = { status: 0 }; // offline
+  }
+  if (r.status !== 200) {
+    $("dash-note").hidden = false;
+    return;
+  }
+  $("stats").hidden = false;
+  const { mine, current, book, decide } = r.data;
+  const fresh = !current && !mine.pages_done && !mine.lines_saved;
+  $("tile-pages").hidden = fresh;
+  $("tile-lines").hidden = fresh;
+  $("empty").hidden = !fresh;
+  $("mine-pages").textContent = mine.pages_done.toLocaleString();
+  $("mine-lines").textContent = mine.lines_saved.toLocaleString();
+  $("tile-current").hidden = !current;
+  if (current) {
+    const printed = current.page_number ? ` (printed ${current.page_number})` : "";
+    $("current-page").textContent = `Page ${current.page}${printed}`;
+    $("current-note").textContent = `${current.saved} of ${current.lines} lines saved`;
+    $("current-bar").max = Math.max(1, current.lines);
+    $("current-bar").value = current.saved;
+  }
+  // the pages done of the pages to label, and how far those reach into the book
+  // (maintainer, 2026-12-06)
+  $("book-pages").textContent = `${book.pages_done} of ${book.pages}`;
+  $("book-note").textContent = `${book.pages} of ${book.total} pages in the book have lines to label`;
+  $("book-bar").max = Math.max(1, book.pages);
+  $("book-bar").value = book.pages_done;
+  const waiting = decide && decide.count;
+  $("decide-card").hidden = !waiting;
+  if (waiting) {
+    $("decide-count").textContent = `(${decide.count})`;
+    lineList($("decide-lines"), decide.lines.map((l) => ({ id: l.line_id })), decide.count);
+  }
+}
+
+async function attention() {
+  // Admins: the lines whose latest save needs the maintainer (a pativ, a bad crop, an
+  // unlisted character), shown only when there are some.
+  const r = await api("/api/admin/queue");
+  const rows = r.status === 200 ? r.data : [];
+  $("attention-card").hidden = !rows.length;
+  $("attention-count").textContent = `(${rows.length})`;
+  const why = { "needs-review": "pativ", "bad-crop": "bad crop", invalid: "unlisted character" };
+  lineList($("attention-lines"), rows.slice(0, 8).map((q) => ({ id: q.line_id,
+    why: `${why[q.why] || q.why} · ${q.contributor}`, text: q.raw_text || q.text || "" })),
+  rows.length);
+}
+
+function lineList(ul, rows, total) {
+  // A card's lines: the id, then why and the text when given; "and N more" past them.
+  ul.innerHTML = "";
+  for (const row of rows) {
+    const li = document.createElement("li");
+    const id = document.createElement("span");
+    id.className = "id";
+    id.textContent = row.id;
+    li.append(id);
+    for (const k of ["why", "text"]) {
+      if (!row[k]) continue;
+      const span = document.createElement("span");
+      span.className = k;
+      span.textContent = row[k];
+      li.append(span);
+    }
+    ul.appendChild(li);
+  }
+  if (total > rows.length) {
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = `and ${total - rows.length} more`;
+    ul.appendChild(li);
   }
 }
 
@@ -243,6 +348,7 @@ async function goHome() {
 }
 
 async function claim(page) {
+  // No page: my page in progress, else the next free one (POST /api/claims).
   const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
   if (r.status !== 200) {
     $("home-error").textContent = detail(r);
@@ -257,41 +363,27 @@ async function openClaim(id) {
   await enter(r.data);
 }
 
-async function search(q) {
-  const r = await api(`/api/pages?q=${encodeURIComponent(q)}`);
-  const ul = $("search-results");
-  ul.innerHTML = "";
-  for (const p of r.data || []) {
-    const li = document.createElement("li");
-    li.textContent = `p${p.page} (printed ${p.page_number || "–"}): ${p.state}`;
-    if (p.state === "free") {
-      li.className = "free";
-      li.onclick = () => claim(p.page);
-    }
-    ul.appendChild(li);
-  }
-}
-
 // --- a claim -----------------------------------------------------------------------
 
 async function enter(pkg) {
   S.pkg = pkg;
   S.lines = pkg.lines.filter((l) => l.in_package);
+  S.typical = typical(pkg.lines);
   const p = pkg.page;
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
   S.mode = "label";
   lineButtons(true);
-  $("report-msg").textContent = "";
-  fillReport();
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
   S.img = null;
   const first = S.lines.findIndex((l) => !status(l));
   go(first < 0 ? 0 : first);
+  told();
   const img = await loadImage(pkg.claim.id);
   if (S.pkg !== pkg) return;
   S.img = img;
+  drawLine();
   draw();
 }
 
@@ -388,15 +480,44 @@ function go(i) {
   const last = latest(l);
   options(l.options, last && last.key, (o) => pick(o));
   box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
-  if (l.options.length && !box.value) $("options").focus();
+  focusLine();
+  S.shownAt = Date.now();
+  layoutLine();
+  resetView();
+  hint();
+  pills();
+}
+
+function focusLine() {
+  // The readings when there are some and nothing is typed, else the box.
+  const box = $("text");
+  if (!$("options-wrap").hidden && !box.value) $("options").focus();
   else {
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }
-  S.shownAt = Date.now();
-  resetView();
-  hint();
-  pills();
+}
+
+function told() {
+  // Before the first labeling on this device: planted mistakes, once (maintainer,
+  // 2026-12-06). Closed with × or Got it, it never shows again here.
+  // While it shows, the page behind it is inert: Tab can't reach the readings, where a
+  // number key or Enter would pick or save.
+  if (localStorage.getItem("labeler.told") === "1") return;
+  behind(true);
+  $("told").hidden = false;
+  $("told-ok").focus();
+}
+
+function closeTold() {
+  localStorage.setItem("labeler.told", "1");
+  $("told").hidden = true;
+  behind(false);
+  if (!$("label").hidden) focusLine();
+}
+
+function behind(inert) {
+  for (const el of document.querySelectorAll("body > header, body > main")) el.inert = inert;
 }
 
 function pills() {
@@ -515,12 +636,21 @@ function answered(item, r) {
 }
 
 function marked(text, pos, span) {
-  // `text` with the changed span marked (a caret where something was left out).
-  const out = document.createElement("span");
+  // `text` with the changed span marked (a caret where something was left out), set large
+  // in the bundled Armenian font.
+  const out = document.createElement("div");
+  out.className = "armenian";
   const m = document.createElement("mark");
   m.textContent = span || "‸";
   out.append(text.slice(0, pos), m, text.slice(pos + span.length));
   return out;
+}
+
+function div(className, ...children) {
+  const d = document.createElement("div");
+  d.className = className;
+  d.append(...children);
+  return d;
 }
 
 async function finished() {
@@ -543,14 +673,17 @@ async function finished() {
   $("done-summary").textContent = text;
   for (const p of d.plants) {
     const li = document.createElement("li");
+    const id = document.createElement("span");
+    id.className = "id";
+    id.textContent = p.line_id;
     if (p.found === true) {
-      li.textContent = `${p.line_id}: found ✓`;
+      li.append(div("plant-head", id, "found ✓"));
     } else if (p.found === null) {
-      li.textContent = `${p.line_id}: not checked (marked ${p.status}).`;
+      li.append(div("plant-head", id, `not checked (marked ${p.status})`));
     } else {
-      li.append(`${p.line_id}: slipped by. It showed “`, marked(p.shown, p.pos, p.planted),
-        "”; before the planted change it read “", marked(p.original, p.pos, p.was),
-        `”. ${p.note}`);
+      li.append(div("plant-head", id, "slipped by. It showed"), marked(p.shown, p.pos, p.planted),
+        div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
+        div("note", p.note));
     }
     ul.appendChild(li);
   }
@@ -641,6 +774,7 @@ async function nextItem() {
   S.mode = "pick";
   S.item = it;
   S.pkg = null;
+  S.typical = null;
   show("label");
   banner(null);
   $("page-title").textContent = `Decide: ${it.line_id} (page ${it.page.page})`;
@@ -648,7 +782,6 @@ async function nextItem() {
   $("pills").innerHTML = "";
   $("line-id").textContent = it.line_id;
   $("line-error").textContent = "";
-  $("report").hidden = true;
   lineButtons(false);
   $("text").value = "";
   $("text").placeholder = "or type the line if neither is right";
@@ -656,10 +789,12 @@ async function nextItem() {
   $("options").focus();
   S.shownAt = Date.now();
   S.img = null;
+  layoutLine();
   resetView();
   const img = await loadImageFrom(`/api/pick/${it.id}/image`);
   if (S.item !== it) return;
   S.img = img;
+  drawLine();
   draw();
 }
 
@@ -677,84 +812,114 @@ function lineButtons(on) {
   for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
 }
 
-// --- reports on lines outside the package -------------------------------------------
+// --- the line image and the context view -------------------------------------------
 
-function fillReport() {
-  // The grey lines of this page (not in the package), to report a correction on.
-  const sel = $("report-line");
-  sel.innerHTML = "";
-  for (const l of S.pkg.lines.filter((x) => !x.in_package)) {
-    const o = document.createElement("option");
-    o.value = l.region;
-    o.textContent = `${l.line_id}: ${l.text || ""}`;
-    sel.appendChild(o);
-  }
-  $("report").hidden = !sel.options.length;
-  $("report-text").value = sel.options.length ? S.pkg.lines.find((x) => x.region === sel.value).text || "" : "";
-}
-
-async function sendReport() {
-  const r = await api(`/api/claims/${S.pkg.claim.id}/reports`, { method: "POST",
-    body: { region: $("report-line").value, text: $("report-text").value } });
-  $("report-msg").textContent = r.status === 200
-    ? "Sent: a second person will check it. Thank you." : detail(r);
-}
-
-async function adminQueue() {
-  const r = await api("/api/admin/queue");
-  const ul = $("admin-queue");
-  ul.innerHTML = "";
-  for (const q of r.data || []) {
-    const li = document.createElement("li");
-    li.textContent = `${q.line_id} (${q.why}, pass ${q.pass}, ${q.contributor}): ${q.raw_text}`;
-    ul.appendChild(li);
-  }
-}
-
-// --- the context view --------------------------------------------------------------
-
-function canvas() {
-  const c = $("view");
+function fit(c) {
+  // The canvas's bitmap at the device's pixel ratio, for its CSS size; returns the CSS
+  // size. The context view takes its height from app.css.
+  const r = window.devicePixelRatio || 1;
   const w = c.clientWidth, h = c.clientHeight;
-  if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  return c;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) {
+    c.width = Math.round(w * r);
+    c.height = Math.round(h * r);
+  }
+  return { w, h, r };
 }
 
 function focus() {
-  // What the view shows: the package line, or the adjudication item.
+  // What the views show: the package line, or the adjudication item.
   return S.mode === "pick" ? S.item : line();
 }
 
-function resetView() {
-  // Opens on the full line, legible, with some page around it.
-  const c = canvas();
+function layoutLine() {
+  // Sizes the line image for the line shown: as wide as the screen allows, at most
+  // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
+  // bitmap's aspect ratio, so only the bitmap is set here, at the device's pixel ratio.
+  // The readings and the box get the font size class closest to the line's text.
+  const c = $("line");
+  const r = window.devicePixelRatio || 1;
   const [x1, y1, x2, y2] = focus().bbox;
-  const s = Math.min((c.width - 40) / (x2 - x1), (c.height * 0.4) / Math.max(1, y2 - y1));
-  S.view = { s, ox: (x1 + x2) / 2 - c.width / 2 / s, oy: (y1 + y2) / 2 - c.height / 2 / s };
-  draw();
+  const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
+  const cw = c.clientWidth || c.parentElement.clientWidth;
+  const page = S.typical ? cw / (S.typical.w + 2 * LINE_PAD) : Infinity;
+  const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
+  c.width = Math.round(cw * r);
+  c.height = Math.round(h * s * r);
+  S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
+  const px = (S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE;
+  const step = FONT_STEPS.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a));
+  const label = $("label");
+  for (const n of FONT_STEPS) label.classList.toggle(`fs-${n}`, n === step);
+  drawLine();
 }
 
-function draw() {
-  const c = canvas(), g = c.getContext("2d"), v = S.view;
-  g.fillStyle = "#ddd";
-  g.fillRect(0, 0, c.width, c.height);
-  if (!S.img || !v) return;
-  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
-  g.strokeStyle = "rgba(255, 140, 0, 0.9)";
-  g.lineWidth = 2;
+function typical(lines) {
+  // The median width and height of the lines' bboxes, or null for none.
+  if (!lines.length) return null;
+  const median = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  return { w: median(lines.map((l) => l.bbox[2] - l.bbox[0])),
+    h: median(lines.map((l) => l.bbox[3] - l.bbox[1])) };
+}
+
+function outline(g, boundary, v) {
   g.beginPath();
-  focus().boundary.forEach(([x, y], i) => {
+  boundary.forEach(([x, y], i) => {
     const px = (x - v.ox) * v.s, py = (y - v.oy) * v.s;
     if (i) g.lineTo(px, py); else g.moveTo(px, py);
   });
   g.closePath();
+}
+
+function drawLine() {
+  // The line's box alone, cut from the page image, on white. Drawn when the line is laid
+  // out and when the page image arrives; panning the context view leaves it alone.
+  const c = $("line"), g = c.getContext("2d"), v = S.lineView;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  if (!S.img || !v) return;
+  g.setTransform(v.r, 0, 0, v.r, 0, 0); // layoutLine's ratio, which sized the bitmap
+  g.save();
+  outline(g, focus().boundary, v);
+  g.clip();
+  g.imageSmoothingQuality = "high";
+  // only the box and its pad, cut from the page image
+  const sx = Math.max(0, v.ox), sy = Math.max(0, v.oy);
+  const sw = Math.min(S.img.width, v.ox + v.w) - sx, sh = Math.min(S.img.height, v.oy + v.h) - sy;
+  if (sw > 0 && sh > 0) {
+    g.drawImage(S.img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
+  }
+  g.restore();
+}
+
+function resetView() {
+  // Opens on the full line, legible, with some page around it.
+  const { w, h } = fit($("view"));
+  const [x1, y1, x2, y2] = focus().bbox;
+  const s = Math.min((w - 40) / (x2 - x1), (h * 0.4) / Math.max(1, y2 - y1));
+  S.view = { s, ox: (x1 + x2) / 2 - w / 2 / s, oy: (y1 + y2) / 2 - h / 2 / s };
+  draw();
+}
+
+function draw() {
+  // The context view.
+  const c = $("view"), g = c.getContext("2d"), v = S.view;
+  const { w, h, r } = fit(c);
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.fillStyle = "#2a2c33"; // app.css's --panel
+  g.fillRect(0, 0, w, h);
+  if (!S.img || !v) return;
+  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
+  g.strokeStyle = "rgba(255, 140, 0, 0.9)";
+  g.lineWidth = 2;
+  outline(g, focus().boundary, v);
   g.stroke();
 }
 
 function zoom(f, cx, cy) {
-  const v = S.view, c = canvas();
-  cx = cx ?? c.width / 2;
-  cy = cy ?? c.height / 2;
+  const v = S.view, c = $("view");
+  cx = cx ?? c.clientWidth / 2;
+  cy = cy ?? c.clientHeight / 2;
   const px = v.ox + cx / v.s, py = v.oy + cy / v.s;
   v.s *= f;
   v.ox = px - cx / v.s;
@@ -766,10 +931,25 @@ function wireView() {
   const c = $("view");
   let drag = null;
   c.addEventListener("wheel", (e) => {
+    // ctrl/⌘ + wheel, or a trackpad pinch (a wheel event with ctrlKey), zooms; a plain
+    // wheel scrolls the page (maintainer, 2026-12-06)
+    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = c.getBoundingClientRect();
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
+  // Safari on macOS sends a trackpad pinch as gesture events, not a ctrlKey wheel: the
+  // view zooms by the change in e.scale, and the page itself doesn't zoom. Not yet tried
+  // in Safari.
+  let scale = 1;
+  c.addEventListener("gesturestart", (e) => { e.preventDefault(); scale = 1; });
+  c.addEventListener("gesturechange", (e) => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect();
+    zoom(e.scale / scale, e.clientX - r.left, e.clientY - r.top);
+    scale = e.scale;
+  });
+  c.addEventListener("gestureend", (e) => e.preventDefault());
   c.addEventListener("mousedown", (e) => {
     drag = { x: e.clientX, y: e.clientY };
     c.classList.add("dragging");
@@ -782,7 +962,16 @@ function wireView() {
     drag = { x: e.clientX, y: e.clientY };
     draw();
   });
-  window.addEventListener("resize", () => S.lines.length && draw());
+  let resized = null;
+  window.addEventListener("resize", () => {
+    // the line image and the readings' size follow the width, once the resize settles
+    clearTimeout(resized);
+    resized = setTimeout(() => {
+      if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
+      layoutLine();
+      draw();
+    }, 100);
+  });
 }
 
 // --- wiring ------------------------------------------------------------------------
@@ -792,9 +981,13 @@ function wire() {
   $("signin-firebase").onsubmit = signIn;
   $("signin-reset").onclick = resetPassword;
   $("sign-out").onclick = signOut;
-  $("told-ok").onclick = () => { localStorage.setItem("labeler.told", "1"); $("told").hidden = true; };
-  $("next-page").onclick = () => claim(null);
-  $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value); };
+  $("told-ok").onclick = closeTold;
+  $("told-close").onclick = closeTold;
+  document.addEventListener("keydown", (e) => {
+    // Esc closes the pop-up wherever the focus is (the page behind it is inert)
+    if (e.key === "Escape" && !$("told").hidden) { e.preventDefault(); closeTold(); }
+  });
+  $("continue").onclick = () => claim(null);
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
@@ -812,11 +1005,6 @@ function wire() {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
   $("decide").onclick = nextItem;
-  $("admin-load").onclick = adminQueue;
-  $("report-line").onchange = () => {
-    $("report-text").value = S.pkg.lines.find((x) => x.region === $("report-line").value).text || "";
-  };
-  $("report-send").onclick = sendReport;
   $("text").addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }

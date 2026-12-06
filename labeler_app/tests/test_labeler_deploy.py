@@ -143,6 +143,7 @@ def test_hosting_is_deployed_from_the_commit_not_the_tree(tmp_path: Path) -> Non
     assert folder == tmp_path / "labeler_app"
     assert sorted(p.name for p in folder.iterdir()) == [".firebaserc", "firebase.json", "web"]
     assert (folder / "web/index.html").is_file() and (folder / "web/auth.js").is_file()
+    assert (folder / "web/fonts/OFL.txt").is_file()  # subfolders ship too
 
 
 def test_the_container_installs_only_the_labeler() -> None:
@@ -361,14 +362,20 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     assert cfg["rewrites"] == [
         {"source": "/api/**", "run": {"serviceId": "labeler", "region": "us-central1"}}
     ]
-    (rule,) = cfg["headers"]
+    rule, fonts = cfg["headers"]
     # our files only: never Firebase's pages under /__/ (the password-reset page's scripts)
     served = re.compile(rule["regex"])
     web = LABELER_APP / cfg["public"]
     ours = ["/" + p.relative_to(web).as_posix() for p in web.rglob("*") if p.is_file()]
     assert "/index.html" in ours
     for path in ["/", *ours]:
-        assert served.match(path), path
+        assert served.match(path) or path.startswith("/fonts/"), path
+    # the bundled font: its file name carries its version, so it is cached for good
+    assert fonts["source"] == "/fonts/**"
+    assert {h["key"]: h["value"] for h in fonts["headers"]}["Cache-Control"] == (
+        "public, max-age=31536000, immutable"
+    )
+    assert any(p.startswith("/fonts/") and p.endswith(".woff2") for p in ours)
     for path in ("/__/auth/action", "/__/auth/handler", "/__/firebase/init.json", "/api/me"):
         assert not served.match(path), path
     headers = {h["key"]: h["value"] for h in rule["headers"]}
@@ -379,6 +386,7 @@ def test_hosting_serves_the_screen_and_rewrites_the_api() -> None:
     assert "https://identitytoolkit.googleapis.com" in csp
     assert "https://securetoken.googleapis.com" in csp
     assert "frame-ancestors 'none'" in csp
+    assert "font-src 'self';" in csp
     # signed page-image URLs load as images from the bucket's path, nothing wider
     img = next(d for d in csp.split("; ") if d.startswith("img-src"))
     assert img == "img-src 'self' blob: https://storage.googleapis.com/grabar-ocr-labeler-images/"
@@ -412,8 +420,9 @@ def test_the_screen_fits_a_phone_without_inline_styles() -> None:
 
 
 def test_the_screen_commits_no_firebase_config() -> None:
-    for f in (LABELER_APP / "web").iterdir():
-        assert "AIza" not in f.read_text(), f  # the web config comes from init.json
+    for f in (LABELER_APP / "web").rglob("*"):
+        if f.is_file():
+            assert b"AIza" not in f.read_bytes(), f  # the web config comes from init.json
 
 
 def test_a_local_run_has_no_firebase_config(client) -> None:

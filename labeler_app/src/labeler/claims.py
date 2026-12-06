@@ -713,6 +713,45 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
     return [summary(r) for r in rows]
 
 
+def progress(conn: psycopg.Connection, me: dict) -> dict:
+    """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may
+    see, and nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and
+    the lines I have saved; ``current``: my page in progress, its package lines saved out
+    of all of them, or None; ``book``: pages whose pass A is done, out of the pages that
+    have a package (only those are ever served), and every loaded page (``total``), so the
+    tile shows how far through the book the work reaches (maintainer, 2026-12-06)."""
+    claim, _ = current(conn, me)
+    mine = conn.execute(
+        """SELECT (SELECT count(*) FROM claim WHERE contributor = %(me)s AND state = 'done')
+                    AS pages_done,
+                  (SELECT count(*) FROM (SELECT DISTINCT claim, region FROM submission
+                                         WHERE contributor = %(me)s) s) AS lines_saved""",
+        {"me": me["id"]},
+    ).fetchone()
+    now = None
+    if claim:
+        row = conn.execute(
+            """SELECT p.page_number,
+                      (SELECT count(*) FROM claim_line WHERE claim = %(c)s) AS lines,
+                      (SELECT count(DISTINCT s.region) FROM submission s
+                       JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
+                       WHERE s.claim = %(c)s) AS saved
+               FROM page p WHERE p.page = %(page)s""",
+            {"c": claim["id"], "page": claim["page"]},
+        ).fetchone()
+        now = {"page": claim["page"], "page_number": row["page_number"],
+               "saved": row["saved"], "lines": row["lines"]}
+    book = conn.execute(
+        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done')
+                    AS pages_done,
+                  (SELECT count(DISTINCT page) FROM region WHERE state = 'live'
+                     AND (grp = 'flagged' OR u_audit < %(share)s)) AS pages,
+                  (SELECT count(*) FROM page) AS total""",
+        {"a": PASS_A, "share": config(conn)["audit_share"]},
+    ).fetchone()
+    return {"mine": dict(mine), "current": now, "book": dict(book)}
+
+
 def admin_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
     """Admins: each line whose latest save in a claim needs the maintainer, newest first,
     with why: ``needs-review`` (stored at save: ``grabar_shared.text.needs_review``, a

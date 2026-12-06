@@ -1,40 +1,234 @@
-body { font-family: system-ui, sans-serif; margin: 0; background: #fafafa; color: #222; }
-header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .5em 1em; background: #333; color: #fff; }
-header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; }
-main { padding: 1em; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+/* The dark theme of the local tools (dev/line_review/static/styles.css): more contrast
+   against the white page scans (maintainer, 2026-12-05); a cleaner, more spacious layout
+   (maintainer, 2026-12-06). */
+
+/* Noto Sans Armenian v2.008, bundled so every reader sees the same letters (labeler_app/
+   README.md, "The screen"; OFL, fonts/OFL.txt). Only the Armenian block uses it: digits
+   and Latin punctuation come from the system font. */
+@font-face {
+  font-family: "Labeler Noto Sans Armenian";
+  src: url("fonts/NotoSansArmenian-v2.008.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0530-058F, U+FB13-FB17;
+}
+:root {
+  --bg: #1e1f24;
+  --panel: #2a2c33;
+  --raised: #32353d;
+  --ink: #e8e8ec;
+  --muted: #9aa0ac;
+  --accent: #4c8bf5;
+  --accent-hover: #6a9ff7;
+  --danger: #e0564f;
+  --ok: #3fb37f;
+  --warn: #e0a64f;
+  --border: #3a3d46;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --armenian: "Labeler Noto Sans Armenian", var(--sans);
+  --line-font: 28px;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45;
+  font-family: "Labeler Noto Sans Armenian", var(--sans);
+}
+header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .6rem 1.2rem; background: var(--bg); border-bottom: 1px solid var(--border); }
+header strong { font-size: 1rem; font-weight: 600; }
+header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+main { padding: 1.5rem 1.2rem; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
+/* the label screen grows with a wide screen, and the line image and readings with it */
+body.screen-label main { max-width: 1800px; }
+h1 { font-weight: 700; letter-spacing: -.01em; }
+h2 { font-size: 1.2rem; font-weight: 600; }
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 2rem 0 .6rem; }
+a { color: var(--accent); }
+code { color: var(--warn); }
 input, select, button { max-width: 100%; }
-.hint { color: #666; font-size: .9em; min-height: 1.2em; }
-.error { color: #b00020; min-height: 1.2em; }
-.notice { background: #fff4ce; padding: .5em; border-radius: 4px; }
-.banner { background: #fde7e9; padding: .5em; border-radius: 4px; }
-.bar, .buttons, .line-row { display: flex; gap: .5em; align-items: center; margin: .5em 0; }
-.bar, .buttons { flex-wrap: wrap; }
+button, select {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  padding: .45rem .9rem; font-size: .9rem; font-family: inherit; cursor: pointer;
+  transition: border-color .12s, background-color .12s;
+}
+button:hover, select:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.danger { border-color: var(--danger); color: var(--danger); }
+button.ghost { background: transparent; }
+button.round { border-radius: 999px; padding: .6rem 1.6rem; font-size: 1rem; }
+button.round.big { padding: .85rem 2.6rem; font-size: 1.15rem; box-shadow: 0 6px 20px rgba(76, 139, 245, .25); }
+button.link { background: none; border: none; padding: .2rem; color: var(--accent); font-size: .9rem; }
+button.link:hover { text-decoration: underline; }
+input {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  padding: .5rem .7rem; font-size: .95rem; font-family: inherit;
+}
+input:focus, select:focus { outline: none; border-color: var(--accent); }
+input::placeholder { color: var(--muted); opacity: .8; }
+.hint { color: var(--muted); font-size: .85rem; min-height: 1.2em; }
+.error { color: var(--danger); min-height: 1.2em; }
+.notice { background: #3a3320; color: #f3dfa6; border: 1px solid #5a4a26; padding: .7rem 1rem; border-radius: 10px; }
+.banner { background: #4a2a24; color: #ffd2c8; padding: .6rem 1rem; border-radius: 10px; }
+.bar, .buttons { display: flex; gap: .5em; align-items: center; margin: .5em 0; flex-wrap: wrap; }
 .spacer { flex: 1; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.4rem 1.6rem; text-align: left; }
+.card h2 { margin: 0; }
+.lead { color: var(--muted); font-size: 1.05rem; }
+.cta { text-align: center; margin: 2rem 0; }
+
+/* sign-in: one card in the middle of the screen (maintainer, 2026-12-06) */
+body.screen-signin header { display: none; }
+#signin { min-height: calc(100vh - 3rem); display: flex; align-items: center; justify-content: center; }
+.signin-card { width: min(26rem, 100%); padding: 2.2rem 2rem; text-align: center; box-shadow: 0 20px 50px rgba(0, 0, 0, .35); }
+.signin-card h1 { font-size: 1.55rem; margin: 0 0 .4rem; }
+.signin-card .lead { margin: 0 0 1.6rem; font-size: .95rem; }
+.stack { display: flex; flex-direction: column; gap: .9rem; text-align: left; }
+.stack label { display: flex; flex-direction: column; gap: .35rem; font-size: .85rem; color: var(--muted); }
+.stack input { width: 100%; font-size: 1rem; padding: .65rem .8rem; }
+.stack button.round { width: 100%; margin-top: .4rem; }
+.stack button.link { align-self: center; }
+.stack .hint { text-align: center; margin: .2rem 0 0; }
+.signin-card .error { margin: 1rem 0 0; }
+.signin-card .error:empty { display: none; }
+
+/* home: a greeting, the dashboard, then one way on (maintainer, 2026-12-06) */
+#home, #done { max-width: 52rem; margin: 0 auto; text-align: center; }
+#hello { font-size: clamp(2.6rem, 6vw, 4rem); margin: 2.5rem 0 2rem; }
+#home > .notice, #home > .card { margin: 0 0 1.2rem; }
+.card-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between; }
+.count { color: var(--muted); font-weight: 500; }
+.line-list { list-style: none; padding: 0; margin: .9rem 0 0; display: flex; flex-direction: column; gap: .35rem; }
+.line-list li { display: flex; gap: .8rem; align-items: baseline; padding: .45rem .7rem; background: var(--bg); border-radius: 8px; }
+.line-list .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .85rem; flex-shrink: 0; }
+.line-list .why { color: var(--warn); font-size: .85rem; flex-shrink: 0; }
+.line-list .text { font-family: var(--armenian); min-width: 0; }
+.line-list .more { color: var(--muted); background: none; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin: 0; }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.2rem 1.3rem; text-align: left; }
+.tile.current { margin: 0 0 1rem; }
+.tile-value { font-size: 2rem; font-weight: 700; line-height: 1.15; }
+.tile-label { color: var(--muted); font-size: .85rem; margin-top: .2rem; }
+.tile.current .tile-label { margin: 0 0 .2rem; text-transform: uppercase; letter-spacing: .05em; font-size: .75rem; }
+.tile-note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
+progress { display: block; width: 100%; height: 6px; margin-top: .7rem; border: none; border-radius: 3px; background: var(--border); appearance: none; overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--border); border-radius: 3px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
+.empty { color: var(--muted); font-size: 1.05rem; margin: 1.6rem 0 0; }
+#home .cta { margin: 2.4rem 0 1rem; }
+#editable { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+.free { cursor: pointer; color: var(--accent); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .9rem; }
+.free:hover { border-color: var(--accent); }
+
+/* the first-time notice, over the label screen */
+.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 1rem; }
+.modal { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 2rem 2rem 1.2rem; width: min(30rem, 100%); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
+.modal h2 { margin: 0 0 .8rem; font-size: 1.35rem; }
+.modal p { color: var(--ink); line-height: 1.55; }
+.modal .cta { margin: 1.4rem 0 .4rem; }
+.modal .close { position: absolute; top: .7rem; right: .7rem; width: 2.2rem; height: 2.2rem; padding: 0; border-radius: 50%; background: transparent; border-color: transparent; color: var(--muted); font-size: 1.4rem; line-height: 1; }
+.modal .close:hover { color: var(--ink); background: var(--raised); }
+
+/* the label screen, top to bottom: the line, its readings, the box, the actions, then the
+   page around the line (maintainer, 2026-12-05, 2026-12-06) */
+#page-title { font-weight: 600; }
+#progress { color: var(--muted); font-size: .9rem; }
+#line-id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .85rem; }
+#pills { display: flex; flex-wrap: wrap; gap: 3px; margin: .4em 0 1.2em; }
+.pill { width: 14px; height: 14px; border-radius: 3px; background: #4a4d57; cursor: pointer; border: 2px solid transparent; }
+.pill.pending { background: var(--warn); }
+.pill.saved { background: var(--ok); }
+.pill.error { background: var(--danger); }
+.pill.current { border-color: #fff; }
+/* the line alone: app.js sizes the canvas's bitmap, and CSS keeps its aspect ratio */
+#line-wrap { background: #fff; border-radius: 10px; padding: 6px; }
+#line { display: block; width: 100%; height: auto; }
+/* The readings and the box take about the size of the text in the line image: app.js
+   puts one of these classes on #label from the line's displayed height (FONT_STEPS: 20
+   to 88 px in 2 px steps), and again after a resize. */
+#label.fs-20 { --line-font: 20px; }
+#label.fs-22 { --line-font: 22px; }
+#label.fs-24 { --line-font: 24px; }
+#label.fs-26 { --line-font: 26px; }
+#label.fs-28 { --line-font: 28px; }
+#label.fs-30 { --line-font: 30px; }
+#label.fs-32 { --line-font: 32px; }
+#label.fs-34 { --line-font: 34px; }
+#label.fs-36 { --line-font: 36px; }
+#label.fs-38 { --line-font: 38px; }
+#label.fs-40 { --line-font: 40px; }
+#label.fs-42 { --line-font: 42px; }
+#label.fs-44 { --line-font: 44px; }
+#label.fs-46 { --line-font: 46px; }
+#label.fs-48 { --line-font: 48px; }
+#label.fs-50 { --line-font: 50px; }
+#label.fs-52 { --line-font: 52px; }
+#label.fs-54 { --line-font: 54px; }
+#label.fs-56 { --line-font: 56px; }
+#label.fs-58 { --line-font: 58px; }
+#label.fs-60 { --line-font: 60px; }
+#label.fs-62 { --line-font: 62px; }
+#label.fs-64 { --line-font: 64px; }
+#label.fs-66 { --line-font: 66px; }
+#label.fs-68 { --line-font: 68px; }
+#label.fs-70 { --line-font: 70px; }
+#label.fs-72 { --line-font: 72px; }
+#label.fs-74 { --line-font: 74px; }
+#label.fs-76 { --line-font: 76px; }
+#label.fs-78 { --line-font: 78px; }
+#label.fs-80 { --line-font: 80px; }
+#label.fs-82 { --line-font: 82px; }
+#label.fs-84 { --line-font: 84px; }
+#label.fs-86 { --line-font: 86px; }
+#label.fs-88 { --line-font: 88px; }
+#options-wrap { margin: 1rem 0 0; }
+.directions { color: var(--muted); font-size: 1.05rem; margin: .8rem 0 0; }
+#options { list-style: none; padding: 0; margin: 0; outline: none; display: flex; flex-direction: column; gap: .5em; }
+#options li {
+  display: flex; gap: .9em; align-items: center; padding: .15em .8em; cursor: pointer;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+}
+#options li:hover { border-color: var(--accent); }
+#options li.picked { border-color: var(--ok); background: #1f3a2c; }
+#options .n {
+  font-family: ui-monospace, Menlo, monospace; font-size: .95rem; color: var(--muted);
+  border: 1px solid var(--muted); border-radius: 6px; padding: .05em .5em; flex-shrink: 0;
+}
+#options:focus .n { background: var(--accent); border-color: var(--accent); color: #fff; }
+#options .reading { font-size: var(--line-font); line-height: 1.35; min-width: 0; }
+mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
+/* Some Armenian fonts draw ե+ւ as one և glyph though the text holds two characters: the
+   readings, the box and the lines show each character, as the local tools do. */
+#options .reading, #text, #palette button, .line-list .text, .armenian {
+  font-family: var(--armenian);
+  font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;
+}
+#text { display: block; width: 100%; min-width: 0; margin-top: 1.2rem; font-size: var(--line-font); line-height: 1.35; padding: .2em .6em; border-radius: 10px; }
+.tools-row { justify-content: space-between; align-items: flex-start; margin: .6rem 0 0; }
+#palette { display: flex; flex-wrap: wrap; gap: .35rem; }
+#palette button { font-size: 1.2rem; min-width: 2.5rem; }
+.line-status { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: auto; justify-content: flex-end; }
+.save-row { justify-content: center; gap: 1.2rem; margin: 2rem 0 1rem; }
+.section-label { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 2.4rem 0 .6rem; }
 #view-wrap { position: relative; }
-#view { width: 100%; height: 300px; background: #ddd; cursor: grab; border-radius: 4px; }
+#view { display: block; width: 100%; height: 320px; background: var(--panel); cursor: grab; border-radius: 10px; border: 1px solid var(--border); }
 #view.dragging { cursor: grabbing; }
-.view-tools { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
-#pills { display: flex; flex-wrap: wrap; gap: 3px; margin: .5em 0; }
-.pill { width: 14px; height: 14px; border-radius: 7px; background: #ccc; cursor: pointer; border: 2px solid transparent; }
-.pill.pending { background: #f0b429; }
-.pill.saved { background: #2e8540; }
-.pill.error { background: #b00020; }
-.pill.current { border-color: #1a5fb4; }
-.pill.grey { background: #eee; cursor: default; }
-#line-id { font-family: monospace; color: #555; width: 6em; }
-#text { flex: 1; min-width: 0; font-size: 1.6em; padding: .3em; font-family: "Noto Serif Armenian", serif; }
-#palette button { font-size: 1.2em; min-width: 2em; margin: 2px; }
-#search-results li { margin: .2em 0; }
-#search-results .free { cursor: pointer; color: #1a5fb4; text-decoration: underline; }
-#options { list-style: none; padding: 0; margin: .3em 0; outline: none; }
-#options:focus li .n { background: #1a5fb4; color: #fff; }
-#options li { display: flex; gap: .6em; align-items: baseline; padding: .25em .4em; cursor: pointer; border-radius: 4px; }
-#options li:hover { background: #eef3fb; }
-#options li.picked { background: #e3f1e6; }
-#options .n { font-family: monospace; border: 1px solid #999; border-radius: 3px; padding: 0 .4em; }
-#options .reading { font-size: 1.5em; font-family: "Noto Serif Armenian", serif; }
-#options mark { background: #ffe08a; }
-#report { margin: .8em 0; }
-#report-text { width: 50%; font-size: 1.2em; }
+.view-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
+
+/* the end-of-page reveal */
+.done-card { margin-top: 2.5rem; padding: 2rem 2.2rem; }
+.done-card h1 { margin: 0 0 .4rem; text-align: center; }
+.done-card .lead { text-align: center; }
+#done-plants { list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
+#done-plants li { background: var(--bg); border-radius: 10px; padding: 1rem 1.2rem; }
+#done-plants .plant-head { font-weight: 600; }
+#done-plants .plant-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-weight: 400; margin-right: .4rem; }
+#done-plants .was { color: var(--muted); font-size: .85rem; margin-top: .7rem; }
+#done-plants .armenian { font-size: 1.7rem; line-height: 1.4; }
+#done-plants .armenian mark { padding: 0 .08em; }
+#done-plants .note { color: var(--muted); margin-top: .7rem; }
 /* phones: iOS zooms into any field under 16px on focus, and stays zoomed */
 @media (hover: none) and (pointer: coarse) { input, select { font-size: max(16px, 1em); } }
