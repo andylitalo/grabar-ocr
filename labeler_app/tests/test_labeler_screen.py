@@ -17,10 +17,11 @@ def _label_section() -> str:
 
 def test_the_line_comes_first_then_its_readings_the_box_the_actions_and_the_page() -> None:
     """The line image sits right above the readings, the box below them, then the
-    actions, and the page around the line last, as a reference."""
+    palette and line statuses, Save, the page around the line as a reference, and the
+    report link under it (maintainer, 2026-12-05, 2026-12-06)."""
     section = _label_section()
-    order = ['id="line"', 'id="options"', 'id="text"', 'id="submit"', 'id="palette"',
-             'id="view"']
+    order = ['id="line"', 'id="options"', 'id="text"', 'id="palette"', 'id="submit"',
+             'id="view"', 'id="report"']
     at = [section.index(s) for s in order]
     assert at == sorted(at), dict(zip(order, at))
     # nothing sits between the line image and the readings
@@ -62,3 +63,40 @@ def test_home_greets_the_contributor_by_first_name() -> None:
     assert re.findall(r'id="([^"]+)"', home)[0] == "hello"
     js = (WEB / "app.js").read_text()
     assert '$("hello")' in js and '"Hi there!"' in js
+
+
+def test_home_has_no_search_no_plant_notice_and_one_way_on() -> None:
+    """Home: the greeting, the dashboard, Continue labeling; the plant notice moved to a
+    first-time pop-up on the label screen (maintainer, 2026-12-06)."""
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    ids = re.findall(r'id="([^"]+)"', home)
+    assert ids.index("hello") < ids.index("decide-card") < ids.index("stats") < ids.index("continue")
+    for gone in ("search-form", "next-page", "admin-load", "told"):
+        assert gone not in ids, gone
+    assert 'id="told"' in html and 'id="told-close"' in html  # the pop-up, outside home
+    js = (WEB / "app.js").read_text()
+    assert '"/api/pages' not in js  # the page search is gone from the screen
+
+
+def test_the_wheel_zooms_only_with_ctrl_or_cmd() -> None:
+    """A plain wheel scrolls the page; ctrl/⌘ + wheel, or a pinch, zooms the context view
+    (maintainer, 2026-12-06)."""
+    js = (WEB / "app.js").read_text()
+    wheel = js.split('addEventListener("wheel"')[1].split("}, { passive: false });")[0]
+    assert wheel.index("if (!e.ctrlKey && !e.metaKey) return;") < wheel.index("preventDefault")
+
+
+def test_the_armenian_font_is_bundled_with_its_licence() -> None:
+    """Noto Sans Armenian from 'self' (the CSP's font-src), with its OFL, first in the
+    Armenian stack (maintainer, 2026-12-06)."""
+    fonts = WEB / "fonts"
+    (woff2,) = fonts.glob("*.woff2")
+    assert woff2.read_bytes()[:4] == b"wOF2"
+    assert "SIL Open Font License" in (fonts / "OFL.txt").read_text()
+    css = (WEB / "app.css").read_text()
+    face = css.split("@font-face {")[1].split("}")[0]
+    assert f'url("fonts/{woff2.name}") format("woff2")' in face
+    assert "font-display: swap" in face
+    family = re.search(r'font-family: "([^"]+)";', face)[1]
+    assert re.search(rf'--armenian: "{family}",', css)

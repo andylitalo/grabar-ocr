@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grabar OCR labeler</title>
+<link rel="preload" href="fonts/NotoSansArmenian-v2.008.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -15,46 +16,69 @@
 
 <main>
   <section id="signin" hidden>
-    <h2>Sign in</h2>
-    <form id="signin-dev" hidden>
-      <p class="hint">Local run: type your contributor id (<code>LABELER_AUTH=dev</code>).</p>
-      <input id="signin-uid" placeholder="contributor id" autocomplete="off">
-      <button class="primary">Sign in</button></form>
-    <form id="signin-firebase" hidden>
-      <p><label>Email <input id="signin-email" type="email" autocomplete="username"
-        required></label></p>
-      <p><label>Password <input id="signin-password" type="password"
-        autocomplete="current-password"></label></p>
-      <p><button class="primary">Sign in</button>
-        <button type="button" id="signin-reset">Set or reset my password</button></p>
-      <p class="hint">Accounts are by invitation. The password email comes from a
-        firebaseapp.com address: check your spam folder if it doesn't arrive.</p>
-    </form>
-    <p id="signin-msg" class="error"></p>
+    <div class="card signin-card">
+      <h1>Welcome to the Grabar OCR Labeler</h1>
+      <p class="lead">Sign in to correct the digitized lines of the Տօնացոյց.</p>
+      <form id="signin-firebase" class="stack" hidden>
+        <label>Email <input id="signin-email" type="email" autocomplete="username" required></label>
+        <label>Password <input id="signin-password" type="password"
+          autocomplete="current-password"></label>
+        <button class="primary round">Sign in</button>
+        <button type="button" id="signin-reset" class="link">Set or reset my password</button>
+        <p class="hint">Accounts are by invitation. The password email comes from a
+          firebaseapp.com address: check your spam folder if it doesn't arrive.</p>
+      </form>
+      <form id="signin-dev" class="stack" hidden>
+        <label>Contributor id <input id="signin-uid" autocomplete="off"></label>
+        <button class="primary round">Sign in</button>
+        <p class="hint">Local run (<code>LABELER_AUTH=dev</code>): the contributor id stands in
+          for the email and password the hosted labeler asks for.</p>
+      </form>
+      <p id="signin-msg" class="error"></p>
+    </div>
   </section>
 
   <section id="home" hidden>
-    <h2 id="hello"></h2>
+    <h1 id="hello"></h1>
     <p id="notice" class="notice" hidden></p>
-    <p id="told" class="notice" hidden>Some pages hide planted OCR mistakes. Finding them
-      measures how many errors are left in the book, so check every line against the
-      page. <button id="told-ok">Got it</button></p>
-    <p><button id="continue" class="primary" hidden></button>
-      <button id="next-page" class="primary">Label the next page</button>
-      <button id="decide" hidden>Decide changes</button></p>
-    <h3>Find a page</h3>
-    <form id="search-form"><input id="search-q" placeholder="page, printed number or title">
-      <button>Search</button></form>
-    <ul id="search-results"></ul>
+    <div id="decide-card" class="card" hidden>
+      <div class="card-head">
+        <h2>Changes to decide <span id="decide-count" class="count"></span></h2>
+        <button id="decide" class="primary">Decide changes</button>
+      </div>
+      <ul id="decide-lines" class="line-list"></ul>
+    </div>
+    <div id="attention-card" class="card" hidden>
+      <h2>Needs your attention <span id="attention-count" class="count"></span></h2>
+      <ul id="attention-lines" class="line-list"></ul>
+    </div>
+    <div id="tile-current" class="tile current" hidden>
+      <div class="tile-label">In progress</div>
+      <div class="tile-value" id="current-page"></div>
+      <progress id="current-bar"></progress>
+      <div class="tile-note" id="current-note"></div>
+    </div>
+    <div id="stats" class="stats">
+      <div id="tile-pages" class="tile">
+        <div class="tile-value" id="mine-pages"></div>
+        <div class="tile-label">pages you finished</div>
+      </div>
+      <div id="tile-lines" class="tile">
+        <div class="tile-value" id="mine-lines"></div>
+        <div class="tile-label">lines you saved</div>
+      </div>
+      <div class="tile">
+        <div class="tile-value" id="book-pages"></div>
+        <div class="tile-label">pages of the book done</div>
+        <progress id="book-bar"></progress>
+      </div>
+    </div>
+    <p id="empty" class="empty" hidden>Nothing labeled yet: your first page is one click away.</p>
+    <p class="cta"><button id="continue" class="primary round big">Continue labeling</button></p>
     <div id="editable-wrap" hidden>
       <h3>Your finished pages</h3>
-      <p>You can still correct these until a second reviewer starts on them.</p>
+      <p class="hint">You can still correct these until a second reviewer starts on them.</p>
       <ul id="editable"></ul>
-    </div>
-    <div id="admin-wrap" hidden>
-      <h3>Lines for the maintainer</h3>
-      <button id="admin-load">Show</button>
-      <ul id="admin-queue"></ul>
     </div>
     <p id="home-error" class="error"></p>
   </section>
@@ -73,46 +97,68 @@
     <div id="line-wrap"><canvas id="line" width="1200" height="80"></canvas></div>
     <div id="options-wrap" hidden>
       <ol id="options" tabindex="0"></ol>
-      <p class="hint">Pick the reading that matches the page (its number), or type the line.</p>
+      <p class="directions">Pick the reading that matches the page (its number), or type the
+        line.</p>
     </div>
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
     <div id="hint" class="hint"></div>
     <div id="line-error" class="error"></div>
-    <div class="buttons">
-      <button id="back">◀ Back</button>
-      <button id="submit" class="primary">Save ⏎</button>
-      <button id="next">Next ▶</button>
-      <span class="spacer"></span>
-      <button id="illegible">Illegible</button>
-      <button id="bad-crop" class="danger">Bad crop</button>
-      <button id="unlisted">Unlisted character</button>
+    <div class="buttons tools-row">
+      <div id="palette"></div>
+      <div class="line-status">
+        <button id="illegible">Illegible</button>
+        <button id="bad-crop" class="danger">Bad crop</button>
+        <button id="unlisted">Unlisted character</button>
+      </div>
     </div>
-    <div id="palette"></div>
+    <div class="buttons save-row">
+      <button id="back" class="ghost">◀ Back</button>
+      <button id="submit" class="primary round big">Save ⏎</button>
+      <button id="next" class="ghost">Next ▶</button>
+    </div>
     <h2 class="section-label">The page around the line</h2>
     <div id="view-wrap">
       <canvas id="view" width="1200" height="320"></canvas>
       <div class="view-tools">
-        <button id="zoom-in" title="zoom in">+</button>
-        <button id="zoom-out" title="zoom out">−</button>
+        <button id="zoom-in" title="zoom in (or ctrl/⌘ + wheel)">+</button>
+        <button id="zoom-out" title="zoom out (or ctrl/⌘ + wheel)">−</button>
         <button id="reset-view" title="back to the line (Esc)">line</button>
       </div>
     </div>
+    <!-- Reports on lines outside the package; the wording is a stand-in (maintainer,
+         2026-12-06): easy to remove with its CSS and fillReport/sendReport. -->
     <details id="report" hidden>
-      <summary>Report a correction on a grey line</summary>
-      <select id="report-line"></select>
-      <input id="report-text" spellcheck="false" autocomplete="off" lang="hy">
-      <button id="report-send">Send</button>
+      <summary>Spot a mistake in another line on this page? <span class="link">Report it</span></summary>
+      <p class="hint">The page's other lines are checked separately. Pick the line, correct
+        it, and send: a second person checks the correction.</p>
+      <div class="report-row">
+        <select id="report-line"></select>
+        <input id="report-text" spellcheck="false" autocomplete="off" lang="hy">
+        <button id="report-send">Send</button>
+      </div>
       <span id="report-msg" class="hint"></span>
     </details>
   </section>
 
   <section id="done" hidden>
-    <h2>Page done</h2>
-    <p id="done-summary"></p>
-    <ul id="done-plants"></ul>
-    <button id="done-home">Home</button>
+    <div class="card done-card">
+      <h1>Page done</h1>
+      <p id="done-summary" class="lead"></p>
+      <ul id="done-plants"></ul>
+      <p class="cta"><button id="done-home" class="primary round big">Home</button></p>
+    </div>
   </section>
 </main>
+
+<div id="told" class="backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="told-title">
+    <button id="told-close" class="close" aria-label="Close">×</button>
+    <h2 id="told-title">Before you start</h2>
+    <p>Some pages hide planted OCR mistakes. Finding them measures how many errors are left
+      in the book, so check every line against the page.</p>
+    <p class="cta"><button id="told-ok" class="primary round">Got it</button></p>
+  </div>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

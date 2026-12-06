@@ -184,9 +184,10 @@ async function flush() {
 // --- screens ---------------------------------------------------------------------
 
 function show(id) {
-  for (const s of ["signin", "home", "label", "done"]) $(s).hidden = s !== id;
-  // the label screen may be wider than the others (app.css)
-  document.body.classList.toggle("labeling", id === "label");
+  for (const s of ["signin", "home", "label", "done"]) {
+    $(s).hidden = s !== id;
+    document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
+  }
 }
 
 function banner(text) {
@@ -233,13 +234,12 @@ async function start() {
 }
 
 function home(me) {
+  // The dashboard (maintainer, 2026-12-06): a greeting, the changes waiting for a decider,
+  // the lines needing an admin, my progress and the book's, then Continue labeling.
   show("home");
   S.mode = "label";
   const name = (me.first_name || "").trim();
   $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
-  $("decide").hidden = !["trusted", "admin"].includes(me.role);
-  $("admin-wrap").hidden = me.role !== "admin";
-  $("told").hidden = localStorage.getItem("labeler.told") === "1";
   const ed = $("editable");
   ed.innerHTML = "";
   $("editable-wrap").hidden = !(me.editable || []).length;
@@ -253,12 +253,78 @@ function home(me) {
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
-  const c = $("continue");
-  c.hidden = !me.claim;
-  $("next-page").hidden = !!me.claim; // one page at a time
-  if (me.claim) {
-    c.textContent = `Continue page ${me.claim.page}`;
-    c.onclick = () => openClaim(me.claim.id);
+  $("decide-card").hidden = true;
+  $("attention-card").hidden = true;
+  dashboard();
+  if (me.role === "admin") attention();
+}
+
+async function dashboard() {
+  // GET /api/progress: my counts, my page in progress, the book's, the changes waiting.
+  const r = await api("/api/progress");
+  if (r.status !== 200) return;
+  const { mine, current, book, decide } = r.data;
+  const fresh = !current && !mine.pages_done && !mine.lines_saved;
+  $("tile-pages").hidden = fresh;
+  $("tile-lines").hidden = fresh;
+  $("empty").hidden = !fresh;
+  $("mine-pages").textContent = mine.pages_done.toLocaleString();
+  $("mine-lines").textContent = mine.lines_saved.toLocaleString();
+  $("tile-current").hidden = !current;
+  if (current) {
+    const printed = current.page_number ? ` (printed ${current.page_number})` : "";
+    $("current-page").textContent = `Page ${current.page}${printed}`;
+    $("current-note").textContent = `${current.saved} of ${current.lines} lines saved`;
+    $("current-bar").max = Math.max(1, current.lines);
+    $("current-bar").value = current.saved;
+  }
+  $("book-pages").textContent = `${book.pages_done} of ${book.pages}`;
+  $("book-bar").max = Math.max(1, book.pages);
+  $("book-bar").value = book.pages_done;
+  const waiting = decide && decide.count;
+  $("decide-card").hidden = !waiting;
+  if (waiting) {
+    $("decide-count").textContent = `(${decide.count})`;
+    lineList($("decide-lines"), decide.lines.map((l) => ({ id: l.line_id })), decide.count);
+  }
+}
+
+async function attention() {
+  // Admins: the lines whose latest save needs the maintainer (a pativ, a bad crop, an
+  // unlisted character), shown only when there are some.
+  const r = await api("/api/admin/queue");
+  const rows = r.status === 200 ? r.data : [];
+  $("attention-card").hidden = !rows.length;
+  $("attention-count").textContent = `(${rows.length})`;
+  const why = { "needs-review": "pativ", "bad-crop": "bad crop", invalid: "unlisted character" };
+  lineList($("attention-lines"), rows.slice(0, 8).map((q) => ({ id: q.line_id,
+    why: `${why[q.why] || q.why} · ${q.contributor}`, text: q.raw_text || q.text || "" })),
+  rows.length);
+}
+
+function lineList(ul, rows, total) {
+  // A card's lines: the id, then why and the text when given; "and N more" past them.
+  ul.innerHTML = "";
+  for (const row of rows) {
+    const li = document.createElement("li");
+    const id = document.createElement("span");
+    id.className = "id";
+    id.textContent = row.id;
+    li.append(id);
+    for (const k of ["why", "text"]) {
+      if (!row[k]) continue;
+      const span = document.createElement("span");
+      span.className = k;
+      span.textContent = row[k];
+      li.append(span);
+    }
+    ul.appendChild(li);
+  }
+  if (total > rows.length) {
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = `and ${total - rows.length} more`;
+    ul.appendChild(li);
   }
 }
 
@@ -268,6 +334,7 @@ async function goHome() {
 }
 
 async function claim(page) {
+  // No page: my page in progress, else the next free one (POST /api/claims).
   const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
   if (r.status !== 200) {
     $("home-error").textContent = detail(r);
@@ -280,21 +347,6 @@ async function openClaim(id) {
   const r = await api(`/api/claims/${id}`);
   if (r.status !== 200) return goHome();
   await enter(r.data);
-}
-
-async function search(q) {
-  const r = await api(`/api/pages?q=${encodeURIComponent(q)}`);
-  const ul = $("search-results");
-  ul.innerHTML = "";
-  for (const p of r.data || []) {
-    const li = document.createElement("li");
-    li.textContent = `p${p.page} (printed ${p.page_number || "–"}): ${p.state}`;
-    if (p.state === "free") {
-      li.className = "free";
-      li.onclick = () => claim(p.page);
-    }
-    ul.appendChild(li);
-  }
 }
 
 // --- a claim -----------------------------------------------------------------------
@@ -315,6 +367,7 @@ async function enter(pkg) {
   S.img = null;
   const first = S.lines.findIndex((l) => !status(l));
   go(first < 0 ? 0 : first);
+  told();
   const img = await loadImage(pkg.claim.id);
   if (S.pkg !== pkg) return;
   S.img = img;
@@ -415,16 +468,36 @@ function go(i) {
   const last = latest(l);
   options(l.options, last && last.key, (o) => pick(o));
   box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
-  if (l.options.length && !box.value) $("options").focus();
-  else {
-    box.focus();
-    box.setSelectionRange(box.value.length, box.value.length);
-  }
+  focusLine();
   S.shownAt = Date.now();
   layoutLine();
   resetView();
   hint();
   pills();
+}
+
+function focusLine() {
+  // The readings when there are some and nothing is typed, else the box.
+  const box = $("text");
+  if (!$("options-wrap").hidden && !box.value) $("options").focus();
+  else {
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+}
+
+function told() {
+  // Before the first labeling on this device: planted mistakes, once (maintainer,
+  // 2026-12-06). Closed with × or Got it, it never shows again here.
+  if (localStorage.getItem("labeler.told") === "1") return;
+  $("told").hidden = false;
+  $("told-ok").focus();
+}
+
+function closeTold() {
+  localStorage.setItem("labeler.told", "1");
+  $("told").hidden = true;
+  if (!$("label").hidden) focusLine();
 }
 
 function pills() {
@@ -543,12 +616,21 @@ function answered(item, r) {
 }
 
 function marked(text, pos, span) {
-  // `text` with the changed span marked (a caret where something was left out).
-  const out = document.createElement("span");
+  // `text` with the changed span marked (a caret where something was left out), set large
+  // in the bundled Armenian font.
+  const out = document.createElement("div");
+  out.className = "armenian";
   const m = document.createElement("mark");
   m.textContent = span || "‸";
   out.append(text.slice(0, pos), m, text.slice(pos + span.length));
   return out;
+}
+
+function div(className, ...children) {
+  const d = document.createElement("div");
+  d.className = className;
+  d.append(...children);
+  return d;
 }
 
 async function finished() {
@@ -571,14 +653,17 @@ async function finished() {
   $("done-summary").textContent = text;
   for (const p of d.plants) {
     const li = document.createElement("li");
+    const id = document.createElement("span");
+    id.className = "id";
+    id.textContent = p.line_id;
     if (p.found === true) {
-      li.textContent = `${p.line_id}: found ✓`;
+      li.append(div("plant-head", id, "found ✓"));
     } else if (p.found === null) {
-      li.textContent = `${p.line_id}: not checked (marked ${p.status}).`;
+      li.append(div("plant-head", id, `not checked (marked ${p.status})`));
     } else {
-      li.append(`${p.line_id}: slipped by. It showed “`, marked(p.shown, p.pos, p.planted),
-        "”; before the planted change it read “", marked(p.original, p.pos, p.was),
-        `”. ${p.note}`);
+      li.append(div("plant-head", id, "slipped by. It showed"), marked(p.shown, p.pos, p.planted),
+        div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
+        div("note", p.note));
     }
     ul.appendChild(li);
   }
@@ -731,17 +816,6 @@ async function sendReport() {
     ? "Sent: a second person will check it. Thank you." : detail(r);
 }
 
-async function adminQueue() {
-  const r = await api("/api/admin/queue");
-  const ul = $("admin-queue");
-  ul.innerHTML = "";
-  for (const q of r.data || []) {
-    const li = document.createElement("li");
-    li.textContent = `${q.line_id} (${q.why}, pass ${q.pass}, ${q.contributor}): ${q.raw_text}`;
-    ul.appendChild(li);
-  }
-}
-
 // --- the line image and the context view -------------------------------------------
 
 function fit(c) {
@@ -861,6 +935,9 @@ function wireView() {
   const c = $("view");
   let drag = null;
   c.addEventListener("wheel", (e) => {
+    // ctrl/⌘ + wheel, or a trackpad pinch (a wheel event with ctrlKey), zooms; a plain
+    // wheel scrolls the page (maintainer, 2026-12-06)
+    if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const r = c.getBoundingClientRect();
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
@@ -896,9 +973,12 @@ function wire() {
   $("signin-firebase").onsubmit = signIn;
   $("signin-reset").onclick = resetPassword;
   $("sign-out").onclick = signOut;
-  $("told-ok").onclick = () => { localStorage.setItem("labeler.told", "1"); $("told").hidden = true; };
-  $("next-page").onclick = () => claim(null);
-  $("search-form").onsubmit = (e) => { e.preventDefault(); search($("search-q").value); };
+  $("told-ok").onclick = closeTold;
+  $("told-close").onclick = closeTold;
+  $("told").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeTold(); }
+  });
+  $("continue").onclick = () => claim(null);
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
@@ -916,7 +996,6 @@ function wire() {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
   $("decide").onclick = nextItem;
-  $("admin-load").onclick = adminQueue;
   $("report-line").onchange = () => {
     $("report-text").value = S.pkg.lines.find((x) => x.region === $("report-line").value).text || "";
   };

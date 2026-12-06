@@ -38,3 +38,6 @@ uv.lock linguist-generated=true
 
 # Corrections export: one file per page, written by `labeler.cli export` (labeler_app/)
 data/corrections/** linguist-generated=true
+
+# The labeler's bundled font, Noto Sans Armenian (labeler_app/README.md, "The screen")
+labeler_app/web/fonts/*.woff2 binary
