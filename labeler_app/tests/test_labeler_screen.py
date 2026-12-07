@@ -132,10 +132,11 @@ def test_the_screen_offers_no_report_on_another_line() -> None:
 
 
 def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
-    """՛ ՜ ՞ stand over the letter before them: the bundled Noto Sans Armenian kerns that
-    letter back under the accent, so an opaque highlight on the accent hid it (maintainer,
-    2026-12-06). Every mark goes through markSpan, which sets a span's leading accents
-    apart as `mark.sign`, and that style keeps a see-through background."""
+    """՛ ՜ ՞ stand over the letter before them: the bundled Noto Sans Armenian kerns
+    that letter back under the accent, so an opaque highlight on the accent hid it
+    (maintainer, 2026-12-06). Every mark goes through markSpan, which sets a span's
+    leading accents apart as `mark.sign`, and that style keeps a see-through
+    background."""
     js = (WEB / "app.js").read_text()
     assert re.search(r"const SIGNS = /\^\[([^\]]+)\]\+/;", js)[1] == "՛՜՞"
     assert js.count('createElement("mark")') == 1
