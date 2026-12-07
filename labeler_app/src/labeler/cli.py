@@ -627,7 +627,8 @@ def load_practice(
     layout tools check them. A page is refused, and nothing is loaded, unless every live
     line of it has a key typed blank (``prefill`` null, no ``choice``), saved ``done``,
     with no character outside the allowlist, and marked ``agree`` at the key's current
-    text; a verify file with any format error is refused whole. A page with an active
+    text (``unverified`` gets the page's live regions and the keys' raw texts); a verify
+    file with any format error is refused whole. A page with an active
     claim (being labeled in a pass) is refused too. Loading again updates the keys and
     the order. Counts: pages, keys."""
     if transcriptions.resolve().is_relative_to(repo.resolve()):
@@ -668,9 +669,12 @@ def load_practice(
             "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
             (page,),
         ).fetchall()
-        typed = {r["region"]: records[r["region"]]["text"] for r in lines
-                 if isinstance((records.get(r["region"]) or {}).get("text"), str)}
-        stale = shared_practice.unverified(typed, verdicts)
+        typed = {  # the raw texts, as the page file holds them
+            r["region"]: records[r["region"]]["text"]
+            for r in lines
+            if isinstance((records.get(r["region"]) or {}).get("text"), str)
+        }
+        stale = shared_practice.unverified([r["region"] for r in lines], typed, verdicts)
         latest = shared_practice.current(verdicts)
         for r in lines:
             rec, why = records.get(r["region"]), None
