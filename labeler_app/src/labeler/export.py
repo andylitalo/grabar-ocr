@@ -27,10 +27,12 @@ until a decision confirms one. A report never changes the final text by itself.
 has the plant reverted in ``text`` and ``raw_text`` (``plants.revert``), so the final
 text is the reverted one too. The header says so.
 
-**The ``՚ի`` rule** (maintainer, 2026-12-06): a submission's and a decision's ``text`` is
-written with the rule applied (``grabar_shared.text.apostrophe_i``), as saves are stored
-since then, so a save made before is published the same way; ``raw_text`` stays as the
-contributor gave it. Gold answers are compared with the rule on both sides.
+**Texts are read with today's rules** (``grabar_shared.text.normalize``: the fold, then
+the ``՚ի`` rule; maintainer, 2026-12-06): a submission's and a decision's ``text`` is
+written as its raw text folded again (``claims.saved_text``), so a save made before a
+rule changed (the ``՚ի`` rule on saves, chapter numerals in the fold) is published like
+one made after; ``raw_text`` stays as the contributor gave it. The machine text and gold
+answers are folded again the same way (``claims.machine``), and compared so.
 
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
@@ -69,11 +71,12 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
-from grabar_shared.text import apostrophe_i, fold
+from grabar_shared.text import fold, normalize
 
 from . import plants
 from . import readings as rd
 from .adjudicate import catch_rate, items
+from .claims import machine as machine_text
 
 
 class ExportError(Exception):
@@ -215,14 +218,17 @@ class State:
 def _read(conn: psycopg.Connection) -> State:
     cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
     pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
-    regions = conn.execute(
-        "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
-        "successor FROM region ORDER BY page, ord, region"
-    ).fetchall()
+    regions = [
+        {**r, "prefill": machine_text(r["prefill"])}
+        for r in conn.execute(
+            "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
+            "successor FROM region ORDER BY page, ord, region"
+        )
+    ]
     prefill = {r["region"]: r["prefill"] for r in regions}
     subs: dict[str, list[dict]] = defaultdict(list)
     for s in conn.execute(
-        """SELECT s.id, s.claim, s.region, s.pass, s.text, s.raw_text, s.status, s.at,
+        """SELECT s.id, s.claim, s.region, s.pass, s.raw_text, s.status, s.at,
                   s.seconds, s.pick, s.contributor, k.public_id, c.state AS claim_state,
                   cl.options, cl.kind, p.type AS plant_type, p.original, p.planted,
                   p.at AS plant_at, p.shown, p.shown_pos
@@ -235,13 +241,13 @@ def _read(conn: psycopg.Connection) -> State:
            ORDER BY s.id"""
     ):
         s["text"], s["raw_text"] = _unplant(s, prefill.get(s["region"]))
-        s["text"] = apostrophe_i(s["text"])  # a save made before the rule moved to saves
+        s["text"] = normalize(s["text"])  # read with today's rules, whenever it was saved
         subs[s["region"]].append(s)
     decisions: dict[str, list[dict]] = defaultdict(list)
     for d in conn.execute(
-        "SELECT id, item, region, contributor, text, fix, stratum FROM decision ORDER BY id"
+        "SELECT id, item, region, contributor, raw_text, fix, stratum FROM decision ORDER BY id"
     ):
-        decisions[d["region"]].append({**d, "text": apostrophe_i(d["text"])})
+        decisions[d["region"]].append({**d, "text": normalize(d["raw_text"])})
     package = {
         r["region"]: r
         for r in conn.execute(
@@ -277,12 +283,12 @@ def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
 
 def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
     """A submission's ``text`` and ``raw_text`` with a missed plant reverted. The plant
-    is judged on the save as given (folded, before the ``՚ի`` rule), as it was scored
-    (``claims.score_plants``), so the rule never hides one. The raw text is reverted the
-    same way; if its fold still differs from the reverted text, the reverted (folded)
-    text stands for it, so no plant is left in either. The returned text may predate the
-    rule; ``_read`` applies it."""
-    text, raw = s["text"], s["raw_text"]
+    is judged on the save as given (folded with today's fold, before the ``՚ի`` rule), as
+    it was scored (``claims.score_plants``), so the rule never hides one. The raw text is
+    reverted the same way; if its fold still differs from the reverted text, the reverted
+    (folded) text stands for it, so no plant is left in either. The returned text is
+    folded only; ``_read`` applies the ``՚ի`` rule."""
+    text, raw = fold(s["raw_text"]), s["raw_text"]
     got = None if s["plant_type"] is None else _shown(s, prefill)
     if got is None:
         return text, raw
@@ -290,9 +296,8 @@ def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
     if shown[pos : pos + len(s["planted"])] != s["planted"]:
         return text, raw
     plant = plants.Plant(s["plant_type"], pos, s["original"], s["planted"])
-    given = fold(raw)
-    new = plants.revert(shown, plant, given)
-    if new == given:
+    new = plants.revert(shown, plant, text)
+    if new == text:
         return text, raw
     new_raw = plants.revert(shown, plant, raw)
     return new, (new_raw if fold(new_raw) == new else new)
@@ -308,8 +313,7 @@ def _latest(subs: list[dict], pass_: str) -> dict | None:
 
 def final(region: dict, subs: list[dict], decisions: list[dict], package: dict | None) -> dict:
     """A live line's final ``{text, status}`` (module docstring)."""
-    # the prefill already satisfies the ՚ի rule: it comes from the correctors' +rules
-    # files (none of the frozen run's 14,127 prefills changes under it)
+    # the prefill as read (``_read``: folded again with today's rules)
     machine = {"text": region["prefill"], "status": "machine"}
     if decisions:
         return {"text": decisions[-1]["text"], "status": "resolved"}
@@ -630,8 +634,8 @@ def _flagged(
 def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
     """Of the gold lines whose prefill was right and that pass A saved done, the share
     whose save differs from the answer: pass A's rate of breaking a right line."""
-    gold = {  # with the ``՚ի`` rule, as saves are stored
-        r["region"]: apostrophe_i(r["answer"])
+    gold = {  # read as saves are: today's fold and the ``՚ի`` rule
+        r["region"]: normalize(r["answer"])
         for r in conn.execute("SELECT region, answer FROM gold WHERE answer IS NOT NULL")
     }
     right = broken = 0

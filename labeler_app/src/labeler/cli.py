@@ -6,6 +6,7 @@
     python -m labeler.cli load runs/labeler_seed/ceiling --seed SEED.json [--pages 520-530] [--plan PLAN.json]
     python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
+    python -m labeler.cli refold runs/labeler_seed/cycle1 [--apply --log ../grabar-ocr-private/labeler/refold-DATE.jsonl]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
@@ -23,6 +24,12 @@ It also copies the audit plan's fixed inputs (``--plan``, by default
 ``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
 out every line whose answer was published beside its id ("Seed and export").
 
+``refold`` folds the loaded prefills, readings and gold answers again after a change to
+the fold (``grabar_shared.text.fold``), from the bundle the database was loaded from; a
+dry run unless ``--apply``, which checks the log ``--log`` names first, writes it before
+the commit and marks it committed after (``write_refold_log``). Saves are never
+rewritten: every read folds them again from their raw text.
+
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
 ``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
@@ -39,9 +46,11 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
+from grabar_shared import capitals as caps
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared.text import fold
 from psycopg.rows import dict_row
@@ -150,12 +159,15 @@ def stored_text(raw: str | None, line: dict) -> str | None:
     return None if raw is None else put_typed(fold(raw), line.get("capital"))
 
 
-def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> list[str]:
+def _differences(
+    conn: psycopg.Connection, header: dict, lines: list[dict], readings: bool = True
+) -> list[str]:
     """What the database holds differently from the bundle for an already loaded page:
     the page's fields, each seeded region's line id, order, prefill, group, readings and
     capital, and regions the
     bundle lacks. A region added since as a bad-crop fix's successor isn't compared, and a
-    retired seeded region still is."""
+    retired seeded region still is. The readings are compared folded with today's fold;
+    ``readings=False`` leaves them out (``refold``, which folds them again)."""
     page = header["page"]
     p = conn.execute("SELECT * FROM page WHERE page = %s", (page,)).fetchone()
     out = [
@@ -199,10 +211,12 @@ def _differences(conn: psycopg.Connection, header: dict, lines: list[dict]) -> l
             ln["prefill_engine"],
             ln["prefill"],
             group(ln),
-            stored_readings(header, ln),
+            stored_readings(header, ln) if readings else None,
             ln.get("capital"),
         )
         have_ = ("line_id", "ord", "prefill_engine", "prefill_raw", "grp", "readings", "capital")
+        if r is not None and not readings:
+            r = {**r, "readings": None}
         if r is None:
             out.append(f"{ln['region']} ({ln['line_id']}): not loaded")
         elif tuple(r[k] for k in have_) != want:
@@ -331,6 +345,179 @@ def load(
         else:
             same += 1
     return {"added": added, "unchanged": same}
+
+
+REFOLD_LOG = "labeler refold log"
+
+
+def _capital_drift(line: dict) -> bool:
+    """Whether a bundle line's capital (``pos`` and the draft's letter, which
+    ``labeler_app/seed/build.py`` reads off the folded prefill) differs from what today's
+    fold gives. Such a bundle isn't folded again: stop and raise it with the maintainer
+    (a bundle rebuilt from the predictions wouldn't load either, since the prefill's
+    majority, its engine and raw text, can change with the fold)."""
+    cap, raw = line.get("capital"), line.get("prefill")
+    if cap is None:
+        return False
+    text = fold(raw) if raw else ""
+    return (caps.position(text) or 0, caps.letter(text)) != (
+        cap["pos"],
+        cap["letters"].get(caps.DRAFT),
+    )
+
+
+def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple[dict, list]:
+    """Fold the loaded prefills and readings again with today's fold (maintainer,
+    2026-12-06; docs/backlog/bible_verse_lookup.md, decision 5): each seeded region's
+    ``prefill`` and ``readings`` become what ``load`` stores from ``bundle`` today, a
+    bad-crop fix's successor's are folded again from what it holds, and gold answers are
+    folded again. Saves, decisions and reports are never rewritten (they are read folded
+    again from their raw text), nor are the options a claim already showed. Returns the
+    counts and the change records, ``{region, line_id, prefill?: [before, after],
+    readings?: [before, after], gold?: true}`` (a gold answer's text is never logged).
+    Without ``apply`` nothing is written.
+
+    Refuses, before any write: a bundle frozen from other groups than the database's;
+    a loaded page the bundle lacks; a page loaded differently (``_differences``, the
+    readings aside); and a bundle line whose capital today's fold would place
+    differently (``_capital_drift``: stop and raise it with the maintainer). Afterwards
+    ``load`` accepts ``bundle`` as unchanged: it compares the raw prefill and the readings
+    folded with today's fold."""
+    groups_from = conn.execute("SELECT value FROM config WHERE key = 'groups_from'").fetchone()
+    pages = []
+    for path in sorted(bundle.glob("page_*.jsonl")):
+        header, lines = read_page(path)
+        g = header["groups"]
+        if g["from"] == DEV:
+            _require_dev("a bundle with dev groups")
+        want = DEV if g["from"] == DEV else g["freeze_sha256"]
+        if groups_from is None or groups_from["value"] != want:
+            raise SeedError(f"{path}: frozen from other groups than this database's")
+        pages.append((header, lines))
+    in_bundle = {h["page"] for h, _ in pages}
+    loaded = {r["page"] for r in conn.execute("SELECT page FROM page")}
+    missing = sorted(loaded - in_bundle)
+    if missing:
+        raise SeedError(f"the bundle lacks loaded pages {missing[:5]}: refold every page at once")
+    problems = []
+    for header, lines in pages:
+        if header["page"] in loaded:
+            # everything load froze but the folded readings, which are what refold rewrites
+            problems += _differences(conn, header, lines, readings=False)
+            problems += [
+                f"{ln['region']} ({ln['line_id']}): its capital was built with another fold: "
+                "stop and raise it with the maintainer"
+                for ln in lines
+                if _capital_drift(ln)
+            ]
+    if problems:
+        raise SeedError(
+            "not folded again: "
+            + "; ".join(problems[:5])
+            + (f"; and {len(problems) - 5} more" if len(problems) > 5 else "")
+        )
+    counts = {"pages": 0, "not_loaded": 0, "regions": 0, "prefill": 0, "readings": 0, "gold": 0}
+    changes: list[dict] = []
+    for header, lines in pages:
+        page = header["page"]
+        if page not in loaded:
+            counts["not_loaded"] += 1
+            continue
+        counts["pages"] += 1
+        have = {
+            r["region"]: r
+            for r in conn.execute(
+                "SELECT region, line_id, prefill_raw, prefill, readings, capital FROM region "
+                "WHERE page = %s",
+                (page,),
+            ).fetchall()
+        }
+        want = {
+            ln["region"]: (stored_text(ln["prefill"], ln), stored_readings(header, ln))
+            for ln in lines
+        }
+        for reg, r in have.items():  # a successor: folded again from what it holds
+            if reg not in want:
+                line = {"capital": r["capital"]}
+                want[reg] = (
+                    stored_text(r["prefill_raw"], line),
+                    {
+                        k: {e: stored_text(t, line) for e, t in v.items()}
+                        for k, v in r["readings"].items()
+                    },
+                )
+        for reg, (prefill, readings) in want.items():
+            r = have[reg]
+            counts["regions"] += 1
+            rec: dict = {"region": reg, "line_id": r["line_id"]}
+            if prefill != r["prefill"]:
+                rec["prefill"] = [r["prefill"], prefill]
+                counts["prefill"] += 1
+            if readings != r["readings"]:
+                rec["readings"] = [r["readings"], readings]
+                counts["readings"] += 1
+            if len(rec) > 2:
+                changes.append(rec)
+                if apply:
+                    conn.execute(
+                        "UPDATE region SET prefill = %s, readings = %s WHERE region = %s",
+                        (prefill, json.dumps(readings), reg),
+                    )
+    for g in conn.execute(
+        "SELECT g.region, g.answer, r.line_id FROM gold g JOIN region r USING (region) "
+        "WHERE g.answer IS NOT NULL ORDER BY g.region"
+    ).fetchall():
+        new = fold(g["answer"])
+        if new != g["answer"]:
+            counts["gold"] += 1
+            changes.append({"region": g["region"], "line_id": g["line_id"], "gold": True})
+            if apply:
+                conn.execute("UPDATE gold SET answer = %s WHERE region = %s", (new, g["region"]))
+    return counts, changes
+
+
+def check_refold_log(path: Path) -> None:
+    """Refuse a refold log path before anything is folded: inside this public repo (the
+    log holds private readings), in a folder that doesn't exist, or a file that does (a
+    log is never overwritten)."""
+    if (REPO / "labeler_app").is_dir() and path.resolve().is_relative_to(REPO.resolve()):
+        raise SeedError(f"{path} is inside this public repo: the log holds private readings")
+    if not path.parent.is_dir():
+        raise SeedError(f"{path.parent} doesn't exist: make it first")
+    if path.exists():
+        raise SeedError(f"{path} exists: a log is never overwritten")
+
+
+def _write_synced(f, recs: list[dict]) -> None:
+    for rec in recs:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def write_refold_log(path: Path, bundle: Path, counts: dict, changes: list[dict]) -> None:
+    """The refold's log (``check_refold_log``; e.g.
+    ``../grabar-ocr-private/labeler/refold-<date>.jsonl``), written and synced before the
+    database commits: a header with the bundle, the time and the counts, then one change
+    record per line. ``mark_refold_committed`` appends the last line once the commit is
+    done; a log without it records a refold that may not have been applied (a dry run
+    tells)."""
+    check_refold_log(path)
+    head = {
+        "format": REFOLD_LOG,
+        "version": 1,
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "bundle": str(bundle),
+        "counts": counts,
+    }
+    with path.open("x", encoding="utf-8") as f:
+        _write_synced(f, [head, *changes])
+
+
+def mark_refold_committed(path: Path) -> None:
+    """The refold log's last line, appended once the database has committed."""
+    with path.open("a", encoding="utf-8") as f:
+        _write_synced(f, [{"committed": datetime.now(UTC).isoformat(timespec="seconds")}])
 
 
 def published_line_ids(repo: Path = REPO, docs: bool = True) -> set[str]:
@@ -487,6 +674,17 @@ def main(argv: list[str] | None = None) -> None:
         default=None,
         help="named in the release notes' credits (default: unchanged; off for a new one)",
     )
+    rf = sub.add_parser(
+        "refold", help="fold the loaded prefills and readings again with today's fold"
+    )
+    rf.add_argument("bundle", type=Path, help="the seed bundle the database was loaded from")
+    rf.add_argument("--apply", action="store_true", help="write (default: a dry run)")
+    rf.add_argument(
+        "--log",
+        type=Path,
+        help="with --apply: the log to write, a new file outside this repo "
+        "(../grabar-ocr-private/labeler/refold-DATE.jsonl)",
+    )
     ex_ = sub.add_parser("export", help="the public and private export, and a release")
     ex_.add_argument("out", type=Path, help="the public export (data/corrections/review-2026)")
     ex_.add_argument("--private", type=Path, required=True, help="the private export's folder")
@@ -539,6 +737,19 @@ def main(argv: list[str] | None = None) -> None:
             counts = load_gold(
                 conn, args.transcriptions, tasks=tasks, exclude_docs=args.exclude_docs
             )
+            print(json.dumps(counts))
+        elif args.cmd == "refold":
+            if args.apply and args.log is None:
+                raise SeedError("--apply needs --log")
+            if args.apply:
+                check_refold_log(args.log)  # before anything is folded
+            counts, changes = refold(conn, args.bundle, apply=args.apply)
+            if args.apply:  # the log is on disk before the commit, marked after it
+                write_refold_log(args.log, args.bundle, counts, changes)
+                conn.commit()
+                mark_refold_committed(args.log)
+            else:
+                counts["dry_run"] = "nothing written: --apply --log FILE to write"
             print(json.dumps(counts))
         elif args.cmd == "add-contributor":
             row = add_contributor(

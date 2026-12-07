@@ -12,9 +12,11 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 An audit line's change counts whether the line was shown blank or with options (Phase
 12, "Audit": any confirmed change on an audit line is a find).
 
-Texts are compared with the ``՚ի`` rule applied (``grabar_shared.text.apostrophe_i``;
-maintainer, 2026-12-06): saves, decisions and reports are stored with it, and a save made
-before it was is read with it, so a ``՚`` the rule puts back is never a change.
+Texts are compared as read with today's rules (``grabar_shared.text.normalize``: the
+fold, then the ``՚ի`` rule; maintainer, 2026-12-06): saves and reports from their raw
+text (``claims.saved_text``), the machine text folded again, so neither a ``՚`` the rule
+puts back nor a chapter numeral's case the fold changes is ever a change, whenever the
+save was made.
 
 A decider (trusted or admin) takes the next item with a 5-minute lease (``pick_lease``,
 ``FOR UPDATE SKIP LOCKED``), sees the two texts shuffled under opaque keys, and picks one
@@ -39,7 +41,7 @@ from grabar_shared.stats import clopper_pearson_lower
 
 from . import plants
 from . import readings as rd
-from .claims import own, shown_options
+from .claims import machine, own, saved_text, shown_options
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
 LEASE = timedelta(minutes=5)
@@ -49,15 +51,17 @@ _RNG = random.SystemRandom()
 
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
-    """A line's current text: its latest done save, else the machine text (with the
-    ``՚ի`` rule)."""
+    """A line's current text: its latest done save, else the machine text, as read
+    (``saved_text``, ``machine``)."""
     row = conn.execute(
-        """SELECT coalesce((SELECT text FROM submission WHERE region = %(r)s AND status = 'done'
-                            ORDER BY id DESC LIMIT 1), prefill) AS t
+        """SELECT (SELECT raw_text FROM submission WHERE region = %(r)s AND status = 'done'
+                   ORDER BY id DESC LIMIT 1) AS raw_text, prefill
            FROM region WHERE region = %(r)s""",
         {"r": region},
     ).fetchone()
-    return None if row is None or row["t"] is None else tx.apostrophe_i(row["t"])
+    if row is None:
+        return None
+    return machine(row["prefill"]) if row["raw_text"] is None else saved_text(row)
 
 
 def items(conn: psycopg.Connection) -> list[dict]:
@@ -67,7 +71,12 @@ def items(conn: psycopg.Connection) -> list[dict]:
     in pass A (``single``, ``multi``, or ``none`` for an empty box: a blank-typed line or
     one with no reading; None for a report)."""
     out = []
-    rows = conn.execute("""SELECT s.id, s.region, s.text, s.raw_text, s.contributor, r.page,
+    # A save whose stored text is the stored machine text made no change, whatever the
+    # rules: skipped in SQL, so only the rest are read again. When both were stored with
+    # older rules they also read the same with today's, but for one case: a standalone ի
+    # before a verse (``ի․ 3․``), which today's fold reads as the chapter Ի where the
+    # stored ``՚ի`` stays. Such a save changed nothing, and stays no item.
+    rows = conn.execute("""SELECT s.id, s.region, s.raw_text, s.contributor, r.page,
                   r.prefill,
                   p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
                   CASE jsonb_array_length(cl.options) WHEN 0 THEN 'none'
@@ -83,17 +92,16 @@ def items(conn: psycopg.Connection) -> list[dict]:
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'audit:' || s.id)
            ORDER BY s.id""").fetchall()
     for r in rows:
-        text, fix = r["text"], False
+        # the save as given, folded with today's fold, as the plant was scored
+        text, fix = tx.fold(r["raw_text"]), False
         if r["caught"] is False:  # a missed plant: put it back, then see what's left
-            # (on the save as given, before the ՚ի rule, as the plant was scored)
             plant = plants.Plant(r["type"], r["shown_pos"], r["original"], r["planted"])
-            text, fix = plants.revert(r["shown"], plant, tx.fold(r["raw_text"])), True
+            text, fix = plants.revert(r["shown"], plant, text), True
         elif r["type"] is not None:
             fix = True  # a planted line counts toward c, not toward the audit
-        text = tx.apostrophe_i(text)  # a save made before the rule moved to saves
-        # the prefill already satisfies the rule (from the +rules correctors; none of the
-        # frozen run's 14,127 prefills changes under it)
-        if r["prefill"] is None or text == r["prefill"]:
+        text = tx.normalize(text)  # read with today's rules, as a save is stored
+        prefill = machine(r["prefill"])
+        if prefill is None or text == prefill:
             continue
         out.append(
             {
@@ -103,7 +111,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "by": r["contributor"],
                 "fix": fix,
                 "stratum": r["stratum"],
-                "options": [(r["prefill"], "machine"), (text, "change")],
+                "options": [(prefill, "machine"), (text, "change")],
             }
         )
     for r in conn.execute(
@@ -113,7 +121,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
            ORDER BY rp.id"""
     ).fetchall():
         current = _current(conn, r["region"])
-        reported = tx.apostrophe_i(r["text"])  # a report made before the rule moved to saves
+        reported = saved_text(r)  # read with today's rules, whenever it was made
         if current == reported:
             continue
         out.append(
@@ -342,7 +350,7 @@ def _decision(d: dict) -> dict:
     return {
         "client_id": str(d["client_id"]),
         "region": d["region"],
-        "text": d["text"],
+        "text": saved_text(d),
         "at": d["at"].isoformat(),
     }
 
@@ -371,10 +379,10 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
         raise Invalid(f"not in the allowlist: {chars}")
     if folded == _current(conn, region):
         raise Invalid("that is the line's text already")
-    if any(  # compared with the rule: a report made before it was stored without it
-        tx.apostrophe_i(rp["text"]) == folded
+    if any(  # read with today's rules: a report made before a rule changed
+        saved_text(rp) == folded
         for rp in conn.execute(
-            """SELECT rp.text FROM report rp WHERE rp.region = %s
+            """SELECT rp.raw_text FROM report rp WHERE rp.region = %s
                  AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)""",
             (region,),
         )

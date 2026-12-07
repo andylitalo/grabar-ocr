@@ -18,6 +18,10 @@ plant with probability ``plant_rate`` (``plant_rate_single`` on a line with one 
 drawn when the claim is made and put in the part every option shares. A line's kind,
 blank draw, readings' sources and plant never leave the server; the end-of-page reveal
 shows only the plants, once the page is done.
+
+**Saves are read folded again** (``saved_text``): from their raw text with today's
+rules, never from the stored ``text``, so a change to the fold (chapter numerals,
+maintainer 2026-12-06) reaches saves made before it without rewriting them.
 """
 
 from __future__ import annotations
@@ -41,6 +45,20 @@ _RNG = random.SystemRandom()
 
 PASS_A, PASS_B = "A", "B"
 STATUSES = ("done", "illegible", "bad-crop", "invalid")
+
+
+def saved_text(s: dict) -> str:
+    """A save's (or a decision's, or a report's) text as read: its raw text folded
+    again with today's rules (``grabar_shared.text.normalize``), so a save made before a
+    rule changed reads like one made after. The stored ``text`` is what the rules gave
+    when it was saved; it is never rewritten."""
+    return tx.normalize(s["raw_text"])
+
+
+def machine(prefill: str | None) -> str | None:
+    """The machine text as read: folded again with today's rules (it is stored folded
+    at ``load``, and ``labeler.cli refold`` folds it again after a fold change)."""
+    return None if prefill is None else tx.normalize(prefill)
 
 
 def lapse_expired(conn: psycopg.Connection) -> None:
@@ -350,7 +368,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
                   cl.region IS NOT NULL AS in_package, cl.options,
-                  s.client_id, s.text, s.status, s.at, s.pick,
+                  s.client_id, s.raw_text, s.status, s.at, s.pick,
                   pl.at AS plant_at, pl.original AS plant_original, pl.planted
            FROM region r
            LEFT JOIN claim_line cl ON cl.claim = %(c)s AND cl.region = r.region
@@ -378,14 +396,14 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
                 if r["client_id"] is None
                 else {
                     "client_id": str(r["client_id"]),
-                    "text": r["text"],
+                    "text": saved_text(r),
                     "status": r["status"],
                     "pick": r["pick"],
                     "at": r["at"].isoformat(),
                 }
             )
         else:
-            line["text"] = r["machine"]
+            line["text"] = machine(r["machine"])
         lines.append(line)
     return {
         "claim": summary(c),
@@ -637,10 +655,10 @@ def _plant_misses(conn: psycopg.Connection, contributor: int, claim_id: int) -> 
 
 def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: str) -> None:
     """A done save on a gold line whose text differs from the answer: an alert (the
-    answer stays private; the reference could be wrong). Both sides are compared with
-    the ``՚ի`` rule applied, as a save is stored."""
+    answer stays private; the reference could be wrong). Both sides are compared as a
+    save is stored (``grabar_shared.text.normalize``: today's fold and the ``՚ի`` rule)."""
     g = conn.execute("SELECT answer FROM gold WHERE region = %s", (region,)).fetchone()
-    if g is not None and g["answer"] is not None and tx.apostrophe_i(g["answer"]) != text:
+    if g is not None and g["answer"] is not None and tx.normalize(g["answer"]) != text:
         alert(conn, "gold disagreement", me["id"], c["page"], {"claim": c["id"], "region": region})
 
 
@@ -778,7 +796,7 @@ def admin_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
             "page": r["page"],
             "claim": r["claim"],
             "pass": r["pass"],
-            "text": r["text"],
+            "text": saved_text(r),
             "raw_text": r["raw_text"],
             "status": r["status"],
             "contributor": r["first_name"],
@@ -810,7 +828,7 @@ def _record(s: dict, claim_state: str) -> dict:
     return {
         "client_id": str(s["client_id"]),
         "region": s["region"],
-        "text": s["text"],
+        "text": saved_text(s),
         "raw_text": s["raw_text"],
         "status": s["status"],
         "at": s["at"].isoformat(),
