@@ -156,3 +156,4 @@ body.transcribe.recheck #illegible, body.transcribe.recheck #bad-crop { display:
 .sets { display: flex; gap: 0.3rem; }
 .set.active { background: var(--ok); border-color: var(--ok); color: #fff; }
 body.set-ceiling .modes, body.set-ceiling #top-up { display: none; }
+body.set-practice .modes, body.set-practice #top-up { display: none; }

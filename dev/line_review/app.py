@@ -8,8 +8,9 @@ Every edit is saved as an op (``materialize.py``); the server re-materializes on
 save and the page shows the result. See docs/phase_9_line_segmentation_review.md.
 
 ``/transcribe`` is the Phase 10 workflow: type the text of verified lines
-(docs/phase_10_ocr_test_set.md). ``/pick`` picks one of two readings of a line. Both
-store transcriptions by region (docs/backlog/region_keyed_data.md): a line is served by
+(docs/phase_10_ocr_test_set.md); ``?set=practice`` types the practice answer keys
+(docs/phase_12_hosted_labeler.md, "Practice pages"). ``/pick`` picks one of two
+readings of a line. Both store transcriptions by region (docs/backlog/region_keyed_data.md): a line is served by
 its id, with the region the layout gives it, and a save names that region, so a line
 reshaped since it was shown is refused instead of saved onto its new shape.
 """
@@ -79,7 +80,7 @@ class RecheckRequest(BaseModel):
 log = logging.getLogger(__name__)
 
 CONTRIBUTOR = "maintainer"  # set by --contributor; stored as ``by`` on each transcription
-SETS = (tr.TESTSET, "ceiling")  # line sets the transcription page can serve
+SETS = (tr.TESTSET, "ceiling", tr.PRACTICE)  # line sets the transcription page can serve
 
 
 def _foreign_ink(page: int, review: dict, lines: list[dict], order: dict[str, int]) -> list[dict]:
@@ -268,7 +269,8 @@ def _png(img: Image.Image) -> Response:
 def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | None = None) -> dict:
     """``typed_pages``: serve only picks on pages where some pick is already typed.
     ``only``: serve only these pick ids."""
-    sample = tr.load_sample(task)
+    practice = task == tr.PRACTICE
+    sample = tr.practice_sample() if practice else tr.load_sample(task)
     testset = task == tr.TESTSET
     # Every page with a verified file: a pick on a page back under review isn't missing.
     pool = tr.candidates(_verified_pages(under_review=True)) if testset else []
@@ -276,8 +278,11 @@ def _transcribe_state(task: str, typed_pages: bool = False, only: set[str] | Non
     recheck = set(tr.recheck_ids(sample)) if testset else set()
     picks, cache = [], {}  # cache: each transcription page file is read once
     # Serve in rank order, not pick order: picks are appended stratum by stratum, so pick
-    # order would serve every body line before the first display or drop-cap line.
-    for p in sorted(sample["picks"], key=lambda p: tr.rank(sample["seed"], p["id"])):
+    # order would serve every body line before the first display or drop-cap line. The
+    # practice keys are whole pages, served in reading order.
+    ordered = sample["picks"] if practice else sorted(
+        sample["picks"], key=lambda p: tr.rank(sample["seed"], p["id"]))
+    for p in ordered:
         rec = tr.effective_line(p["id"], task, cache)
         picks.append({**p, "status": rec["status"] if rec else "pending",
                       "recheck": p["id"] in recheck,

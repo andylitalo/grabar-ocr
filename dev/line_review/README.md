@@ -93,6 +93,7 @@ section_heads.py     lists the marked Vol I season headings beside corpus/STRUCT
 lines.py             find a line by verified id or baseline key
 crops.py             line and context crops
 transcribe.py        transcriptions per task, the test-set sample
+practice.py          the practice keys: the review sheet, Claude's verdicts, `validate`
 migrate.py           after re-verifying (`repair`): picks follow reshaped, split or merged lines; their typed text goes to `stale/`
 app.py               FastAPI endpoints
 static/              canvas UI
@@ -123,3 +124,35 @@ re-verified into another shape while open is refused (reload). Writes hold the t
 lock (`transcribe.locked`, an `fcntl.flock` on `transcriptions/<task>/.lock` in the
 private checkout), so the app and command-line tools can write at once. `/pick` serves
 `transcriptions/<task>/lines.jsonl` by region, with the region's own crop.
+
+## Practice keys (Phase 12)
+
+The answer keys of the two practice pages, p497 (Vol I, 64 lines) and p610 (Vol II, 72
+lines) (`docs/phase_12_hosted_labeler.md`, "Practice pages"):
+
+1. **Type** every line blank: `/transcribe?set=practice` (the **Practice** button). The
+   set is every line of both pages as the layout has them now, served in reading order;
+   no OCR reading is shown, and no test-set text stands in for a line. Output:
+   `transcriptions/practice/page_<N>.json` in the private repo, in the same records as
+   the other tasks (`prefill` null).
+2. **Check:** `uv run python -m dev.line_review.practice check` writes a review sheet per
+   page, `review_<N>.md`, with each line's crop and the page around it, the key, the
+   three correctors' and two engines' readings from the seed bundle
+   (`runs/labeler_seed/cycle1`, or `--bundle DIR`), which of them match the key after the
+   fold, the key's text-rule flags (unlisted characters, pativ, the `՚ի` rule), the
+   capital check on a drop-cap line, and each line's verdict so far. The sheet holds the
+   answers, so it goes to a new scratch directory outside this repo (printed), unless
+   `--out DIR` names one.
+3. **Verify:** a Claude Code session works through the sheet, compares every key line
+   with its crop, and records each verdict with the command printed under the line,
+   `uv run python -m dev.line_review.practice verdict <line id> agree --key <version>`
+   (or `key-wrong --note "…"`, `unsure --note "…"`). Verdicts are appended to
+   `transcriptions/practice/verify_<N>.jsonl` (format: `grabar_shared/practice.py`). A
+   verdict names the key version it was made on, the sha256 of the line's key text: a
+   key line retyped since is refused, and its earlier verdict goes stale.
+4. **Fix and repeat:** retype the lines marked `key-wrong` (or `unsure`), rerun `check`,
+   and verify those lines again.
+5. `uv run python -m dev.line_review.practice validate` checks the verify files and says
+   whether each key is ready: every line typed (`done`) and marked `agree` at its current
+   version. Exit 0 when both pages are ready, 1 when one isn't, 2 on a format error. The
+   labeler's `load-practice` makes the same check (`grabar_shared.practice.unverified`).
