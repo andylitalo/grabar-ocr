@@ -775,18 +775,22 @@ def test_a_retired_regions_plant_is_found_again_from_the_prefill() -> None:
 
 
 def test_a_raw_text_the_plant_cant_be_reverted_in_takes_the_reverted_text() -> None:
-    # a dropped ։ after a typed ASCII "." (folded to ․): the raw text doesn't line up
-    # with the shown text where the ։ goes back, so the reverted folded text stands for it
+    # a dropped ։ after a typed ASCII "." (folded to ․) and a trailing space: the raw
+    # text doesn't line up with the shown text where the ։ goes back, so the reverted
+    # folded text stands for it
     s = _sub(
         plant_type="missing-full-stop",
         original="։",
         planted="",
         text="ա․",
-        raw_text="ա.",
+        raw_text="ա. ",
         shown="ա․",
         shown_pos=2,
     )
     assert ex._unplant(s, None) == ("ա․։", "ա․։")
+    # without the space, the ։ goes back at the edge of the edit that ends at its place
+    # (the "." typed for ․), in the raw text too
+    assert ex._unplant({**s, "raw_text": "ա."}, None) == ("ա․։", "ա.։")
 
 
 def test_a_failed_private_export_leaves_the_public_folder_as_it_was(

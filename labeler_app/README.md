@@ -112,8 +112,10 @@ no plant goes where the fold would change the planted text of any option; mainta
 shared place gets none, and the skip is logged and counted (`plant_skip`). The rates are
 in the `config` table, with the audit share and the blank rate. A plant is scored once,
 when the claim is first done, by whether the line's save undid it, against the option
-picked, or for a typed line the option it is closest to; the reveal then shows it, with
-the changed span marked. A plant on a line marked illegible, bad crop or unlisted isn't
+picked, or for a typed line the option it is closest to: caught iff the save is closer,
+in edit distance, to that option with the plant's original put back than to the option
+as shown, for every type; a tie is a miss (maintainer, 2026-12-06). The reveal then shows
+it, with the changed span marked. A plant on a line marked illegible, bad crop or unlisted isn't
 checked: it is scored with `caught` null and left out of the catch rate. `GET
 /api/admin/catch-rate` reports *c* per stratum (`single`, `multi`) with its lower limit,
 the lines that could carry a plant, the plants placed (the realized rate) and the skips.

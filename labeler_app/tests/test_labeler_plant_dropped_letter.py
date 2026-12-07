@@ -170,14 +170,11 @@ def test_a_missed_one_is_reverted_in_the_export() -> None:
 
 
 def test_a_place_must_be_one_in_every_option() -> None:
-    """In ``Երրա`` the ր of ``Եբրա`` sits beside another ր: an exact restore of that
-    option would score as a miss and the export would put a third ր in, so no option
-    gets that place."""
+    """In ``Երրա`` the ր of ``Եբրա`` sits beside another ր, one of a doubled letter, so
+    no option gets that place."""
     options = ["Եբրա տուն", "Երրա տուն"]
     assert (2, "ր") in _drops(options[0])
-    p = plants.Plant("dropped-letter", 2, "ր", "")
-    shown = p.apply(options[1])
-    assert not plants.caught(shown, p, options[1])  # why it is left out
+    assert (2, "ր") not in _drops(options[1])  # why it is left out
     rng = random.Random(0)
     for _ in range(300):
         plant, at = plants.draw_shared(options, rng)
@@ -189,14 +186,14 @@ def test_a_place_must_be_one_in_every_option() -> None:
 
 
 def test_a_restore_with_an_edit_nearby_is_not_put_in_twice() -> None:
-    """The alignment can draw a restored letter away from its place when the save has
-    another edit beside it: the plant scores as a miss (``caught`` is left as it is),
-    but the export doesn't put the letter in a second time."""
+    """A restore with another edit beside it is caught (difflib's alignment drew the
+    letter away from its place and scored it as a miss), and the export doesn't put the
+    letter in a second time."""
     p = plants.Plant("dropped-letter", 2, "ռ", "")
     shown = p.apply("Փառաւորեալ")
     assert shown == "Փաաւորեալ"
     restored = "Փառաաւորեալ"  # ռ restored, and an ա typed twice
-    assert plants.caught(shown, p, restored) is False
+    assert plants.caught(shown, p, restored) is True
     assert plants.revert(shown, p, restored) == restored
     # a real miss, with or without an edit elsewhere, is still reverted
     assert plants.revert(shown, p, shown) == "Փառաւորեալ"
@@ -220,7 +217,7 @@ def test_a_kept_plant_with_an_edit_nearby_is_still_reverted() -> None:
         ("տէ Ամէն", "տէ։ Ամէն"),  # kept, a letter beside it deleted
         ("տէր Աէն", "տէր։ Աէն"),  # kept, an edit further on
         ("տէրԱմէն", "տէր։Ամէն"),  # kept, the space after it deleted
-        ("տէ։ Ամէն", "տէ։ Ամէն"),  # restored, a letter beside it deleted: not doubled
+        ("տէ։ Ամէն", "տէ։ Ամէն"),  # a tie (ր deleted, or changed to ։): not doubled
     ],
 )
 def test_a_dropped_full_stop_is_reverted_once(submitted: str, want: str) -> None:
