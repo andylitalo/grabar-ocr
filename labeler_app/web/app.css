@@ -253,5 +253,9 @@ mark.sign {
 #done-plants .armenian { font-size: 1.7rem; line-height: 1.4; }
 #done-plants .armenian mark:not(.sign) { padding: 0 .08em; }
 #done-plants .note { color: var(--muted); margin-top: .7rem; }
-/* phones: iOS zooms into any field under 16px on focus, and stays zoomed */
-@media (hover: none) and (pointer: coarse) { input, select { font-size: max(16px, 1em); } }
+/* phones: iOS zooms into any field under 16px on focus, and stays zoomed; the box's id
+   rules outrank `input`, so it is held at 16px too, empty or typed */
+@media (hover: none) and (pointer: coarse) {
+  input, select { font-size: max(16px, 1em); }
+  #text, #text:placeholder-shown { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
+}

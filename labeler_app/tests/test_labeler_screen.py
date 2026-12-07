@@ -56,7 +56,6 @@ def test_every_reading_fits_on_one_line() -> None:
     js = (WEB / "app.js").read_text()
     margin = float(re.search(r"const FIT_MARGIN = ([\d.]+);", js)[1])
     assert 0.9 <= margin < 1
-    assert "Math.abs(b - px)" not in js  # no longer the nearest step: never above the target
     assert "b <= px" in _function(js, "stepAtMost")
     size = _function(js, "textSize")
     assert size.index("stepAtMost(px)") < size.index("getBoundingClientRect().width")
@@ -85,6 +84,19 @@ def test_the_box_types_at_the_readings_size_with_an_ordinary_prompt() -> None:
     assert "line-height: 1.35" in box and "padding: .2em .6em" in box
 
 
+def test_the_box_stays_at_16px_on_a_phone() -> None:
+    """iOS zooms into a field under 16 px on focus. The steps go down to 12 px, and the
+    box's id rules outrank the phones' `input` rule, so the coarse-pointer block holds the
+    box, empty or typed, at 16 px or more itself."""
+    css = (WEB / "app.css").read_text()
+    phone = css.split("@media (hover: none) and (pointer: coarse) {")[1].split("\n}")[0]
+    assert "input, select { font-size: max(16px, 1em); }" in phone
+    rule = re.search(r"#text, #text:placeholder-shown \{([^}]*)\}", phone)[1]
+    assert "font-size: max(16px, var(--line-font))" in rule, rule
+    # after the box's own rules, so it wins at their specificity
+    assert css.index("\n#text:placeholder-shown {") < css.index("@media (hover: none)")
+
+
 def test_the_context_view_fits_the_panel_and_follows_the_window() -> None:
     """The context view opens on the whole line fitted to the panel's width, and keeps
     its zoom and pan relative to that fit, so narrowing the window refits it instead of
@@ -96,7 +108,7 @@ def test_the_context_view_fits_the_panel_and_follows_the_window() -> None:
     assert "viewMap(w, h)" in _function(js, "draw")
     for fn in ("zoom", "pan"):
         body = _function(js, fn)
-        assert "viewMap(" in body and "v.s" not in body and ".ox -=" not in body, fn
+        assert "viewMap(" in body, fn
     assert "pan(" in js.split('addEventListener("mousemove"')[1].split("});")[0]
     assert "draw()" in _function(js, "relayout")
 

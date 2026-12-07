@@ -864,8 +864,12 @@ function layoutLine() {
   const cw = c.clientWidth || c.parentElement.clientWidth;
   const page = S.typical ? cw / (S.typical.w + 2 * LINE_PAD) : Infinity;
   const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
-  c.width = Math.round(cw * r);
-  c.height = Math.round(h * s * r);
+  // the bitmap is set only when its size changes: setting it clears the canvas
+  const bw = Math.round(cw * r), bh = Math.round(h * s * r);
+  if (c.width !== bw || c.height !== bh) {
+    c.width = bw;
+    c.height = bh;
+  }
   S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
   textSize((S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE);
   drawLine();
