@@ -617,19 +617,23 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   as a reference. There is no link to report a line outside the package (below). The
   line image is the line's box alone: its bbox and 6 px, the pixels outside its polygon
   white, as the engines' crops are cut (`dev/line_review/crops.py`). The readings and
-  the box are set a little above the size of the line image's text, so they can be
-  compared letter by letter, in Noto Sans Armenian bundled with the screen
-  (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
-  letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
+  the box are set about the size of the line image's text, smaller when a reading
+  wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
+  Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
+  ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
   below, not a solid box, so the letter under it shows (2026-12-06).
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
     screen being up to 1800 px wide, nor above 3 times the page image's size; a wider
-    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.75 of the
-    page's typical line height at that line's scale, in 2 px steps from 20 to 88 px, so
-    a shrunk line's readings are smaller too; it is recomputed when the window is
-    resized.
+    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.7 of the
+    page's typical line height at that line's scale, rounded down to a 2 px step from 12
+    to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
+    reading fits on one line with 4% to spare ("better a little small than a little
+    big", maintainer, 2026-12-07); the box types at that size, and at least 16 px on a
+    phone, where iOS zooms into a smaller field. It is recomputed for each line and when
+    the window is resized, as is the context view: it opens on the whole line fitted to
+    its width, and after + / − it keeps its zoom relative to that fit.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
     in the middle of the screen, "Welcome to the Grabar OCR Labeler"; email and password
     on the hosted labeler (a contributor id only in the local dev stub). Home greets the
