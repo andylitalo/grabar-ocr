@@ -60,6 +60,7 @@ td.empty { color: var(--muted); }
 
 /* the plant's reading as shown and before the change, as the end-of-page reveal marks it */
 td.texts .armenian + .armenian { color: var(--muted); }
+td.texts .note { color: var(--muted); font-size: .85rem; margin-top: .3rem; max-width: 40rem; }
 .armenian {
   font-family: var(--armenian); font-size: 1.25rem; line-height: 1.4;
   font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;

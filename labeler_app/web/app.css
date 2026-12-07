@@ -120,6 +120,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .empty { color: var(--muted); font-size: 1.05rem; margin: 1.6rem 0 0; }
 #home .cta { margin: 2.4rem 0 1rem; }
 #editable { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
+.admin-link { color: var(--muted); font-size: .9rem; margin: 2rem 0 0; }
 #editable li { display: flex; align-items: center; gap: .1rem; }
 .free { cursor: pointer; color: var(--accent); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .9rem; }
 .free:hover { border-color: var(--accent); }
@@ -269,7 +270,8 @@ mark.sign {
    rules outrank `input`, so it is held at 16px too, empty or typed */
 @media (hover: none) and (pointer: coarse) {
   input, select { font-size: max(16px, 1em); }
-  #text { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
+  /* typed, at the readings' size and at least 16 px */
+  #text:not(:placeholder-shown) { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
   /* empty, the prompt is 16 px, padded to the typed box's height as on a desktop, at the
      typed size max(16px, --line-font) */
   #text:placeholder-shown {

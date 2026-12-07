@@ -91,7 +91,7 @@ def test_the_box_stays_at_16px_on_a_phone() -> None:
     css = (WEB / "app.css").read_text()
     phone = css.split("@media (hover: none) and (pointer: coarse) {")[1].split("\n}")[0]
     assert "input, select { font-size: max(16px, 1em); }" in phone
-    rule = re.search(r"\n  #text \{([^}]*)\}", phone)[1]
+    rule = re.search(r"\n  #text:not\(:placeholder-shown\) \{([^}]*)\}", phone)[1]
     assert "font-size: max(16px, var(--line-font))" in rule, rule
     # after the box's own rules, so it wins at their specificity
     assert css.index("\n#text:placeholder-shown {") < css.index("@media (hover: none)")
@@ -206,12 +206,17 @@ def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
     (maintainer, 2026-12-06). Every mark goes through markSpan, which sets a span's
     leading accents apart as `mark.sign`, and that style keeps a see-through
     background."""
-    js = (WEB / "app.js").read_text()
-    assert re.search(r"const SIGNS = /\^\[([^\]]+)\]\+/;", js)[1] == "՛՜՞"
-    assert js.count('createElement("mark")') == 1
-    mark_span = js.split("function markSpan(")[1].split("\nfunction ")[0]
+    marks = (WEB / "marks.js").read_text()
+    assert re.search(r"export const SIGNS = /\^\[([^\]]+)\]\+/;", marks)[1] == "՛՜՞"
+    mark_span = marks.split("export function markSpan(")[1].split("\nexport function ")[0]
     assert 'createElement("mark")' in mark_span and '"sign"' in mark_span
-    assert js.count("markSpan(") == 3  # its definition, the readings, the reveal
+    assert "...markSpan(" in marks.split("export function marked(")[1]
+    # every mark on both pages comes from marks.js
+    for page in ("app.js", "admin.js"):
+        js = (WEB / page).read_text()
+        assert "<mark" not in js and '"mark"' not in js and "SIGNS" not in js, page
+    js = (WEB / "app.js").read_text()
+    assert js.count("markSpan(") == 1  # the readings; the reveal through marked
     css = (WEB / "app.css").read_text()
     rule = re.search(r"\nmark\.sign \{([^}]*)\}", css)[1]
     assert "transparent" in rule and "var(--bg)" not in rule, rule
@@ -230,7 +235,7 @@ def test_the_empty_prompt_is_16px_on_a_tablet_and_keeps_the_typed_height() -> No
     assert "font-size: 16px;" in rule, rule
     f = "max(16px, var(--line-font))"
     assert f"calc(({f} - 16px) * .675 + .2 * {f}) calc(.6 * {f})" in rule, rule
-    typed = re.search(r"\n  #text \{([^}]*)\}", phone)[1]
+    typed = re.search(r"\n  #text:not\(:placeholder-shown\) \{([^}]*)\}", phone)[1]
     assert f"font-size: {f}" in typed and "padding: .2em .6em" in typed
 
 
@@ -303,3 +308,33 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert fin.startswith("claimId, lines = null)")
     assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin
     assert "finished(item.claim, S.lines.length)" in js
+
+
+def test_the_screen_and_the_admin_page_share_the_marks() -> None:
+    """markSpan and marked live once, in marks.js, a module both pages import (the CSP
+    allows scripts from the site only: no inline script), not as a copy on each page."""
+    marks = (WEB / "marks.js").read_text()
+    assert "export function markSpan(" in marks and "export function marked(" in marks
+    app = (WEB / "app.js").read_text()
+    admin = (WEB / "admin.js").read_text()
+    assert 'import { markSpan, marked } from "./marks.js";' in app
+    assert 'import { marked } from "./marks.js";' in admin
+    for js in (app, admin):
+        assert "function markSpan(" not in js and "function marked(" not in js
+
+
+def test_the_admin_page_shows_each_plants_note() -> None:
+    """Each plant on the admin page has the reveal's note on what to look for
+    (claims.plant_view's `note`)."""
+    admin = (WEB / "admin.js").read_text()
+    lists = admin.split("function lists()")[1].split("\nfunction ")[0]
+    assert 'el("div", { class: "note" }, p.note)' in lists
+    assert "td.texts .note {" in (WEB / "admin.css").read_text()
+
+
+def test_home_links_the_admin_page_for_admins_only() -> None:
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    assert '<p id="admin-link" class="admin-link" hidden><a href="admin.html">' in home
+    js = (WEB / "app.js").read_text()
+    assert '$("admin-link").hidden = me.role !== "admin";' in _function(js, "home")

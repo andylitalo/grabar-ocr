@@ -621,7 +621,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
   Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
   ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
-  below, not a solid box, so the letter under it shows (2026-12-06).
+  below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
+  admin page mark a change with the same code (`web/marks.js`).
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
@@ -657,7 +658,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     button, the contributor's finished pages they can still correct, each with Results,
     which shows that page's end-of-page reveal again (maintainer, 2026-12-07). A
     finished page that can no longer be corrected (pass B started, or released) isn't
-    listed, so its reveal can't be reopened from the screen.
+    listed, so its reveal can't be reopened from the screen. For admins, home ends with a
+    link to the admin page (`admin.html`, below under "Contributors"; maintainer,
+    2026-12-07).
   - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
     and a small numbered button per reading, on the label screen and the pick screen;
     none on a line shown blank. A button puts that reading's text, as the readings show
@@ -1117,7 +1120,8 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
   Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
   the alert's window of 20, gold lines agreeing out of those saved, alerts), every alert
-  newest first, every scored plant newest first as the reveal shows it, and the catch
+  newest first, every scored plant newest first as the reveal shows it, with its note on
+  what to look for (2026-12-07), and the catch
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
   the bounds use. A name shows only that person's alerts and plants. Plant answers are
   shown; gold answers never leave the server, even to an admin.

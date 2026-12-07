@@ -18,6 +18,7 @@
 // A module (strict by default): sign-in comes from auth.js, Firebase Auth on Hosting or
 // the dev stub locally.
 import { setup } from "./auth.js";
+import { markSpan, marked } from "./marks.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -52,11 +53,6 @@ const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
 const TEXT_PER_LINE = 0.7;
 const FIT_MARGIN = 0.96;
 const $ = (id) => document.getElementById(id);
-// The accents ՛ ՜ ՞ sit over the letter before them: the bundled font kerns that letter
-// back under them, so a mark's box on the accent lies over the letter. A changed span
-// that starts with one marks those accents `mark.sign` (app.css: the accent in the
-// highlight color on a see-through tint), and the rest as any other change.
-const SIGNS = /^[՛՜՞]+/;
 
 const S = {
   uid: null,            // the signed-in user id (Firebase's, or the dev stub's)
@@ -278,6 +274,8 @@ function home(me) {
   $("attention-card").hidden = true;
   for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
   dashboard();
+  // the admin page (admin.html) for admins only; its route refuses anyone else
+  $("admin-link").hidden = me.role !== "admin";
   if (me.role === "admin") attention();
 }
 
@@ -727,29 +725,6 @@ function answered(item, r) {
   pills();
   if (r.status === 200 && r.data.claim_state === "done" && !pendingFor(item.claim).length
       && S.lines.every((x) => status(x) === "saved")) finished(item.claim, S.lines.length);
-}
-
-function markSpan(span) {
-  // A changed span as `<mark>`s: its leading accents (SIGNS) apart as `mark.sign`.
-  const lead = span.match(SIGNS)?.[0] ?? "";
-  const out = [];
-  for (const [part, cls] of [[lead, "sign"], [span.slice(lead.length), ""]]) {
-    if (!part) continue;
-    const m = document.createElement("mark");
-    if (cls) m.className = cls;
-    m.textContent = part;
-    out.push(m);
-  }
-  return out;
-}
-
-function marked(text, pos, span) {
-  // `text` with the changed span marked (a caret where something was left out), set large
-  // in the bundled Armenian font.
-  const out = document.createElement("div");
-  out.className = "armenian";
-  out.append(text.slice(0, pos), ...markSpan(span || "‸"), text.slice(pos + span.length));
-  return out;
 }
 
 function div(className, ...children) {
