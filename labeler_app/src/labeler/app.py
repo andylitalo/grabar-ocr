@@ -24,7 +24,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from . import adjudicate, admin as admin_stats, claims, db
+from . import adjudicate, admin as admin_stats, claims, db, practice
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
@@ -54,6 +54,11 @@ class PickRequest(BaseModel):
 class ReportRequest(BaseModel):
     region: str
     text: str
+
+
+class TrustRequest(BaseModel):
+    trust: str
+    note: str | None = None
 
 
 def create_app(
@@ -108,6 +113,13 @@ def create_app(
 
     Me = Annotated[dict, Depends(me)]
 
+    def worker(who: Me) -> dict:
+        """Real work is for trained contributors and admins (``practice.gate``)."""
+        practice.gate(who)
+        return who
+
+    Worker = Annotated[dict, Depends(worker)]
+
     @app.get("/api/health")
     def health(c: Conn) -> dict:
         c.execute("SELECT 1")
@@ -125,6 +137,8 @@ def create_app(
         return {
             "first_name": who["first_name"],
             "role": who["role"],
+            "trust": who["trust"],
+            "practice": practice.status(c, who),
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
             "editable": claims.editable(c, who),
@@ -141,7 +155,7 @@ def create_app(
         return claims.search_pages(c, q)
 
     @app.post("/api/claims")
-    def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
+    def post_claim(req: ClaimRequest, c: Conn, who: Worker) -> dict:
         if settings.rate_limits:
             limiter.take("claim", who["id"], CLAIMS)
         new = claims.claim(c, who, req.page, settings.lease)
@@ -158,7 +172,7 @@ def create_app(
 
     @app.put("/api/claims/{claim_id}/lines/{page_key}/{geom}")
     def put_line(
-        claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
+        claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Worker
     ) -> dict:
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
@@ -176,13 +190,13 @@ def create_app(
         )
 
     @app.post("/api/claims/{claim_id}/reports")
-    def post_report(claim_id: int, req: ReportRequest, c: Conn, who: Me) -> dict:
+    def post_report(claim_id: int, req: ReportRequest, c: Conn, who: Worker) -> dict:
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return adjudicate.report(c, who, claim_id, req.region, req.text)
 
     @app.get("/api/pick/next")
-    def pick_next(c: Conn, who: Me, queue: str = "adjudication") -> dict:
+    def pick_next(c: Conn, who: Worker, queue: str = "adjudication") -> dict:
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return {"item": adjudicate.next_item(c, who, queue)}
@@ -194,7 +208,7 @@ def create_app(
         return _image(c, page["page"])
 
     @app.post("/api/pick/{lease_id}")
-    def post_pick(lease_id: int, req: PickRequest, c: Conn, who: Me) -> dict:
+    def post_pick(lease_id: int, req: PickRequest, c: Conn, who: Worker) -> dict:
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return adjudicate.decide(
@@ -232,6 +246,65 @@ def create_app(
         scored plant (labeler.admin). Never a gold answer."""
         admin(who)
         return admin_stats.stats(c, alpha)
+
+    @app.post("/api/admin/contributors/{contributor}/trust")
+    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: Me) -> dict:
+        """Admins: set a contributor's trust (``practice.set_trust``): practice, trained
+        or paused, with an optional note; recorded in ``trust_change``."""
+        admin(who)
+        row = practice.set_trust(
+            c, contributor, req.trust, "admin", admin=who["id"], note=req.note
+        )
+        return {
+            "contributor": row["id"],
+            "trust": row["trust"],
+            "trust_at": row["trust_at"].isoformat(),
+        }
+
+    @app.get("/api/admin/contributors/{contributor}/practice")
+    def get_practice_report(contributor: int, c: Conn, who: Me) -> dict:
+        """Admins: a contributor's trust, its changes and every practice attempt, each
+        line's first save against the key and its plant (``practice.report``)."""
+        admin(who)
+        return practice.report(c, contributor)
+
+    @app.post("/api/practice")
+    def post_practice(c: Conn, who: Me) -> dict:
+        """Start my next practice page, or reopen the one I have open: its package."""
+        if settings.rate_limits:
+            limiter.take("claim", who["id"], CLAIMS)
+        a = practice.start(c, who)
+        return practice.package(c, who, a["id"])
+
+    @app.get("/api/practice/{attempt_id}")
+    def get_practice(attempt_id: int, c: Conn, who: Me) -> dict:
+        return practice.package(c, who, attempt_id)
+
+    @app.put("/api/practice/{attempt_id}/lines/{page_key}/{geom}")
+    def put_practice_line(
+        attempt_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
+    ) -> dict:
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return practice.save(
+            c,
+            who,
+            attempt_id,
+            f"{page_key}/{geom}",
+            client_id=req.client_id,
+            text=req.text,
+            key=req.key,
+            status=req.status,
+            seconds=req.seconds,
+        )
+
+    @app.get("/api/practice/{attempt_id}/result")
+    def get_practice_result(attempt_id: int, c: Conn, who: Me) -> dict:
+        return practice.result(c, who, attempt_id)
+
+    @app.get("/api/practice/{attempt_id}/image")
+    def get_practice_image(attempt_id: int, c: Conn, who: Me) -> Response:
+        return _image(c, practice.image_page(c, who, attempt_id))
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:

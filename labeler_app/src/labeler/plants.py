@@ -250,7 +250,9 @@ def shared_map(options: list[str]) -> list[dict[int, int]]:
     return maps
 
 
-def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int]] | None:
+def draw_shared(
+    options: list[str], rng: random.Random, types: tuple[str, ...] | None = None
+) -> tuple[Plant, list[int]] | None:
     """A plant in the part every option shares (maintainer, 2026-12-04): drawn on
     ``options[0]`` among the places whose characters every option has in the same
     alignment, with its position in each option. None if there is no such place.
@@ -260,7 +262,11 @@ def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int
     (``grabar_shared.text.fold``) leaves each planted option as it is and an exact
     restore of each option, folded, still scores as a catch, so no fold rule, now or
     added later (a numeral's case, spaces), changes a plant the contributor kept or
-    one they undid."""
+    one they undid. ``types``: draw only among these types (all of ``TYPES`` if None).
+
+    A practice plant (``labeler.practice``) passes the line's answer key as the last of
+    ``options``, unshown: the place must then be one the key shares, so undoing the plant
+    gives the key there."""
     maps = shared_map(options)
     shared = set.intersection(*(set(m) for m in maps))
 
@@ -276,6 +282,8 @@ def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int
 
     places: dict[str, list] = {}
     for kind, v in _places(options[0]).items():
+        if types is not None and kind not in types:
+            continue
         for pos, original, changes in v:
             if not all(i in shared for i in range(pos, pos + len(original))):
                 continue

@@ -7,7 +7,9 @@
     python -m labeler.cli load runs/labeler_seed/ceiling --dev-seed      # LABELER_AUTH=dev only
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
     python -m labeler.cli refold runs/labeler_seed/cycle1 [--apply --log ../grabar-ocr-private/labeler/refold-DATE.jsonl]
+    python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages 497,610
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
+    python -m labeler.cli trust UID practice|trained|paused [--note …]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
 
@@ -23,6 +25,12 @@ It also copies the audit plan's fixed inputs (``--plan``, by default
 
 ``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
 out every line whose answer was published beside its id ("Seed and export").
+
+``load-practice`` loads the practice pages, in the order given, with their answer keys
+from ``practice/`` in the private transcriptions (``load_practice``).
+
+``trust`` sets a contributor's trust (``labeler.practice.set_trust``), recorded with the
+note; a new contributor starts in ``practice``.
 
 ``refold`` folds the loaded prefills, readings and gold answers again after a change to
 the fold (``grabar_shared.text.fold``), from the bundle the database was loaded from; a
@@ -51,12 +59,15 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import capitals as caps
+from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
+from grabar_shared import text as tx
 from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
 from . import db
 from . import export as ex
+from . import practice
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
 from .readings import capital_flagged, put_typed
 
@@ -602,6 +613,104 @@ def load_gold(
     return counts
 
 
+PRACTICE_TASK = "practice"  # the practice keys' task in the private transcriptions
+
+
+def load_practice(
+    conn: psycopg.Connection, transcriptions: Path, pages: list[int], repo: Path = REPO
+) -> dict:
+    """Load the practice pages ``pages``, in that order, with their answer keys
+    (Phase 12, "Practice pages"; maintainer, 2026-12-07). The keys are
+    ``<transcriptions>/practice/page_<N>.json`` (the ``/transcribe`` records ``{region:
+    {text, status, prefill, typed_as, …}}``), and their verdicts ``verify_<N>.jsonl``,
+    read and checked with ``grabar_shared.practice`` (``parse``, ``unverified``), as the
+    layout tools check them. A page is refused, and nothing is loaded, unless every live
+    line of it has a key typed blank (``prefill`` null, no ``choice``), saved ``done``,
+    with no character outside the allowlist, and marked ``agree`` at the key's current
+    text; a verify file with any format error is refused whole. A page with an active
+    claim (being labeled in a pass) is refused too. Loading again updates the keys and
+    the order. Counts: pages, keys."""
+    if transcriptions.resolve().is_relative_to(repo.resolve()):
+        raise SeedError(
+            f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
+        )
+    folder = transcriptions / PRACTICE_TASK
+    if not folder.is_dir():
+        raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
+    if not pages or len(set(pages)) != len(pages):
+        raise SeedError("name each practice page once, in the order they are taken")
+    problems: list[str] = []
+    keys: list[tuple] = []
+    for page in pages:
+        if conn.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is None:
+            problems.append(f"p{page}: not loaded")
+            continue
+        active = conn.execute(
+            "SELECT id, pass FROM claim WHERE page = %s AND state = 'active'", (page,)
+        ).fetchone()
+        if active is not None:
+            problems.append(
+                f"p{page}: being labeled in pass {active['pass']} (claim {active['id']})"
+            )
+        path, verify = folder / f"page_{page}.json", folder / f"verify_{page}.jsonl"
+        if not path.exists():
+            problems.append(f"p{page}: no {path.name}")
+            continue
+        if not verify.exists():
+            problems.append(f"p{page}: no {verify.name}")
+            continue
+        verdicts, errors = shared_practice.parse(verify.read_text(encoding="utf-8"), page)
+        if errors:
+            problems.append(f"p{page}: {verify.name}: {'; '.join(errors[:3])}")
+            continue
+        records = json.loads(path.read_text(encoding="utf-8"))
+        lines = conn.execute(
+            "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
+            (page,),
+        ).fetchall()
+        typed = {r["region"]: records[r["region"]]["text"] for r in lines
+                 if isinstance((records.get(r["region"]) or {}).get("text"), str)}
+        stale = shared_practice.unverified(typed, verdicts)
+        latest = shared_practice.current(verdicts)
+        for r in lines:
+            rec, why = records.get(r["region"]), None
+            if rec is None:
+                why = "no key"
+            elif rec.get("status") != "done":
+                why = f"key saved {rec.get('status')!r}, not done"
+            elif rec.get("prefill") is not None or "choice" in rec:
+                why = "key not typed blank"
+            elif not tx.normalize(rec.get("text") or ""):
+                why = "key empty"
+            elif tx.unlisted(tx.normalize(rec["text"])):
+                why = "key has a character outside the allowlist"
+            elif r["region"] in stale:
+                why = f"not verified ({stale[r['region']]})"
+            if why:
+                problems.append(f"{r['line_id']}: {why}")
+            else:
+                keys.append((r["region"], page, fold(rec["text"]), rec["text"],
+                             f"{PRACTICE_TASK}/{path.name}", json.dumps(latest[r["region"]])))
+    if problems:
+        more = f"; and {len(problems) - 20} more" if len(problems) > 20 else ""
+        raise SeedError(f"practice pages not loaded: {'; '.join(problems[:20])}{more}")
+    for i, page in enumerate(pages):
+        conn.execute(
+            "INSERT INTO practice_page (page, ord) VALUES (%s, %s) "
+            "ON CONFLICT (page) DO UPDATE SET ord = EXCLUDED.ord",
+            (page, i),
+        )
+    for k in keys:
+        conn.execute(
+            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
+            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (region) DO UPDATE SET "
+            "page = EXCLUDED.page, answer = EXCLUDED.answer, raw = EXCLUDED.raw, "
+            "source = EXCLUDED.source, verified = EXCLUDED.verified, loaded_at = now()",
+            k,
+        )
+    return {"pages": len(pages), "keys": len(keys)}
+
+
 def add_contributor(
     conn: psycopg.Connection,
     uid: str,
@@ -663,6 +772,17 @@ def main(argv: list[str] | None = None) -> None:
         default=True,
         help="also leave out line ids named in docs/ (default: on)",
     )
+    lp = sub.add_parser(
+        "load-practice", help="load the practice pages and their verified answer keys"
+    )
+    lp.add_argument("transcriptions", type=Path, help="the private transcriptions")
+    lp.add_argument(
+        "--pages", required=True, help="the practice pages, comma-separated, in order (497,610)"
+    )
+    tr_ = sub.add_parser("trust", help="set a contributor's trust")
+    tr_.add_argument("uid")
+    tr_.add_argument("trust", choices=practice.TRUSTS)
+    tr_.add_argument("--note", help="why, kept with the change")
     ac = sub.add_parser("add-contributor", help="add (or update) an invited contributor")
     ac.add_argument("uid")
     ac.add_argument("first_name")
@@ -738,6 +858,13 @@ def main(argv: list[str] | None = None) -> None:
                 conn, args.transcriptions, tasks=tasks, exclude_docs=args.exclude_docs
             )
             print(json.dumps(counts))
+        elif args.cmd == "load-practice":
+            pages = [int(p) for p in args.pages.split(",") if p.strip()]
+            print(json.dumps(load_practice(conn, args.transcriptions, pages)))
+        elif args.cmd == "trust":
+            who = practice.by_uid(conn, args.uid)
+            row = practice.set_trust(conn, who["id"], args.trust, "cli", note=args.note)
+            print(f"contributor {row['id']}: {row['uid']} is now {row['trust']}")
         elif args.cmd == "refold":
             if args.apply and args.log is None:
                 raise SeedError("--apply needs --log")
@@ -756,7 +883,7 @@ def main(argv: list[str] | None = None) -> None:
                 conn, args.uid, args.first_name, args.last_name, args.role, args.credit
             )
             print(
-                f"contributor {row['id']}: {row['uid']} ({row['role']}, "
+                f"contributor {row['id']}: {row['uid']} ({row['role']}, {row['trust']}, "
                 f"public id {row['public_id']}, credit {'on' if row['credit'] else 'off'})"
             )
         elif args.cmd == "export":

@@ -16,7 +16,7 @@ from grabar_shared import bound
 from grabar_shared import text as tx
 
 from . import adjudicate
-from .claims import MISS_ALERT, MISS_WINDOW, plant_view, saved_text
+from .claims import MISS_ALERT, MISS_WINDOW, PERSON_PLANTS, plant_view, saved_text
 from .errors import Invalid
 from .export import plan_alpha
 
@@ -55,15 +55,16 @@ def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
 
 
 def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
-    """Each contributor: done claims (``pages_done``), Can't Finish count, the lines
-    saved (distinct lines per claim), the time of every save, their plants (every source:
-    practice and recalibration plants count for the person, "Contributors") scored,
-    caught, missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss
-    alert's window (the last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT``
-    misses), their gold lines (the latest done save of each gold line in each claim)
-    agreeing with the answer or not, and their alerts."""
+    """Each contributor: their trust and when it was set, done claims (``pages_done``), Can't Finish
+    count, the lines saved (distinct lines per claim), the time of every save, their plants (every
+    source: practice and recalibration plants count for the person, "Contributors") scored, caught,
+    missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window (the
+    last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT`` misses), their gold lines (the
+    latest done save of each gold line in each claim) agreeing with the answer or not, and their
+    alerts."""
     people = conn.execute(
-        "SELECT id, first_name, last_name, role, disabled FROM contributor ORDER BY id"
+        "SELECT id, first_name, last_name, role, disabled, trust, trust_at FROM contributor "
+        "ORDER BY id"
     ).fetchall()
     claims_ = {
         r["contributor"]: r
@@ -84,12 +85,12 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
     plants = {
         r["contributor"]: r
         for r in conn.execute(
-            """SELECT c.contributor, count(*) AS scored,
-                      count(*) FILTER (WHERE p.caught) AS caught,
-                      count(*) FILTER (WHERE NOT p.caught) AS missed,
-                      count(*) FILTER (WHERE p.caught IS NULL) AS not_checked
-               FROM plant p JOIN claim c ON c.id = p.claim
-               WHERE p.scored_at IS NOT NULL GROUP BY c.contributor"""
+            f"""SELECT contributor, count(*) AS scored,
+                      count(*) FILTER (WHERE caught) AS caught,
+                      count(*) FILTER (WHERE NOT caught) AS missed,
+                      count(*) FILTER (WHERE caught IS NULL) AS not_checked
+               FROM {PERSON_PLANTS} w
+               WHERE scored_at IS NOT NULL GROUP BY contributor"""
         )
     }
     recent = recent_windows(conn)
@@ -112,6 +113,8 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                 "last_name": r["last_name"],
                 "role": r["role"],
                 "disabled": r["disabled"],
+                "trust": r["trust"],
+                "trust_at": r["trust_at"].isoformat(),
                 "pages_done": k.get("pages_done", 0),
                 "releases": k.get("releases", 0),
                 "lines": sv.get("lines", 0),
@@ -142,12 +145,12 @@ def recent_windows(conn: psycopg.Connection) -> dict[int, list[bool]]:
     last ``MISS_WINDOW`` checked plants was caught, newest first, in the same order."""
     out: dict[int, list[bool]] = defaultdict(list)
     for r in conn.execute(
-        """SELECT contributor, caught FROM (
-               SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region,
-                      row_number() OVER (PARTITION BY c.contributor
-                                         ORDER BY p.scored_at DESC, p.claim DESC, p.region) AS n
-               FROM plant p JOIN claim c ON c.id = p.claim
-               WHERE p.caught IS NOT NULL) w
+        f"""SELECT contributor, caught FROM (
+               SELECT contributor, caught, scored_at, claim, region,
+                      row_number() OVER (PARTITION BY contributor
+                                         ORDER BY scored_at DESC, claim DESC, region) AS n
+               FROM {PERSON_PLANTS} pp
+               WHERE caught IS NOT NULL) w
            WHERE n <= %s
            ORDER BY contributor, scored_at DESC, claim DESC, region""",
         (MISS_WINDOW,),

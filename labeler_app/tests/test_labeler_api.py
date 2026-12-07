@@ -56,6 +56,8 @@ def test_sign_in(client: TestClient, pool) -> None:
     assert client.get("/api/me", headers=as_("alice")).json() == {
         "first_name": "Alice",
         "role": "contributor",
+        "trust": "trained",
+        "practice": None,
         "claim": None,
         "notice": None,
         "editable": [],

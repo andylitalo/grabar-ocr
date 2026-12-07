@@ -99,9 +99,10 @@ def seeded(pool, tmp_path: Path) -> Path:
             img.write_bytes(b"\x89PNG fake")
         # slice 1's tests: every line is flagged (the default group) and none is planted
         c.execute("UPDATE config SET value = '0' WHERE key IN ('plant_rate', 'plant_rate_single')")
-        for uid in PEOPLE:
+        for uid in PEOPLE:  # trained: past the practice pages, as the tests of real work need
             c.execute(
-                "INSERT INTO contributor (uid, first_name) VALUES (%s, %s)", (uid, uid.title())
+                "INSERT INTO contributor (uid, first_name, trust) VALUES (%s, %s, 'trained')",
+                (uid, uid.title()),
             )
     return tmp_path
 
