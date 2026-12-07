@@ -533,7 +533,7 @@ function prefillButtons(opts) {
     b.tabIndex = -1;
     b.dataset.key = o.key;
     b.textContent = `${i + 1}`;
-    b.title = `Put reading ${i + 1} in the box to edit it (Alt+${i + 1})`;
+    b.title = `Put reading ${i + 1} in the box to edit it (Alt/⌥+${i + 1})`;
     b.onclick = () => prefill(o);
     div.appendChild(b);
   });

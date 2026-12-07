@@ -664,8 +664,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
     and a small numbered button per reading, on the label screen and the pick screen;
     none on a line shown blank. A button puts that reading's text, as the readings show
-    it, in the box, the cursor at its end, to fix a letter or two; the box stays empty
-    until one is pressed. The button stays lit until the box is edited, and another
+    it, in the box, the cursor at its end, to fix a letter or two; the box shows nothing
+    new until one is pressed. The button stays lit until the box is edited, and another
     button switches the text and the light, edited or not. Saved unedited, the line
     counts as that reading picked (sent as its `key`, as its number key would; the
     server stores the option's text and its key as `pick`, and scores a plant against

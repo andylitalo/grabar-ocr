@@ -280,8 +280,9 @@ def test_an_unedited_prefill_saves_as_a_pick() -> None:
     js = (WEB / "app.js").read_text()
     assert "S.prefill.text ? S.prefill : null" in _function(js, "prefilled")
     submit = js.split("async function submit(")[1].split("\nasync function ")[0]
-    first = submit.split("\n")[3]
-    assert first.strip() == 'if (status_ === "done" && prefilled()) return pick(prefilled());'
+    line = 'if (status_ === "done" && prefilled()) return pick(prefilled());'
+    assert line in submit
+    assert submit.index(line) < submit.index('if (S.mode === "pick")')
 
 
 def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
