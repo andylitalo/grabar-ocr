@@ -21,8 +21,8 @@ one. p.640's worked examples are 1909 Ը, 1910 Ռ, 1927 Յ and 1928 ԽԼ.
 The same closed form was derived independently in ``armenian-lectionary``
 (``docs/sources/great_paschal_cycle_index.md``, ``dev/paschal_index.py``) and checked there
 on a human transcription of the table's 1909-2079. That transcription differs from it only
-in the leap pairs of 1956 and 2040, read ԻՑ for ՒՑ (in this type Ւ is Ի with a tail; fixed
-in andylitalo/armenian-lectionary#68).
+in the leap pairs of 1956 and 2040, read ԻՑ for ՒՑ (in this type Ւ is Ի with a tail; a fix is
+proposed in andylitalo/armenian-lectionary#68).
 
 The table's header row, the veradir (epact) of each column, has no closed form here: the
 book prints two of its 19 values off the Julian epact sequence, so it is typed as printed.

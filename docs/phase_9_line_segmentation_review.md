@@ -302,8 +302,8 @@ taregir cells.
   independently before, in `armenian-lectionary` (`docs/sources/great_paschal_cycle_index.md`,
   `dev/paschal_index.py`), and checked there on a human transcription of the table's
   1909-2079 (171 years). That transcription agrees with it but for the two Ւ leap pairs,
-  1956 and 2040, which it reads ԻՑ for ՒՑ (the Ւ/Ի confusion below; fixed in
-  andylitalo/armenian-lectionary#68), and it agrees with the header's printed Թ and ԺԴ.
+  1956 and 2040, which it reads ԻՑ for ՒՑ (the Ւ/Ի confusion below; a fix is proposed
+  in andylitalo/armenian-lectionary#68), and it agrees with the header's printed Թ and ԺԴ.
 - **The engines against it** (`tess-calfa-n` and `paddle-calfa-tiny`, `--drop-caps`;
   `uv run python -m dev.ocr_eval.paschal_table compare`, capitals folded): on the 532
   cells, tess reads 418 right (error 21.4%, one-sided 95% upper limit 24.6%), paddle 454
