@@ -101,6 +101,10 @@ runs/
 # checked by hand against the book.
 !/data/sections/
 !/data/sections/*.csv
+# The Great Paschal table's text (data/paschal_table/page_641.jsonl,
+# dev/ocr_eval/paschal_table.py): the closed form's cells and the typed lines.
+!/data/paschal_table/
+!/data/paschal_table/*.jsonl
 # Answers (transcriptions, sample picks, pick lists) live in the private repo
 # grabar-ocr-private, cloned beside this one (dev/line_review/transcribe.py,
 # TRANSCRIPTIONS_DIR); never commit them here, nor a private checkout inside this one.
