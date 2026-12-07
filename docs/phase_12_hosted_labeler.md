@@ -626,10 +626,13 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
     screen being up to 1800 px wide, nor above 3 times the page image's size; a wider
-    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.75 of the
-    page's typical line height at that line's scale, in 2 px steps from 20 to 88 px, so
-    a shrunk line's readings are smaller too; it is recomputed when the window is
-    resized.
+    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.7 of the
+    page's typical line height at that line's scale, rounded down to a 2 px step from 12
+    to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
+    reading fits on one line with 4% to spare ("better a little small than a little
+    big", maintainer, 2026-12-07); the box types at that size. It is recomputed for each
+    line and when the window is resized, as is the context view, which keeps the whole
+    line fitted to its width.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
     in the middle of the screen, "Welcome to the Grabar OCR Labeler"; email and password
     on the hosted labeler (a contributor id only in the local dev stub). Home greets the

@@ -37,15 +37,20 @@ const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 const LINE_PAD = 6;
 const LINE_MAX_HEIGHT = 200;
 const LINE_MAX_SCALE = 3;
-// The readings and the box are set a little above the size of the line image's text: the
-// page's typical line height (not the box's own, which varies with its ascenders and
-// descenders) at this line image's scale, times TEXT_PER_LINE, rounded to one of the
-// font sizes in px FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows no
-// inline style). A line shrunk to fit gets a smaller size with it. The line image
-// follows the screen's width, so the size is recomputed on a resize.
-const FONT_STEPS = [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54,
-  56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
-const TEXT_PER_LINE = 0.75;
+// The readings and the box are set about the size of the line image's text: the page's
+// typical line height (not the box's own, which varies with its ascenders and
+// descenders) at this line image's scale, times TEXT_PER_LINE, rounded down to one of
+// the font sizes in px FONT_STEPS lists, each a class `fs-N` in app.css (the CSP allows
+// no inline style). A line shrunk to fit gets a smaller size with it. Every reading of
+// the line stays on one line (maintainer, 2026-12-07: "better a little small than a
+// little big"): when the widest one needs more than FIT_MARGIN of its row at that size,
+// all of them step down together until it fits. The line image follows the screen's
+// width, so the size is recomputed on a resize, on each line, and once the bundled font
+// has loaded.
+const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46,
+  48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
+const TEXT_PER_LINE = 0.7;
+const FIT_MARGIN = 0.96;
 const $ = (id) => document.getElementById(id);
 // The accents ՛ ՜ ՞ sit over the letter before them: the bundled font kerns that letter
 // back under them, so a mark's box on the accent lies over the letter. A changed span
@@ -60,10 +65,12 @@ const S = {
   lines: [],            // its package lines, in reading order
   idx: 0,               // the current package line
   img: null,            // the page image
-  view: null,           // {s, ox, oy}: the context view, canvas = (page - o) * s in CSS px
+  view: null,           // {k, cx, cy}: the context view, k times the fitted view's scale
+                        // with the page point (cx, cy) at its centre (viewMap)
   typical: null,        // {w, h}: the median bbox of the page's lines in page px, or null
-  lineView: null,       // {s, r, ox, oy, w, h}: the line image, the same mapping; r the
-                        // pixel ratio of its bitmap; w, h the box and its pad in page px
+  lineView: null,       // {s, r, ox, oy, w, h}: the line image, canvas = (page - o) * s
+                        // in CSS px as in viewMap; r the pixel ratio of its bitmap; w, h
+                        // the box and its pad in page px
   shownAt: 0,
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
@@ -849,7 +856,7 @@ function layoutLine() {
   // Sizes the line image for the line shown: as wide as the screen allows, at most
   // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
   // bitmap's aspect ratio, so only the bitmap is set here, at the device's pixel ratio.
-  // The readings and the box get the font size class closest to the line's text.
+  // The readings and the box get a font size class (textSize).
   const c = $("line");
   const r = window.devicePixelRatio || 1;
   const [x1, y1, x2, y2] = focus().bbox;
@@ -860,11 +867,41 @@ function layoutLine() {
   c.width = Math.round(cw * r);
   c.height = Math.round(h * s * r);
   S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
-  const px = (S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE;
-  const step = FONT_STEPS.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a));
-  const label = $("label");
-  for (const n of FONT_STEPS) label.classList.toggle(`fs-${n}`, n === step);
+  textSize((S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE);
   drawLine();
+}
+
+function stepAtMost(px) {
+  // The largest of FONT_STEPS not above px; the smallest when all are.
+  return FONT_STEPS.reduce((a, b) => (b <= px ? b : a), FONT_STEPS[0]);
+}
+
+function setStep(n) {
+  const label = $("label");
+  for (const k of FONT_STEPS) label.classList.toggle(`fs-${k}`, k === n);
+}
+
+function textSize(px) {
+  // The readings' and the box's size: the step at or below px, lowered until the widest
+  // reading takes at most FIT_MARGIN of its row. One size for all, so their letters line
+  // up. Text width scales with the font size, so one measure gives the size, and a check
+  // steps down while any still overflows (rounding, kerning).
+  let step = stepAtMost(px);
+  setStep(step);
+  const spans = $("options-wrap").hidden ? [] : [...$("options").querySelectorAll(".reading")];
+  const room = spans.filter((t) => t.clientWidth > 0);
+  if (!room.length) return;
+  const widths = () => room.map((t) => {
+    // the text's own width, on one line (app.css: white-space: nowrap), over its row's
+    const r = document.createRange();
+    r.selectNodeContents(t);
+    return r.getBoundingClientRect().width / t.clientWidth;
+  });
+  const need = Math.max(...widths());
+  if (need > FIT_MARGIN) setStep(step = stepAtMost((step * FIT_MARGIN) / need));
+  for (let i = FONT_STEPS.indexOf(step); i > 0 && Math.max(...widths()) > FIT_MARGIN; i--) {
+    setStep(FONT_STEPS[i - 1]);
+  }
 }
 
 function typical(lines) {
@@ -906,38 +943,66 @@ function drawLine() {
   g.restore();
 }
 
+// The context view's opening view fits the whole line to the panel's width, 20 px clear
+// on each side, and its height to 0.4 of the panel's, with the line in the middle. The
+// view follows the window's width (maintainer, 2026-12-07): S.view keeps the zoom and
+// the pan relative to that fitted view, so a resize refits it, and ±, the wheel, a pinch
+// and a drag act on top of it.
+function fitScale(w, h) {
+  const [x1, y1, x2, y2] = focus().bbox;
+  return Math.min(Math.max(1, w - 40) / Math.max(1, x2 - x1), (h * 0.4) / Math.max(1, y2 - y1));
+}
+
+function viewMap(w, h) {
+  // The view for a w × h CSS px panel as {s, ox, oy}: canvas = (page - o) * s.
+  const v = S.view, s = fitScale(w, h) * v.k;
+  return { s, ox: v.cx - w / 2 / s, oy: v.cy - h / 2 / s };
+}
+
 function resetView() {
   // Opens on the full line, legible, with some page around it.
-  const { w, h } = fit($("view"));
   const [x1, y1, x2, y2] = focus().bbox;
-  const s = Math.min((w - 40) / (x2 - x1), (h * 0.4) / Math.max(1, y2 - y1));
-  S.view = { s, ox: (x1 + x2) / 2 - w / 2 / s, oy: (y1 + y2) / 2 - h / 2 / s };
+  S.view = { k: 1, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 };
   draw();
 }
 
 function draw() {
   // The context view.
-  const c = $("view"), g = c.getContext("2d"), v = S.view;
+  const c = $("view"), g = c.getContext("2d");
   const { w, h, r } = fit(c);
   g.setTransform(r, 0, 0, r, 0, 0);
   g.fillStyle = "#2a2c33"; // app.css's --panel
   g.fillRect(0, 0, w, h);
-  if (!S.img || !v) return;
-  g.drawImage(S.img, -v.ox * v.s, -v.oy * v.s, S.img.width * v.s, S.img.height * v.s);
+  if (!S.img || !S.view) return;
+  const m = viewMap(w, h);
+  g.drawImage(S.img, -m.ox * m.s, -m.oy * m.s, S.img.width * m.s, S.img.height * m.s);
   g.strokeStyle = "rgba(255, 140, 0, 0.9)";
   g.lineWidth = 2;
-  outline(g, focus().boundary, v);
+  outline(g, focus().boundary, m);
   g.stroke();
 }
 
 function zoom(f, cx, cy) {
+  // By f, the page point at (cx, cy) on the panel (its centre by default) staying put.
+  const v = S.view, c = $("view"), w = c.clientWidth, h = c.clientHeight;
+  if (!v) return;
+  cx = cx ?? w / 2;
+  cy = cy ?? h / 2;
+  const m = viewMap(w, h);
+  const px = m.ox + cx / m.s, py = m.oy + cy / m.s;
+  v.k *= f;
+  v.cx = px + (w / 2 - cx) / (m.s * f);
+  v.cy = py + (h / 2 - cy) / (m.s * f);
+  draw();
+}
+
+function pan(dx, dy) {
+  // By (dx, dy) CSS px on the panel.
   const v = S.view, c = $("view");
-  cx = cx ?? c.clientWidth / 2;
-  cy = cy ?? c.clientHeight / 2;
-  const px = v.ox + cx / v.s, py = v.oy + cy / v.s;
-  v.s *= f;
-  v.ox = px - cx / v.s;
-  v.oy = py - cy / v.s;
+  if (!v) return;
+  const { s } = viewMap(c.clientWidth, c.clientHeight);
+  v.cx -= dx / s;
+  v.cy -= dy / s;
   draw();
 }
 
@@ -971,21 +1036,26 @@ function wireView() {
   window.addEventListener("mouseup", () => { drag = null; c.classList.remove("dragging"); });
   window.addEventListener("mousemove", (e) => {
     if (!drag) return;
-    S.view.ox -= (e.clientX - drag.x) / S.view.s;
-    S.view.oy -= (e.clientY - drag.y) / S.view.s;
-    drag = { x: e.clientX, y: e.clientY };
-    draw();
+    const d = { x: e.clientX, y: e.clientY };
+    pan(d.x - drag.x, d.y - drag.y);
+    drag = d;
   });
-  let resized = null;
+  let resized = false;
   window.addEventListener("resize", () => {
-    // the line image and the readings' size follow the width, once the resize settles
-    clearTimeout(resized);
-    resized = setTimeout(() => {
-      if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
-      layoutLine();
-      draw();
-    }, 100);
+    // the line image, the readings' size and the context view follow the width, once per
+    // frame, so no reading runs past its row while the window is dragged
+    if (resized) return;
+    resized = true;
+    requestAnimationFrame(() => { resized = false; relayout(); });
   });
+  // the readings were measured in a fallback font until the bundled one arrived
+  document.fonts.load('1em "Labeler Noto Sans Armenian"', "Ա").then(relayout, () => {});
+}
+
+function relayout() {
+  if ($("label").hidden || !(S.mode === "pick" ? S.item : S.lines.length)) return;
+  layoutLine();
+  draw();
 }
 
 // --- wiring ------------------------------------------------------------------------

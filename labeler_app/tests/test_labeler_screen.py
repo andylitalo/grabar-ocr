@@ -44,6 +44,63 @@ def test_every_font_step_has_its_class() -> None:
         assert rule and "font-size: var(--line-font)" in rule[1], sel
 
 
+def _function(js: str, name: str) -> str:
+    return js.split(f"function {name}(")[1].split("\nfunction ")[0]
+
+
+def test_every_reading_fits_on_one_line() -> None:
+    """At some widths a reading wrapped to a second line (maintainer, 2026-12-07: "better a
+    little small than a little big"). The size rounds down to a step, then steps down
+    until the widest reading fits its row with a margin, one size for all of a line's
+    readings; nowrap only guards, and nothing clips them."""
+    js = (WEB / "app.js").read_text()
+    margin = float(re.search(r"const FIT_MARGIN = ([\d.]+);", js)[1])
+    assert 0.9 <= margin < 1
+    assert "Math.abs(b - px)" not in js  # no longer the nearest step: never above the target
+    assert "b <= px" in _function(js, "stepAtMost")
+    size = _function(js, "textSize")
+    assert size.index("stepAtMost(px)") < size.index("getBoundingClientRect().width")
+    assert "> FIT_MARGIN" in size and "FONT_STEPS[i - 1]" in size
+    assert "textSize(" in _function(js, "layoutLine")
+    # each line's readings are in place before they are measured
+    for fn in ("go", "nextItem"):
+        body = _function(js, fn)
+        assert body.index("options(") < body.index("layoutLine()"), fn
+    # a resize, and the bundled font arriving, measure again
+    assert "relayout()" in js.split('addEventListener("resize"')[1].split("});")[0]
+    assert "document.fonts.load(" in js and ".then(relayout" in js
+    css = (WEB / "app.css").read_text()
+    rule = re.search(r"\n#options \.reading \{([^}]*)\}", css)[1]
+    assert "white-space: nowrap" in rule and "overflow" not in rule, rule
+
+
+def test_the_box_types_at_the_readings_size_with_an_ordinary_prompt() -> None:
+    """Typed Armenian compares with the readings at their size; the empty box's prompt is
+    ordinary text, padded to the same height so the box doesn't jump on the first key."""
+    css = (WEB / "app.css").read_text()
+    rule = re.search(r"\n#text:placeholder-shown \{([^}]*)\}", css)[1]
+    assert "font-size: min(1rem, var(--line-font))" in rule
+    assert "* .675 + .2 * var(--line-font)" in rule  # (1.35 / 2) and the box's .2em padding
+    box = re.search(r"\n#text \{([^}]*)\}", css)[1]
+    assert "line-height: 1.35" in box and "padding: .2em .6em" in box
+
+
+def test_the_context_view_fits_the_panel_and_follows_the_window() -> None:
+    """The context view opens on the whole line fitted to the panel's width, and keeps
+    its zoom and pan relative to that fit, so narrowing the window refits it instead of
+    cropping the line (maintainer, 2026-12-07); ±, the wheel, a pinch and a drag act on
+    top of the fit."""
+    js = (WEB / "app.js").read_text()
+    assert "S.view = { k: 1," in _function(js, "resetView")
+    assert "fitScale(w, h) * v.k" in _function(js, "viewMap")
+    assert "viewMap(w, h)" in _function(js, "draw")
+    for fn in ("zoom", "pan"):
+        body = _function(js, fn)
+        assert "viewMap(" in body and "v.s" not in body and ".ox -=" not in body, fn
+    assert "pan(" in js.split('addEventListener("mousemove"')[1].split("});")[0]
+    assert "draw()" in _function(js, "relayout")
+
+
 def test_the_line_image_is_cut_like_the_engines_crops() -> None:
     """The line image whitens the page outside the line's polygon and pads its bbox as
     dev/line_review/crops.py's line_crop does, so the labeler sees what the engines read."""

@@ -146,9 +146,14 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 /* the line alone: app.js sizes the canvas's bitmap, and CSS keeps its aspect ratio */
 #line-wrap { background: #fff; border-radius: 10px; padding: 6px; }
 #line { display: block; width: 100%; height: auto; }
-/* The readings and the box take about the size of the text in the line image: app.js
-   puts one of these classes on #label from the line's displayed height (FONT_STEPS: 20
-   to 88 px in 2 px steps), and again after a resize. */
+/* The readings and the box take about the size of the text in the line image, smaller
+   when the widest reading wouldn't fit on one line: app.js puts one of these classes on
+   #label (FONT_STEPS: 12 to 88 px in 2 px steps) for each line, and again after a
+   resize. */
+#label.fs-12 { --line-font: 12px; }
+#label.fs-14 { --line-font: 14px; }
+#label.fs-16 { --line-font: 16px; }
+#label.fs-18 { --line-font: 18px; }
 #label.fs-20 { --line-font: 20px; }
 #label.fs-22 { --line-font: 22px; }
 #label.fs-24 { --line-font: 24px; }
@@ -198,7 +203,10 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
   border: 1px solid var(--muted); border-radius: 6px; padding: .05em .5em; flex-shrink: 0;
 }
 #options:focus .n { background: var(--accent); border-color: var(--accent); color: #fff; }
-#options .reading { font-size: var(--line-font); line-height: 1.35; min-width: 0; }
+/* one line each: app.js sizes the font so the widest reading fits its row, and nowrap
+   only guards against a wrap; a reading too long even at 12 px runs past its row,
+   never clipped */
+#options .reading { font-size: var(--line-font); line-height: 1.35; flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
 /* ՛ ՜ ՞ stand over the letter before them (the font kerns it under them): an opaque box
    on the accent would hide that letter, so a changed accent at a span's start keeps the
@@ -215,6 +223,13 @@ mark.sign {
   font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;
 }
 #text { display: block; width: 100%; min-width: 0; margin-top: 1.2rem; font-size: var(--line-font); line-height: 1.35; padding: .2em .6em; border-radius: 10px; }
+/* the box types at the readings' size; empty, its prompt is ordinary text, centred in a
+   box of the same height (padding: half the line-height difference, plus .2em at the
+   readings' size) */
+#text:placeholder-shown {
+  font-family: var(--sans); font-size: min(1rem, var(--line-font));
+  padding: calc((var(--line-font) - min(1rem, var(--line-font))) * .675 + .2 * var(--line-font)) calc(.6 * var(--line-font));
+}
 .tools-row { justify-content: space-between; align-items: flex-start; margin: .6rem 0 0; }
 #palette { display: flex; flex-wrap: wrap; gap: .35rem; }
 #palette button { font-size: 1.2rem; min-width: 2.5rem; }
