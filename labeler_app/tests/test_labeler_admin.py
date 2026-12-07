@@ -6,11 +6,16 @@ answer."""
 from __future__ import annotations
 
 import json
+import random
 import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from grabar_shared.stats import clopper_pearson_lower
 from labeler_fixtures import as_, region
+
+from labeler import admin, claims
 
 AGREED = "Չորս տէր։"
 GOLD = "Ֆֆֆ"  # an answer no reading, plant or save holds
@@ -70,8 +75,8 @@ def _stats(client, query: str = "?alpha=0.05") -> dict:
 
 def test_only_admins_see_the_stats(client, pool) -> None:
     assert client.get("/api/admin/stats?alpha=0.05").status_code == 401
+    _set(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
     for who in ("alice", "bob"):  # a contributor, a trusted labeler
-        _set(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
         assert client.get("/api/admin/stats?alpha=0.05", headers=as_(who)).status_code == 403
 
 
@@ -159,8 +164,6 @@ def test_no_gold_answer_in_any_admin_response(client, pool, worked) -> None:
 def test_the_admin_page_runs_under_the_csp() -> None:
     """Firebase Hosting's CSP allows scripts and styles from the site only: the page
     loads its module and stylesheet as files, with no inline script, style or handler."""
-    from pathlib import Path
-
     web = Path(__file__).resolve().parents[1] / "web"
     html = (web / "admin.html").read_text()
     assert '<script type="module" src="admin.js"></script>' in html
@@ -169,3 +172,37 @@ def test_the_admin_page_runs_under_the_csp() -> None:
     assert " style=" not in html and " onclick=" not in html
     js = (web / "admin.js").read_text()
     assert 'from "./auth.js"' in js and "innerHTML" not in js and ".style." not in js
+
+
+def test_the_batched_numbers_match_the_per_person_ones(client, pool, worked) -> None:
+    """``admin.contributors`` reads everyone at once: its alert windows match
+    ``claims.recent_plants`` (ties on the time included, and more than the window), and
+    its pages and lines match the home page's own counts."""
+    rng = random.Random(3)
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with pool.connection() as c:
+        ids = {r["uid"]: r["id"] for r in c.execute("SELECT id, uid FROM contributor")}
+        for i in range(30):
+            who = ids["alice"] if i % 3 else ids["carol"]
+            page, n = (520, 3) if i % 2 else (521, 2)
+            cid = c.execute(
+                "INSERT INTO claim (page, pass, contributor, state, lease_until) "
+                "VALUES (%s, 'A', %s, 'done', now()) RETURNING id",
+                (page, who),
+            ).fetchone()["id"]
+            for k in range(1, n + 1):
+                c.execute(
+                    "INSERT INTO plant (claim, region, source, stratum, type, at, original, "
+                    "planted, caught, scored_at) VALUES (%s, %s, 'rate', 'single', "
+                    "'confusable', '{}', 'ա', 'բ', %s, %s)",
+                    (cid, region(page, k), rng.choice([True, False, None]),
+                     t0 + timedelta(minutes=rng.randrange(4))),  # ties on purpose
+                )
+        windows = admin.recent_windows(c)
+        people = {p["id"]: p for p in admin.contributors(c, [])}
+        assert max(len(w) for w in windows.values()) == claims.MISS_WINDOW
+        for uid, cid in ids.items():
+            assert windows.get(cid, []) == claims.recent_plants(c, cid), uid
+            mine = claims.progress(c, {"id": cid})["mine"]
+            assert people[cid]["pages_done"] == mine["pages_done"]
+            assert people[cid]["lines"] == mine["lines_saved"]

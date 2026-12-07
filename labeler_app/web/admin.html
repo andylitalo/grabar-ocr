@@ -17,18 +17,23 @@
 <main>
   <p id="msg" class="notice" hidden></p>
 
+  <section id="alpha-section" hidden>
+    <div class="head">
+      <h2>Catch rate</h2>
+      <!-- outside #stats: a database with no audit plan needs α typed in (422 without it) -->
+      <form id="alpha-form" class="inline">
+        <label>α <input id="alpha" inputmode="decimal" size="12"></label>
+        <button>Update</button>
+        <span id="alpha-from" class="hint"></span>
+      </form>
+    </div>
+  </section>
+
   <div id="stats" hidden>
     <section>
-      <div class="head">
-        <h2>Catch rate</h2>
-        <form id="alpha-form" class="inline">
-          <label>α <input id="alpha" inputmode="decimal" size="12"></label>
-          <button>Update</button>
-          <span id="alpha-from" class="hint"></span>
-        </form>
-      </div>
       <p class="hint">Plants drawn at the rate, on done claims (<code>adjudicate.catch_rate</code>).
-        <i>c</i><sub>L</sub> is the one-sided Clopper–Pearson lower limit at α.</p>
+        <i>c</i><sub>L</sub> is the one-sided Clopper–Pearson lower limit at α. The pooled
+        row is for information only: no bound uses it.</p>
       <table id="catch-rate">
         <thead><tr><th>stratum</th><th class="num">plants</th><th class="num">caught</th><th class="num">ĉ</th><th class="num"><i>c</i><sub>L</sub></th>
           <th class="num">lines</th><th class="num">placed</th><th class="num">realized rate</th><th class="num">skipped</th></tr></thead>

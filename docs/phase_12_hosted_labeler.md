@@ -1104,9 +1104,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   newest first, every scored plant newest first as the reveal shows it, and the catch
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
   the bounds use. A name shows only that person's alerts and plants. Plant answers are
-  shown; gold answers never leave the server, even to an admin. Not built yet: a link to
-  it from home, and reopening a page's reveal for its contributor (both edit
-  `web/app.js`).
+  shown; gold answers never leave the server, even to an admin.
 - **Report precision:** the share of a person's reports a second person confirms, shown
   to the maintainer (for the optional shortcut under "The labeling screen").
 - **Stats** (pages, lines, catches) are shown to the contributor and to the maintainer.

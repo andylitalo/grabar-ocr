@@ -192,6 +192,13 @@ def pin_plan(conn: psycopg.Connection, plan: dict) -> None:
         )
 
 
+def plan_alpha(conn: psycopg.Connection) -> float | None:
+    """The catch rate's α per look from the audit plan copied at ``load`` (as the
+    export's bound uses it), or None if the database has no plan (a dev load without it)."""
+    row = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
+    return None if row is None else _looks(row["value"])["c"]
+
+
 def _looks(fixed: dict) -> dict:
     """α per look: a group's α over its rounds, and the catch rate's over every look."""
     out = {g: spec["alpha"] / len(spec["rounds"]) for g, spec in fixed["groups"].items()}

@@ -19,6 +19,13 @@ async function api(path) {
   return { status: r.status, data };
 }
 
+function detail(r) {
+  // the server's reason: a string, or FastAPI's list of validation errors
+  const d = r.data && r.data.detail;
+  if (Array.isArray(d)) return d.map((e) => e.msg || JSON.stringify(e)).join("; ");
+  return d || `The server said ${r.status}.`;
+}
+
 function say(text) {
   $("msg").textContent = text;
   $("msg").hidden = !text;
@@ -93,7 +100,7 @@ function catchRate(d) {
       num(s.lines), num(s.placed), num(pct(s.realized_rate, 2)), num(s.skipped)));
   }
   const p = cr.pooled;
-  const pooled = row("pooled", num(p.plants), num(p.caught), num(pct(p.c)), num(pct(p.c_lower, 2)),
+  const pooled = row(el("td", {}, "pooled", el("span", { class: "role" }, "information only; no bound uses it")), num(p.plants), num(p.caught), num(pct(p.c)), num(pct(p.c_lower, 2)),
     "", "", "", "");
   pooled.className = "pooled";
   tb.append(pooled);
@@ -164,9 +171,10 @@ function lists() {
 async function load(alpha) {
   const q = alpha ? `?alpha=${encodeURIComponent(alpha)}` : "";
   const r = await api(`/api/admin/stats${q}`);
+  $("alpha-section").hidden = r.status === 401 || r.status === 403;
   if (r.status === 401) return say("Sign in on the labeling page first, then come back.");
   if (r.status === 403) return say("This page is for admins.");
-  if (r.status !== 200) return say((r.data && r.data.detail) || `The server said ${r.status}.`);
+  if (r.status !== 200) return say(detail(r));
   say("");
   DATA = r.data;
   catchRate(DATA);

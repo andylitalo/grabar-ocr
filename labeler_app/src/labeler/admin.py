@@ -16,16 +16,9 @@ from grabar_shared import bound
 from grabar_shared import text as tx
 
 from . import adjudicate
-from .claims import MISS_ALERT, MISS_WINDOW, plant_view, recent_plants, saved_text
+from .claims import MISS_ALERT, MISS_WINDOW, plant_view, saved_text
 from .errors import Invalid
-from .export import PLAN_KEY, _looks
-
-
-def plan_alpha(conn: psycopg.Connection) -> float | None:
-    """The catch rate's α per look from the audit plan copied at ``load`` (as the
-    export's bound uses it), or None if the database has no plan (a dev load without it)."""
-    row = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
-    return None if row is None else _looks(row["value"])["c"]
+from .export import plan_alpha
 
 
 def stats(conn: psycopg.Connection, alpha: float | None = None) -> dict:
@@ -69,19 +62,25 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
     alert's window (the last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT``
     misses), their gold lines (the latest done save of each gold line in each claim)
     agreeing with the answer or not, and their alerts."""
-    rows = conn.execute(
-        """SELECT k.id, k.first_name, k.last_name, k.role, k.disabled,
-                  (SELECT count(*) FROM claim WHERE contributor = k.id AND state = 'done')
-                    AS pages_done,
-                  (SELECT coalesce(sum(releases), 0) FROM claim WHERE contributor = k.id)
-                    AS releases,
-                  (SELECT count(*) FROM (SELECT DISTINCT claim, region FROM submission
-                                         WHERE contributor = k.id) s) AS lines,
-                  (SELECT coalesce(sum(seconds), 0) FROM submission WHERE contributor = k.id)
-                    AS seconds,
-                  (SELECT max(at) FROM submission WHERE contributor = k.id) AS last_save
-           FROM contributor k ORDER BY k.id"""
+    people = conn.execute(
+        "SELECT id, first_name, last_name, role, disabled FROM contributor ORDER BY id"
     ).fetchall()
+    claims_ = {
+        r["contributor"]: r
+        for r in conn.execute(
+            """SELECT contributor, count(*) FILTER (WHERE state = 'done') AS pages_done,
+                      sum(releases)::int AS releases
+               FROM claim GROUP BY contributor"""
+        )
+    }
+    saves = {
+        r["contributor"]: r
+        for r in conn.execute(
+            """SELECT contributor, count(DISTINCT (claim, region)) AS lines,
+                      coalesce(sum(seconds), 0) AS seconds, max(at) AS last_save
+               FROM submission GROUP BY contributor"""
+        )
+    }
     plants = {
         r["contributor"]: r
         for r in conn.execute(
@@ -93,16 +92,19 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                WHERE p.scored_at IS NOT NULL GROUP BY c.contributor"""
         )
     }
+    recent = recent_windows(conn)
     gold = _gold_agreement(conn)
     n_alerts: dict[int, int] = defaultdict(int)
     for a in alerts_:
         if a["contributor"] is not None:
             n_alerts[a["contributor"]] += 1
     out = []
-    for r in rows:
+    for r in people:
+        k = claims_.get(r["id"], {})
+        sv = saves.get(r["id"], {})
         p = plants.get(r["id"], {})
         caught, missed = p.get("caught", 0), p.get("missed", 0)
-        last = recent_plants(conn, r["id"])
+        last = recent.get(r["id"], [])
         out.append(
             {
                 "id": r["id"],
@@ -110,11 +112,11 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                 "last_name": r["last_name"],
                 "role": r["role"],
                 "disabled": r["disabled"],
-                "pages_done": r["pages_done"],
-                "releases": r["releases"],
-                "lines": r["lines"],
-                "seconds": r["seconds"],
-                "last_save": r["last_save"].isoformat() if r["last_save"] else None,
+                "pages_done": k.get("pages_done", 0),
+                "releases": k.get("releases", 0),
+                "lines": sv.get("lines", 0),
+                "seconds": sv.get("seconds", 0),
+                "last_save": sv["last_save"].isoformat() if sv.get("last_save") else None,
                 "plants": {
                     "scored": p.get("scored", 0),
                     "caught": caught,
@@ -133,6 +135,25 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
             }
         )
     return out
+
+
+def recent_windows(conn: psycopg.Connection) -> dict[int, list[bool]]:
+    """``claims.recent_plants`` for every contributor in one query: whether each of their
+    last ``MISS_WINDOW`` checked plants was caught, newest first, in the same order."""
+    out: dict[int, list[bool]] = defaultdict(list)
+    for r in conn.execute(
+        """SELECT contributor, caught FROM (
+               SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region,
+                      row_number() OVER (PARTITION BY c.contributor
+                                         ORDER BY p.scored_at DESC, p.claim DESC, p.region) AS n
+               FROM plant p JOIN claim c ON c.id = p.claim
+               WHERE p.caught IS NOT NULL) w
+           WHERE n <= %s
+           ORDER BY contributor, scored_at DESC, claim DESC, region""",
+        (MISS_WINDOW,),
+    ):
+        out[r["contributor"]].append(r["caught"])
+    return dict(out)
 
 
 def _gold_agreement(conn: psycopg.Connection) -> dict[int, dict]:
