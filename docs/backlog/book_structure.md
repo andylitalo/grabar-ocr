@@ -31,7 +31,8 @@ data, not inferred:
 - **Vol II** pp.553–639: the preface (pp.553–556), then one section per taregir from p.557.
   The last section, Ք, runs pp.638–639.
 - **The Great Paschal table**: its explanation (p.640, how to read the table, which
-  "is on the next page") and the table itself (p.641).
+  "is on the next page") and the table itself (p.641). Its 532 cells and 28 year labels
+  follow from the year (`grabar_shared.paschal`; Phase 9, "The Great Paschal table").
 - **The colophon** and the note on how the Vol II lists were set (pp.642–643).
 
 Front matter, the Vol II preface, the Paschal table and the colophon each get a named

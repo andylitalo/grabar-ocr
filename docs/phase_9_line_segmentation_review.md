@@ -284,6 +284,57 @@ The Vol I season headings were then marked (Title tool, Shift-click a line; #44,
 book-wide run followed on 2026-12-04 (Phase 11). Sections, entries and dates:
 `docs/backlog/book_structure.md`.
 
+### The Great Paschal table (p.641)
+
+**2026-12-07: its text comes from a closed form, not from OCR (maintainer).** The engines
+had read every verified line but p.641's 582, and the book-wide run left it out
+(`ceiling.EXCLUDED_PAGES`). p.640 explains the table: 28 rows of 19 years, 1909-2440, each
+row opening with its first year in Arabic digits, the cell in column *c* holding the
+taregir of that year + *c*, and the veradir (epact) of each column in a header row above
+them; after 2440 it starts over. So the layout's 582 lines are 1 rotated side label
+(«Ամք Տեառն», "years of the Lord"), 2 title lines, 19 header cells, 28 year labels and 532
+taregir cells.
+
+- **The closed form** (`grabar_shared.paschal`): the taregir is the Julian Easter date,
+  coded by the Vol II sections' own Easters (Ա March 22 … Փ April 25); a Julian leap year
+  puts the next letter first (`ԹԸ`, and `ՔՓ` after Փ). It gives p.640's worked examples
+  (1909 Ը, 1910 Ռ, 1927 Յ, 1928 ԽԼ) and repeats every 532 years. It was derived
+  independently before, in `armenian-lectionary` (`docs/sources/great_paschal_cycle_index.md`,
+  `dev/paschal_index.py`), and checked there on a human transcription of the table's
+  1909-2079 (171 years). That transcription agrees with it but for the two Ւ leap pairs,
+  1956 and 2040, which it reads ԻՑ for ՒՑ (the Ւ/Ի confusion below; a fix is proposed
+  in andylitalo/armenian-lectionary#68), and it agrees with the header's printed Թ and ԺԴ.
+- **The engines against it** (`tess-calfa-n` and `paddle-calfa-tiny`, `--drop-caps`;
+  `uv run python -m dev.ocr_eval.paschal_table compare`, capitals folded): on the 532
+  cells, tess reads 418 right (error 21.4%, one-sided 95% upper limit 24.6%), paddle 454
+  (14.7%, 17.4%). They read 402 cells alike, 19 of them wrong (4.7%, upper 6.9%): 10
+  digits for a letter (`2` for Ձ and Չ) and 9 cells of Ւ read as Ի by both. In this
+  type Ւ is Ի with a tail, and neither engine sees the tail: of the 10 Ւ cells, tess reads
+  1 right and paddle none. Agreement would pass those 19 unchecked. At least one engine
+  reads 489 cells as the closed form gives them; the other 43 were checked by eye on the
+  scan (`compare --sheet`), and each is a misreading the engines make elsewhere on the
+  page. No cell contradicts the closed form. Year labels: paddle 28/28, tess 26/28.
+- **The engines' confusions on the cells** (all of them: `compare`'s `cell_confusions`).
+  Tesseract (114 cells wrong) reads letters as digits: Չ Ձ Ջ → `2`, Յ → `3`, `8` or `6`,
+  Ց → `3` or `5`, Տ → `5`, Լ → `1`; besides Ւ → Ի, it reads Է → Ե, and adds or drops a
+  sign (ՉՈ → `2ՉՈ`, ՌՋ → `ՌՋԶ`). Paddle (78 wrong) swaps Յ → Ց and reads Ց → `8`, Չ Ձ → `2`,
+  Չ → `9` (and ՋՊ → `29`), Ջ → Զ, Լ → `1` or `և` (and Կ → `և`), and drops a letter (ՊՉ → Պ,
+  ԶԵ → Զ, an empty Ղ or Ը). The comparison reads lowercase as capitals, so case is no confusion here.
+- **What the file holds** (`data/paschal_table/page_641.jsonl`, `paschal_table write`):
+  the 532 cells and 28 year labels from the closed form; the title lines, the side label
+  and the header are typed from the scan (`paschal_table type`), `pending` until then.
+  Engine readings aren't stored as text.
+- **The header has no closed form here.** 17 of its 19 values follow the Julian epact
+  sequence (25 − *d* mod 30, *d* the Paschal full moon's days after March 21); the book
+  prints Թ over 1919's column where the sequence gives Ժ, and ԺԴ over 1922's where it
+  gives ԺԳ. It is typed as printed; ԺԴ, which breaks the +11 step on both sides, is
+  recorded as a probable misprint (`corpus/TYPOS.md`, i3). On the header both engines
+  read ԻԲ as ԻՐ; they read 15 (tess) and 16 (paddle) of the 19 as printed.
+- **p.640 misprints the last cell.** Its text names 2440's taregir «ՈՉ», as every engine
+  and corrector of the book-wide run reads it; the table prints ՈՇ, which is what the
+  closed form gives, and ՈՉ isn't a reverse-consecutive pair. p.640 keeps «ՈՉ» as printed
+  (`corpus/TYPOS.md`, i2).
+
 ## Out of scope
 
 OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog/README.md`).
@@ -465,7 +516,8 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
   baseline changed under its review; `test_verified_lines_reproduce` passes. Uncovered ink
   has no automatic check: it rests on the review. p.641, a table of taregir letters by
   year, reads row by row through an explicit `order` op: the column-first rule found a
-  gutter in a gap the rows share and read the table's left block before its right one.
+  gutter in a gap the rows share and read the table's left block before its right one
+  (its text: "After the gate", "The Great Paschal table (p.641)").
   `migrate repair` on pp.517-643 set aside 79 ceiling records whose line changed shape
   (75 reshaped only by the auto-unclip): 78 typed lines to retype and one "bad crop" mark
   (`p549.047`) to judge again on the new crop. It dropped 5 untyped picks on removed lines

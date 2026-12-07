@@ -23,6 +23,9 @@ data/regions/** linguist-generated=true
 # Drop-cap lines and their capitals' boxes (experiments/drop_caps/sweep.py detect)
 data/drop_caps/** linguist-generated=true
 
+# The Great Paschal table's text, p.641 (dev/ocr_eval/paschal_table.py write)
+data/paschal_table/** linguist-generated=true
+
 # Built deliverable (python -m pipeline.promote). Only the generated files: README,
 # STRUCTURE, GLOSSARY, ERRATA, TYPOS and book.*.corrected.md are hand-maintained.
 corpus/book.grabar.md linguist-generated=true

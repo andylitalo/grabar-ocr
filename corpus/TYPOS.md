@@ -13,8 +13,9 @@ Errata are grouped into two classes:
   consumer should ship the corrected value; the fix is testable against external ground
   truth (e.g. sacredtradition.am).
 - **Inconsequential** — an orthographic slip in *quoted liturgical text* (a hymn incipit, a
-  psalm tag, a spelling) with no effect on any reading or citation. Recorded for
-  transcription fidelity only; nothing downstream depends on them.
+  psalm tag, a spelling), or a slip in the *calendar apparatus* (the Paschal table and its
+  explanation) that no lookup depends on, with no effect on any reading or citation.
+  Recorded for transcription fidelity only; nothing downstream depends on them.
 
 This is distinct from a *versification-convention* difference (the same pericope numbered on
 a different scale), which is not an error; those are handled by the consuming engine's
@@ -66,7 +67,7 @@ override is required there.
 
 ---
 
-## Inconsequential typos (orthographic; no effect on readings or citations)
+## Inconsequential typos (orthographic or calendar apparatus; no effect on readings or citations)
 
 ### i1. `երեւեցաւ` spelled with a doubled ե — First Volume p. 462
 
@@ -83,3 +84,39 @@ Occurs in the **Mesedi of the Coming** (Feb-13 eve of the Presentation), quoting
 name of the Lord; the Lord our God hath appeared unto us."* Pure spelling slip in a hymn
 incipit; it names no reading and changes no citation. Recorded for transcription fidelity
 only.
+
+### i2. The Paschal table's last letter named «ՈՉ» — explanation of the Great Paschal table, p. 640 (printed 636)
+
+*Location:* p. 640, line `p640.050` — «…յորում է Տարե-/գիրն **ՈՉ**, եւ թուականն լինի 2440,»
+
+| | |
+|---|---|
+| **Source prints** | «ՈՉ» as the taregir of 2440, the table's last cell |
+| **Correct** | «ՈՇ» |
+| **Classification** | Wrong letter — `Չ` for `Շ` |
+
+The table itself (p. 641, cell `p641.582`) prints ՈՇ, and the closed form of the year
+letters gives ՈՇ for 2440 (`grabar_shared.paschal`: a leap year, Julian Easter April 13 = Շ,
+led by the next letter Ո). «ՈՉ» isn't a possible taregir: a leap pair is the next letter
+then the Easter letter, and Չ follows Ո. The table, which is what a reader looks up, is
+right; the slip is only in the explanation's prose. Docs: Phase 9, "The Great Paschal table
+(p.641)".
+
+### i3. A veradir off the epact sequence (probable) — Great Paschal table header, p. 641 (printed 637)
+
+*Location:* p. 641, header cell `p641.017` (the column of 1922, 1941, …)
+
+| | |
+|---|---|
+| **Source prints** | «ԺԴ» (14) |
+| **Probably correct** | «ԺԳ» (13) |
+| **Classification** | Probable wrong numeral — `Դ` for `Գ` |
+
+The header's veradirs step by 11 (mod 30) from column to column: … Բ (2), **ԺԴ** (14),
+ԻԴ (24) …. ԺԴ makes the steps +12 and +10; ԺԳ restores +11 on both sides, and it is what the
+Julian epact sequence gives (25 − *d* mod 30, *d* the Paschal full moon's days after
+March 21). Recorded as probable only: the book's other off-sequence value, Թ over 1919's
+column (the sequence gives Ժ), keeps +11 before it and +12 after, which may be the book's own
+placement of the lunar leap, so the book's rule for veradirs isn't settled here. The
+veradirs change no taregir (p. 640: they "were not as necessary as the taregirs"). The
+transcription keeps ԺԴ as printed.
