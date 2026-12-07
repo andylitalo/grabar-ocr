@@ -201,11 +201,11 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 #options .reading { font-size: var(--line-font); line-height: 1.35; min-width: 0; }
 mark { background: var(--warn); color: var(--bg); border-radius: 3px; }
 /* ՛ ՜ ՞ stand over the letter before them (the font kerns it under them): an opaque box
-   on the accent would hide that letter, so a changed accent at a span's start is drawn
-   in the highlight color on a see-through tint with a bar below, and the letter shows
-   through (app.js, SIGNS). */
+   on the accent would hide that letter, so a changed accent at a span's start keeps the
+   text color on a see-through tint with a bar below, and the letter shows through
+   (app.js, SIGNS). */
 mark.sign {
-  background: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--ink);
   box-shadow: inset 0 -.12em var(--warn);
 }
 /* Some Armenian fonts draw ե+ւ as one և glyph though the text holds two characters: the
