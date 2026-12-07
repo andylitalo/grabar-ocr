@@ -119,7 +119,8 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .empty { color: var(--muted); font-size: 1.05rem; margin: 1.6rem 0 0; }
 #home .cta { margin: 2.4rem 0 1rem; }
-#editable { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+#editable { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
+#editable li { display: flex; align-items: center; gap: .1rem; }
 .free { cursor: pointer; color: var(--accent); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .9rem; }
 .free:hover { border-color: var(--accent); }
 
@@ -230,6 +231,17 @@ mark.sign {
   font-family: var(--sans); font-size: min(1rem, var(--line-font));
   padding: calc((var(--line-font) - min(1rem, var(--line-font))) * .675 + .2 * var(--line-font)) calc(.6 * var(--line-font));
 }
+/* "Prefill with: 1 2", small, just above the box's left end (maintainer, 2026-12-07): its
+   own row, so the box keeps its height and the readings their width. The button of the
+   reading in the box is lit until the box is edited. */
+#prefill { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin: .8rem 0 0; font-size: .8rem; color: var(--muted); }
+#prefill button {
+  font-family: ui-monospace, Menlo, monospace; font-size: .75rem; line-height: 1;
+  min-width: 1.5rem; padding: .2rem .4rem; border-radius: 5px; color: var(--muted);
+}
+#prefill button:hover { color: var(--ink); }
+#prefill button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+#prefill:not([hidden]) + #text { margin-top: .35rem; }
 .tools-row { justify-content: space-between; align-items: flex-start; margin: .6rem 0 0; }
 #palette { display: flex; flex-wrap: wrap; gap: .35rem; }
 #palette button { font-size: 1.2rem; min-width: 2.5rem; }
@@ -257,5 +269,13 @@ mark.sign {
    rules outrank `input`, so it is held at 16px too, empty or typed */
 @media (hover: none) and (pointer: coarse) {
   input, select { font-size: max(16px, 1em); }
-  #text, #text:placeholder-shown { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
+  #text { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
+  /* empty, the prompt is 16 px, padded to the typed box's height as on a desktop, at the
+     typed size max(16px, --line-font) */
+  #text:placeholder-shown {
+    font-size: 16px;
+    padding: calc((max(16px, var(--line-font)) - 16px) * .675 + .2 * max(16px, var(--line-font))) calc(.6 * max(16px, var(--line-font)));
+  }
+  /* the prefill buttons, big enough for a finger */
+  #prefill button { font-size: .9rem; min-width: 2.2rem; min-height: 2rem; }
 }

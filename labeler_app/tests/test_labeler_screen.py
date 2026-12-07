@@ -91,7 +91,7 @@ def test_the_box_stays_at_16px_on_a_phone() -> None:
     css = (WEB / "app.css").read_text()
     phone = css.split("@media (hover: none) and (pointer: coarse) {")[1].split("\n}")[0]
     assert "input, select { font-size: max(16px, 1em); }" in phone
-    rule = re.search(r"#text, #text:placeholder-shown \{([^}]*)\}", phone)[1]
+    rule = re.search(r"\n  #text \{([^}]*)\}", phone)[1]
     assert "font-size: max(16px, var(--line-font))" in rule, rule
     # after the box's own rules, so it wins at their specificity
     assert css.index("\n#text:placeholder-shown {") < css.index("@media (hover: none)")
@@ -217,3 +217,89 @@ def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
     assert "transparent" in rule and "var(--bg)" not in rule, rule
     # the reveal's padding would push the accent off its letter
     assert "#done-plants .armenian mark:not(.sign) { padding" in css
+
+
+def test_the_empty_prompt_is_16px_on_a_tablet_and_keeps_the_typed_height() -> None:
+    """On a tablet --line-font reaches ~44 px, and max(16px, --line-font) made the empty
+    prompt that big (#111 review). The prompt is 16 px, and its padding is the desktop's
+    formula at the typed size max(16px, --line-font), so empty and typed are the same
+    height: 1.35 * 16 + 2 * ((F - 16) * .675 + .2F) = 1.75F."""
+    css = (WEB / "app.css").read_text()
+    phone = css.split("@media (hover: none) and (pointer: coarse) {")[1].split("\n}")[0]
+    rule = re.search(r"#text:placeholder-shown \{([^}]*)\}", phone)[1]
+    assert "font-size: 16px;" in rule, rule
+    f = "max(16px, var(--line-font))"
+    assert f"calc(({f} - 16px) * .675 + .2 * {f}) calc(.6 * {f})" in rule, rule
+    typed = re.search(r"\n  #text \{([^}]*)\}", phone)[1]
+    assert f"font-size: {f}" in typed and "padding: .2em .6em" in typed
+
+
+def test_prefill_buttons_sit_above_the_box_one_per_reading() -> None:
+    """"Prefill with: 1 2" above the box (maintainer, 2026-12-07): one small button per
+    reading, none on a line shown blank, the same on the pick screen. Its own row, so the
+    box keeps its height."""
+    section = _label_section()
+    assert section.index('id="options-wrap"') < section.index('id="prefill"') < section.index(
+        'id="text"')
+    assert '<div id="prefill" hidden>Prefill with:</div>' in section
+    js = (WEB / "app.js").read_text()
+    buttons = _function(js, "prefillButtons")
+    assert "opts.forEach(" in buttons and "div.hidden = !opts.length;" in buttons
+    # out of the Tab order: Enter and the number keys never land on a button
+    assert "b.tabIndex = -1;" in buttons and 'b.type = "button";' in buttons
+    for fn in ("go", "nextItem"):
+        assert "prefillButtons(" in _function(js, fn), fn
+    css = (WEB / "app.css").read_text()
+    assert "#prefill button.on {" in css
+    assert "height" not in re.search(r"\n#prefill \{([^}]*)\}", css)[1]
+
+
+def test_a_prefill_puts_the_shown_reading_in_the_box_lit_until_an_edit() -> None:
+    """A click puts the reading's text as shown (`o.text`, as the readings show it) in the
+    box, the cursor at its end, and lights its button; another button switches both; any
+    edit, typed or from the palette, unlights it."""
+    js = (WEB / "app.js").read_text()
+    body = _function(js, "prefill")
+    assert "box.value = o.text;" in body and "S.prefill = o;" in body
+    assert "box.setSelectionRange(box.value.length, box.value.length)" in body
+    assert "S.prefill = null;" in _function(js, "edited")
+    assert 'addEventListener("input", () => { edited();' in js
+    assert "edited();" in _function(js, "insert")
+    assert 'classList.toggle("on"' in _function(js, "prefillMarks")
+
+
+def test_an_unedited_prefill_saves_as_a_pick() -> None:
+    """Saved unedited, a prefilled reading is that reading picked (`key`), as its number
+    key would; edited, it is typed `text`. Only a done save: Illegible and the others send
+    the text."""
+    js = (WEB / "app.js").read_text()
+    assert "S.prefill.text ? S.prefill : null" in _function(js, "prefilled")
+    submit = js.split("async function submit(")[1].split("\nasync function ")[0]
+    first = submit.split("\n")[3]
+    assert first.strip() == 'if (status_ === "done" && prefilled()) return pick(prefilled());'
+
+
+def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
+    """Alt + a number prefills that reading, read from e.code (⌥ + a digit types a symbol
+    on a Mac), before the readings' own number check (Alt+1 gives e.key "1" on Windows);
+    in the box a plain number key still types."""
+    js = (WEB / "app.js").read_text()
+    alt = _function(js, "altPrefill")
+    assert "/^Digit([1-9])$/.exec(e.code)" in alt and "e.ctrlKey" in alt
+    opts = js.split('$("options").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert opts.index("altPrefill(e)") < opts.index("Number(e.key)")
+    box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert "altPrefill(e)" in box and "Number(" not in box
+
+
+def test_home_reopens_a_finished_pages_reveal() -> None:
+    """Each finished page on home has Results, which shows its end-of-page reveal again
+    (maintainer, 2026-12-07; GET /api/claims/{id}/reveal serves any done claim to its
+    contributor)."""
+    js = (WEB / "app.js").read_text()
+    home = _function(js, "home")
+    assert "results.onclick = () => finished(e.id);" in home
+    fin = js.split("async function finished(")[1].split("\nasync function ")[0]
+    assert fin.startswith("claimId, lines = null)")
+    assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin
+    assert "finished(item.claim, S.lines.length)" in js
