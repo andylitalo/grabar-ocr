@@ -79,3 +79,52 @@ def test_a_table_out_of_shape_is_refused() -> None:
 def test_compare_reads_capitals_and_drops_strokes() -> None:
     assert pt.norm("Խլ") == "ԽԼ" and pt.norm("1928)") == "1928" and pt.norm("և") == "ԵՒ"
     assert pt.norm(None) == ""
+
+
+def test_a_typed_line_is_replaced_only_with_force(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(pt, "DATA", tmp_path / "page_641.jsonl")
+    pt.type_line("p641.022", "Ը")
+    with pytest.raises(SystemExit, match="--force"):
+        pt.type_line("p641.022", "Ժ")
+    assert pt.load()[21]["text"] == "Ը"
+    pt.type_line("p641.022", "Ժ", force=True)
+    assert pt.load()[21]["text"] == "Ժ" and pt.load()[21]["source"] == "typed"
+
+
+def test_pending_lists_the_lines_still_to_type(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(pt, "DATA", tmp_path / "page_641.jsonl")
+    pt.write()
+    pt.type_line("p641.003", "ԻՍԿ")
+    capsys.readouterr()
+    pt.pending(drafts=False)
+    ids = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
+    assert ids == ["p641.001", "p641.002"] + [f"p641.{i:03d}" for i in range(4, 23)]
+
+
+def test_compare_scores_fake_readings(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(pt, "DATA", tmp_path / "page_641.jsonl")
+    pt.write()
+    pt.type_line("p641.004", "ԺԹ")
+    rows = pt.load()
+    right = {r["region"]: r["text"] for r in rows if r["text"] is not None}
+    tess, paddle = dict(right), dict(right)
+    cells = [r for r in rows if r["kind"] == "cell"]
+    one, two, three = cells[0], cells[1], cells[2]  # 1909 Ը, 1910 Ռ, 1911 Մ
+    tess[one["region"]] = paddle[one["region"]] = "2"     # agreed, wrong
+    tess[two["region"]] = "Ռ)"                            # a stray stroke: still right
+    paddle[two["region"]] = "ռ"                           # lowercase: still right
+    tess[three["region"]] = "Ն"                           # only tess wrong
+    preds = tmp_path / "preds"
+    preds.mkdir()
+    for engine, lines in zip(pt.ENGINES, (tess, paddle)):
+        (preds / f"{engine}.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+    s = pt.compare(preds)
+    assert s["cell"]["n"] == 532
+    assert s["cell"]["tess-calfa-n"]["right"] == 530
+    assert s["cell"]["paddle-calfa-tiny"]["right"] == 531
+    assert s["cell"]["engines_agree"] == 531
+    assert s["cell"]["agree_but_wrong"] == [[one["id"], "Ը", "2"]]
+    assert s["cell"]["neither_right"] == [[one["id"], "Ը", "2", "2"]]
+    assert s["cell_confusions"]["tess-calfa-n"] == [("Ը->2", 1), ("Մ->Ն", 1)]
+    assert s["header"]["n"] == 1 and s["header"]["tess-calfa-n"]["right"] == 1
+    assert s["title"] == {"n": 0, "pending": 2}

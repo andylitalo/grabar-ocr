@@ -1,7 +1,7 @@
 {"about":"The Great Paschal table, p.641 (dev/ocr_eval/paschal_table.py). One record per line of the layout, in reading order. year and cell lines come from the closed form (grabar_shared.paschal); title, side_label and header lines are typed from the scan (source typed), or pending (text null) until they are.","page":641,"layout":"review-2026","lines":582,"pending":22}
 {"id":"p641.001","region":"p641/a0e50ed0e2edb9db","kind":"side_label","row":null,"col":null,"year":null,"text":null,"source":"pending"}
-{"id":"p641.002","region":"p641/02e9691a46bbcbd1","kind":"title","row":0,"col":null,"year":null,"text":null,"source":"pending"}
-{"id":"p641.003","region":"p641/d1888ad1f3e6554b","kind":"title","row":1,"col":null,"year":null,"text":null,"source":"pending"}
+{"id":"p641.002","region":"p641/02e9691a46bbcbd1","kind":"title","row":null,"col":null,"year":null,"text":null,"source":"pending"}
+{"id":"p641.003","region":"p641/d1888ad1f3e6554b","kind":"title","row":null,"col":null,"year":null,"text":null,"source":"pending"}
 {"id":"p641.004","region":"p641/7f386e7077d41cfe","kind":"header","row":null,"col":0,"year":null,"text":null,"source":"pending"}
 {"id":"p641.005","region":"p641/73e2f6fe63827a2c","kind":"header","row":null,"col":1,"year":null,"text":null,"source":"pending"}
 {"id":"p641.006","region":"p641/e76f1734804dc1fc","kind":"header","row":null,"col":2,"year":null,"text":null,"source":"pending"}

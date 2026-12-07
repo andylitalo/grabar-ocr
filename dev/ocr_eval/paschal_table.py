@@ -23,7 +23,7 @@ the kind has none), ``year`` (a ``year`` or ``cell`` line's), ``text`` and ``sou
 ``closed-form`` (every ``year`` and ``cell`` line), ``typed`` (a title, side label or
 header line typed from the scan with ``type``) or ``pending`` (not typed yet, ``text``
 null). ``write`` keeps the typed lines of the file as they are, so the file is always
-``build`` of itself (``tests/test_paschal_table.py``).
+``build`` of itself (``tests/test_ocr_eval_paschal_table.py``).
 
 **The engines** read p.641 through their own runners, pointed at scratch folders under
 ``runs/paschal/`` (``run``; the runners' ``--set`` has no set for one page), and
@@ -94,7 +94,7 @@ def shape(lines: list[dict]) -> list[dict]:
         raise TableShape(f"p.{PAGE} has {len(lines)} lines, not the table's "
                          f"{3 + COLS + ROWS * (1 + COLS)}")
     out = [_record(lines[0], "side_label"),
-           _record(lines[1], "title", row=0), _record(lines[2], "title", row=1)]
+           _record(lines[1], "title"), _record(lines[2], "title")]
     header = lines[3:3 + COLS]
     rows = [lines[3 + COLS + r * (1 + COLS):3 + COLS + (r + 1) * (1 + COLS)] for r in range(ROWS)]
     for r, row in enumerate([header] + rows):
@@ -145,23 +145,27 @@ def build(typed: list[dict] | None = None) -> str:
 
 
 def write(text: str | None = None) -> None:
+    """Write ``text`` (default ``build()``) to ``DATA``, atomically."""
+    from dev.line_review.storage import write_atomic
+
     text = build() if text is None else text
-    DATA.parent.mkdir(parents=True, exist_ok=True)
-    DATA.write_text(text, encoding="utf-8")
+    write_atomic(DATA, text)
     header = json.loads(text.splitlines()[0])
     print(f"{_shown(DATA)}: {header['lines']} lines, "
           f"{header['pending']} pending")
 
 
-def type_line(line_id: str, text: str) -> None:
+def type_line(line_id: str, text: str, force: bool = False) -> None:
     """Record ``text`` as the typed reading of ``line_id`` (a title, side label or header
-    line) and rewrite the file."""
+    line) and rewrite the file. A line typed already is refused unless ``force``."""
     rows = load() or [json.loads(x) for x in build().splitlines()[1:]]
     rec = next((r for r in rows if r["id"] == line_id), None)
     if rec is None:
         sys.exit(f"{line_id} is not a line of p.{PAGE}")
     if rec["kind"] in GENERATED:
         sys.exit(f"{line_id} is a {rec['kind']} line: the closed form writes it")
+    if rec["source"] != "pending" and not force:
+        sys.exit(f"{line_id} is typed already ({rec['text']!r}): give --force to replace it")
     text = unicodedata.normalize("NFC", text).strip()
     if not text:
         sys.exit("give the line's text")
@@ -186,7 +190,7 @@ def pending(drafts: bool, preds: Path = PREDICTIONS) -> None:
     for r in rows:
         if r["source"] != "pending":
             continue
-        where = f"col {r['col']}" if r["col"] is not None else (f"line {r['row']}" if r["row"] is not None else "")
+        where = f"col {r['col']}" if r["col"] is not None else ""
         extra = "".join(f"  {e}: {engines[e].get(r['region'])!r}" for e in engines)
         print(f"{r['id']}  {r['kind']} {where}{extra}")
 
@@ -307,6 +311,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("type", help="record a title, side label or header line's text")
     p.add_argument("id")
     p.add_argument("text")
+    p.add_argument("--force", action="store_true", help="replace a line typed already")
     sub.add_parser("export", help=f"cut the crops into {CROPS.relative_to(common.REPO_ROOT)}")
     p = sub.add_parser("run", help="run an engine runner on the crops (engine venv)")
     p.add_argument("module", choices=("run_tesseract", "run_paddle"))
@@ -321,7 +326,7 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "pending":
         pending(a.drafts)
     elif a.cmd == "type":
-        type_line(a.id, a.text)
+        type_line(a.id, a.text, a.force)
     elif a.cmd == "export":
         export()
     elif a.cmd == "run":

@@ -298,7 +298,12 @@ taregir cells.
 - **The closed form** (`grabar_shared.paschal`): the taregir is the Julian Easter date,
   coded by the Vol II sections' own Easters (Ա March 22 … Փ April 25); a Julian leap year
   puts the next letter first (`ԹԸ`, and `ՔՓ` after Փ). It gives p.640's worked examples
-  (1909 Ը, 1910 Ռ, 1927 Յ, 1928 ԽԼ) and repeats every 532 years.
+  (1909 Ը, 1910 Ռ, 1927 Յ, 1928 ԽԼ) and repeats every 532 years. It was derived
+  independently before, in `armenian-lectionary` (`docs/sources/great_paschal_cycle_index.md`,
+  `dev/paschal_index.py`), and checked there on a human transcription of the table's
+  1909-2079 (171 years). That transcription agrees with it but for the two Ւ leap pairs,
+  1956 and 2040, which it reads ԻՑ for ՒՑ (the Ւ/Ի confusion below; fixed in
+  andylitalo/armenian-lectionary#68), and it agrees with the header's printed Թ and ԺԴ.
 - **The engines against it** (`tess-calfa-n` and `paddle-calfa-tiny`, `--drop-caps`;
   `uv run python -m dev.ocr_eval.paschal_table compare`, capitals folded): on the 532
   cells, tess reads 418 right (error 21.4%, one-sided 95% upper limit 24.6%), paddle 454
@@ -307,9 +312,14 @@ taregir cells.
   type Ւ is Ի with a tail, and neither engine sees the tail: of the 10 Ւ cells, tess reads
   1 right and paddle none. Agreement would pass those 19 unchecked. At least one engine
   reads 489 cells as the closed form gives them; the other 43 were checked by eye on the
-  scan (`compare --sheet`), and each is one of the engines' known confusions (Tesseract:
-  Չ Ձ Ջ → `2`, Յ → `3`/`8`, Ց → `3`, Տ → `5`, Լ → `1`; Paddle: Յ ↔ Ց, Ց → `8`, lowercase).
-  No cell contradicts the closed form. Year labels: paddle 28/28, tess 26/28.
+  scan (`compare --sheet`), and each is a misreading the engines make elsewhere on the
+  page. No cell contradicts the closed form. Year labels: paddle 28/28, tess 26/28.
+- **The engines' confusions on the cells** (all of them: `compare`'s `cell_confusions`).
+  Tesseract (114 cells wrong) reads letters as digits: Չ Ձ Ջ → `2`, Յ → `3`, `8` or `6`,
+  Ց → `3` or `5`, Տ → `5`, Լ → `1`; besides Ւ → Ի, it reads Է → Ե, and adds or drops a
+  sign (ՉՈ → `2ՉՈ`, ՌՋ → `ՌՋԶ`). Paddle (78 wrong) swaps Յ → Ց and reads Ց → `8`, Չ Ձ → `2`,
+  Չ → `9` (and ՋՊ → `29`), Ջ → Զ, Լ → `1` or `և` (and Կ → `և`), and drops a letter (ՊՉ → Պ,
+  ԶԵ → Զ, an empty Ղ or Ը). The comparison reads lowercase as capitals, so case is no confusion here.
 - **What the file holds** (`data/paschal_table/page_641.jsonl`, `paschal_table write`):
   the 532 cells and 28 year labels from the closed form; the title lines, the side label
   and the header are typed from the scan (`paschal_table type`), `pending` until then.

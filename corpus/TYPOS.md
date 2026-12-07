@@ -13,8 +13,9 @@ Errata are grouped into two classes:
   consumer should ship the corrected value; the fix is testable against external ground
   truth (e.g. sacredtradition.am).
 - **Inconsequential** — an orthographic slip in *quoted liturgical text* (a hymn incipit, a
-  psalm tag, a spelling) with no effect on any reading or citation. Recorded for
-  transcription fidelity only; nothing downstream depends on them.
+  psalm tag, a spelling), or a slip in the *calendar apparatus* (the Paschal table and its
+  explanation) that no lookup depends on, with no effect on any reading or citation.
+  Recorded for transcription fidelity only; nothing downstream depends on them.
 
 This is distinct from a *versification-convention* difference (the same pericope numbered on
 a different scale), which is not an error; those are handled by the consuming engine's
@@ -66,7 +67,7 @@ override is required there.
 
 ---
 
-## Inconsequential typos (orthographic; no effect on readings or citations)
+## Inconsequential typos (orthographic or calendar apparatus; no effect on readings or citations)
 
 ### i1. `երեւեցաւ` spelled with a doubled ե — First Volume p. 462
 
