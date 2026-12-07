@@ -336,17 +336,19 @@ def smoke(base: str, run_url: str | None, get: Callable[..., Response] = fetch) 
     if h.headers.get("cache-control") != "no-store":
         bad.append(f"{base}/api/health: Cache-Control {h.headers.get('cache-control')!r}")
     for root in [base] + ([run_url] if run_url else []):
-        for headers in ({}, {"Authorization": "Bearer not-a-token"}):
-            r = get(f"{root}/api/me", headers)
-            if r.status != 401:
-                bad.append(
-                    f"{root}/api/me {'with a bad token' if headers else 'unsigned'}: "
-                    f"{r.status}, expected 401"
-                )
-    page = get(f"{base}/")
-    if page.status != 200 or "content-security-policy" not in page.headers:
-        csp = "present" if "content-security-policy" in page.headers else "missing"
-        bad.append(f"{base}/: {page.status}, CSP {csp}")
+        for route in ("/api/me", "/api/admin/stats"):
+            for headers in ({}, {"Authorization": "Bearer not-a-token"}):
+                r = get(f"{root}{route}", headers)
+                if r.status != 401:
+                    bad.append(
+                        f"{root}{route} {'with a bad token' if headers else 'unsigned'}: "
+                        f"{r.status}, expected 401"
+                    )
+    for path in ("/", "/admin.html"):  # the labeling screen, the admin page
+        page = get(f"{base}{path}")
+        if page.status != 200 or "content-security-policy" not in page.headers:
+            csp = "present" if "content-security-policy" in page.headers else "missing"
+            bad.append(f"{base}{path}: {page.status}, CSP {csp}")
     init = get(f"{base}/__/firebase/init.json")
     cfg = _json(init.body)
     # the site linked to the labeler-web app: without one, init.json lacks the app's keys

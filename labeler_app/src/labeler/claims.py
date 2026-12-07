@@ -634,14 +634,23 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
 MISS_WINDOW, MISS_ALERT = 20, 2
 
 
+def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
+    """Whether each of a person's last ``MISS_WINDOW`` checked plants (``caught`` not
+    null, every source) was caught, newest first: the plant-miss alert's window."""
+    return [
+        r["caught"]
+        for r in conn.execute(
+            """SELECT p.caught FROM plant p JOIN claim c ON c.id = p.claim
+               WHERE c.contributor = %s AND p.caught IS NOT NULL
+               ORDER BY p.scored_at DESC, p.claim DESC, p.region LIMIT %s""",
+            (contributor, MISS_WINDOW),
+        )
+    ]
+
+
 def _plant_misses(conn: psycopg.Connection, contributor: int, claim_id: int) -> None:
-    last = conn.execute(
-        """SELECT p.caught FROM plant p JOIN claim c ON c.id = p.claim
-           WHERE c.contributor = %s AND p.caught IS NOT NULL
-           ORDER BY p.scored_at DESC, p.claim DESC, p.region LIMIT %s""",
-        (contributor, MISS_WINDOW),
-    ).fetchall()
-    misses = sum(1 for r in last if r["caught"] is False)
+    last = recent_plants(conn, contributor)
+    misses = last.count(False)
     if misses >= MISS_ALERT:
         page = conn.execute("SELECT page FROM claim WHERE id = %s", (claim_id,)).fetchone()
         alert(
@@ -687,22 +696,28 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
         "WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord",
         (claim_id,),
     ):
-        plant = plants.Plant(p["type"], p["shown_pos"], p["original"], p["planted"])
-        found.append(
-            {
-                "line_id": p["line_id"],
-                "found": p["caught"],  # None: not checked (the line was marked `status`)
-                "status": p["status"],
-                "shown": p["shown"],
-                "original": _undo(p["shown"], plant),
-                # the changed span, to mark: shown[pos:pos+len(planted)] was original
-                "pos": p["shown_pos"],
-                "planted": p["planted"],
-                "was": p["original"],
-                "note": plants.NOTES[p["type"]],
-            }
-        )
+        found.append(plant_view(p))
     return {"claim": summary(c), "lines": t["lines"], "seconds": t["seconds"], "plants": found}
+
+
+def plant_view(p: dict) -> dict:
+    """A scored plant as the reveal shows it (and the admin page): found, slipped by or
+    not checked, the reading it was scored against with the change, and that reading
+    before the change. ``p``: a ``plant`` row with its region's ``line_id`` and its
+    line's latest save's ``status``."""
+    plant = plants.Plant(p["type"], p["shown_pos"], p["original"], p["planted"])
+    return {
+        "line_id": p["line_id"],
+        "found": p["caught"],  # None: not checked (the line was marked `status`)
+        "status": p["status"],
+        "shown": p["shown"],
+        "original": _undo(p["shown"], plant),
+        # the changed span, to mark: shown[pos:pos+len(planted)] was original
+        "pos": p["shown_pos"],
+        "planted": p["planted"],
+        "was": p["original"],
+        "note": plants.NOTES[p["type"]],
+    }
 
 
 def _undo(shown: str, plant: plants.Plant) -> str:

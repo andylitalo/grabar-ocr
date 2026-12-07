@@ -24,7 +24,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from . import adjudicate, claims, db
+from . import adjudicate, admin as admin_stats, claims, db
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
@@ -224,6 +224,14 @@ def create_app(
     def catch_rate(c: Conn, who: Me, alpha: float) -> dict:
         admin(who)
         return adjudicate.catch_rate(c, alpha)
+
+    @app.get("/api/admin/stats")
+    def stats(c: Conn, who: Me, alpha: float | None = None) -> dict:
+        """The admin page (``web/admin.html``): the catch rate at ``alpha`` (default:
+        the audit plan's α per look), each contributor's numbers, every alert and every
+        scored plant (labeler.admin). Never a gold answer."""
+        admin(who)
+        return admin_stats.stats(c, alpha)
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:

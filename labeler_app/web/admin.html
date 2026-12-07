@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grabar OCR labeler: admin</title>
+<link rel="preload" href="fonts/NotoSansArmenian-v2.008.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <strong>Grabar OCR labeler: admin</strong>
+  <a href="/">Labeling</a>
+  <span id="who"></span>
+</header>
+
+<main>
+  <p id="msg" class="notice" hidden></p>
+
+  <section id="alpha-section" hidden>
+    <div class="head">
+      <h2>Catch rate</h2>
+      <!-- outside #stats: a database with no audit plan needs α typed in (422 without it) -->
+      <form id="alpha-form" class="inline">
+        <label>α <input id="alpha" inputmode="decimal" size="12"></label>
+        <button>Update</button>
+        <span id="alpha-from" class="hint"></span>
+      </form>
+    </div>
+  </section>
+
+  <div id="stats" hidden>
+    <section>
+      <p class="hint">Plants drawn at the rate, on done claims (<code>adjudicate.catch_rate</code>).
+        <i>c</i><sub>L</sub> is the one-sided Clopper–Pearson lower limit at α. The pooled
+        row is for information only: no bound uses it.</p>
+      <table id="catch-rate">
+        <thead><tr><th>stratum</th><th class="num">plants</th><th class="num">caught</th><th class="num">ĉ</th><th class="num"><i>c</i><sub>L</sub></th>
+          <th class="num">lines</th><th class="num">placed</th><th class="num">realized rate</th><th class="num">skipped</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="lead">Every bound uses the lowest <i>c</i><sub>L</sub> over the strata: <strong id="bound"></strong></p>
+    </section>
+
+    <section>
+      <h2>Contributors</h2>
+      <p class="hint">Plants of every source count here. “Recent”: misses among the person's
+        last checked plants, the plant-miss alert's window; red once they reach its
+        threshold. Gold: their done saves on gold lines
+        that match the answer (the answers stay on the server). Click a name to show only
+        their alerts and plants.</p>
+      <table id="people">
+        <thead><tr><th>name</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
+          <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
+          <th class="num">recent</th><th class="num">gold</th><th class="num">alerts</th><th>last save</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <p id="filter" class="notice" hidden>
+      Showing <strong id="filter-name"></strong> only. <button id="filter-clear" class="link">Show everyone</button>
+    </p>
+
+    <section>
+      <h2>Alerts <span id="alerts-count" class="count"></span></h2>
+      <table id="alerts">
+        <thead><tr><th>when</th><th>kind</th><th>who</th><th>page</th><th>line</th><th>detail</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Plants <span id="plants-count" class="count"></span></h2>
+      <p class="hint">Every scored plant, newest first: the reading as shown with the planted
+        change marked, and as it was before.</p>
+      <table id="plants">
+        <thead><tr><th>when</th><th>who</th><th>page</th><th>line</th><th>type</th>
+          <th>result</th><th>shown / before</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </div>
+</main>
+<script type="module" src="admin.js"></script>
+</body>
+</html>

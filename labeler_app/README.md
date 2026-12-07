@@ -14,6 +14,8 @@ src/labeler/
   readings.py  what a package line shows: its options, and where each differs
   adjudicate.py  the adjudication queue (derived items, leases, decisions), reports,
                the catch rate
+  admin.py     the admin page's numbers: per contributor, alerts, plant history, the
+               catch rate pooled (never a gold answer)
   plants.py    plants: their types, drawing one in the shared part, whether a save
                undid it
   export.py    the release export: public corrections, certainty.json, the private
@@ -26,7 +28,8 @@ src/labeler/
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
-web/           the labeling screen (plain JS); auth.js: Firebase sign-in, or the dev stub
+web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
+               Firebase sign-in, or the dev stub
 deploy/        the container (Dockerfile), deploy.py, the alert and image-cleanup policies
 firebase.json  Firebase Hosting: web/, and /api/** rewritten to Cloud Run
 tests/         API and save-race tests on a real Postgres; the deploy's commands
@@ -57,6 +60,7 @@ database. The bundle format is `labeler.bundle`.
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass. Plant answers are shown; a gold answer never is |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
@@ -367,6 +371,14 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
   line if the transcription is not shown". The report route stays on the server;
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen).
+- **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07)
+  shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
+  (the plan's α per look by default), a row per contributor, every alert and every
+  scored plant with the planted change marked as the reveal marks it. A name (in the
+  table or an alert) shows only that person's alerts and plants (`#c<id>` in the URL).
+  It signs in through `auth.js` like the screen: Firebase keeps the sign-in per origin,
+  so sign in on `/` first (locally, the dev stub's id); a non-admin is told the page is
+  for admins (403). There is no link to it from home yet: open `/admin.html`.
 - **The font** (maintainer, 2026-12-06): Noto Sans Armenian v2.008, bundled as
   `web/fonts/NotoSansArmenian-v2.008.woff2` (the variable `wght` 400–700 font,
   14,544 bytes) with its licence `web/fonts/OFL.txt`, so every reader sees the same
@@ -390,7 +402,7 @@ D="uv run --extra dev python -m labeler_app.deploy.deploy"
 $D check                  # the gcloud and firebase logins, and each resource the deploy reads
 $D all                    # app (Cloud Run), hosting, then the smoke checks
 $D app --dry-run          # print the gcloud command and build the folder; deploy nothing
-$D smoke                  # health, 401s, the CSP and the web config, from outside
+$D smoke                  # health, 401s (/api/me, /api/admin/stats), the CSP on / and /admin.html, the web config
 $D images BUNDLE dev/kraken_review/data   # the bundle's page images, create-only, md5-checked
 $D db -- init-db          # any labeler.cli command on the cloud database
 $D db -- add-contributor UID Andy --role admin

@@ -222,7 +222,11 @@ def _site(**over):
     good = {
         "/api/health": dp.Response(200, {"cache-control": "no-store"}, b'{"ok":true}'),
         "/api/me": dp.Response(401, {}, b'{"detail":"sign in"}'),
+        "/api/admin/stats": dp.Response(401, {}, b'{"detail":"sign in"}'),
         "/": dp.Response(
+            200, {"content-security-policy": "default-src 'self'"}, b"<!DOCTYPE html>"
+        ),
+        "/admin.html": dp.Response(
             200, {"content-security-policy": "default-src 'self'"}, b"<!DOCTYPE html>"
         ),
         "/__/firebase/init.json": dp.Response(
@@ -259,6 +263,21 @@ def test_smoke_catches_an_open_route_a_missing_header_and_a_bad_config() -> None
     assert any("/api/me unsigned: 200" in b for b in bad)
     assert any("Cache-Control" in b for b in bad)
     assert any("init.json" in b for b in bad)
+
+
+def test_smoke_checks_the_admin_page_and_its_route() -> None:
+    bad = dp.smoke(
+        "https://h",
+        None,
+        _site(
+            **{
+                "/api/admin/stats": dp.Response(200, {}, b"{}"),
+                "/admin.html": dp.Response(404, {}, b"not found"),
+            }
+        ),
+    )
+    assert any("/api/admin/stats unsigned: 200" in b for b in bad)
+    assert any("/admin.html: 404, CSP missing" in b for b in bad)
 
 
 def test_smoke_needs_the_web_apps_keys_in_init_json() -> None:
