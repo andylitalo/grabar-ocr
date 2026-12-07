@@ -1,0 +1,71 @@
+/* The admin page (admin.html): the labeling screen's dark theme and bundled Armenian font,
+   kept apart from app.css so the two pages change independently. */
+
+@font-face {
+  font-family: "Labeler Noto Sans Armenian";
+  src: url("fonts/NotoSansArmenian-v2.008.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0530-058F, U+FB13-FB17;
+}
+:root {
+  --bg: #1e1f24;
+  --panel: #2a2c33;
+  --ink: #e8e8ec;
+  --muted: #9aa0ac;
+  --accent: #4c8bf5;
+  --danger: #e0564f;
+  --ok: #3fb37f;
+  --warn: #e0a64f;
+  --border: #3a3d46;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --armenian: "Labeler Noto Sans Armenian", var(--sans);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; font-family: var(--armenian); }
+header { display: flex; gap: 1em; align-items: center; padding: .6rem 1.2rem; border-bottom: 1px solid var(--border); }
+header #who { margin-left: auto; color: var(--muted); }
+main { padding: 1.2rem; max-width: 1600px; margin: 0 auto; }
+a { color: var(--accent); }
+code { color: var(--warn); }
+h2 { font-size: 1.2rem; font-weight: 600; margin: 2rem 0 .4rem; }
+.count { color: var(--muted); font-weight: 400; font-size: .95rem; margin-left: .4rem; }
+.hint { color: var(--muted); font-size: .85rem; margin: .2rem 0 .8rem; max-width: 60rem; }
+.lead { color: var(--ink); }
+.notice { background: #3a3320; color: #f3dfa6; border: 1px solid #5a4a26; padding: .6rem 1rem; border-radius: 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline; justify-content: space-between; }
+form.inline { display: flex; gap: .5rem; align-items: center; }
+input, button {
+  background: var(--panel); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  padding: .35rem .7rem; font: inherit; font-size: .9rem;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.link { background: none; border: none; padding: 0; color: var(--accent); text-align: left; }
+button.link:hover { text-decoration: underline; }
+
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { padding: .4rem .6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: .8rem; position: sticky; top: 0; background: var(--bg); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.pooled td { font-weight: 600; border-top: 2px solid var(--border); }
+td.id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; white-space: nowrap; }
+td.kind { white-space: nowrap; }
+td.ok { color: var(--ok); white-space: nowrap; }
+td.bad, td.num.bad { color: var(--danger); font-weight: 600; white-space: nowrap; }
+td.muted { color: var(--muted); }
+td.empty { color: var(--muted); }
+.role { display: block; color: var(--muted); font-size: .75rem; }
+
+/* the plant's reading as shown and before the change, as the end-of-page reveal marks it */
+td.texts .armenian + .armenian { color: var(--muted); }
+.armenian {
+  font-family: var(--armenian); font-size: 1.25rem; line-height: 1.4;
+  font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;
+}
+mark { background: var(--warn); color: var(--bg); border-radius: 3px; padding: 0 .08em; }
+mark.sign {
+  background: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--ink);
+  box-shadow: inset 0 -.12em var(--warn); padding: 0;
+}

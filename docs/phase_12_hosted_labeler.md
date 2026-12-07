@@ -1097,6 +1097,16 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   Each alert links to the person's report (pages, lines, time, catch rate, gold
   agreement, misses with their lines), so the maintainer can tell a borderline slip from
   something that needs a conversation. Thresholds are adjusted if they prove noisy.
+  **Built** as the admin page (maintainer, 2026-12-07; `labeler_app/web/admin.html`,
+  `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
+  Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
+  the alert's window of 20, gold lines agreeing out of those saved, alerts), every alert
+  newest first, every scored plant newest first as the reveal shows it, and the catch
+  rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
+  the bounds use. A name shows only that person's alerts and plants. Plant answers are
+  shown; gold answers never leave the server, even to an admin. Not built yet: a link to
+  it from home, and reopening a page's reveal for its contributor (both edit
+  `web/app.js`).
 - **Report precision:** the share of a person's reports a second person confirms, shown
   to the maintainer (for the optional shortcut under "The labeling screen").
 - **Stats** (pages, lines, catches) are shown to the contributor and to the maintainer.
