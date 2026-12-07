@@ -89,8 +89,9 @@ def record_errors(rec: object, page: int) -> list[str]:
 
 def parse(text: str, page: int) -> tuple[list[dict], list[str]]:
     """``(records, errors)`` of a verify file's ``text`` for page ``page``: the verdict
-    records in file order, and every format error, each naming its line number. A file
-    with any error is not to be trusted at all: callers refuse it."""
+    records that pass ``record_errors``, in file order, and every format error, each
+    naming its line number. A file with any error is not to be trusted at all: callers
+    refuse it (the records returned are only safe to read, never to load from)."""
     rows = [(n, s) for n, s in enumerate(text.splitlines(), start=1) if s.strip()]
     if not rows:
         return [], ["empty file: no header"]
@@ -105,8 +106,10 @@ def parse(text: str, page: int) -> tuple[list[dict], list[str]]:
             if obj != header(page):
                 errors.append(f"line {n}: header {obj!r} is not {header(page)!r}")
             continue
-        errors += [f"line {n}: {e}" for e in record_errors(obj, page)]
-        records.append(obj)
+        if errs := record_errors(obj, page):
+            errors += [f"line {n}: {e}" for e in errs]
+        else:
+            records.append(obj)
     return records, errors
 
 
@@ -115,16 +118,25 @@ def current(records: Iterable[Mapping]) -> dict[str, Mapping]:
     return {r["region"]: r for r in records}
 
 
-def unverified(key: Mapping[str, str], records: Iterable[Mapping]) -> dict[str, str]:
-    """The key lines (``key``: region -> the key's text) not marked ``agree`` at the key's
-    current version, each with why: ``no verdict``, ``stale`` (the verdict was made on
-    another text of the line), ``key-wrong`` or ``unsure``. Empty: the page's key is
-    verified. Records on regions outside ``key`` (a line reshaped since) are ignored."""
+def unverified(regions: Iterable[str], key: Mapping[str, str],
+               records: Iterable[Mapping]) -> dict[str, str]:
+    """The lines of a practice page not ready to load, each with why. ``regions``: every
+    line of the page (the layout's regions); ``key``: region -> the key's text as typed,
+    the raw text of the private page file (``transcriptions/practice/page_<N>.json``)
+    before ``text.normalize``, for the lines typed with status ``done``; ``records``: the
+    verify file's records, from a ``parse`` with no errors. Why: ``not typed`` (a region
+    missing from ``key``), ``no verdict``, ``stale`` (the verdict was made on another text
+    of the line), ``key-wrong`` or ``unsure``. Empty: the page's key is complete and
+    verified. Records on regions outside ``regions`` (a line reshaped since) are
+    ignored."""
     latest = current(records)
     out = {}
-    for region, text in key.items():
+    for region in regions:
+        text = key.get(region)
         rec = latest.get(region)
-        if rec is None:
+        if text is None:
+            out[region] = "not typed"
+        elif rec is None:
             out[region] = "no verdict"
         elif rec["key_sha256"] != key_version(text):
             out[region] = "stale"

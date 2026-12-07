@@ -41,7 +41,7 @@ from grabar_shared import practice as pv
 from grabar_shared import text as tx
 from PIL import Image
 
-from . import crops, layout, storage
+from . import crops, jsonfmt, layout, storage
 from . import transcribe as tr
 
 BUNDLE_DIR = tr.REPO_ROOT / "runs" / "labeler_seed" / "cycle1"
@@ -211,7 +211,7 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
     (out / "crops").mkdir(parents=True, exist_ok=True)
     (out / "context").mkdir(parents=True, exist_ok=True)
 
-    body, attention = [], []
+    body, attention, consensus = [], [], 0
     for ln in lines:
         lid, region = ln["id"], ln["region"]
         crops.line_crop(gray, ln).save(out / "crops" / f"{lid}.png")
@@ -226,6 +226,7 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
         c = line_check(text, bundle.get(region), ln.get("initial"))
         if c["attention"]:
             attention.append(lid)
+        consensus += c["key_is_consensus"]
         short = c["version"][:SHORT]
         body += [head + (" · attention" if c["attention"] else ""), "",
                  f"![{lid}](crops/{lid}.png)  ", f"[the page around it](context/{lid}.png) · "
@@ -251,21 +252,22 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
                  f"- record: `uv run python -m dev.line_review.practice verdict {lid} "
                  f"agree --key {short}`", ""]
 
-    left = pv.unverified(key, records)
+    if errors:  # a file with format errors says nothing about which lines are verified
+        verified = f"unknown: **the verify file has format errors** ({verify_path(page)}): " \
+            + "; ".join(errors)
+    else:
+        left = pv.unverified([ln["region"] for ln in lines], key, records)
+        verified = f"{len(lines) - len(left)} of {len(lines)} lines"
     head = [f"# Practice key, page {page}: review sheet", "",
             f"Made {_now()} from the key in `{tr.transcriptions_dir() / tr.PRACTICE}` and the "
             f"seed bundle `{bundle_dir}`.", "", INSTRUCTIONS,
             "## Summary", "",
             f"- lines: {len(lines)}; typed: {len(key)}; not typed: {len(untyped)}"
             + (f" ({', '.join(untyped)})" if untyped else ""),
-            f"- the key is the three correctors' reading after the fold on "
-            f"{sum(line_check(t, bundle.get(r))['key_is_consensus'] for r, t in key.items())} "
+            f"- the key is the three correctors' reading after the fold on {consensus} "
             f"of {len(key)} typed lines",
             f"- marked for attention ({len(attention)}): {', '.join(attention) or 'none'}",
-            f"- verified (agree at the current key): {len(key) - len(left)} of {len(key)} typed"]
-    if errors:
-        head.append(f"- **the verify file has format errors** ({verify_path(page)}): "
-                    + "; ".join(errors))
+            f"- verified (typed, and agree at the current key): {verified}"]
     path = out / f"review_{page}.md"
     path.write_text("\n".join(head + ["", "## Lines", ""] + body), encoding="utf-8")
     return path
@@ -310,23 +312,26 @@ def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> d
             if errors:
                 raise PracticeError(f"{path} has format errors, fix them first: {'; '.join(errors)}")
         else:
-            text = json.dumps(pv.header(page)) + "\n"
+            text = jsonfmt.jsonl([pv.header(page)])
         if not text.endswith("\n"):
             text += "\n"
-        storage.write_atomic(path, text + json.dumps(rec, ensure_ascii=False) + "\n")
+        storage.write_atomic(path, text + jsonfmt.jsonl([rec]))
     return rec
 
 
 def readiness(page: int) -> dict:
-    """Whether the page's key can be loaded: ``errors`` (the verify file's format errors),
-    ``untyped`` (line ids with no ``done`` key text) and ``unverified`` (line id -> why it
-    isn't marked agree at its current version)."""
+    """Whether the page's key can be loaded: ``errors`` (the verify file's format errors;
+    with any, nothing else is checked) and ``unverified`` (line id -> why it isn't
+    ready: ``not typed``, ``no verdict``, ``stale``, ``key-wrong`` or ``unsure``;
+    ``grabar_shared.practice.unverified``)."""
     lines = page_lines(page)
-    key, untyped = key_texts(page, lines)
+    key, _ = key_texts(page, lines)
     records, errors = read_verify(page)
+    if errors:
+        return {"page": page, "lines": len(lines), "errors": errors, "unverified": {}}
     ids = {ln["region"]: ln["id"] for ln in lines}
-    left = pv.unverified(key, records)
-    return {"page": page, "lines": len(lines), "errors": errors, "untyped": untyped,
+    left = pv.unverified(list(ids), key, records)
+    return {"page": page, "lines": len(lines), "errors": [],
             "unverified": {ids[r]: why for r, why in left.items()}}
 
 
@@ -354,6 +359,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "check":
+            if args.out is not None and args.out.resolve().is_relative_to(tr.REPO_ROOT):
+                raise PracticeError(f"--out {args.out} is inside this repo: the sheet holds "
+                                    "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
             for page in args.pages:
                 print(sheet(page, args.bundle, out))
@@ -370,18 +378,21 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"p{page}: format errors in {verify_path(page)}:")
                 print("\n".join(f"  {e}" for e in r["errors"]))
                 continue
-            if r["untyped"] or r["unverified"]:
+            left = r["unverified"]
+            untyped = sum(why == "not typed" for why in left.values())
+            if untyped == r["lines"]:
                 status = max(status, 1)
-                print(f"p{page}: not ready: {len(r['untyped'])} of {r['lines']} lines not typed, "
-                      f"{len(r['unverified'])} typed lines not verified")
-                for lid in r["untyped"]:
-                    print(f"  {lid}: not typed")
-                for lid, why in r["unverified"].items():
+                print(f"p{page}: not ready: none of its {r['lines']} lines typed")
+            elif left:
+                status = max(status, 1)
+                print(f"p{page}: not ready: {untyped} of {r['lines']} lines not typed, "
+                      f"{len(left) - untyped} typed lines not verified")
+                for lid, why in left.items():
                     print(f"  {lid}: {why}")
             else:
                 print(f"p{page}: ready: all {r['lines']} lines typed and marked agree")
         return status
-    except PracticeError as e:
+    except (PracticeError, FileNotFoundError) as e:  # FileNotFoundError: no private checkout
         print(f"error: {e}", file=sys.stderr)
         return 2
 

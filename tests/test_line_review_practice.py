@@ -8,6 +8,7 @@ renders and the bundle at temp dirs: none reads or writes grabar-ocr-private."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,6 +90,8 @@ def test_the_practice_sample_is_every_line_of_the_pages_in_reading_order(world):
     assert [p["stratum"] for p in smp["picks"]] == ["display", "drop-cap", "vol1-body", "vol1-body"]
     assert smp["quotas"] == {"display": 1, "drop-cap": 1, "vol1-body": 2}
     assert smp["picks"][0]["region"] == world["p497.001"]
+    with pytest.raises(ValueError, match=r"practice page\(s\) \[610\] not in layout"):
+        tr.practice_sample((497, 610))
 
 
 def test_practice_keys_are_typed_blank_into_their_own_files(world):
@@ -109,6 +112,21 @@ def test_practice_keys_are_typed_blank_into_their_own_files(world):
     assert saved[world["p497.003"]]["typed_as"] == "p497.003"
     state = client.get("/api/transcribe/state?set=practice").json()
     assert [p["status"] for p in state["picks"]] == ["pending", "pending", "done", "pending"]
+
+
+def test_a_practice_save_refuses_a_line_off_the_practice_pages(world, monkeypatch):
+    client = TestClient(app_mod.app)
+    monkeypatch.setattr(tr, "PRACTICE_PAGES", (610,))
+    r = client.put("/api/transcribe/lines/p497.003?set=practice",
+                   json={"text": "Ա", "region": world["p497.003"]})
+    assert r.status_code == 400 and "not on a practice page" in r.json()["detail"]
+    assert not (tr.TRANSCRIPTIONS_DIR / "practice" / f"page_{PAGE}.json").exists()
+    # the same line still saves to another set
+    assert client.put("/api/transcribe/lines/p497.003",
+                      json={"text": "Ա", "region": world["p497.003"]}).status_code == 200
+    # and the practice state says which page is missing instead of failing
+    r = client.get("/api/transcribe/state?set=practice")
+    assert r.status_code == 409 and "[610]" in r.json()["detail"]
 
 
 # --- one line's checks --------------------------------------------------------------------
@@ -163,7 +181,7 @@ def test_the_sheet_shows_every_line_with_its_crop_readings_and_verdict_command(w
     assert "- capital: key Հ; typed Հ, draft Հ: agree" in md
     assert (f"`uv run python -m dev.line_review.practice verdict p497.004 agree "
             f"--key {short(KEY['p497.004'])}`") in md
-    assert "verified (agree at the current key): 0 of 3 typed" in md
+    assert "verified (typed, and agree at the current key): 0 of 4 lines" in md
 
 
 def test_the_sheet_shows_verdicts_and_marks_stale_ones(world, tmp_path):
@@ -174,7 +192,16 @@ def test_the_sheet_shows_verdicts_and_marks_stale_ones(world, tmp_path):
     md = pr.sheet(PAGE, world["bundle"], tmp_path / "s").read_text()
     assert "- verdict: **agree** (current, " in md
     assert "- verdict: **key-wrong** (stale: made on another key text, " in md
-    assert "verified (agree at the current key): 1 of 4 typed" in md
+    assert "verified (typed, and agree at the current key): 1 of 4 lines" in md
+
+
+def test_the_sheet_says_a_broken_verify_file_leaves_the_count_unknown(world, tmp_path):
+    type_key(KEY)
+    pr.verify_path(PAGE).write_text(
+        json.dumps(pv.header(PAGE)) + "\n" + json.dumps({"verdict": "agree"}) + "\n")
+    md = pr.sheet(PAGE, world["bundle"], tmp_path / "s").read_text()
+    assert "verified (typed, and agree at the current key): unknown: **the verify file has " \
+           "format errors**" in md and "line 2: missing region, key_sha256" in md
 
 
 # --- verdicts and validate ----------------------------------------------------------------
@@ -219,7 +246,13 @@ def test_a_verdict_is_refused_on_a_file_with_format_errors(world):
 
 def test_validate_exit_codes(world, capsys):
     assert pr.main(["validate"]) == 1  # nothing typed
-    assert "p497: not ready: 4 of 4 lines not typed" in capsys.readouterr().out
+    assert capsys.readouterr().out == "p497: not ready: none of its 4 lines typed\n"
+    type_key({k: v for k, v in KEY.items() if k != "p497.003"})
+    pr.record_verdict("p497.001", "agree", short(KEY["p497.001"]))
+    assert pr.main(["validate"]) == 1
+    assert capsys.readouterr().out == (
+        "p497: not ready: 1 of 4 lines not typed, 2 typed lines not verified\n"
+        "  p497.002: no verdict\n  p497.003: not typed\n  p497.004: no verdict\n")
     type_key(KEY)
     for lid, text in KEY.items():
         pr.record_verdict(lid, "agree", short(text))
@@ -229,9 +262,17 @@ def test_validate_exit_codes(world, capsys):
     assert pr.main(["validate"]) == 1
     assert "p497.004: stale" in capsys.readouterr().out
     with pr.verify_path(PAGE).open("a") as f:
-        f.write('{"region": "p497.004"}\n')
+        f.write('{"verdict": "agree"}\n')  # no region, no key_sha256: exit 2, no traceback
     assert pr.main(["validate"]) == 2
-    assert "format errors" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "format errors" in out and "missing region, key_sha256" in out
+
+
+def test_validate_without_the_private_checkout_is_an_error_not_a_traceback(world, monkeypatch,
+                                                                            tmp_path, capsys):
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "absent" / "transcriptions")
+    assert pr.main(["validate"]) == 2
+    assert capsys.readouterr().err.startswith("error: no private checkout")
 
 
 def test_cli_check_and_verdict(world, tmp_path, capsys):
@@ -243,3 +284,17 @@ def test_cli_check_and_verdict(world, tmp_path, capsys):
     assert pr.main(["verdict", "p497.001", "agree", "--key", "0" * 12]) == 2
     assert "error: p497.001" in capsys.readouterr().err
     assert pr.main(["check", "--bundle", str(tmp_path / "none"), "--out", str(out)]) == 2
+
+
+def test_check_writes_to_a_new_scratch_dir_and_never_inside_the_repo(world, tmp_path,
+                                                                     monkeypatch, capsys):
+    type_key(KEY)
+    monkeypatch.setattr(pr.tempfile, "tempdir", str(tmp_path / "scratch"))
+    (tmp_path / "scratch").mkdir()
+    assert pr.main(["check", "--bundle", str(world["bundle"])]) == 0
+    sheet = Path(capsys.readouterr().out.strip())
+    assert sheet.name == "review_497.md" and sheet.parent.parent == tmp_path / "scratch"
+    assert sheet.parent.name.startswith("practice-check-")
+    inside = tr.REPO_ROOT / "runs" / "practice"
+    assert pr.main(["check", "--bundle", str(world["bundle"]), "--out", str(inside)]) == 2
+    assert "inside this repo" in capsys.readouterr().err and not inside.exists()

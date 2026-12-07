@@ -10,9 +10,10 @@ save and the page shows the result. See docs/phase_9_line_segmentation_review.md
 ``/transcribe`` is the Phase 10 workflow: type the text of verified lines
 (docs/phase_10_ocr_test_set.md); ``?set=practice`` types the practice answer keys
 (docs/phase_12_hosted_labeler.md, "Practice pages"). ``/pick`` picks one of two
-readings of a line. Both store transcriptions by region (docs/backlog/region_keyed_data.md): a line is served by
-its id, with the region the layout gives it, and a save names that region, so a line
-reshaped since it was shown is refused instead of saved onto its new shape.
+readings of a line. Both store transcriptions by region (docs/backlog/region_keyed_data.md):
+a line is served by its id, with the region the layout gives it, and a save names that
+region, so a line reshaped since it was shown is refused instead of saved onto its new
+shape.
 """
 
 from __future__ import annotations
@@ -317,7 +318,10 @@ def transcribe_state(set: str = tr.TESTSET, pages: str | None = None,  # noqa: A
     if pages not in (None, "typed"):
         raise HTTPException(status_code=400, detail=f"unknown pages filter {pages!r}; expected 'typed'")
     only = {i for i in ids.split(",") if i} if ids else None  # `set` is the parameter here
-    return _transcribe_state(_set(set), typed_pages=pages == "typed", only=only)
+    try:
+        return _transcribe_state(_set(set), typed_pages=pages == "typed", only=only)
+    except ValueError as e:  # a practice page missing from the layout
+        raise HTTPException(status_code=409, detail=str(e))
 
 
 @app.post("/api/transcribe/sample")
@@ -355,6 +359,9 @@ def get_line_context(line_id: str) -> Response:
 def put_transcription(line_id: str, req: TranscriptionRequest, set: str = tr.TESTSET) -> dict:  # noqa: A002
     _line(line_id)
     task = _set(set)
+    if task == tr.PRACTICE and layout.page_of(line_id) not in tr.PRACTICE_PAGES:
+        raise HTTPException(status_code=400, detail=(
+            f"{line_id} is not on a practice page {tr.PRACTICE_PAGES}"))
     try:
         return tr.save_line(_region(line_id, req.region), text=req.text, status=req.status,
                             task=task, by=CONTRIBUTOR)

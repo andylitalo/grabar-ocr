@@ -52,8 +52,16 @@ def test_a_good_file_parses() -> None:
     ],
 )
 def test_format_errors_name_their_line(bad: object, error: str) -> None:
-    _, errors = pv.parse(file(rec(), bad), 497)
+    records, errors = pv.parse(file(rec(), bad), 497)
     assert len(errors) == 1 and errors[0].startswith("line 3: ") and error in errors[0]
+    assert records == [rec()]  # only the records that pass
+
+
+@pytest.mark.parametrize("bad", [{"verdict": "agree"}, [1, 2], {"region": R1}, "5"])
+def test_malformed_records_are_dropped_so_unverified_never_crashes(bad: object) -> None:
+    records, errors = pv.parse(file(rec(), bad), 497)
+    assert errors and records == [rec()]
+    assert pv.unverified([R1, R2], {R1: "Ա"}, records) == {R2: "not typed"}
 
 
 def test_header_and_json_errors() -> None:
@@ -65,13 +73,18 @@ def test_header_and_json_errors() -> None:
 
 
 def test_unverified_says_why_and_the_last_verdict_counts() -> None:
-    key = {R1: "Ա", R2: "Բ"}
-    assert pv.unverified(key, []) == {R1: "no verdict", R2: "no verdict"}
-    assert pv.unverified(key, [rec(), rec(R2, "Բ")]) == {}
+    regions, key = [R1, R2], {R1: "Ա", R2: "Բ"}
+    assert pv.unverified(regions, key, []) == {R1: "no verdict", R2: "no verdict"}
+    assert pv.unverified(regions, key, [rec(), rec(R2, "Բ")]) == {}
     # the key line was retyped after its verdict
-    assert pv.unverified({R1: "Ա։", R2: "Բ"}, [rec(), rec(R2, "Բ")]) == {R1: "stale"}
-    assert pv.unverified(key, [rec(), rec(R2, "Բ", "unsure", "faint")]) == {R2: "unsure"}
-    assert pv.unverified(key, [rec(), rec(R2, "Բ"), rec(R2, "Բ", "key-wrong", "Գ")]) == {R2: "key-wrong"}
-    assert pv.unverified(key, [rec(), rec(R2, "Բ", "key-wrong", "Գ"), rec(R2, "Բ")]) == {}
-    # a verdict on a region the key no longer has (the line was reshaped) is ignored
-    assert pv.unverified({R1: "Ա"}, [rec(), rec(R2, "Բ", "key-wrong", "Գ")]) == {}
+    assert pv.unverified(regions, {R1: "Ա։", R2: "Բ"}, [rec(), rec(R2, "Բ")]) == {R1: "stale"}
+    assert pv.unverified(regions, key, [rec(), rec(R2, "Բ", "unsure", "faint")]) == {R2: "unsure"}
+    assert pv.unverified(regions, key, [rec(), rec(R2, "Բ"), rec(R2, "Բ", "key-wrong", "Գ")]) == {
+        R2: "key-wrong"}
+    assert pv.unverified(regions, key, [rec(), rec(R2, "Բ", "key-wrong", "Գ"), rec(R2, "Բ")]) == {}
+    # a verdict on a region the page no longer has (the line was reshaped) is ignored
+    assert pv.unverified([R1], {R1: "Ա"}, [rec(), rec(R2, "Բ", "key-wrong", "Գ")]) == {}
+
+
+def test_a_line_missing_from_the_key_is_not_typed_whatever_its_verdict() -> None:
+    assert pv.unverified([R1, R2], {R1: "Ա"}, [rec(), rec(R2, "Բ")]) == {R2: "not typed"}

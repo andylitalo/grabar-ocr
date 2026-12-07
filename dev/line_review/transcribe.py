@@ -201,9 +201,13 @@ def practice_sample(pages: tuple[int, ...] | None = None) -> dict:
     """The practice task's sample: every line of the practice pages in the layout, in
     reading order, with its stratum (as the test set's, for the counts the page shows).
     Made from the layout each time, so a page re-verified since shows its new lines.
-    ``quotas`` and ``population`` are each stratum's count of lines."""
+    ``quotas`` and ``population`` are each stratum's count of lines. Raises ValueError
+    when a practice page isn't in the layout."""
     pages = tuple(pages or PRACTICE_PAGES)
-    records = [rec for p in pages if (rec := layout.page_record(p)) is not None]
+    records = [layout.page_record(p) for p in pages]
+    if None in records:
+        missing = [p for p, rec in zip(pages, records) if rec is None]
+        raise ValueError(f"practice page(s) {missing} not in layout {layout.LAYOUT_ID}")
     picks = [{"region": c["region"], "id": c["id"], "stratum": c["stratum"], "page": c["page"]}
              for c in candidates(records)]
     counts: dict[str, int] = {}
