@@ -23,7 +23,7 @@ the plant, as a confusable or tone-code letter changed to a third letter is (``�
 planted as ``Ձ``, saved as ``Զ``). So an exact restore is always a catch, and an edit
 next to the place doesn't turn a restore into a miss or a kept plant into a catch, as
 difflib's alignment did; a save at equal distance from both is the only miss that could
-be a restore, and no rule can tell those apart.
+be a restore, and the save alone can't tell those apart.
 
 **Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
 ``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by

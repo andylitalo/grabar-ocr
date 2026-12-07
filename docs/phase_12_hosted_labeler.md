@@ -984,11 +984,14 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     beside the plant. A plant is scored once, when its claim is first done, and keeps its
     stored result (`claims.score_plants`): the catch rate, the plant-miss alerts, the
     reveal and adjudication's choice of which saves to revert read the stored `caught`.
-    **Open question:** the revert itself (`plants.revert`, in the export and in
-    adjudication) judges the plant again with today's rule, so a plant scored by difflib
-    before this change is reverted or left as edit distance says; whether it should
-    follow the stored result instead is for the maintainer. The audit plan (`dev/ocr_eval/audit_plan.py`)
-    simulates *c* as a rate and assumes nothing about how a plant is scored, so it is
+    **The revert keeps judging with today's rule** (decided, orchestrator under
+    maintainer's IA5-D1, 2026-12-07): `plants.revert` calls `caught` again. The export
+    re-judges every plant: `export._unplant` calls `revert` whatever is stored.
+    Adjudication re-judges only plants stored as misses (`adjudicate.items` calls
+    `revert` only when `caught` is false). So a plant that difflib stored as caught but
+    edit distance calls a miss is reverted in the export but left in by adjudication.
+    The maintainer counts how many R0 plants this affects on the live DB. The audit plan
+    (`dev/ocr_eval/audit_plan.py`) simulates *c* as a rate and assumes nothing about how a plant is scored, so it is
     unchanged. A simulation on the cycle-1 seed (`runs/labeler_seed/cycle1`, one place
     per type per line, each save one edit from a restore or a kept plant): restores
     scored as misses though the save is nearer the original than the plant fall from
@@ -1006,8 +1009,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   - **The replacement type: a letter dropped inside a word** (decided, maintainer,
     2026-12-06; built: `plants.py`, `dropped-letter`). It goes on a letter with a
     different letter on both sides: not the first or last letter of a word, not one of
-    a doubled letter (`նն`: either drop gives the same word, and the alignment can't
-    tell which was restored), not a tone code's letters, and not the letters of a letter
+    a doubled letter (`նն`: either drop gives the same word), not a tone code's letters, and not the letters of a letter
     numeral of up to four letters before a dot (`ՃԺԸ.`, a psalm, chapter or verse-end
     number; the numeral letters are Ա to Ռ, as in `docs/backlog/bible_verse_lookup.md`).
     The letters of `՚ի` are never inside a word (`՚` isn't a letter, and `ի` follows it).
