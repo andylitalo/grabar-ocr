@@ -973,6 +973,30 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   so that it no longer scores as a catch (a `։` dropped between spaces, or a change a
   fold rule added later would rewrite, such as a numeral's case). So the fold never
   changes a plant a contributor keeps or undoes.
+  - **Scored by edit distance** (maintainer, 2026-12-06; `plants.caught`): a plant is
+    caught iff the save is closer, in Levenshtein distance, to the shown text with the
+    plant's original put back than to the shown text (`lev(save, unplanted) <
+    lev(save, planted)`), for every type, on the save folded and before the `՚ի` rule,
+    as before. A tie is a miss: such a save is no nearer the original than the plant,
+    as a confusable or tone-code letter changed to a third letter is, and taking the
+    miss keeps *c* from being overstated. This replaces difflib's span alignment, whose
+    greedy matching scored a restore as a miss whenever the contributor also edited
+    beside the plant. A plant is scored once, when its claim is first done, and keeps its
+    stored result (`claims.score_plants`): the catch rate, the plant-miss alerts, the
+    reveal and adjudication's choice of which saves to revert read the stored `caught`.
+    **Open question:** the revert itself (`plants.revert`, in the export and in
+    adjudication) judges the plant again with today's rule, so a plant scored by difflib
+    before this change is reverted or left as edit distance says; whether it should
+    follow the stored result instead is for the maintainer. The audit plan (`dev/ocr_eval/audit_plan.py`)
+    simulates *c* as a rate and assumes nothing about how a plant is scored, so it is
+    unchanged. A simulation on the cycle-1 seed (`runs/labeler_seed/cycle1`, one place
+    per type per line, each save one edit from a restore or a kept plant): restores
+    scored as misses though the save is nearer the original than the plant fall from
+    27,965 of 562,153 (difflib) to 0, and kept plants scored as catches from 400 (all
+    ties) to 0. With one edit that is so by construction: the only restores scored as
+    misses are the ties, 43,424, and 25,101 kept plants tie too, each save one edit from
+    both texts (such as the letter beside a restored one deleted, which is also the plant
+    kept with that letter changed).
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
@@ -987,18 +1011,21 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     numeral of up to four letters before a dot (`ՃԺԸ.`, a psalm, chapter or verse-end
     number; the numeral letters are Ա to Ռ, as in `docs/backlog/bible_verse_lookup.md`).
     The letters of `՚ի` are never inside a word (`՚` isn't a letter, and `ի` follows it).
-    The place must pass these checks in every option shown, and typing any option back
-    exactly must score as a catch. A restore with another edit nearby can still score
-    as a miss, since the alignment is difflib's. Neither the fold nor the `՚ի` rule can
+    The place must pass these checks in every option shown; typing any option back
+    exactly scores as a catch. Neither the fold nor the `՚ի` rule can
     put the letter back: the letters on both sides are letters, so no hyphen or dash
     rule changes, Armenian letters have no canonical composition, and the word keeps two
     letters or more, so no `ի` is left standing alone. A missed one, like a dropped
     `։`, is reverted in the export only if putting it back brings the save closer, in
     edit distance, to the shown text with the letter in it, or leaves it as close when
     the save has no such letter right beside the place. So the revert never leaves a
-    save farther from the original, and a restore with an edit nearby that the
-    alignment drew apart isn't given the letter twice when the letter sits beside the
-    place. The reveal
+    save farther from the original, and a tie isn't given the letter twice when the
+    letter sits beside the place. When no unchanged stretch of the save reaches the
+    place (a line-end `։` with the line's last letter edited: `տէր` saved as `տէդ` or
+    `տէ`), it is tried at each edge of the edits that start or end there and put back
+    where that brings the save closest (#108's review, F5; in the simulation above,
+    line-end `։` plants kept with an edit beside them and left in the export fall from
+    7,310 to 0, and no save is left farther from the original). The reveal
     note: "A letter can go missing inside a word: check each word, letter by letter,
     against the page." Under the uniform mix the type applies to almost every line, so
     it becomes the most common type, ahead of the confusable letters, and the mix behind

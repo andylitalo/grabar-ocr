@@ -11,12 +11,19 @@ texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored
 replacement for the dropped ``՚``. Its places are the letters with a letter on both
 sides, except a letter beside the same letter (``նն``), a tone code's letters, and the
 letters of a letter numeral before a dot (``ՃԺԸ․``, a chapter or psalm number). The
-place must pass those checks in every option shown (``draw_shared``), and typing each
-option back exactly must score as a catch (``caught``); a restore with another edit
-nearby can still score as a miss, since the alignment is difflib's. Neither the fold nor
-the ``՚ի`` rule can put the letter back: a letter beside a letter on both sides is no
+place must pass those checks in every option shown (``draw_shared``). Neither the fold
+nor the ``՚ի`` rule can put the letter back: a letter beside a letter on both sides is no
 part of a hyphen or a dash, Armenian letters have no canonical composition, and the
 word keeps two letters or more, so no ի is left standing alone.
+
+**Scoring** (maintainer, 2026-12-06): a plant is caught when the save is closer, in edit
+distance (``_lev``), to the shown text with the plant's original put back than to the
+shown text, for every type. A tie is a miss: such a save is no nearer the original than
+the plant, as a confusable or tone-code letter changed to a third letter is (``Չ``
+planted as ``Ձ``, saved as ``Զ``). So an exact restore is always a catch, and an edit
+next to the place doesn't turn a restore into a miss or a kept plant into a catch, as
+difflib's alignment did; a save at equal distance from both is the only miss that could
+be a restore, and no rule can tell those apart.
 
 **Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
 ``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by
@@ -121,15 +128,12 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
 
 def _inside(text: str, i: int) -> bool:
     """Whether a dropped-letter plant can go at ``i`` (module docstring): a letter with a
-    different letter on both sides, whose exact restore scores as a catch."""
+    different letter on both sides. (Its exact restore scores as a catch, as every
+    plant's does under ``caught``.)"""
     if not 0 < i < len(text) - 1:
         return False
     left, c, right = text[i - 1 : i + 2]
-    if not {left, c, right} <= tx.LETTERS or c in (left, right):
-        return False
-    plant = Plant("dropped-letter", i, c, "")
-    shown = plant.apply(text)
-    return caught(shown, plant, text)
+    return {left, c, right} <= tx.LETTERS and c not in (left, right)
 
 
 def draw(text: str, rng: random.Random) -> Plant | None:
@@ -160,15 +164,16 @@ def _aligned(shown: str, start: int, end: int, submitted: str) -> tuple[int, int
     return None if lo is None else (lo, hi)
 
 
+def _unplanted(shown: str, plant: Plant) -> str:
+    """``shown`` (the planted reading) with the plant's original put back."""
+    return shown[: plant.pos] + plant.original + shown[plant.pos + len(plant.planted) :]
+
+
 def caught(shown: str, plant: Plant, submitted: str) -> bool:
     """Whether ``submitted`` undid ``plant`` in ``shown`` (the planted reading it started
-    from): the part of the submission that aligns with the planted span reads as the
-    original again."""
-    span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
-    got = "" if span is None else submitted[span[0] : span[1]]
-    if plant.planted:
-        return plant.original in got and plant.planted not in got
-    return plant.original in got
+    from): it is closer, in edit distance, to ``shown`` with the plant's original put back
+    than to ``shown`` itself (maintainer, 2026-12-06). A tie is a miss."""
+    return _lev(submitted, _unplanted(shown, plant)) < _lev(submitted, shown)
 
 
 def revert(shown: str, plant: Plant, submitted: str) -> str:
@@ -178,25 +183,32 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
     A dropped character is put back where its place maps to, if that brings the save
     closer (``_lev``) to the shown text with the character in it, or leaves it as close
     and the save hasn't the character right beside the place. So it never leaves the
-    save farther from the original. A restore with an edit nearby that the alignment
-    drew apart scores as a miss, and isn't given the character twice when the character
-    sits beside the place (on a tie with it elsewhere, it can be: ``աբա աաա`` from
-    ``աբա բաա`` with the first բ dropped becomes ``աբա աբաա``)."""
+    save farther from the original, and a save that ties isn't given the character twice
+    when it already has it beside the place. When no unchanged stretch of
+    the save reaches the place (a line-end ``։`` with the line's last letter edited:
+    ``տէր`` saved as ``տէդ`` or ``տէ``), it is tried at each edge of the edits that start
+    or end there, and put back where that brings the save closest, if closer at all."""
     if caught(shown, plant, submitted):
         return submitted
     if not plant.planted:
-        unplanted = shown[: plant.pos] + plant.original + shown[plant.pos :]
-        for tag, i1, i2, j1, _ in difflib.SequenceMatcher(
-            None, shown, submitted, autojunk=False
-        ).get_opcodes():
+        unplanted = _unplanted(shown, plant)
+        before = _lev(submitted, unplanted)
+        ops = difflib.SequenceMatcher(None, shown, submitted, autojunk=False).get_opcodes()
+        for tag, i1, i2, j1, _ in ops:
             if tag == "equal" and i1 <= plant.pos <= i2:
                 j = j1 + plant.pos - i1
                 reverted = submitted[:j] + plant.original + submitted[j:]
-                before, after = _lev(submitted, unplanted), _lev(reverted, unplanted)
+                after = _lev(reverted, unplanted)
                 # a tie: put back unless the save already has it right at the place
                 beside = plant.original in (submitted[j - 1 : j], submitted[j : j + 1])
                 return reverted if after < before or (after == before and not beside) else submitted
-        return submitted
+        best, closest = submitted, before
+        for _, i1, i2, j1, j2 in ops:
+            for i, j in ((i1, j1), (i2, j2)):
+                reverted = submitted[:j] + plant.original + submitted[j:]
+                if i == plant.pos and (after := _lev(reverted, unplanted)) < closest:
+                    best, closest = reverted, after
+        return best
     span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
     if span is None or submitted[span[0] : span[1]] != plant.planted:
         return submitted
@@ -205,7 +217,14 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
 
 def _lev(a: str, b: str) -> int:
     """The Levenshtein distance between ``a`` and ``b``: insertions, deletions and
-    substitutions, each costing 1."""
+    substitutions, each costing 1. A prefix or suffix the two share is left out first,
+    which leaves the distance as it is."""
+    n = min(len(a), len(b))
+    k = next((i for i in range(n) if a[i] != b[i]), n)
+    a, b = a[k:], b[k:]
+    n = min(len(a), len(b))
+    k = next((i for i in range(n) if a[-1 - i] != b[-1 - i]), n)
+    a, b = a[: len(a) - k], b[: len(b) - k]
     prev = list(range(len(b) + 1))
     for i, ca in enumerate(a, 1):
         cur = [i]
@@ -237,8 +256,7 @@ def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int
     alignment, with its position in each option. None if there is no such place.
 
     A dropped-letter place must also be one in every option (``_inside``): its
-    neighbours there can differ, and an exact restore of each option must score as a
-    catch. And for every type, a change is kept only if the fold
+    neighbours there can differ. And for every type, a change is kept only if the fold
     (``grabar_shared.text.fold``) leaves each planted option as it is and an exact
     restore of each option, folded, still scores as a catch, so no fold rule, now or
     added later (a numeral's case, spaces), changes a plant the contributor kept or
