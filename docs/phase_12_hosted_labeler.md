@@ -926,9 +926,14 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   - In the bound, blank lines get the same catch rate as prefilled ones. Comparing their
     find rates is a realism check on the plants (Phase 11, "Catch rate").
 - **Plants:** a realistic corruption of the prefill, drawn from the engines' actual
-  errors (a tone-code letter, a confusable letter pair, a missing `։`). Applied on the
+  errors (a tone-code letter, a confusable letter pair, a missing `։`, a letter dropped
+  inside a word). Applied on the
   server, so the browser sees just "prefill". Scored by whether that change was undone,
-  so a plant needs no typed answer and can go on any line.
+  so a plant needs no typed answer and can go on any line. No plant goes where the fold
+  ("Text rules") would change the planted text of any option, or an exact restore of one
+  so that it no longer scores as a catch (a `։` dropped between spaces, or a change a
+  fold rule added later would rewrite, such as a numeral's case). So the fold never
+  changes a plant a contributor keeps or undoes.
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
@@ -936,7 +941,29 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     plants stay in its pool and the mix of types behind *c* shifts mid-R0; the type that
     replaces it is below.
   - **The replacement type: a letter dropped inside a word** (decided, maintainer,
-    2026-12-06; not built yet). The candidates, from the engines' error kinds on
+    2026-12-06; built: `plants.py`, `dropped-letter`). It goes on a letter with a
+    different letter on both sides: not the first or last letter of a word, not one of
+    a doubled letter (`նն`: either drop gives the same word, and the alignment can't
+    tell which was restored), not a tone code's letters, and not the letters of a letter
+    numeral of up to four letters before a dot (`ՃԺԸ.`, a psalm, chapter or verse-end
+    number; the numeral letters are Ա to Ռ, as in `docs/backlog/bible_verse_lookup.md`).
+    The letters of `՚ի` are never inside a word (`՚` isn't a letter, and `ի` follows it).
+    The place must pass these checks in every option shown, and typing any option back
+    exactly must score as a catch. A restore with another edit nearby can still score
+    as a miss, since the alignment is difflib's. Neither the fold nor the `՚ի` rule can
+    put the letter back: the letters on both sides are letters, so no hyphen or dash
+    rule changes, Armenian letters have no canonical composition, and the word keeps two
+    letters or more, so no `ի` is left standing alone. A missed one, like a dropped
+    `։`, is reverted in the export only if putting it back brings the save closer, in
+    edit distance, to the shown text with the letter in it, or leaves it as close when
+    the save has no such letter right beside the place. So the revert never leaves a
+    save farther from the original, and a restore with an edit nearby that the
+    alignment drew apart isn't given the letter twice when the letter sits beside the
+    place. The reveal
+    note: "A letter can go missing inside a word: check each word, letter by letter,
+    against the page." Under the uniform mix the type applies to almost every line, so
+    it becomes the most common type, ahead of the confusable letters, and the mix behind
+    *c* shifts again when it goes live. The candidates, from the engines' error kinds on
     the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
     rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
     dropped letter inside a word 83 / 132 (the ceiling's p593 `եդեալքդ` → `եդեալդ` is one

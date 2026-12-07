@@ -7,6 +7,17 @@ uniform over the types that apply to a line, then over the places in it (maintai
 2026-12-04: the measured mix of types 1–2 is computed before R0 and replaces it). The
 texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored.
 
+**Dropped-letter** (maintainer, 2026-12-06): a letter dropped inside a word, the
+replacement for the dropped ``՚``. Its places are the letters with a letter on both
+sides, except a letter beside the same letter (``նն``), a tone code's letters, and the
+letters of a letter numeral before a dot (``ՃԺԸ․``, a chapter or psalm number). The
+place must pass those checks in every option shown (``draw_shared``), and typing each
+option back exactly must score as a catch (``caught``); a restore with another edit
+nearby can still score as a miss, since the alignment is difflib's. Neither the fold nor
+the ``՚ի`` rule can put the letter back: a letter beside a letter on both sides is no
+part of a hyphen or a dash, Armenian letters have no canonical composition, and the
+word keeps two letters or more, so no ի is left standing alone.
+
 **Retired: dropped-apostrophe** (maintainer, 2026-12-06). Saves are stored with the
 ``՚ի`` rule (``grabar_shared.text.normalize``), which would put most such plants back by
 itself, so no new one is placed. One placed before keeps scoring as it did (the save is
@@ -19,6 +30,8 @@ import difflib
 import random
 import re
 from dataclasses import dataclass
+
+from grabar_shared import text as tx
 
 # A hymn's tone code, folded: a lowercase tone letter, a second letter, the dot
 # (dev/ocr_eval/routing.py, HYMN_TONE_CODE, on folded text).
@@ -40,8 +53,17 @@ CONFUSABLE = {
     "դ": "գ",
 }
 FULL_STOP = "։"
+# The letter numerals, Ա (1) to Ռ (1000) in either case (docs/backlog/bible_verse_lookup.md,
+# "How citations and snippets were found"); a run of up to four of them before a dot is a
+# chapter, verse-end or psalm number, and no dropped-letter plant goes in it.
+NUMERAL = re.compile(r"(?<![Ա-Ֆա-և])[Ա-Ռա-ռ]{1,4}(?=[․.])")
 
-TYPES = ("tone-code", "confusable", "missing-full-stop")  # placed on new claims
+TYPES = (  # placed on new claims
+    "tone-code",
+    "confusable",
+    "missing-full-stop",
+    "dropped-letter",
+)
 RETIRED = ("dropped-apostrophe",)  # no longer placed; old ones are scored and revealed
 
 # What the end-of-page reveal says about each type ("what to look for"), retired ones too.
@@ -53,6 +75,8 @@ NOTES = {
     "dropped-apostrophe": "The apostrophe of ՚ի is small and easy to miss: check that "
     "every one printed is in the line.",
     "missing-full-stop": "Check the end of each sentence for the full stop ։.",
+    "dropped-letter": "A letter can go missing inside a word: check each word, letter "
+    "by letter, against the page.",
 }
 
 
@@ -83,23 +107,35 @@ def _places(text: str) -> dict[str, list[tuple[int, str, list[str]]]]:
             (m.start(2), m.group(2), [c for c in _second(m.group(2)) if c != m.group(2)])
         )
     tone_letters = {p for p, _, _ in out["tone-code"]}
+    numerals = {i for m in NUMERAL.finditer(text) for i in range(m.start(), m.end())}
     for i, c in enumerate(text):
         if c in CONFUSABLE and i not in tone_letters:
             out["confusable"].append((i, c, list(CONFUSABLE[c])))
         elif c == FULL_STOP:
             out["missing-full-stop"].append((i, c, [""]))
+        if i not in tone_letters and i not in numerals and _inside(text, i):
+            out["dropped-letter"].append((i, c, [""]))
     return {t: v for t, v in out.items() if v}
 
 
+def _inside(text: str, i: int) -> bool:
+    """Whether a dropped-letter plant can go at ``i`` (module docstring): a letter with a
+    different letter on both sides, whose exact restore scores as a catch."""
+    if not 0 < i < len(text) - 1:
+        return False
+    left, c, right = text[i - 1 : i + 2]
+    if not {left, c, right} <= tx.LETTERS or c in (left, right):
+        return False
+    plant = Plant("dropped-letter", i, c, "")
+    shown = plant.apply(text)
+    return caught(shown, plant, text)
+
+
 def draw(text: str, rng: random.Random) -> Plant | None:
-    """A plant for ``text``: a type, uniform over those that apply, then a place and a
-    change, uniform. None if no type applies."""
-    places = _places(text)
-    if not places:
-        return None
-    kind = rng.choice(sorted(places))
-    pos, original, options = rng.choice(places[kind])
-    return Plant(kind, pos, original, rng.choice(options))
+    """A plant for ``text`` alone, as ``draw_shared`` draws one: a type, uniform over
+    those that apply, then a place and a change, uniform. None if no type applies."""
+    drawn = draw_shared([text], rng)
+    return None if drawn is None else drawn[0]
 
 
 def _aligned(shown: str, start: int, end: int, submitted: str) -> tuple[int, int] | None:
@@ -136,21 +172,46 @@ def caught(shown: str, plant: Plant, submitted: str) -> bool:
 
 def revert(shown: str, plant: Plant, submitted: str) -> str:
     """``submitted`` with a missed ``plant`` taken out again (its aligned span put back to
-    the original); unchanged if the plant was caught or can't be found."""
+    the original); unchanged if the plant was caught or can't be found.
+
+    A dropped character is put back where its place maps to, if that brings the save
+    closer (``_lev``) to the shown text with the character in it, or leaves it as close
+    and the save hasn't the character right beside the place. So it never leaves the
+    save farther from the original. A restore with an edit nearby that the alignment
+    drew apart scores as a miss, and isn't given the character twice when the character
+    sits beside the place (on a tie with it elsewhere, it can be: ``աբա աաա`` from
+    ``աբա բաա`` with the first բ dropped becomes ``աբա աբաա``)."""
     if caught(shown, plant, submitted):
         return submitted
-    if not plant.planted:  # a dropped character: put it back where its place maps to
+    if not plant.planted:
+        unplanted = shown[: plant.pos] + plant.original + shown[plant.pos :]
         for tag, i1, i2, j1, _ in difflib.SequenceMatcher(
             None, shown, submitted, autojunk=False
         ).get_opcodes():
             if tag == "equal" and i1 <= plant.pos <= i2:
                 j = j1 + plant.pos - i1
-                return submitted[:j] + plant.original + submitted[j:]
+                reverted = submitted[:j] + plant.original + submitted[j:]
+                before, after = _lev(submitted, unplanted), _lev(reverted, unplanted)
+                # a tie: put back unless the save already has it right at the place
+                beside = plant.original in (submitted[j - 1 : j], submitted[j : j + 1])
+                return reverted if after < before or (after == before and not beside) else submitted
         return submitted
     span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
     if span is None or submitted[span[0] : span[1]] != plant.planted:
         return submitted
     return submitted[: span[0]] + plant.original + submitted[span[1] :]
+
+
+def _lev(a: str, b: str) -> int:
+    """The Levenshtein distance between ``a`` and ``b``: insertions, deletions and
+    substitutions, each costing 1."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 def shared_map(options: list[str]) -> list[dict[int, int]]:
@@ -172,14 +233,40 @@ def shared_map(options: list[str]) -> list[dict[int, int]]:
 def draw_shared(options: list[str], rng: random.Random) -> tuple[Plant, list[int]] | None:
     """A plant in the part every option shares (maintainer, 2026-12-04): drawn on
     ``options[0]`` among the places whose characters every option has in the same
-    alignment, with its position in each option. None if there is no such place."""
+    alignment, with its position in each option. None if there is no such place.
+
+    A dropped-letter place must also be one in every option (``_inside``): its
+    neighbours there can differ, and an exact restore of each option must score as a
+    catch. And for every type, a change is kept only if the fold
+    (``grabar_shared.text.fold``) leaves each planted option as it is and an exact
+    restore of each option, folded, still scores as a catch, so no fold rule, now or
+    added later (a numeral's case, spaces), changes a plant the contributor kept or
+    one they undid."""
     maps = shared_map(options)
     shared = set.intersection(*(set(m) for m in maps))
-    places = {
-        kind: [pl for pl in v if all(i in shared for i in range(pl[0], pl[0] + len(pl[1])))]
-        for kind, v in _places(options[0]).items()
-    }
-    places = {k: v for k, v in places.items() if v}
+
+    def folds_alone(kind: str, pos: int, original: str, change: str) -> bool:
+        """The fold leaves each planted option as it is, and an exact restore of each
+        option, folded, still scores as a catch."""
+        for o, m in zip(options, maps):
+            plant = Plant(kind, m[pos], original, change)
+            planted = plant.apply(o)
+            if tx.fold(planted) != planted or not caught(planted, plant, tx.fold(o)):
+                return False
+        return True
+
+    places: dict[str, list] = {}
+    for kind, v in _places(options[0]).items():
+        for pos, original, changes in v:
+            if not all(i in shared for i in range(pos, pos + len(original))):
+                continue
+            if kind == "dropped-letter" and not all(
+                _inside(o, m[pos]) for o, m in zip(options[1:], maps[1:])
+            ):
+                continue
+            kept = [c for c in changes if folds_alone(kind, pos, original, c)]
+            if kept:
+                places.setdefault(kind, []).append((pos, original, kept))
     if not places:
         return None
     kind = rng.choice(sorted(places))

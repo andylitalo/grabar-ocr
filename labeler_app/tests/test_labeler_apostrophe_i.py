@@ -112,7 +112,7 @@ def test_no_dropped_apostrophe_plant_is_placed() -> None:
     assert set(plants.NOTES) == set(plants.TYPES) | set(plants.RETIRED)
     rng = random.Random(0)
     seen = {plants.draw("՚ի տէր։ բձ․", rng).type for _ in range(200)}
-    assert seen == set(plants.TYPES)  # the three that are placed, and only those
+    assert seen == set(plants.TYPES)  # the types that are placed, and only those
     assert plants.draw("՚ի ա", rng) is None  # a ՚ alone is no place for a plant
     shared = {plants.draw_shared(["՚ի տէր։", "՚ի տեր։"], rng)[0].type for _ in range(100)}
     assert shared == {"missing-full-stop"}  # է/ե is where they differ: not shared

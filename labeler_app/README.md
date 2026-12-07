@@ -96,9 +96,13 @@ otherwise the line is typed in the box. Which option came from where never leave
 server.
 
 **Plants** go in the part every option shares, the same change in each (`plants.py`: a
-tone-code letter, a confusable letter or a missing `։`, uniform over the types that
-apply; the dropped `՚` is retired, since the `՚ի` rule on saves would undo it, and one
-placed before keeps scoring and its reveal note; maintainer, 2026-12-06), on a line with probability 0.04, on lines with several options
+tone-code letter, a confusable letter, a missing `։` or a letter dropped inside a word,
+uniform over the types that apply; the dropped `՚` is retired, since the `՚ի` rule on
+saves would undo it, and one placed before keeps scoring and its reveal note; a dropped
+letter goes on a letter with a different letter on both sides, not in a tone code or a
+letter numeral before a dot, and neither the fold nor the `՚ի` rule can put it back;
+no plant goes where the fold would change the planted text of any option; maintainer,
+2026-12-06), on a line with probability 0.04, on lines with several options
 (`plant_rate`) and with one (`plant_rate_single`) alike (maintainer, 2026-12-04, Phase
 12 "Audit: gold lines and plants"; it was 0.01 on lines with several); these have
 `source` `rate`, and only they count in the catch rate. A line drawn for a plant with no
