@@ -53,10 +53,11 @@ CONFUSABLE = {
     "դ": "գ",
 }
 FULL_STOP = "։"
-# The letter numerals, Ա (1) to Ռ (1000) in either case (docs/backlog/bible_verse_lookup.md,
-# "How citations and snippets were found"); a run of up to four of them before a dot is a
-# chapter, verse-end or psalm number, and no dropped-letter plant goes in it.
-NUMERAL = re.compile(r"(?<![Ա-Ֆա-և])[Ա-Ռա-ռ]{1,4}(?=[․.])")
+# The letter numerals, Ա (1) to Ռ (1000) in either case (``grabar_shared.text.NUMERALS``,
+# as the fold's chapter-numeral rule; docs/backlog/bible_verse_lookup.md); a run of up to
+# four of them before a dot is a chapter, verse-end or psalm number, and no dropped-letter
+# plant goes in it.
+NUMERAL = re.compile(rf"(?<![Ա-Ֆա-և])[{tx.NUMERALS}{tx.NUMERALS.lower()}]{{1,4}}(?=[․.])")
 
 TYPES = (  # placed on new claims
     "tone-code",

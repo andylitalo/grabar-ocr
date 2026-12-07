@@ -223,9 +223,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the same bundle as unchanged.
 
   **The live re-fold**, in this order, from the main checkout (`D` as under "Deploy"):
-  1. `$D app`: deploy the code with the new fold first. The old app compares the stored
-     `submission.text` with the machine text as stored, so against re-folded prefills it
-     would raise false audit items; the new one reads both with today's rules.
+  1. `$D app`, from a main pulled with #108 and #109 merged: deploy the code with the new
+     fold first. The old app compares the stored `submission.text` with the machine text
+     as stored, so against re-folded prefills it would raise false audit items; the new
+     one reads both with today's rules.
   2. `mkdir -p ../grabar-ocr-private/labeler`: the log's folder.
   3. `$D db -- refold runs/labeler_seed/cycle1`: the dry run.
   4. Compare its counts with the expected ones (for the chapter-numeral fold: pages 183,
@@ -234,6 +235,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   5. `$D db -- refold runs/labeler_seed/cycle1 --apply --log
      ../grabar-ocr-private/labeler/refold-DATE.jsonl`, then commit the log there.
   6. `$D db -- refold runs/labeler_seed/cycle1` again: prefill and readings 0.
+
+  If an apply dies before its log's `committed` line, keep that unmarked log and run the
+  dry run: it shows whether the refold was applied. Retry under a new `--log` name; a log
+  is never overwritten.
 
   Checking with `load` that the bundle is accepted as unchanged needs the audit seed, so
   that is the maintainer's step (`$D db -- load runs/labeler_seed/cycle1 --seed …`).

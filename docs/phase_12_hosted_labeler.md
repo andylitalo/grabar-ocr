@@ -880,8 +880,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     rule as without (`test_the_rule_never_undoes_a_plant`). The fold can block a revert,
     though: a plant that makes a word a lower-case numeral before a verse (`Ճղզ․ 3․`) is
     upper-cased in a save that keeps it, so the export and adjudication can't put the
-    original back. The guard in #108 drops plant places whose planted option the fold
-    changes.
+    original back. So no plant goes there: `plants.draw_shared` drops a place whose
+    planted option `grabar_shared.text.fold` changes, and requires an exact restore,
+    folded, to score as a catch (#108; "Audit: gold lines and plants").
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review
