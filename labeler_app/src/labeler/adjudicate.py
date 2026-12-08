@@ -37,7 +37,7 @@ import difflib
 import json
 import random
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 from grabar_shared import text as tx
@@ -411,35 +411,73 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
     return {"id": row["id"], "region": region, "text": folded, "at": row["at"].isoformat()}
 
 
-def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
+def counted_plants(before: datetime | None = None) -> tuple[str, dict]:
+    """The SQL condition (on ``plant p`` and its ``claim c``) for the plants the catch rate
+    counts, and its parameters: drawn at the rate (``source`` 'rate') on a done claim, and
+    with ``before``, scored by then (a look's catch rate is pinned at the look's
+    completion; maintainer, 2026-12-08, Phase 12 "Accuracy panel"). Every count of *c*
+    goes through here, so a rule on which plants count is added in one place."""
+    cond = ["c.state = 'done'", "p.source = 'rate'"]
+    params: dict = {}
+    if before is not None:
+        cond.append("p.scored_at <= %(before)s")
+        params["before"] = before
+    return " AND ".join(cond), params
+
+
+def plant_counts(
+    conn: psycopg.Connection, before: datetime | None = None
+) -> dict[str, tuple[int, int]]:
+    """Per stratum, (caught, plants) of the plants the catch rate counts
+    (``counted_plants``): what a bound needs, and nothing else."""
+    plants, params = counted_plants(before)
+    rows = conn.execute(
+        f"""SELECT p.stratum, count(*) FILTER (WHERE caught) AS caught,
+                   count(*) FILTER (WHERE caught IS NOT NULL) AS checked
+            FROM plant p JOIN claim c ON c.id = p.claim
+            WHERE {plants} AND p.stratum IN ('single', 'multi')
+            GROUP BY p.stratum""",
+        params,
+    ).fetchall()
+    out = {s: (0, 0) for s in ("single", "multi")}
+    for r in rows:
+        out[r["stratum"]] = (r["caught"], r["checked"])
+    return out
+
+
+def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None = None) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at
     ``alpha`` (Phase 11, "Catch rate"). Only plants drawn at the rate (``source`` 'rate')
-    and scored ``caught`` not null count.
+    and scored ``caught`` not null count (``counted_plants``).
     Beside each: the package lines on done pass-A claims that could carry a plant, the
     plants placed on them (the realized rate) and the lines drawn but skipped for want of
-    a shared place."""
+    a shared place. With ``before``, as it stood then: plants scored by then, and lines
+    and skips on claims ended by then."""
     if not 0 < alpha < 1:
         raise Invalid("alpha must be between 0 and 1")
+    plants, params = counted_plants(before)
+    ended = "" if before is None else " AND c.ended_at <= %(before)s"
     out = {}
     for stratum, cond in (("single", "= 1"), ("multi", "> 1")):
         lines = conn.execute(
             f"""SELECT count(*) AS n FROM claim_line cl JOIN claim c ON c.id = cl.claim
                 WHERE c.state = 'done' AND NOT cl.blank
-                  AND jsonb_array_length(cl.options) {cond}"""
+                  AND jsonb_array_length(cl.options) {cond}{ended}""",
+            params,
         ).fetchone()["n"]
         p = conn.execute(
-            """SELECT count(*) AS placed,
+            f"""SELECT count(*) AS placed,
                       count(*) FILTER (WHERE caught IS NOT NULL) AS checked,
                       count(*) FILTER (WHERE caught) AS caught
                FROM plant p JOIN claim c ON c.id = p.claim
-               WHERE c.state = 'done' AND p.stratum = %s AND p.source = 'rate'""",
-            (stratum,),
+               WHERE {plants} AND p.stratum = %(stratum)s""",
+            {**params, "stratum": stratum},
         ).fetchone()
         skipped = conn.execute(
             "SELECT count(*) AS n FROM plant_skip k JOIN claim c ON c.id = k.claim "
-            "WHERE c.state = 'done' AND k.stratum = %s",
-            (stratum,),
+            f"WHERE c.state = 'done' AND k.stratum = %(stratum)s{ended}",
+            {**params, "stratum": stratum},
         ).fetchone()["n"]
         n, k = p["checked"], p["caught"]
         out[stratum] = {

@@ -12,6 +12,10 @@ from pathlib import Path
 # sign-in page; Firebase Hosting serves them in the cloud.
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 LEASE = timedelta(days=7)  # a claim's lease, renewed by any save (Phase 12, "Claims")
+# The audit plans (data/audit/<layout>-<cycle>.json) the accuracy panel reads: the
+# checkout's in development; the container's copy (LABELER_AUDIT_PLANS, set in
+# deploy/Dockerfile) in the cloud.
+AUDIT_PLANS = Path(__file__).resolve().parents[3] / "data" / "audit"
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,12 @@ class Settings:
     lease: timedelta = LEASE
     rate_limits: bool = True  # per-contributor token buckets (limits.py)
     web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
+    audit_plans: Path | None = None  # LABELER_AUDIT_PLANS; AUDIT_PLANS by default
+    accuracy_ttl: float = 60.0  # seconds the accuracy panel's numbers are reused
+
+    def plans_dir(self) -> Path:
+        """Where the audit plans are (see AUDIT_PLANS)."""
+        return self.audit_plans if self.audit_plans is not None else AUDIT_PLANS
 
     def screen_dir(self) -> Path | None:
         """The static files to serve, if any (see WEB_DIR)."""
@@ -38,6 +48,7 @@ class Settings:
         if images and bucket:
             raise ValueError("set LABELER_IMAGES_DIR or LABELER_IMAGES_BUCKET, not both")
         web = os.environ.get("LABELER_WEB_DIR")
+        plans = os.environ.get("LABELER_AUDIT_PLANS")
         return cls(
             database_url=os.environ["LABELER_DATABASE_URL"],
             auth=os.environ.get("LABELER_AUTH", "firebase"),
@@ -45,4 +56,5 @@ class Settings:
             images_dir=Path(images) if images else None,
             images_bucket=bucket or None,
             web_dir=Path(web) if web else None,
+            audit_plans=Path(plans) if plans else None,
         )

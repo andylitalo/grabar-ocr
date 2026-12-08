@@ -16,6 +16,8 @@ src/labeler/
                the catch rate
   admin.py     the admin page's numbers: per contributor, alerts, plant history, the
                catch rate pooled (never a gold answer)
+  accuracy.py  the accuracy panel on home: the export's estimate now, the kinds of line,
+               the team's lines to each release bar (aggregates only)
   plants.py    plants: their types, drawing one in the shared part, whether a save
                undid it
   export.py    the release export: public corrections, certainty.json, the private
@@ -71,6 +73,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
 | `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
+| `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
@@ -328,7 +331,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     look, the lowest *c*<sub>L</sub> over all strata at the catch rate's α per look (for
     every bound), and the effective share: the look's share times the share of its due
     audit lines that carry no plant (`due`, `planted`; planted lines count toward *c*, not
-    the audit). The flagged group has a point
+    the audit). A look's catch rate is pinned at the moment its round was complete
+    (maintainer, 2026-12-08; `export.look_completed`: the latest of its due lines' done
+    pass-A claim ends and the decisions that gate the round): its ĉ and *c*<sub>L</sub>
+    count only the plants scored by then, recorded as `look.at` and `look.plants`
+    (`{stratum: {plants, caught}}`; both kept, maintainer, 2026-12-08), so the bound
+    doesn't move between looks; the
+    top-level *c* is the rate at export time. The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
     changed times the lines reviewed) until its audit is built; and `practice`, the
     practice pages and their count of lines, which are resolved by their key and left
@@ -448,6 +457,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   refused with 409 (the page stopped by a trust change) goes home and says why. A paused
   contributor's home shows only "Your labeling is paused"; an admin's home is never the
   practice card, whatever their trust;
+- **The accuracy panel** (admins, on home under the tiles; maintainer, 2026-12-08) shows
+  `GET /api/admin/accuracy`: the book's lines right (point estimate) and right at least
+  (the 95% bound, at complete looks only), the catch rate, a pie of the kinds of line with
+  a table naming each slice, the estimate per group, the team's lines to each release
+  bar with what the projection assumes, and why any number is missing. Plain SVG, no
+  library; the slices take the dark categorical palette's first seven colours in a fixed
+  order;
 - **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07)
   shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
   (the plan's α per look by default), a row per contributor with their trust, every

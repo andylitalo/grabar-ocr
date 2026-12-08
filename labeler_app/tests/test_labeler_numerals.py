@@ -304,7 +304,7 @@ def test_saves_made_before_are_read_folded_again(pool, loaded: Path, monkeypatch
         # a case-only difference from the machine text is no change on an audit line
         assert adjudicate.items(c) == []
         # the export's final text and the submissions it publishes
-        st = ex._read(c)
+        st = ex.read_state(c)
         finals = {
             r["region"]: ex.final(r, st.subs.get(r["region"], []), [], st.package.get(r["region"]))
             for r in st.regions

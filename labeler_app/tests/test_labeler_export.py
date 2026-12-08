@@ -616,7 +616,8 @@ def test_certainty_before_round_1_has_the_stage_0_point_only(client, pool, plann
 def _look_page(client, pool, texts=(P1, P2, "Ա"), status="done") -> None:
     """Every p520 line a consensus audit line at 10%, saved as ``texts`` (R1 with
     ``status``); the other pages consensus at u 0.15, so round 1 is p520 alone. Plant
-    stand-ins on other lines (no option shows them): 2 single and 1 multi, all caught."""
+    stand-ins on other lines (no option shows them): 2 single and 1 multi, all caught,
+    scored before the round was complete (the look counts only those)."""
     with pool.connection() as c:
         c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.15")
         c.execute("UPDATE region SET u_audit = 0.05 WHERE page = 520")
@@ -633,7 +634,7 @@ def _look_page(client, pool, texts=(P1, P2, "Ա"), status="done") -> None:
             c.execute(
                 "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
                 "caught, scored_at) VALUES (%s, %s, 'rate', %s, 'confusable', '{}', 'ա', "
-                "'բ', true, now())",
+                "'բ', true, now() - interval '1 day')",
                 (cid, reg, stratum),
             )
 
@@ -662,6 +663,67 @@ def test_certainty_at_a_complete_look_uses_the_lowest_c_lower_over_all_strata(
     assert cert["groups"]["flagged"]["lines"] == 0 and cert["groups"]["flagged"]["bound"] == 0
     assert cert["book"]["bound"] == g["bound"]
     assert cert["book"]["bar"] == ex.bar(g["bound"], 6)
+
+
+def test_the_looks_catch_rate_counts_only_the_plants_scored_by_its_completion(
+    client, pool, planned: Path
+) -> None:
+    """Maintainer, 2026-12-08: a plant scored after the look's round was complete moves
+    the catch rate now, not the look's c_L or bound."""
+    _look_page(client, pool)
+    before = _certainty(pool, planned)
+    with pool.connection() as c:  # a missed multi plant on a later page, after the round
+        later = c.execute(
+            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 521, 'A', id, 'done', now(), now() + interval '1 minute' "
+            "FROM contributor WHERE uid = 'bob' RETURNING id"
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'multi', 'confusable', '{}', 'ա', "
+            "'բ', false, now() + interval '1 minute')",
+            (later, region(521, 1)),
+        )
+    with pool.connection() as c:
+        cid = c.execute("SELECT id FROM claim WHERE page = 520").fetchone()["id"]
+    assert put(client, cid, R2, text=P2).status_code == 200  # the finished page saved again
+    after = _certainty(pool, planned)
+    look = after["groups"]["consensus"]["look"]
+    assert look == before["groups"]["consensus"]["look"]
+    assert look["plants"] == {
+        "single": {"plants": 2, "caught": 2},
+        "multi": {"plants": 1, "caught": 1},
+    }
+    assert look["at"] is not None
+    assert after["groups"]["consensus"]["bound"] == before["groups"]["consensus"]["bound"]
+    assert after["catch_rate"]["multi"]["plants"] == 2  # the rate now counts it
+
+
+def test_a_report_decided_after_the_look_doesnt_move_it(client, pool, planned: Path) -> None:
+    """Only the decisions that gate the round (its audit items, the first resolving a line
+    not saved done) date the look (maintainer, 2026-12-08)."""
+    _look_page(client, pool)
+    before = _certainty(pool, planned)["groups"]["consensus"]["look"]
+    with pool.connection() as c:  # a later plant, then a report on a due line decided
+        later = c.execute(
+            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 521, 'A', id, 'done', now(), now() + interval '1 minute' "
+            "FROM contributor WHERE uid = 'bob' RETURNING id"
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'multi', 'confusable', '{}', 'ա', "
+            "'բ', false, now() + interval '1 minute')",
+            (later, region(521, 1)),
+        )
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, "
+            "raw_text, fix, at) SELECT gen_random_uuid(), 'report:1', %s, id, 'typed', %s, "
+            "%s, true, now() + interval '2 minutes' FROM contributor WHERE uid = 'carol'",
+            (R2, P2, P2),
+        )
+    after = _certainty(pool, planned)["groups"]["consensus"]["look"]
+    assert after == before
 
 
 def test_the_effective_share_leaves_out_the_looks_planted_lines(
@@ -1080,7 +1142,7 @@ def test_gold_and_decisions_are_read_with_the_apostrophe_i_rule(client, pool, pl
             "NULL)",
             (str(uuid.uuid4()), R2, alice),
         )
-        st = ex._read(c)
+        st = ex.read_state(c)
         assert ex._broken_rate(c, st) == 0.0  # right: no gold line broken
         assert [d["text"] for d in st.decisions[R2]] == [agreed]
         r2 = next(r for r in st.regions if r["region"] == R2)

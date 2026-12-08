@@ -9,7 +9,9 @@ rate's α, its looks (one per round of every group) and its strata
 rule the labeler's export implements; the α split adding up to the plan's α; the plant
 rates; and the stage-0 estimates.
 
-**The figures** use the decided rules (maintainer, 2026-12-04):
+**The figures** come from ``grabar_shared.projection`` (moved there 2026-12-08, so the
+labeler's accuracy panel projects with the same code; re-exported here) and use the
+decided rules (maintainer, 2026-12-04):
 
 - every bound takes the lowest *c*<sub>L</sub> over all strata (``bound.c_lower_min``),
   at the catch rate's α per look;
@@ -60,6 +62,26 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from grabar_shared import bound
+from grabar_shared.projection import (  # the projections live in the shared package
+    BARS,
+    BLANK_RATE,
+    CATCH,
+    GROUPS,
+    SCENARIOS,
+    SHOWN,
+    STEPS,
+    Stage,  # noqa: F401  (re-exported)
+    Step,
+    alpha_per_look,
+    audit_shown,
+    bar_passed,
+    book_lines,
+    left,
+    planted_share,  # noqa: F401  (re-exported)
+    planted_shares,
+    project,
+    stages,  # noqa: F401  (re-exported)
+)
 from grabar_shared.stats import clopper_pearson_upper
 
 from . import common
@@ -68,48 +90,10 @@ PLAN = common.REPO_ROOT / "data" / "audit" / "review-2026-cycle1.json"
 FORMAT, VERSION = "grabar-ocr audit plan", 1
 # The catch-rate rule the labeler's export implements (labeler.export.BOUND_USES).
 BOUND_USES = "lowest over all strata"
-GROUPS = ("consensus", "flagged")
-# The share of package lines typed blank, which carry no plant: the labeler's config
-# ``blank_rate`` (labeler_app/src/labeler/schema.sql; maintainer, 2026-12-04).
-BLANK_RATE = 0.03
-CATCH = 0.90  # the true catch rate the projections assume, in both strata
 C_TABLE = 0.82  # the c_L of "What the rounds buy"
 # "What the rounds buy": the wrong lines its last column expects (consensus: the plan's
 # stage-0 point estimate, 1.81% of 11,210; flagged: after pass B).
 EXPECTED_WRONG = {"consensus": 203, "flagged": 10}
-# The projections' scenarios: wrong lines left after pass B, (consensus, flagged). A's
-# consensus count is the stage-0 point estimate, as in EXPECTED_WRONG.
-SCENARIOS = {"A": (203, 10), "B": (56, 6), "C": (22, 3), "D": (10, 2)}
-BARS = (0.01, 0.005, 0.001)  # the release bars, on the book's 95% bound
-# Lines shown per stratum on pass A's pick screen, each group after `load`: counted from
-# the seed bundle of the frozen pages (``count_strata``; the bundle built by
-# labeler_app/seed/build.py from the frozen signals-trio with the book-wide `+rules`
-# readings and the raw engines, options by ``labeler.readings.compose``). Pass B and the
-# flagged audit show one text, so their lines are single. Recounted 2026-12-06, once an
-# engine reading differing only by the `՚` of `՚ի` stopped adding an option (it was
-# 7,233 / 3,977 consensus and 901 / 2,016 flagged), and again once the fold upper-cased
-# chapter numerals (`grabar_shared.text.chapter_numerals`; it was 8,079 / 3,131 and
-# 952 / 1,965). Claims made before keep their strata.
-SHOWN = {
-    "flagged": {"single": 963, "multi": 1954},
-    "consensus": {"single": 8118, "multi": 3092},
-}
-# The order of rounds the projections follow: (label, group, round index) with round
-# index None for pass B. Pass A runs with consensus round 1 (its hidden audit lines).
-STEPS: tuple[tuple[str, str, int | None], ...] = (
-    ("pass A + round C1", "consensus", 0),
-    ("C2", "consensus", 1),
-    ("pass B", "flagged", None),
-    ("F1", "flagged", 0),
-    ("F2", "flagged", 1),
-    ("C3", "consensus", 2),
-    ("F3", "flagged", 2),
-    ("C4", "consensus", 3),
-    ("C5", "consensus", 4),
-    ("C6", "consensus", 5),
-    ("F4", "flagged", 3),
-    ("F5", "flagged", 4),
-)
 
 
 class PlanError(ValueError):
@@ -210,54 +194,7 @@ def load(path: Path = PLAN, repo: Path = common.REPO_ROOT) -> dict:
     return plan
 
 
-def alpha_per_look(plan: Mapping) -> dict[str, float]:
-    """α per look: each group's α over its rounds, and the catch rate's (``c``) over its
-    looks."""
-    out = {g: spec["alpha"] / len(spec["rounds"]) for g, spec in plan["groups"].items()}
-    out["c"] = plan["catch_rate"]["alpha"] / plan["catch_rate"]["looks"]
-    return out
-
-
-def book_lines(plan: Mapping) -> int:
-    return sum(plan["groups"][g]["n"] for g in GROUPS)
-
-
 # ------------------------------------------------------------------ the figures
-
-
-def planted_share(
-    rates: Mapping[str, float], shown: Mapping[str, float], blank_rate: float = BLANK_RATE
-) -> float:
-    """The expected share of a look's due lines that carry a plant: a line not typed
-    blank, at its stratum's rate, averaged over ``shown`` (lines per stratum)."""
-    total = sum(shown.values())
-    return (1 - blank_rate) * sum(rates[s] * n for s, n in shown.items()) / total
-
-
-def audit_shown(group: str, shown: Mapping[str, Mapping[str, float]] = SHOWN,
-                plan: Mapping | None = None) -> dict[str, float]:
-    """The strata a group's audit lines are shown in: the consensus audit on pass A's pick
-    screen (``shown``), the flagged audit as one text (single)."""
-    if group == "consensus":
-        return dict(shown["consensus"])
-    n = plan["groups"]["flagged"]["n"] if plan is not None else sum(shown["flagged"].values())
-    return {"single": n, "multi": 0}
-
-
-def planted_shares(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
-                   rates: Mapping[str, float] | None = None) -> dict[str, float]:
-    """``planted_share`` of each group's audit lines, at the plan's plant rates (or
-    ``rates``)."""
-    rates = rates or plan["plants"]["rates"]
-    return {g: planted_share(rates, audit_shown(g, shown, plan)) for g in GROUPS}
-
-
-def left(wrong: int, f_eff: float, c_low: float, alpha: float,
-         catch: float = CATCH) -> tuple[int, int]:
-    """(expected finds, bound on wrong lines left) for ``wrong`` lines in a group audited
-    at effective share ``f_eff``: finds = ``wrong`` × ``f_eff`` × ``catch``, rounded."""
-    k = round(wrong * f_eff * catch)
-    return k, bound.wrong_left_upper(k, f_eff, c_low, alpha, k)
 
 
 @dataclass(frozen=True)
@@ -286,97 +223,6 @@ def rounds_table(plan: Mapping, group: str, planted: float, c_low: float = C_TAB
             {k: bound.wrong_left_upper(k, fe, c_low, alpha, k) for k in found},
             left(wrong, fe, c_low, alpha)))
     return out
-
-
-@dataclass(frozen=True)
-class Stage:
-    """One step of ``STEPS``: lines shown per stratum on the round's own audit lines
-    (``audit``) and on other lines (``other``: pass A's or pass B's flagged lines), and
-    lines checked in it (the group's *N* × share, rounded, for an audit round)."""
-
-    label: str
-    group: str
-    round: int | None
-    audit: dict[str, float]
-    other: dict[str, float]
-    checked: int
-
-
-def stages(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN) -> list[Stage]:
-    """The steps of ``STEPS`` with the lines each shows."""
-    rounds = {g: plan["groups"][g]["rounds"] for g in GROUPS}
-    n = {g: plan["groups"][g]["n"] for g in GROUPS}
-    none = dict.fromkeys(bound.STRATA, 0.0)
-    out = []
-    for label, g, i in STEPS:
-        if i is None:  # pass B: every flagged line, one text
-            out.append(Stage(label, g, i, dict(none), {**none, "single": n[g]}, n[g]))
-            continue
-        prev = rounds[g][i - 1] if i else 0.0
-        per = audit_shown(g, shown, plan)
-        scale = n[g] / sum(per.values()) * (rounds[g][i] - prev)
-        audit = {**none, **{s: v * scale for s, v in per.items()}}
-        checked = round(n[g] * rounds[g][i]) - round(n[g] * prev)
-        other = dict(none)
-        if label.startswith("pass A"):  # pass A's flagged lines, with round 1
-            other = {**none, **shown["flagged"]}
-            checked += n["flagged"]
-        else:
-            label = f"{label} ({rounds[g][i]:.0%})"
-        out.append(Stage(label, g, i, audit, other, checked))
-    return out
-
-
-@dataclass(frozen=True)
-class Step:
-    label: str
-    checked: int  # lines checked so far
-    plants: dict[str, int]  # plants so far, per stratum
-    c_low: dict[str, float]  # each stratum's c_L at this step
-    bounds: dict[str, dict[str, int | None]]  # scenario -> group -> bound (None: no look yet)
-
-
-def project(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
-            rates: Mapping[str, float] | None = None,
-            planted: Mapping[str, float] | None = None,
-            scenarios: Mapping[str, tuple[int, int]] = SCENARIOS,
-            catch: float = CATCH, blank_rate: float = BLANK_RATE) -> list[Step]:
-    """"Projected bounds through the whole review": at each step of ``STEPS``, the plants
-    and *c*<sub>L</sub> per stratum, and each scenario's bounds. A group's bound is taken at
-    its own looks, with the lowest *c*<sub>L</sub> at that look, and stands until its next.
-    ``rates``: plant rates (default the plan's); ``planted``: each group's share of due
-    lines with a plant (default the expected one, ``planted_shares``)."""
-    rates = rates or plan["plants"]["rates"]
-    planted = planted if planted is not None else planted_shares(plan, shown, rates)
-    alpha = alpha_per_look(plan)
-    cum = {s: 0.0 for s in bound.STRATA}
-    checked = 0
-    held: dict[str, dict[str, int | None]] = {sc: {g: None for g in GROUPS} for sc in scenarios}
-    out = []
-    for st in stages(plan, shown):
-        g, i = st.group, st.round
-        checked += st.checked
-        for s in bound.STRATA:
-            cum[s] += st.audit[s] + st.other[s]
-        plants = {s: round(cum[s] * (1 - blank_rate) * rates[s]) for s in bound.STRATA}
-        c_low = {s: bound.c_lower(round(catch * plants[s]), plants[s], alpha["c"])
-                 for s in bound.STRATA}
-        if i is not None:
-            f_eff = plan["groups"][g]["rounds"][i] * (1 - planted[g])
-            low = bound.c_lower_min(
-                {s: (round(catch * plants[s]), plants[s]) for s in bound.STRATA}, alpha["c"])
-            for sc, wrong in scenarios.items():
-                held[sc][g] = left(wrong[GROUPS.index(g)], f_eff, low, alpha[g], catch)[1]
-        out.append(Step(st.label, checked, plants, c_low,
-                        {sc: dict(b) for sc, b in held.items()}))
-    return out
-
-
-def bar_passed(total: int | None, lines: int) -> float | None:
-    """The strictest release bar the book's bound passes (bound ≤ bar × lines)."""
-    if total is None:
-        return None
-    return next((b for b in sorted(BARS) if total <= b * lines), None)
 
 
 def simulate(plan: Mapping, runs: int, seed: int = 0,

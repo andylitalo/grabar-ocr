@@ -275,7 +275,9 @@ function home(me) {
   $("notice").textContent = me.notice || "";
   $("decide-card").hidden = true;
   $("attention-card").hidden = true;
-  for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
+  for (const id of ["stats", "tile-current", "empty", "dash-note", "accuracy-card", "acc-note"]) {
+    $(id).hidden = true;
+  }
   // the admin page (admin.html) for admins only; its route refuses anyone else
   $("admin-link").hidden = me.role !== "admin";
   S.practice = me.practice || null;
@@ -290,7 +292,10 @@ function home(me) {
     return;
   }
   dashboard();
-  if (me.role === "admin") attention();
+  if (me.role === "admin") {
+    attention();
+    accuracyPanel();
+  }
 }
 
 function practiceHome(me) {
@@ -446,6 +451,161 @@ function finishedPages(rows) {
     results.onclick = () => finished(e.id);
     li.append(page, results);
     ul.appendChild(li);
+  }
+}
+
+// The accuracy panel's kinds of line, in the server's order (labeler.accuracy.KINDS); each
+// takes its colour from app.css (.acc-k0 to .acc-k6, a fixed order, never cycled).
+const ACC_KINDS = [
+  ["consensus_machine", "Consensus: machine text, not audited"],
+  ["flagged_machine", "Flagged: machine text, not yet reviewed"],
+  ["consensus_audited", "Consensus: checked in the audit"],
+  ["flagged_reviewed", "Flagged: reviewed once"],
+  ["settled", "Two passes agree, or decided"],
+  ["waiting", "Waiting for a decision"],
+  ["practice", "Practice pages: the answer key"],
+];
+const STEP_NAMES = { now: "already passed" };
+
+async function accuracyPanel() {
+  // Admins: GET /api/admin/accuracy (maintainer, 2026-12-08): the book's estimate as the
+  // export computes it, a pie of the kinds of line, and the team's lines to each bar.
+  // Aggregates only. Shown only once its numbers are in; a failure says so quietly.
+  let r;
+  try {
+    r = await api("/api/admin/accuracy");
+  } catch (e) {
+    r = { status: 0 };
+  }
+  if (r.status !== 200) {
+    $("acc-note").hidden = false;
+    return;
+  }
+  const d = r.data;
+  const pct = (x, digits = 1) => `${(100 * x).toFixed(digits)}%`;
+  // a lower bound never rounds up: 147 of 14,127 wrong is 98.96% right, shown 98.9%
+  const pctFloor = (x, digits = 1) => {
+    const scale = 10 ** digits;
+    return `${(Math.floor(100 * x * scale + 1e-9) / scale).toFixed(digits)}%`;
+  };
+  const num = (x) => (x == null ? "–" : Number(x).toLocaleString());
+  $("accuracy-card").hidden = false;
+  $("acc-asof").textContent = `as of ${new Date(d.as_of).toLocaleString()}`;
+
+  const cert = d.certainty;
+  const book = cert ? cert.book : null;
+  $("acc-point").textContent = book && book.point != null ? pct(1 - book.point / book.lines) : "–";
+  $("acc-point-note").textContent = book && book.point != null
+    ? `about ${num(Math.round(book.point))} of ${num(book.lines)} lines wrong` : "not known yet";
+  $("acc-lower").textContent = book && book.bound != null
+    ? pctFloor(1 - book.bound / book.lines) : "–";
+  $("acc-lower-note").textContent = book && book.bound != null
+    ? `at most ${num(book.bound)} lines wrong` + (book.bar ? `; release bar ${book.bar} passed` : "")
+    : "no 95% bound yet: see below";
+  const cr = cert ? cert.catch_rate : null;
+  if (cr) {
+    const caught = cr.single.caught + cr.multi.caught;
+    const plants = cr.single.plants + cr.multi.plants;
+    $("acc-catch").textContent = plants ? pct(caught / plants, 0) : "–";
+    $("acc-catch-note").textContent = `${caught} of ${plants}: one option ${cr.single.caught}`
+      + ` of ${cr.single.plants}, several ${cr.multi.caught} of ${cr.multi.plants}`;
+  } else {
+    $("acc-catch").textContent = "–";
+    $("acc-catch-note").textContent = "";
+  }
+
+  // the pie and its table: every kind named, with its count and share
+  const counts = Object.fromEntries(d.categories.map((c) => [c.key, c.lines]));
+  const total = d.lines || 1;
+  const svg = $("acc-pie");
+  svg.querySelectorAll("path").forEach((el) => el.remove());
+  const tbody = $("acc-kinds");
+  tbody.innerHTML = "";
+  let angle = -Math.PI / 2;
+  ACC_KINDS.forEach(([key, label], k) => {
+    const n = counts[key] || 0;
+    const tr = document.createElement("tr");
+    const sw = document.createElement("span");
+    sw.className = `acc-swatch acc-k${k}`;
+    const cells = [sw, label, num(n), pct(n / total)];
+    cells.forEach((v, i) => {
+      const td = document.createElement("td");
+      if (i >= 2) td.className = "num";
+      if (v instanceof Node) td.append(v); else td.textContent = v;
+      tr.append(td);
+    });
+    tbody.append(tr);
+    if (!n) return;
+    const sweep = (2 * Math.PI * n) / total;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    if (n === total) {
+      path.setAttribute("d", "M 0 -1 A 1 1 0 1 1 0 1 A 1 1 0 1 1 0 -1 Z");
+    } else {
+      const [x0, y0] = [Math.cos(angle), Math.sin(angle)];
+      const [x1, y1] = [Math.cos(angle + sweep), Math.sin(angle + sweep)];
+      const large = sweep > Math.PI ? 1 : 0;
+      path.setAttribute("d", `M 0 0 L ${x0} ${y0} A 1 1 0 ${large} 1 ${x1} ${y1} Z`);
+    }
+    path.setAttribute("class", `acc-k${k}`);
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    title.textContent = `${label}: ${num(n)} lines (${pct(n / total)})`;
+    path.append(title);
+    svg.append(path);
+    angle += sweep;
+  });
+
+  // the estimate per group, as certainty.json has it
+  const groups = $("acc-groups");
+  groups.innerHTML = "";
+  if (cert) {
+    for (const [name, g] of Object.entries(cert.groups)) {
+      const basis = g.look ? `the audit at ${pct(g.look.share, 0)}`
+        : name === "consensus" ? "stage 0 (typed lines)" : "stage 0 and pass A";
+      const tr = document.createElement("tr");
+      for (const [v, cls] of [[name === "consensus" ? "Consensus" : "Flagged", ""],
+        [num(g.lines), "num"], [g.point == null ? "–" : num(g.point), "num"],
+        [g.bound == null ? "–" : num(g.bound), "num"], [basis, ""]]) {
+        const td = document.createElement("td");
+        td.className = cls;
+        td.textContent = v;
+        tr.append(td);
+      }
+      groups.append(tr);
+    }
+  }
+
+  // the team's lines to each release bar: bound ≤ 1%, 0.5%, 0.1% of the book's lines
+  const bars = $("acc-bars");
+  bars.innerHTML = "";
+  const proj = d.projection;
+  for (const b of proj ? proj.bars : []) {
+    const right = (100 - parseFloat(b.bar)).toFixed(1).replace(/\.0$/, "");
+    const tr = document.createElement("tr");
+    for (const [v, cls] of [[`${right}% right (bound ≤ ${b.bar} wrong)`, ""],
+      [b.lines == null ? "not in this cycle" : num(b.lines), "num"],
+      [b.at_step == null ? "a second audit cycle" : STEP_NAMES[b.at_step] || b.at_step, ""]]) {
+      const td = document.createElement("td");
+      td.className = cls;
+      td.textContent = v;
+      tr.append(td);
+    }
+    bars.append(tr);
+  }
+  $("acc-assume").textContent = proj
+    ? `A projection, not a promise: it assumes ${num(proj.inputs.consensus_wrong)} wrong consensus lines `
+      + `(${proj.inputs.wrong_from.consensus}), `
+      + `${num(proj.inputs.flagged_after_b)} flagged lines left wrong after pass B `
+      + `(${proj.inputs.wrong_from.flagged}), a catch rate of `
+      + `${pct(proj.inputs.catch.single, 0)} on one option and `
+      + `${pct(proj.inputs.catch.multi, 0)} on several, and the plan's order of rounds. `
+      + `${num(proj.checked)} lines checked so far.`
+    : "";
+  const ul = $("acc-missing");
+  ul.innerHTML = "";
+  for (const m of d.missing) {
+    const li = document.createElement("li");
+    li.textContent = m;
+    ul.append(li);
   }
 }
 

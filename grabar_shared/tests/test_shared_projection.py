@@ -1,0 +1,91 @@
+"""The audit plan's projections, from the start and from where the review stands
+(grabar_shared.projection)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from grabar_shared import bound
+from grabar_shared import projection as pj
+
+PLAN = json.loads(
+    (Path(__file__).resolve().parents[2] / "data/audit/review-2026-cycle1.json").read_text()
+)
+LINES = pj.book_lines(PLAN)  # 14,127
+
+
+def _start(scenario: str, **change) -> pj.Live:
+    c, f = pj.SCENARIOS[scenario]
+    live = {
+        "done": {},
+        "plants": dict.fromkeys(bound.STRATA, (0, 0)),
+        "looks": {},
+        "held": {},
+        "wrong": {"consensus": c, "flagged": f},
+        "catch": dict.fromkeys(bound.STRATA, pj.CATCH),
+    }
+    return pj.Live(**{**live, **change})
+
+
+@pytest.mark.parametrize("scenario", sorted(pj.SCENARIOS))
+def test_from_the_start_it_gives_the_plans_projection(scenario: str) -> None:
+    steps = pj.project(PLAN)
+    ahead = pj.project_from(PLAN, _start(scenario))
+    assert [a.lines for a in ahead] == [s.checked for s in steps]
+    assert [a.bounds for a in ahead] == [s.bounds[scenario] for s in steps]
+
+
+def test_lines_to_each_bar_from_the_start_match_phase_11() -> None:
+    """Phase 11, "Projected bounds through the whole review": where each bar is first
+    passed, in lines checked."""
+    got = {
+        sc: {
+            r["bar"]: (r["at_step"], r["lines"])
+            for r in pj.lines_to_bars(pj.project_from(PLAN, _start(sc)), None, LINES)
+        }
+        for sc in pj.SCENARIOS
+    }
+    assert got["A"] == {0.01: ("C6", 18502), 0.005: (None, None), 0.001: (None, None)}
+    assert got["B"] == {0.01: ("C3", 10486), 0.005: ("C6", 18502), 0.001: (None, None)}
+    assert got["C"] == {0.01: ("F2", 8805), 0.005: ("F3", 11215), 0.001: (None, None)}
+    assert got["D"] == {0.01: ("F1", 8368), 0.005: ("C3", 10486), 0.001: ("F5", 19961)}
+
+
+def test_lines_already_checked_and_complete_looks_are_not_counted_again() -> None:
+    first = pj.project_from(PLAN, _start("B"))
+    # half of pass A and round 1 checked: the rest of it is still to do
+    half = first[0].lines // 2
+    ahead = pj.project_from(PLAN, _start("B", done={"pass A + round C1": half}))
+    assert ahead[0].lines == first[0].lines - half
+    assert [a.lines for a in ahead[1:]] == [a.lines - half for a in first[1:]]
+    # round 1's look complete, with its bound held: its audit lines all count as done,
+    # the bound is kept, and pass A's flagged lines not yet reviewed are still to do
+    audit = round(PLAN["groups"]["consensus"]["n"] * 0.10)
+    flagged_left = 500
+    done = pj.project_from(PLAN, _start(
+        "B", looks={"consensus": 1}, held={"consensus": 150},
+        done={"pass A + round C1": first[0].lines - flagged_left}))
+    assert first[0].lines == audit + PLAN["groups"]["flagged"]["n"]
+    assert done[0].lines == flagged_left and done[0].bounds["consensus"] == 150
+    assert done[1].bounds["consensus"] != 150  # C2 is projected
+
+
+def test_a_bar_the_book_already_passes_needs_no_more_lines() -> None:
+    rows = pj.lines_to_bars(pj.project_from(PLAN, _start("A")), 100, LINES)
+    assert rows[0] == {"bar": 0.01, "at_step": "now", "lines": 0}
+    assert rows[1]["at_step"] is None  # A never reaches 0.5% from here
+
+
+def test_the_plants_already_scored_set_the_catch_rates_limit() -> None:
+    """Few plants caught of many lowers c_L, so the projected bounds rise."""
+    plenty = pj.project_from(PLAN, _start("B"))
+    poor = pj.project_from(PLAN, _start("B", plants={"single": (10, 20), "multi": (10, 20)}))
+    assert poor[0].bounds["consensus"] > plenty[0].bounds["consensus"]
+
+
+def test_no_projection_while_a_stratum_has_no_plants() -> None:
+    no_multi = {**PLAN, "plants": {"rates": {"single": 0.04, "multi": 0.0}, "changes": []}}
+    ahead = pj.project_from(no_multi, _start("B"), rates=no_multi["plants"]["rates"])
+    assert ahead[0].bounds["consensus"] is None and ahead[0].book is None

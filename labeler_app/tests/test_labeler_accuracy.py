@@ -1,0 +1,228 @@
+"""The accuracy panel (``GET /api/admin/accuracy``, labeler.accuracy; maintainer,
+2026-12-08): the export's own estimate on the database as it stands, the kinds of line,
+and the team's lines to each release bar; admins only, aggregates only."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from grabar_shared import projection as pj
+from labeler_fixtures import as_
+from test_labeler_export import _look_page, done_page_520, plan_file, run
+
+from labeler import accuracy, cli
+from labeler.app import create_app
+from labeler.config import Settings
+
+
+@pytest.fixture
+def plans(pool, seeded: Path, tmp_path: Path) -> Path:
+    """The test plan loaded into config (``cli.record_plan``) and a folder of plans with
+    it under its layout and cycle, as the app finds it."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path))
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    shutil.copy(tmp_path / "plan.json", folder / "review-2026-cycle1.json")
+    return folder
+
+
+def _app(pool, seeded: Path, plans: Path, ttl: float = 0.0) -> TestClient:
+    settings = Settings(
+        database_url="unused", auth="dev", images_dir=seeded, rate_limits=False,
+        audit_plans=plans, accuracy_ttl=ttl,
+    )
+    return TestClient(create_app(settings, pool=pool))
+
+
+@pytest.fixture
+def panel(pool, seeded: Path, plans: Path, monkeypatch) -> TestClient:
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    return _app(pool, seeded, plans)
+
+
+def _get(client: TestClient, who: str = "carol") -> dict:
+    r = client.get("/api/admin/accuracy", headers=as_(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_admins_only(panel) -> None:
+    assert panel.get("/api/admin/accuracy", headers=as_("alice")).status_code == 403
+    assert panel.get("/api/admin/accuracy", headers=as_("carol")).status_code == 200
+
+
+def test_before_any_look_it_has_the_stage_0_point_and_says_why_there_is_no_bound(
+    panel, pool, plans: Path
+) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.05")
+    got = _get(panel)
+    cert = got["certainty"]
+    assert got["lines"] == 6 and cert["book"]["bound"] is None
+    assert cert["groups"]["consensus"]["point"] == round(0.012 * 6, 1)
+    assert got["plan"]["path"] == str(plans / "review-2026-cycle1.json")
+    assert any(m.startswith("consensus bound: round C1 (10%) isn't complete: 0 of 6 due")
+               for m in got["missing"])
+    assert [c["key"] for c in got["categories"]] == list(accuracy.KINDS)
+    assert {c["key"]: c["lines"] for c in got["categories"]}["consensus_machine"] == 6
+
+
+def test_its_estimate_is_the_exports(client, panel, pool, plans: Path) -> None:
+    """Same database, same numbers: certainty.json's estimate is the panel's."""
+    _look_page(client, pool)
+    got = _get(panel)["certainty"]
+    _, out, _ = run(pool, plans.parent)
+    cert = json.loads((out / "certainty.json").read_text())
+    for key in ("counts", "groups", "book", "practice", "catch_rate"):
+        assert got[key] == cert[key], key
+    assert got["groups"]["consensus"]["look"]["share"] == 0.10
+    assert got["book"]["bound"] is not None
+
+
+def test_the_kinds_of_line_cover_every_line_once(client, panel, pool) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page = 522")
+    # p520 flagged: R1 changed, R2 kept, R3 typed: one pass each
+    done_page_520(client, pool)
+    kinds = {c["key"]: c["lines"] for c in _get(panel)["categories"]}
+    assert sum(kinds.values()) == 6
+    assert kinds["flagged_reviewed"] == 3 and kinds["flagged_machine"] == 2
+    assert kinds["consensus_machine"] == 1
+
+
+def test_a_change_on_an_audit_line_waits(client, panel, pool) -> None:
+    _look_page(client, pool, texts=("Սկիզբն աւետայ", "Ս. Ղուկ. Բ. 8.", "Ա"))
+    got = _get(panel)
+    kinds = {c["key"]: c["lines"] for c in got["categories"]}
+    assert kinds["waiting"] == 1 and kinds["consensus_audited"] == 2
+    assert any("3 of 3 due audit lines audited, 1 awaiting a decision" in m
+               for m in got["missing"])
+
+
+def test_nothing_per_line_or_per_person_leaves(client, panel, pool) -> None:
+    _look_page(client, pool)
+    body = json.dumps(_get(panel), ensure_ascii=False)
+    for page in (520, 521, 522):
+        assert f"p{page}/" not in body and f"p{page}." not in body  # no region, no line id
+    for name in ("alice", "bob", "carol"):
+        assert name not in body.lower()
+    assert "contributors" not in _get(panel)
+
+
+def test_the_payload_has_exactly_these_fields(client, panel, pool) -> None:
+    """A whitelist at every level: a new field is a decision (aggregates only)."""
+    _look_page(client, pool)
+    got = _get(panel)
+    assert set(got) == {"as_of", "lines", "plan", "certainty", "categories", "missing",
+                        "projection"}
+    assert set(got["plan"]) == {"path", "sha256", "stage0"}
+    cert = got["certainty"]
+    assert set(cert) == {"format", "version", "counts", "groups", "practice", "book",
+                         "catch_rate", "config"}
+    assert set(cert["groups"]) == {"consensus", "flagged"}
+    assert set(cert["groups"]["consensus"]) == {"lines", "audited", "found", "look", "point",
+                                                "bound"}
+    assert set(cert["groups"]["flagged"]) == {"lines", "reviewed", "audited", "changed",
+                                              "found", "broken_rate", "look", "point", "bound"}
+    look = cert["groups"]["consensus"]["look"]
+    assert set(look) == {"share", "f_effective", "due", "planted", "alpha", "k", "at",
+                         "plants", "c_lower"}
+    assert set(look["plants"]) == {"single", "multi"}
+    assert all(set(v) == {"plants", "caught"} for v in look["plants"].values())
+    assert set(cert["book"]) == {"lines", "point", "bound", "bar"}
+    assert set(cert["practice"]) == {"pages", "lines"}
+    assert set(cert["catch_rate"]) == {"single", "multi"}
+    assert all(set(v) == {"plants", "caught", "c", "c_lower"}
+               for v in cert["catch_rate"].values())
+    assert set(cert["config"]) == {"plan", "alpha", "alpha_per_look", "rounds", "stage0",
+                                   "plant_rate", "bars"}
+    assert all(set(c) == {"key", "group", "lines"} for c in got["categories"])
+    proj = got["projection"]
+    assert set(proj) == {"inputs", "checked", "active", "bars"}
+    assert set(proj["inputs"]) == {"consensus_wrong", "flagged_after_b", "wrong_from",
+                                   "catch", "catch_from"}
+    assert all(set(b) == {"bar", "at_step", "lines"} for b in proj["bars"])
+    assert all(isinstance(m, str) and not re.search(r"p\d+", m) for m in got["missing"])
+
+
+def test_the_module_never_draws_u() -> None:
+    src = Path(accuracy.__file__).read_text()
+    assert "audit_u" not in src and "grabar_shared.audit" not in src
+    assert "from grabar_shared import audit" not in src
+
+
+def test_with_no_plan_file_it_says_so(pool, seeded: Path, plans: Path, monkeypatch) -> None:
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    got = _get(_app(pool, seeded, plans.parent / "nowhere"))
+    assert got["certainty"] is None and got["projection"] is None
+    assert got["missing"] == ["no audit plan file review-2026-cycle1.json beside the app"]
+    assert sum(c["lines"] for c in got["categories"]) == 6
+
+
+def test_the_projection_starts_from_the_plans_assumptions(panel, pool) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.5 WHERE page <> 520")
+    proj = _get(panel)["projection"]
+    assert proj["inputs"]["catch"] == {"single": pj.CATCH, "multi": pj.CATCH}
+    assert proj["inputs"]["catch_from"] == {"single": "plan", "multi": "plan"}
+    assert proj["inputs"]["consensus_wrong"] == round(0.012 * 3, 1)  # stage 0, no finds
+    assert proj["inputs"]["wrong_from"]["flagged"] == "plan scenario A"
+    assert [b["bar"] for b in proj["bars"]] == ["1.0%", "0.5%", "0.1%"]
+    assert proj["checked"] == 0 and proj["active"] == 0
+    assert "per_contributor" not in json.dumps(proj)
+
+
+def test_the_lines_checked_and_the_active_contributors(client, panel, pool) -> None:
+    done_page_520(client, pool)
+    proj = _get(panel)["projection"]
+    assert proj["checked"] == 3  # pass A's flagged lines
+    assert proj["active"] == 1  # alice
+
+
+def test_the_flagged_lines_left_after_pass_b() -> None:
+    f = {"lines": 100, "reviewed": 40, "point": 6.0, "broken_rate": 0.01}
+    plan = {"stage0": {"flagged": {"wrong_rate": 0.1}}}
+    catch = {"single": 0.9, "multi": 0.8}
+    shown = {"single": 1.0, "multi": 3.0}  # c_A = (0.9 + 2.4) / 4 = 0.825
+    reviewed_point = 6.0 - 0.1 * 60
+    want = (reviewed_point + 0.1 * 60 * (1 - 0.825)) * (1 - 0.9) + 0.01 * 100
+    assert accuracy._flagged_after_b(f, plan, catch, shown) == pytest.approx(want)
+    assert accuracy._flagged_after_b({**f, "broken_rate": None}, plan, catch, shown) is None
+
+
+def test_it_is_reused_for_its_ttl(pool, seeded: Path, plans: Path, monkeypatch) -> None:
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    app = _app(pool, seeded, plans, ttl=3600)
+    first = _get(app)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus'")
+    assert _get(app) == first
+    assert _get(_app(pool, seeded, plans))["categories"] != first["categories"]
+
+
+def test_the_app_finds_the_plans_in_a_checkout_or_where_the_container_puts_them(
+    monkeypatch,
+) -> None:
+    from labeler.config import AUDIT_PLANS
+
+    assert (AUDIT_PLANS / "review-2026-cycle1.json").is_file()
+    monkeypatch.setenv("LABELER_DATABASE_URL", "postgresql://x")
+    monkeypatch.delenv("LABELER_AUDIT_PLANS", raising=False)
+    assert Settings.from_env().plans_dir() == AUDIT_PLANS
+    monkeypatch.setenv("LABELER_AUDIT_PLANS", "/plans")
+    assert Settings.from_env().plans_dir() == Path("/plans")
+
+
+def test_home_shows_the_panel_to_admins_only() -> None:
+    web = Path(__file__).resolve().parents[1] / "web"
+    js = (web / "app.js").read_text()
+    assert 'if (me.role === "admin") {\n    attention();\n    accuracyPanel();' in js
+    assert js.count("accuracyPanel()") == 2  # its definition and that one call
+    assert 'id="accuracy-card" class="card accuracy" hidden' in (web / "index.html").read_text()

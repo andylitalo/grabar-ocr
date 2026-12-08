@@ -92,6 +92,52 @@
         is released; a greyed page is closed. Results shows a page's hidden errors again.</p>
       <ul id="finished-pages"></ul>
     </div>
+    <!-- admins: the accuracy panel (GET /api/admin/accuracy; maintainer, 2026-12-08) -->
+    <div id="accuracy-card" class="card accuracy" hidden>
+      <div class="card-head">
+        <h2>How accurate the book is</h2>
+        <span id="acc-asof" class="hint"></span>
+      </div>
+      <div class="stats acc-tiles">
+        <div class="tile">
+          <div class="tile-value" id="acc-point"></div>
+          <div class="tile-label">of lines right (point estimate)</div>
+          <div class="tile-note" id="acc-point-note"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-value" id="acc-lower"></div>
+          <div class="tile-label">right at least (95% confidence)</div>
+          <div class="tile-note" id="acc-lower-note"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-value" id="acc-catch"></div>
+          <div class="tile-label">planted mistakes found</div>
+          <div class="tile-note" id="acc-catch-note"></div>
+        </div>
+      </div>
+      <div class="acc-split">
+        <svg id="acc-pie" class="acc-pie" viewBox="-1.05 -1.05 2.1 2.1" role="img"
+             aria-labelledby="acc-pie-title"><title id="acc-pie-title">The book's lines by kind</title></svg>
+        <table class="acc-table" aria-label="The book's lines by kind">
+          <thead><tr><th></th><th>Lines</th><th class="num">count</th><th class="num">share</th></tr></thead>
+          <tbody id="acc-kinds"></tbody>
+        </table>
+      </div>
+      <h3>Estimate per group</h3>
+      <table class="acc-table wide">
+        <thead><tr><th>Group</th><th class="num">lines</th><th class="num">wrong, point</th>
+          <th class="num">wrong, 95% bound</th><th>from</th></tr></thead>
+        <tbody id="acc-groups"></tbody>
+      </table>
+      <h3>Lines the team still has to check</h3>
+      <table class="acc-table wide">
+        <thead><tr><th>Release bar</th><th class="num">lines to check</th><th>passed after</th></tr></thead>
+        <tbody id="acc-bars"></tbody>
+      </table>
+      <p id="acc-assume" class="hint"></p>
+      <ul id="acc-missing" class="acc-missing hint"></ul>
+    </div>
+    <p id="acc-note" class="hint" hidden>The accuracy panel isn't available right now.</p>
     <p id="admin-link" class="admin-link" hidden><a href="admin.html">Admin page</a>: catch
       rates, contributors, alerts and plants</p>
     <p id="home-error" class="error"></p>
