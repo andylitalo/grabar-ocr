@@ -303,7 +303,7 @@ taregir cells.
   `dev/paschal_index.py`), and checked there on a human transcription of the table's
   1909-2079 (171 years). That transcription agrees with it but for the two Ւ leap pairs,
   1956 and 2040, which it read ԻՑ for ՒՑ (the Ւ/Ի confusion below; fixed in
-  andylitalo/armenian-lectionary#68, merged 2026-12-08), and it agrees with the header's
+  andylitalo/armenian-lectionary#68, merged 2026-12-07), and it agrees with the header's
   printed Թ and ԺԴ.
 - **The engines against it** (`tess-calfa-n` and `paddle-calfa-tiny`, `--drop-caps`;
   `uv run python -m dev.ocr_eval.paschal_table compare`, capitals folded): on the 532
@@ -350,7 +350,7 @@ so out of the hosted labeler.
   verified line exactly once: 14,127 + 582 = 14,709 lines on 184 pages. It emits p.641's
   lines with their `source` (`closed-form` or `typed`) and no certainty status. The
   labeler, its database, the export format and `certainty.json` don't change. The merge
-  happens in the plan step that builds `corpus/` from the export, with p.641 merged.
+  happens in the step that builds `corpus/` from the export.
 - **The release bars.** p.641 doesn't count in the book's lines for the release bars: the
   book stays 14,127 lines. The bars measure OCR error, and p.641 is not OCR.
 - **The source label** stays `closed-form`, with a hyphen, as committed.

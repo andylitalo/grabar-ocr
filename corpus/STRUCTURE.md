@@ -128,15 +128,16 @@ Sunday-number · saint/feast.
 The 532-year perpetual table (civil year → **taregir** + **veradir/epact**) is in
 [`../data/paschal_table/page_641.jsonl`](../data/paschal_table/page_641.jsonl): one record
 per line of the page, 582 in all. The 532 taregir cells and 28 year labels (source
-`closed-form`) come from the closed form of the year letters (`grabar_shared.paschal`,
-`taregir(year)`), which repeats every 532 years; the 2 title lines, the rotated side label
+`closed-form`) come from the closed form (`grabar_shared.paschal`), which repeats every 532
+years; the 2 title lines, the rotated side label
 and the 19 veradir header cells (source `typed`) are typed from the scan and verified. How
 the table works, and how it was checked: `../docs/phase_9_line_segmentation_review.md`,
 "The Great Paschal table (p.641)".
 
 > **⚠️ This corpus's p.641 page is junk.** `pages/page_0641.md`, `pages/page_0641.lines.json`
-> and the `page_0641_auto` section of `book.*.md` come from the first auto run, which could
-> not read the table: 4 lines of noise and an "[Unclear text]" translation. Use the file
+> and the `page_0641_auto` section of `book.grabar.md` and `book.english.md` come from the
+> first auto run, which could not read the table: 4 lines of noise and the translation
+> "[Unclear text / Rubric] ✷✷✷…". Use the file
 > above instead. The page stays junk until `corpus/` is rebuilt from the labeler's export,
 > which merges in `page_641.jsonl`.
 
