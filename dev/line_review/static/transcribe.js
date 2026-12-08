@@ -14,11 +14,14 @@ const PALETTE = [
 const STATUS_LABEL = { pending: "not typed", done: "done", illegible: "illegible", "bad-crop": "bad crop" };
 
 const $ = (id) => document.getElementById(id);
-// Which line set: ?set=ceiling or the default Phase 10 test set. ?line=p468.021 opens that
+// Which line set: ?set=ceiling, ?set=practice or the default Phase 10 test set. ?line=p468.021 opens that
 // sampled line on load (the URL follows the line shown, so a reload stays on it).
 const PARAMS = new URLSearchParams(location.search);
 const SET = PARAMS.get("set") || "testset";
-const SET_NAMES = { testset: "test set", ceiling: "ceiling (where the Calfa engines disagree)" };
+const SET_NAMES = {
+  testset: "test set", ceiling: "ceiling (where the Calfa engines disagree)",
+  practice: "practice keys (every line of p497 and p610)",
+};
 // ?pages=typed serves only picks on pages where some pick is already typed; ?ids=a,b only
 // those picks.
 const PAGES = PARAMS.get("pages");

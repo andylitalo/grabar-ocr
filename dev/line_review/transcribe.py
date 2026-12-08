@@ -14,6 +14,9 @@ Two parts, both general beyond the test set:
 - **The test-set sample**: a stratified, append-only pick of verified lines
   (``<private>/transcriptions/testset/sample.json``), topped up as more pages are verified.
   Each pick names its region and the line id it was picked as.
+- **The practice keys** (task ``practice``; docs/phase_12_hosted_labeler.md, "Practice
+  pages"): every line of the two practice pages, typed blank. Their sample isn't stored:
+  ``practice_sample`` lists the pages' lines as the layout has them now.
 
 Every write to a task's files (page files and sample) holds the task's lock
 (``locked``): an exclusive ``fcntl.flock`` on ``<task>/.lock``, so the app and a
@@ -55,6 +58,10 @@ def transcriptions_dir() -> Path:
             "beside this repo, or set GRABAR_OCR_PRIVATE to a checkout of it")
     return TRANSCRIPTIONS_DIR
 TESTSET = "testset"
+PRACTICE = "practice"
+# The practice pages (maintainer: p497 2026-11-17, p610 2026-12-07): Vol I, 64 lines;
+# Vol II, 72 lines.
+PRACTICE_PAGES = (497, 610)
 
 STATUSES = ("done", "illegible", "bad-crop")
 VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
@@ -190,6 +197,26 @@ def missing_picks(sample: dict, pool: list[dict]) -> list[str]:
     return [p["id"] for p in sample["picks"] if p["region"] not in live]
 
 
+def practice_sample(pages: tuple[int, ...] | None = None) -> dict:
+    """The practice task's sample: every line of the practice pages in the layout, in
+    reading order, with its stratum (as the test set's, for the counts the page shows).
+    Made from the layout each time, so a page re-verified since shows its new lines.
+    ``quotas`` and ``population`` are each stratum's count of lines. Raises ValueError
+    when a practice page isn't in the layout."""
+    pages = tuple(pages or PRACTICE_PAGES)
+    records = [layout.page_record(p) for p in pages]
+    if None in records:
+        missing = [p for p, rec in zip(pages, records) if rec is None]
+        raise ValueError(f"practice page(s) {missing} not in layout {layout.LAYOUT_ID}")
+    picks = [{"region": c["region"], "id": c["id"], "stratum": c["stratum"], "page": c["page"]}
+             for c in candidates(records)]
+    counts: dict[str, int] = {}
+    for p in picks:
+        counts[p["stratum"]] = counts.get(p["stratum"], 0) + 1
+    return {"seed": None, "pages": list(pages), "quotas": counts, "population": dict(counts),
+            "picks": picks}
+
+
 def recheck_ids(sample: dict, every: int = RECHECK_EVERY, cap: int = RECHECK_CAP) -> list[str]:
     """Picks queued for the blind second pass: about 1 in ``every``, at most ``cap``."""
     chosen = [p["id"] for p in sample["picks"]
@@ -266,9 +293,10 @@ def load_line(key: str, task: str = TESTSET, cache: dict | None = None) -> dict 
 
 def effective_line(key: str, task: str, cache: dict | None = None) -> dict | None:
     """``key``'s transcription for ``task``: its own, else one already typed for the test
-    set on the same region, so no line is typed twice."""
+    set on the same region, so no line is typed twice. Not for the practice keys: a key
+    is the whole page, typed for it, so each of its lines is in the key's own files."""
     rec = load_line(key, task, cache)
-    if rec is None and task != TESTSET:
+    if rec is None and task not in (TESTSET, PRACTICE):
         rec = load_line(key, TESTSET, cache)
     return rec
 

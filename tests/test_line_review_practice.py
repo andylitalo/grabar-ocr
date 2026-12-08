@@ -1,0 +1,300 @@
+"""The practice answer keys (dev.line_review.practice; the ``practice`` set of
+dev.line_review.transcribe and /transcribe): typed blank, every line of the practice pages,
+checked against the seed bundle's readings, and verified line by line.
+
+Every test points the private checkout (``tr.TRANSCRIPTIONS_DIR``), the layout, the
+renders and the bundle at temp dirs: none reads or writes grabar-ocr-private."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from grabar_shared import practice as pv
+from PIL import Image
+
+from dev.line_review import app as app_mod
+from dev.line_review import layout, storage
+from dev.line_review import practice as pr
+from dev.line_review import transcribe as tr
+
+PAGE = 497
+
+
+def vline(lid: str, y: int, h: int = 40, initial: str | None = None) -> dict:
+    b = [[100.0, float(y)], [900.0, float(y)], [900.0, float(y + h)], [100.0, float(y + h)]]
+    return {"id": lid, "region": layout.region_id(layout.page_of(lid), b), "boundary": b,
+            "bbox": [100.0, float(y), 900.0, float(y + h)], "initial": initial}
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """A practice page of 4 lines (a display line, a drop cap, two body lines) in a temp
+    layout, a white render of it, a seed bundle page, and an empty private checkout.
+    Returns ``{line id: region}``."""
+    lay = tmp_path / "layout"
+    lay.mkdir()
+    lines = [vline("p497.001", 100, h=80), vline("p497.002", 200, initial="Հ"),
+             vline("p497.003", 260), vline("p497.004", 320)]
+    (lay / f"page_{PAGE}.json").write_text(json.dumps({"page": PAGE, "lines": lines}))
+    monkeypatch.setattr(layout, "LAYOUT_DIR", lay)
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "private" / "transcriptions")
+    (tmp_path / "private").mkdir()
+    monkeypatch.setattr(tr, "PRACTICE_PAGES", (PAGE,))
+    monkeypatch.setattr(storage, "RENDER_DIR", tmp_path / "renders")
+    (tmp_path / "renders" / f"page_{PAGE}").mkdir(parents=True)
+    Image.new("L", (1000, 500), 255).save(storage.render_path(PAGE))
+    ids = {ln["id"]: ln["region"] for ln in lines}
+    readings = {
+        "p497.001": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "ԿԱՆՈՆ"),
+        "p497.002": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "Հոգւոյն"),
+        "p497.003": {**dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "օր ՚ի Զատկէն։"),
+                     "gpt": "օր ՚ի Զատկէն", "tess-calfa-n": "օր ի Զատկէն։"},
+        "p497.004": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "րական դձ. տէրն"),
+    }
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    rows = [{"format": "labeler-seed", "version": 3, "page": PAGE}]
+    for lid, r in readings.items():
+        row = {"region": ids[lid], "line_id": lid, "readings": r, "group": "consensus"}
+        if lid == "p497.002":
+            row["capital"] = {"pos": 0, "letters": {"typed": "Հ", "draft": "Հ"}}
+        rows.append(row)
+    (bundle / f"page_{PAGE}.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    ids["bundle"] = bundle
+    return ids
+
+
+def type_key(texts: dict[str, str]) -> None:
+    for lid, text in texts.items():
+        tr.save_line(lid, text=text, status="done", task=tr.PRACTICE)
+
+
+KEY = {"p497.001": "ԿԱՆՈՆ", "p497.002": "Հոգւոյն", "p497.003": "օր 'ի Զատկէն:",
+       "p497.004": "րոկան դձ. տէրն"}  # .004: a slip the OCR doesn't share
+
+
+def short(text: str) -> str:
+    return pv.key_version(text)[: pr.SHORT]
+
+
+# --- the practice set in /transcribe ----------------------------------------------------
+
+
+def test_the_practice_sample_is_every_line_of_the_pages_in_reading_order(world):
+    smp = tr.practice_sample()
+    assert [p["id"] for p in smp["picks"]] == ["p497.001", "p497.002", "p497.003", "p497.004"]
+    assert [p["stratum"] for p in smp["picks"]] == ["display", "drop-cap", "vol1-body", "vol1-body"]
+    assert smp["quotas"] == {"display": 1, "drop-cap": 1, "vol1-body": 2}
+    assert smp["picks"][0]["region"] == world["p497.001"]
+    with pytest.raises(ValueError, match=r"practice page\(s\) \[610\] not in layout"):
+        tr.practice_sample((497, 610))
+
+
+def test_practice_keys_are_typed_blank_into_their_own_files(world):
+    client = TestClient(app_mod.app)
+    tr.save_line("p497.003", text="ԹԵՍՏ", status="done")  # a test-set line on the same region
+    state = client.get("/api/transcribe/state?set=practice").json()
+    assert [p["id"] for p in state["picks"]] == ["p497.001", "p497.002", "p497.003", "p497.004"]
+    assert all(p["status"] == "pending" for p in state["picks"])  # no test-set fallback
+    assert state["missing"] == [] and state["strata"]["vol1-body"] == {
+        "quota": 2, "picked": 2, "done": 0, "pool": 2}
+    got = client.get("/api/lines/p497.003?set=practice").json()
+    assert got["transcription"] is None  # nothing shown in the box: no prefill
+    r = client.put("/api/transcribe/lines/p497.003?set=practice",
+                   json={"text": "օր 'ի Զատկէն:", "region": world["p497.003"]})
+    assert r.status_code == 200
+    saved = json.loads((tr.TRANSCRIPTIONS_DIR / "practice" / f"page_{PAGE}.json").read_text())
+    assert saved[world["p497.003"]]["prefill"] is None
+    assert saved[world["p497.003"]]["typed_as"] == "p497.003"
+    state = client.get("/api/transcribe/state?set=practice").json()
+    assert [p["status"] for p in state["picks"]] == ["pending", "pending", "done", "pending"]
+
+
+def test_a_practice_save_refuses_a_line_off_the_practice_pages(world, monkeypatch):
+    client = TestClient(app_mod.app)
+    monkeypatch.setattr(tr, "PRACTICE_PAGES", (610,))
+    r = client.put("/api/transcribe/lines/p497.003?set=practice",
+                   json={"text": "Ա", "region": world["p497.003"]})
+    assert r.status_code == 400 and "not on a practice page" in r.json()["detail"]
+    assert not (tr.TRANSCRIPTIONS_DIR / "practice" / f"page_{PAGE}.json").exists()
+    # the same line still saves to another set
+    assert client.put("/api/transcribe/lines/p497.003",
+                      json={"text": "Ա", "region": world["p497.003"]}).status_code == 200
+    # and the practice state says which page is missing instead of failing
+    r = client.get("/api/transcribe/state?set=practice")
+    assert r.status_code == 409 and "[610]" in r.json()["detail"]
+
+
+# --- one line's checks --------------------------------------------------------------------
+
+
+def test_line_check_compares_after_the_fold():
+    line = {"readings": {**dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "օր ՚ի Զատկէն։"),
+                         "gpt": "օր ՚ի Զատկէն"}, "group": "flagged"}
+    c = pr.line_check("օր 'ի Զատկէն:", line)
+    assert c["agree"] == {"argon": True, "opus": True, "gpt": False, "tess-calfa-n": True,
+                          "paddle-calfa-tiny": True}
+    assert not c["correctors_agree"] and not c["key_is_consensus"] and c["attention"]
+    assert c["stored"] == "օր ՚ի Զատկէն։" and c["flags"] == []
+    assert c["version"] == pv.key_version("օր 'ի Զատկէն:")
+
+
+def test_key_flags_are_the_text_rules_not_the_fold():
+    assert pr.key_flags("Կիւրակէ. շա-") == []  # the fold's own changes are expected
+    assert pr.key_flags("ա*") == ["unlisted '*' U+002A ASTERISK at 1"]
+    assert pr.key_flags("Տ՟ր")[0].startswith("pativ")
+    assert pr.key_flags("օր ի Զատկէն")[0].startswith("a standalone ի")
+    c = pr.line_check("Կիւրակէ.", {"readings": dict.fromkeys(pr.CORRECTORS, "Կիւրակէ․")})
+    assert not c["attention"] and c["stored"] == "Կիւրակէ․"
+
+
+def test_capital_check():
+    line = {"readings": {}, "capital": {"pos": 0, "letters": {"typed": "Հ", "draft": "Հ"}}}
+    assert pr.capital_check("Հոգւոյն", line, None) == {
+        "key": "Հ", "letters": {"typed": "Հ", "draft": "Հ"}, "agree": True}
+    assert not pr.capital_check("Յոգւոյն", line, None)["agree"]
+    assert pr.capital_check("ոգւոյն", line, None)["key"] is None
+    # the layout's typed letter when the bundle has no capital check
+    assert pr.capital_check("Հոգւոյն", None, "Հ")["letters"] == {"typed": "Հ"}
+    assert pr.capital_check("Հոգւոյն", {"readings": {}}, None) is None
+
+
+# --- the review sheet --------------------------------------------------------------------
+
+
+def test_the_sheet_shows_every_line_with_its_crop_readings_and_verdict_command(world, tmp_path):
+    type_key({k: v for k, v in KEY.items() if k != "p497.001"})
+    out = tmp_path / "sheet"
+    md = pr.sheet(PAGE, world["bundle"], out).read_text()
+    assert sorted(p.name for p in (out / "crops").iterdir()) == [
+        f"p497.00{i}.png" for i in range(1, 5)]
+    assert (out / "context" / "p497.004.png").exists()
+    assert "not typed: 1 (p497.001)" in md and "### p497.001 · display · NOT TYPED" in md
+    assert "marked for attention (2): p497.003, p497.004" in md
+    assert "| **key** | `րոկան դձ. տէրն` | |" in md
+    assert "| key as stored | `րոկան դձ․ տէրն` | |" in md
+    assert "| argon | `րական դձ. տէրն` | **no** |" in md
+    assert "- capital: key Հ; typed Հ, draft Հ: agree" in md
+    assert (f"`uv run python -m dev.line_review.practice verdict p497.004 agree "
+            f"--key {short(KEY['p497.004'])}`") in md
+    assert "verified (typed, and agree at the current key): 0 of 4 lines" in md
+
+
+def test_the_sheet_shows_verdicts_and_marks_stale_ones(world, tmp_path):
+    type_key(KEY)
+    pr.record_verdict("p497.002", "agree", short(KEY["p497.002"]))
+    pr.record_verdict("p497.004", "key-wrong", short(KEY["p497.004"]), "the print shows րական")
+    type_key({"p497.004": "րական դձ. տէրն"})  # the maintainer fixes the key
+    md = pr.sheet(PAGE, world["bundle"], tmp_path / "s").read_text()
+    assert "- verdict: **agree** (current, " in md
+    assert "- verdict: **key-wrong** (stale: made on another key text, " in md
+    assert "verified (typed, and agree at the current key): 1 of 4 lines" in md
+
+
+def test_the_sheet_says_a_broken_verify_file_leaves_the_count_unknown(world, tmp_path):
+    type_key(KEY)
+    pr.verify_path(PAGE).write_text(
+        json.dumps(pv.header(PAGE)) + "\n" + json.dumps({"verdict": "agree"}) + "\n")
+    md = pr.sheet(PAGE, world["bundle"], tmp_path / "s").read_text()
+    assert "verified (typed, and agree at the current key): unknown: **the verify file has " \
+           "format errors**" in md and "line 2: missing region, key_sha256" in md
+
+
+# --- verdicts and validate ----------------------------------------------------------------
+
+
+def test_a_verdict_is_appended_with_the_key_version_it_was_made_on(world):
+    type_key(KEY)
+    rec = pr.record_verdict("p497.001", "agree", short(KEY["p497.001"]))
+    pr.record_verdict(world["p497.002"], "unsure", short(KEY["p497.002"]).upper(), " faint ")
+    lines = pr.verify_path(PAGE).read_text().splitlines()
+    assert json.loads(lines[0]) == {"format": "practice-verify", "version": 1, "page": PAGE}
+    assert json.loads(lines[1]) == rec
+    assert rec["region"] == world["p497.001"] and rec["key_sha256"] == pv.key_version("ԿԱՆՈՆ")
+    assert json.loads(lines[2])["note"] == "faint"
+    records, errors = pr.read_verify(PAGE)
+    assert errors == [] and len(records) == 2
+
+
+@pytest.mark.parametrize(
+    "line, verdict, key, note, error",
+    [
+        ("p497.001", "agree", "0" * 12, "", "retyped since the sheet was made, or a wrong --key"),
+        ("p497.001", "agree", "abc", "", "at least 8 hex digits"),
+        ("p497.009", "agree", "0" * 12, "", "not a line of layout"),
+        ("p497.004", "key-wrong", None, "", "verdict key-wrong needs a note"),
+        ("p497.003", "agree", None, "", "has no typed key (status none)"),
+    ],
+)
+def test_a_verdict_is_refused(world, line, verdict, key, note, error):
+    type_key({k: v for k, v in KEY.items() if k != "p497.003"})
+    with pytest.raises(pr.PracticeError, match=error.replace("(", r"\(").replace(")", r"\)")):
+        pr.record_verdict(line, verdict, key or short(KEY[line]), note)
+    assert not pr.verify_path(PAGE).exists()
+
+
+def test_a_verdict_is_refused_on_a_file_with_format_errors(world):
+    type_key(KEY)
+    pr.verify_path(PAGE).write_text(json.dumps(pv.header(PAGE)) + "\n{oops\n")
+    with pytest.raises(pr.PracticeError, match="format errors"):
+        pr.record_verdict("p497.001", "agree", short(KEY["p497.001"]))
+
+
+def test_validate_exit_codes(world, capsys):
+    assert pr.main(["validate"]) == 1  # nothing typed
+    assert capsys.readouterr().out == "p497: not ready: none of its 4 lines typed\n"
+    type_key({k: v for k, v in KEY.items() if k != "p497.003"})
+    pr.record_verdict("p497.001", "agree", short(KEY["p497.001"]))
+    assert pr.main(["validate"]) == 1
+    assert capsys.readouterr().out == (
+        "p497: not ready: 1 of 4 lines not typed, 2 typed lines not verified\n"
+        "  p497.002: no verdict\n  p497.003: not typed\n  p497.004: no verdict\n")
+    type_key(KEY)
+    for lid, text in KEY.items():
+        pr.record_verdict(lid, "agree", short(text))
+    assert pr.main(["validate", "497"]) == 0
+    assert "p497: ready: all 4 lines typed and marked agree" in capsys.readouterr().out
+    type_key({"p497.004": "րական դձ. տէրն"})  # retyped: its verdict is stale
+    assert pr.main(["validate"]) == 1
+    assert "p497.004: stale" in capsys.readouterr().out
+    with pr.verify_path(PAGE).open("a") as f:
+        f.write('{"verdict": "agree"}\n')  # no region, no key_sha256: exit 2, no traceback
+    assert pr.main(["validate"]) == 2
+    out = capsys.readouterr().out
+    assert "format errors" in out and "missing region, key_sha256" in out
+
+
+def test_validate_without_the_private_checkout_is_an_error_not_a_traceback(world, monkeypatch,
+                                                                            tmp_path, capsys):
+    monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "absent" / "transcriptions")
+    assert pr.main(["validate"]) == 2
+    assert capsys.readouterr().err.startswith("error: no private checkout")
+
+
+def test_cli_check_and_verdict(world, tmp_path, capsys):
+    type_key(KEY)
+    out = tmp_path / "out"
+    assert pr.main(["check", "--bundle", str(world["bundle"]), "--out", str(out)]) == 0
+    assert capsys.readouterr().out.strip() == str(out / "review_497.md")
+    assert pr.main(["verdict", "p497.001", "agree", "--key", short(KEY["p497.001"])]) == 0
+    assert pr.main(["verdict", "p497.001", "agree", "--key", "0" * 12]) == 2
+    assert "error: p497.001" in capsys.readouterr().err
+    assert pr.main(["check", "--bundle", str(tmp_path / "none"), "--out", str(out)]) == 2
+
+
+def test_check_writes_to_a_new_scratch_dir_and_never_inside_the_repo(world, tmp_path,
+                                                                     monkeypatch, capsys):
+    type_key(KEY)
+    monkeypatch.setattr(pr.tempfile, "tempdir", str(tmp_path / "scratch"))
+    (tmp_path / "scratch").mkdir()
+    assert pr.main(["check", "--bundle", str(world["bundle"])]) == 0
+    sheet = Path(capsys.readouterr().out.strip())
+    assert sheet.name == "review_497.md" and sheet.parent.parent == tmp_path / "scratch"
+    assert sheet.parent.name.startswith("practice-check-")
+    inside = tr.REPO_ROOT / "runs" / "practice"
+    assert pr.main(["check", "--bundle", str(world["bundle"]), "--out", str(inside)]) == 2
+    assert "inside this repo" in capsys.readouterr().err and not inside.exists()
