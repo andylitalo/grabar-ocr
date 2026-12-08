@@ -5,6 +5,7 @@ and the team's lines to each release bar; admins only, aggregates only."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def test_admins_only(panel) -> None:
 
 
 def test_before_any_look_it_has_the_stage_0_point_and_says_why_there_is_no_bound(
-    panel, pool
+    panel, pool, plans: Path
 ) -> None:
     with pool.connection() as c:
         c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.05")
@@ -66,7 +67,7 @@ def test_before_any_look_it_has_the_stage_0_point_and_says_why_there_is_no_bound
     cert = got["certainty"]
     assert got["lines"] == 6 and cert["book"]["bound"] is None
     assert cert["groups"]["consensus"]["point"] == round(0.012 * 6, 1)
-    assert got["plan"]["path"] == "data/audit/review-2026-cycle1.json"
+    assert got["plan"]["path"] == str(plans / "review-2026-cycle1.json")
     assert any(m.startswith("consensus bound: round C1 (10%) isn't complete: 0 of 6 due")
                for m in got["missing"])
     assert [c["key"] for c in got["categories"]] == list(accuracy.KINDS)
@@ -113,6 +114,42 @@ def test_nothing_per_line_or_per_person_leaves(client, panel, pool) -> None:
     for name in ("alice", "bob", "carol"):
         assert name not in body.lower()
     assert "contributors" not in _get(panel)
+
+
+def test_the_payload_has_exactly_these_fields(client, panel, pool) -> None:
+    """A whitelist at every level: a new field is a decision (aggregates only)."""
+    _look_page(client, pool)
+    got = _get(panel)
+    assert set(got) == {"as_of", "lines", "plan", "certainty", "categories", "missing",
+                        "projection"}
+    assert set(got["plan"]) == {"path", "sha256", "stage0"}
+    cert = got["certainty"]
+    assert set(cert) == {"format", "version", "counts", "groups", "practice", "book",
+                         "catch_rate", "config"}
+    assert set(cert["groups"]) == {"consensus", "flagged"}
+    assert set(cert["groups"]["consensus"]) == {"lines", "audited", "found", "look", "point",
+                                                "bound"}
+    assert set(cert["groups"]["flagged"]) == {"lines", "reviewed", "audited", "changed",
+                                              "found", "broken_rate", "look", "point", "bound"}
+    look = cert["groups"]["consensus"]["look"]
+    assert set(look) == {"share", "f_effective", "due", "planted", "alpha", "k", "at",
+                         "plants", "c_lower"}
+    assert set(look["plants"]) == {"single", "multi"}
+    assert all(set(v) == {"plants", "caught"} for v in look["plants"].values())
+    assert set(cert["book"]) == {"lines", "point", "bound", "bar"}
+    assert set(cert["practice"]) == {"pages", "lines"}
+    assert set(cert["catch_rate"]) == {"single", "multi"}
+    assert all(set(v) == {"plants", "caught", "c", "c_lower"}
+               for v in cert["catch_rate"].values())
+    assert set(cert["config"]) == {"plan", "alpha", "alpha_per_look", "rounds", "stage0",
+                                   "plant_rate", "bars"}
+    assert all(set(c) == {"key", "group", "lines"} for c in got["categories"])
+    proj = got["projection"]
+    assert set(proj) == {"inputs", "checked", "active", "bars"}
+    assert set(proj["inputs"]) == {"consensus_wrong", "flagged_after_b", "wrong_from",
+                                   "catch", "catch_from"}
+    assert all(set(b) == {"bar", "at_step", "lines"} for b in proj["bars"])
+    assert all(isinstance(m, str) and not re.search(r"p\d+", m) for m in got["missing"])
 
 
 def test_the_module_never_draws_u() -> None:
@@ -168,7 +205,6 @@ def test_it_is_reused_for_its_ttl(pool, seeded: Path, plans: Path, monkeypatch) 
         c.execute("UPDATE region SET grp = 'consensus'")
     assert _get(app) == first
     assert _get(_app(pool, seeded, plans))["categories"] != first["categories"]
-
 
 
 def test_the_app_finds_the_plans_in_a_checkout_or_where_the_container_puts_them(

@@ -60,9 +60,15 @@ def test_lines_already_checked_and_complete_looks_are_not_counted_again() -> Non
     ahead = pj.project_from(PLAN, _start("B", done={"pass A + round C1": half}))
     assert ahead[0].lines == first[0].lines - half
     assert [a.lines for a in ahead[1:]] == [a.lines - half for a in first[1:]]
-    # round 1's look complete, with its bound held: nothing left in it, the bound kept
-    done = pj.project_from(PLAN, _start("B", looks={"consensus": 1}, held={"consensus": 150}))
-    assert done[0].lines == 0 and done[0].bounds["consensus"] == 150
+    # round 1's look complete, with its bound held: its audit lines all count as done,
+    # the bound is kept, and pass A's flagged lines not yet reviewed are still to do
+    audit = round(PLAN["groups"]["consensus"]["n"] * 0.10)
+    flagged_left = 500
+    done = pj.project_from(PLAN, _start(
+        "B", looks={"consensus": 1}, held={"consensus": 150},
+        done={"pass A + round C1": first[0].lines - flagged_left}))
+    assert first[0].lines == audit + PLAN["groups"]["flagged"]["n"]
+    assert done[0].lines == flagged_left and done[0].bounds["consensus"] == 150
     assert done[1].bounds["consensus"] != 150  # C2 is projected
 
 

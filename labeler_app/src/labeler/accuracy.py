@@ -40,8 +40,8 @@ from grabar_shared import bound
 from grabar_shared import projection as pj
 
 from . import export as ex
-from .adjudicate import items
 
+REPO = Path(__file__).resolve().parents[3]  # a checkout's root (the plan's path in it)
 ACTIVE_DAYS = 14  # an active contributor: a done claim in the last 14 days (DC7)
 MIN_PLANTS = 30  # plants a stratum needs before its ĉ replaces the plan's 90% (DC6)
 # The kinds of line, in the panel's order.
@@ -78,9 +78,10 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
         out["missing"].append(problem)
         return out
     out["plan"] = {"path": plan["path"], "sha256": plan["sha256"], "stage0": plan["stage0"]}
-    cert = ex.certainty(conn, st, finals, plan)
+    audit_open = ex.open_audit(conn)
+    cert = ex.certainty(conn, st, finals, plan, audit_open=audit_open)
     out["certainty"] = cert
-    out["missing"] += _missing(conn, st, cert, plan)
+    out["missing"] += _missing(st, cert, plan, audit_open)
     out["projection"] = _projection(conn, st, cert, plan, raw, as_of)
     out["missing"] += out["projection"].pop("missing")
     return out
@@ -105,7 +106,7 @@ def _plan(conn: psycopg.Connection, plans: Path) -> tuple[dict | None, dict | No
         return None, None, (
             f"the audit plan {path.name} differs from the one this database was loaded with"
         )
-    plan["path"] = f"data/audit/{path.name}"
+    plan["path"] = str(path.relative_to(REPO)) if path.is_relative_to(REPO) else str(path)
     return plan, json.loads(path.read_bytes()), None
 
 
@@ -143,8 +144,9 @@ def _kind(r: dict, st: ex.State, status: str) -> str:
 # ------------------------------------------------------------------ what is missing
 
 
-def _missing(conn: psycopg.Connection, st: ex.State, cert: dict, plan: dict) -> list[str]:
-    """Why a number isn't there yet, one line each, in counts only."""
+def _missing(st: ex.State, cert: dict, plan: dict, audit_open: set[str]) -> list[str]:
+    """Why a number isn't there yet, one line each, in counts only. ``audit_open``: the
+    lines with an undecided change on an audit line (``export.open_audit``)."""
     out = []
     groups = cert["groups"]
     c, f = groups["consensus"], groups["flagged"]
@@ -154,11 +156,15 @@ def _missing(conn: psycopg.Connection, st: ex.State, cert: dict, plan: dict) -> 
                  and r["region"] not in st.keys]
         due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < first}
         audited = ex.audited_lines(st, due)
-        waiting = len(due & {it["region"] for it in items(conn)
-                             if it["item"].startswith("audit:")})
+        waiting = len(due & audit_open)
         out.append(
             f"consensus bound: round C1 ({first:.0%}) isn't complete: {len(audited):,} of "
             f"{len(due):,} due audit lines audited, {waiting:,} awaiting a decision"
+        )
+    if c["look"] is not None and c["bound"] is None:
+        out.append(
+            f"consensus bound: round {c['look']['share']:.0%} is complete, but a stratum "
+            "had no plants scored by then, so it has no catch rate"
         )
     if f["bound"] is None and f["lines"]:
         out.append("flagged bound: none until the flagged audit's first round, after pass B")
@@ -236,7 +242,7 @@ def _projection(
         )
 
     live = pj.Live(
-        done=_done(st, rounds, f["reviewed"]),
+        done=_done(st, rounds, f["reviewed"], looks["consensus"]),
         plants=plants,
         looks=looks,
         held=held,
@@ -253,7 +259,7 @@ def _projection(
             "catch": catch,
             "catch_from": catch_from,
         },
-        "checked": sum(live.done.values()),
+        "checked": sum(_done(st, rounds, f["reviewed"], 0).values()),  # as checked
         "active": _active(conn, as_of),
         "bars": [{**b, "bar": f"{b['bar']:.1%}"} for b in bars],
         "missing": missing,
@@ -281,10 +287,14 @@ def _flagged_after_b(
     ] * f["lines"]
 
 
-def _done(st: ex.State, rounds: list[float], flagged_reviewed: int) -> dict[str, int]:
+def _done(
+    st: ex.State, rounds: list[float], flagged_reviewed: int, complete: int
+) -> dict[str, int]:
     """Lines checked so far in each step of ``projection.STEPS``: pass A's flagged lines
-    reviewed and the consensus audit lines audited, by the round their *u* falls in; pass
-    B's flagged lines with a done save. The flagged audit isn't built: none."""
+    reviewed and the consensus audit lines audited, by the round their *u* falls in (a
+    round among the first ``complete``, whose look is complete, counts its planned lines,
+    as ``project_from`` asks); pass B's flagged lines with a done save. The flagged audit
+    isn't built: none."""
     consensus = [r for r in st.regions if r["state"] == "live" and r["grp"] == "consensus"
                  and r["region"] not in st.keys and r["u_audit"] is not None]
     audited = ex.audited_lines(st, {r["region"] for r in consensus})
@@ -294,6 +304,10 @@ def _done(st: ex.State, rounds: list[float], flagged_reviewed: int) -> dict[str,
             i = next((i for i, f in enumerate(rounds) if r["u_audit"] < f), None)
             if i is not None:
                 per_round[i] += 1
+    n = len([r for r in st.regions if r["state"] == "live" and r["grp"] == "consensus"
+             and r["region"] not in st.keys])
+    for i in range(complete):
+        per_round[i] = round(n * rounds[i]) - round(n * (rounds[i - 1] if i else 0.0))
     pass_b = sum(
         1
         for r in st.regions

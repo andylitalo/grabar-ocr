@@ -425,6 +425,26 @@ def counted_plants(before: datetime | None = None) -> tuple[str, dict]:
     return " AND ".join(cond), params
 
 
+def plant_counts(
+    conn: psycopg.Connection, before: datetime | None = None
+) -> dict[str, tuple[int, int]]:
+    """Per stratum, (caught, plants) of the plants the catch rate counts
+    (``counted_plants``): what a bound needs, and nothing else."""
+    plants, params = counted_plants(before)
+    rows = conn.execute(
+        f"""SELECT p.stratum, count(*) FILTER (WHERE caught) AS caught,
+                   count(*) FILTER (WHERE caught IS NOT NULL) AS checked
+            FROM plant p JOIN claim c ON c.id = p.claim
+            WHERE {plants} AND p.stratum IN ('single', 'multi')
+            GROUP BY p.stratum""",
+        params,
+    ).fetchall()
+    out = {s: (0, 0) for s in ("single", "multi")}
+    for r in rows:
+        out[r["stratum"]] = (r["caught"], r["checked"])
+    return out
+
+
 def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None = None) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at

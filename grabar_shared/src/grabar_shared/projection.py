@@ -219,7 +219,9 @@ def bar_passed(total: int | None, lines: int) -> float | None:
 class Live:
     """Where the review stands, and what ``project_from`` assumes from here on.
 
-    ``done``: lines checked so far in each step of ``STEPS``, by its label. ``plants``:
+    ``done``: lines checked so far in each step of ``STEPS``, by its label; a step whose
+    look is complete counts all its audit lines (its planned count), so only its other
+    lines (pass A's flagged lines, with round 1) can be left. ``plants``:
     stratum → (caught, plants) scored so far. ``looks``: each group's complete looks
     (its rounds, counted from the first). ``held``: each group's bound at its last
     complete look (None: none yet). ``wrong``: the true wrong lines assumed, for
@@ -249,8 +251,7 @@ def project_from(plan: Mapping, live: Live, shown: Mapping[str, Mapping[str, flo
                  rates: Mapping[str, float] | None = None,
                  blank_rate: float = BLANK_RATE) -> list[Ahead]:
     """``project`` from where the review stands: the steps of ``STEPS``, each with the
-    lines still to check in it (its lines less ``live.done``, none once its look is
-    complete), the plants they add at the plan's rates (caught at ``live.catch``) on top
+    lines still to check in it (its lines less ``live.done``), the plants they add at the plan's rates (caught at ``live.catch``) on top
     of those scored, and at each look still to come the group's bound for
     ``live.wrong`` (``left``, at the catch rate of the strata its audit lines are shown
     in). A look already complete keeps its bound (``live.held``). From the start (nothing
@@ -265,7 +266,7 @@ def project_from(plan: Mapping, live: Live, shown: Mapping[str, Mapping[str, flo
     out = []
     for (key, g, i), st in zip(STEPS, stages(plan, shown)):
         past = i is not None and i < live.looks.get(g, 0)
-        todo = 0 if past else max(0, st.checked - live.done.get(key, 0))
+        todo = max(0, st.checked - live.done.get(key, 0))
         share_left = todo / st.checked if st.checked else 0.0
         lines += todo
         for s in bound.STRATA:

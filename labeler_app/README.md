@@ -331,7 +331,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     look, the lowest *c*<sub>L</sub> over all strata at the catch rate's α per look (for
     every bound), and the effective share: the look's share times the share of its due
     audit lines that carry no plant (`due`, `planted`; planted lines count toward *c*, not
-    the audit). The flagged group has a point
+    the audit). A look's catch rate is pinned at the moment its round was complete
+    (maintainer, 2026-12-08; `export.look_completed`: the latest of its due lines' done
+    pass-A claim ends and the decisions that gate the round): its ĉ and *c*<sub>L</sub>
+    count only the plants scored by then, recorded as `look.at` and `look.plants`
+    (`{stratum: {plants, caught}}`; both kept, maintainer, 2026-12-08), so the bound
+    doesn't move between looks; the
+    top-level *c* is the rate at export time. The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
     changed times the lines reviewed) until its audit is built; and `practice`, the
     practice pages and their count of lines, which are resolved by their key and left

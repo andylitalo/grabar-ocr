@@ -78,7 +78,7 @@ from grabar_shared import bound
 from grabar_shared.text import normalize
 
 from . import plants
-from .adjudicate import catch_rate, items
+from .adjudicate import catch_rate, items, plant_counts
 from .claims import machine as machine_text
 
 
@@ -385,6 +385,7 @@ def certainty(
     plan: dict,
     *,
     machine: bool = False,
+    audit_open: set[str] | None = None,
 ) -> dict:
     """The published estimate (Phase 11, "Published estimate"): counts per status, and
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
@@ -397,7 +398,8 @@ def certainty(
     effective share: the look's share times the share of its due lines that carry no
     plant (planted lines count toward *c*, not the audit). The look's point estimate uses
     the same pinned ĉ; ``catch_rate`` is the rate now, which the flagged group's point
-    estimate (no look yet) uses. ``plan``:
+    estimate (no look yet) uses. ``audit_open``: ``open_audit``'s, when the caller has
+    it already. ``plan``:
     ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
     machine text alone: no plant, look or review counts, the stage-0 point estimates."""
     alpha = _looks(plan["fixed"])
@@ -437,7 +439,7 @@ def certainty(
             alpha,
             _planted(conn),
             confirmed,
-            {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
+            open_audit(conn) if audit_open is None else audit_open,
             looks=not machine,
         ),
         "flagged": _flagged(
@@ -489,6 +491,11 @@ def bar(book_bound: int | None, lines: int) -> str | None:
     if book_bound is None:
         return None
     return next((f"{b:.1%}" for b in sorted(BARS) if book_bound <= b * lines), None)
+
+
+def open_audit(conn: psycopg.Connection) -> set[str]:
+    """Lines with an undecided change on an audit line (an open ``audit:`` item)."""
+    return {it["region"] for it in items(conn) if it["item"].startswith("audit:")}
 
 
 def _planted(conn: psycopg.Connection) -> set[str]:
@@ -568,8 +575,7 @@ def _consensus(
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
     at = look_completed(st, done_due)
-    pinned = catch_rate(conn, alpha["c"], before=at)["strata"]
-    strata = {s: (v["caught"], v["plants"]) for s, v in pinned.items()}
+    strata = plant_counts(conn, before=at)
     c_hat = bound.c_hats(strata)
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     # planted lines count toward c, not the audit: the effective share is the look's share
@@ -612,16 +618,23 @@ def audited_lines(st: State, regs: set[str]) -> set[str]:
 
 
 def look_completed(st: State, due: set[str]) -> datetime | None:
-    """When a look's round was complete: the latest of its due lines' moments of being
-    audited, each the later of its done pass-A claim's end and its latest decision. A
-    save on a done claim doesn't move it: the claim's end stays, so correcting a finished
-    page later doesn't add plants to a look (one that leaves a change to decide makes the
-    round incomplete until it is decided). None for a round with no due line."""
+    """When a look's round was complete (maintainer, 2026-12-08): the latest of its due
+    lines' moments of being audited, each the latest of its done pass-A claim's end and
+    the decisions that gate the round: those on its audit items, and, for a line whose
+    pass-A save isn't done (marked illegible, bad crop or unlisted), the first decision
+    that resolved it. Nothing later moves it: a save on a done claim keeps the claim's
+    end, and a report decided after the look isn't one of those decisions (a save that
+    leaves a change to decide makes the round incomplete until it is decided). None for a
+    round with no due line."""
     times = []
     for reg in due:
         pkg = st.package.get(reg) or {}
         ds = st.decisions.get(reg, [])
-        times += [t for t in (pkg.get("ended_at"), ds and ds[-1]["at"]) if t]
+        gate = [d for d in ds if d["item"].startswith("audit:")]
+        a = latest(st.subs.get(reg, []), "A")
+        if ds and (a is None or a["status"] != "done"):
+            gate.append(ds[0])
+        times += [t for t in [pkg.get("ended_at"), *(d["at"] for d in gate)] if t]
     return max(times, default=None)
 
 

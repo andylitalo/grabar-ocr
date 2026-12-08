@@ -483,6 +483,11 @@ async function accuracyPanel() {
   }
   const d = r.data;
   const pct = (x, digits = 1) => `${(100 * x).toFixed(digits)}%`;
+  // a lower bound never rounds up: 147 of 14,127 wrong is 98.96% right, shown 98.9%
+  const pctFloor = (x, digits = 1) => {
+    const scale = 10 ** digits;
+    return `${(Math.floor(100 * x * scale + 1e-9) / scale).toFixed(digits)}%`;
+  };
   const num = (x) => (x == null ? "–" : Number(x).toLocaleString());
   $("accuracy-card").hidden = false;
   $("acc-asof").textContent = `as of ${new Date(d.as_of).toLocaleString()}`;
@@ -492,7 +497,8 @@ async function accuracyPanel() {
   $("acc-point").textContent = book && book.point != null ? pct(1 - book.point / book.lines) : "–";
   $("acc-point-note").textContent = book && book.point != null
     ? `about ${num(Math.round(book.point))} of ${num(book.lines)} lines wrong` : "not known yet";
-  $("acc-lower").textContent = book && book.bound != null ? pct(1 - book.bound / book.lines) : "–";
+  $("acc-lower").textContent = book && book.bound != null
+    ? pctFloor(1 - book.bound / book.lines) : "–";
   $("acc-lower-note").textContent = book && book.bound != null
     ? `at most ${num(book.bound)} lines wrong` + (book.bar ? `; release bar ${book.bar} passed` : "")
     : "no 95% bound yet: see below";

@@ -1399,9 +1399,11 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     **The catch rate is pinned at each look** (maintainer, 2026-12-08, "Accuracy
     panel", DC2): a look's ĉ and *c*<sub>L</sub>, and so its point estimate and bound,
     count only the plants scored by the time its round was complete (the latest of its
-    due lines' done pass-A claim ends and decisions), so the bound doesn't
+    due lines' done pass-A claim ends and the decisions that gate the round; "Accuracy
+    panel"), so the bound doesn't
     move between looks as later plants are scored. Each look records that moment and its
-    plants per stratum (`look.at`, `look.plants`); the top-level `catch_rate` is the rate
+    plants per stratum (`look.at`, `look.plants`; both kept in `certainty.json`,
+    maintainer, 2026-12-08); the top-level `catch_rate` is the rate
     at export time, which the flagged group's point estimate (no look yet) uses. The
     final release (`--final`) adds each line's group; the certainty score isn't built
     yet.
@@ -1427,10 +1429,7 @@ kinds of line in a pie chart, and the lines still to review to reach 99%, 99.5% 
 Decided (DC1–DC10, maintainer, 2026-12-08):
 
 - **Two panels** (DC1). Admins get the full panel on home (`GET /api/admin/accuracy`,
-  `labeler.accuracy`), built first. Contributors will get a slim panel from the last
-  complete look only, so a finished page can't be told apart by how the estimate moved:
-  the flagged point estimate moves with each page by a known function of its flagged
-  lines, which would give away the page's audit lines (a second PR).
+  `labeler.accuracy`), built first; then a slim contributor panel (PR 2).
 - **The same numbers as the export.** The panel runs `export.certainty` on the database
   as it stands, so it and `certainty.json` never disagree. The 95% bound exists only at
   complete looks; nothing is estimated from a round in progress (Phase 11, "Rules that
@@ -1438,17 +1437,22 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **The catch rate is pinned at each look** (DC2), in the export and the panel alike
   ("Seed and export", `certainty.json`): otherwise the live bound would drift between
   looks as plants are scored, which is the peeking the planned looks exist to avoid.
+- **When a look's round was complete** (maintainer, 2026-12-08): the latest of its due
+  lines' done pass-A claim ends and the decisions that gate the round, which are those
+  on its audit items and, for a line whose pass-A save isn't done, the first decision
+  that resolved it (`export.look_completed`). Save times are left out, so correcting a
+  finished page later never moves a look, and neither does a report decided after it.
 - **The plan ships in the container** (DC3): `data/audit/` is in the build context and
   copied to `/plans` (`LABELER_AUDIT_PLANS`); the panel reads the plan the database was
   loaded with (`<layout>-<cycle>.json`) and refuses one whose fixed inputs differ.
 - **"99% right" is the release bar** (DC4): the book's 95% upper bound on wrong lines ≤
   1%, 0.5% or 0.1% of its 14,127 lines, the bars the releases use; shown as "right at
   least" (one-sided, DC5), never a two-sided interval.
-- **Lines to each bar** (DC6, `grabar_shared.projection.project_from`): the lines still
-  to check along the plan's order of rounds until the book's projected bound first passes
-  the bar, from where the review stands (lines checked per step, plants scored, looks
-  complete). It assumes the consensus group's wrong lines are its point estimate plus the
-  errors found; the flagged lines left after pass B are (the reviewed lines' point
+- **Lines to each bar** (`grabar_shared.projection.project_from`, a new shared module,
+  DC10): the lines still to check along the plan's order of rounds until the book's
+  projected bound first passes the bar, from where the review stands (lines checked per
+  step, plants scored, looks complete). Its assumptions (DC6): the consensus group's
+  wrong lines are its point estimate plus the errors found; the flagged lines left after pass B are (the reviewed lines' point
   estimate + the unreviewed lines' stage-0 estimate × (1 − *c*<sub>A</sub>)) ×
   (1 − *c*<sub>B</sub>) + the rate of right lines changed × the flagged lines, or the
   plan's scenario A (10) while any input is unknown; and each stratum's true catch rate
@@ -1467,11 +1471,11 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   slice; p.641 (582 lines) is outside the labeler and the 14,127.
 - **Cost** (DC9): the panel reads every line and save, so it is reused for 60 seconds
   (`accuracy_ttl`); each request computes it on its own REPEATABLE READ, READ ONLY
-  snapshot. The contributor panel will be cached per look.
+  snapshot. The contributor panel cached per look (PR 2, proposed).
 - **Why a number is missing** is said in counts: the round C1 lines audited of those due
   and awaiting a decision, no flagged bound before the flagged audit, the flagged point
   waiting for a gold line with a right prefill, a stratum short of 30 plants.
-- **Built** (DC10, PR 1): the admin panel, its route, the pin, `grabar_shared.projection`
+- **Built** (PR 1; DC10: two PRs, the admin panel first): the admin panel, its route, the pin, `grabar_shared.projection`
   (moved from `dev/ocr_eval/audit_plan.py`, which re-exports it) and the plan in the
   container. Next: the contributor panel (PR 2).
 
