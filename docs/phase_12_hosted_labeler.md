@@ -1043,9 +1043,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     near a partly fixed or deleted plant (`Մեսե` planted as `Մէսե`, saved as `Մծսէ`):
     swapping it would bring the save nearer the original only by undoing their edit. In
     a stress run (the plant changed to a third letter or deleted, then one edit within
-    three characters that may type the planted or the original letter), the swap
-    without the guard made 168 such swaps; with it, none, as on `main`. Scoring and the
-    other types' rows are unchanged.
+    three characters that may type the planted or the original letter), the swap without
+    the guard made such swaps; with it, none, as on `main`. Scoring and the other types'
+    rows are unchanged.
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its
