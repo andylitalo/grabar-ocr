@@ -899,6 +899,7 @@ async function finished(claimId, lines = null) {
   doneScreen("Page done");
   const seq = S.done;
   const r = await api(`/api/claims/${claimId}/reveal`);
+  if (S.done !== seq) return; // another end-of-page screen since: this answer is stale
   if (r.status !== 200) {
     $("done-summary").textContent = lines === null
       ? `This page's results didn't load (${detail(r)}).` : `${lines} lines saved. Thank you.`;
@@ -1111,6 +1112,7 @@ async function practiceResult(attemptId) {
   doneScreen("Practice page");
   const seq = S.done;
   const r = await api(`/api/practice/${attemptId}/result`);
+  if (S.done !== seq) return; // another end-of-page screen since: this answer is stale
   if (r.status !== 200) {
     $("done-summary").textContent = `The result didn't load (${detail(r)}).`;
     return;
@@ -1153,6 +1155,7 @@ async function practiceResult(attemptId) {
   // button. Where each plant's line is comes from the practice page's package (its lines
   // in reading order), as the reveal's comes from the server.
   const pkg = await api(`/api/practice/${attemptId}`).catch(() => ({ status: 0 }));
+  if (S.done !== seq) return;
   const lines = pkg.status === 200 ? pkg.data.lines : [];
   revealPlants(placed(d.plants, lines), seq,
     () => loadImageFrom(`/api/practice/${attemptId}/image`, null));

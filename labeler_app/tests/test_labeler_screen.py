@@ -365,6 +365,11 @@ def test_each_plant_in_the_reveal_shows_its_place_and_its_line() -> None:
     # the way on shows before the plants load, so a slow image never hides its button
     assert res.index('$("done-outcome").hidden = false;') < res.index("/api/practice/${attemptId}`")
     assert "await revealPlants" not in res
+    # a late answer never writes onto a later end-of-page screen: each await of the
+    # server is followed by the check
+    for body in (fin, res):
+        waits = re.findall(r"await api\([^\n]*\n([^\n]*)", body)
+        assert waits and all("if (S.done !== seq) return;" in w for w in waits), waits
     assert "{ place: { n: i + 1, of: lines.length }" in _function(js, "placed")
     css = (WEB / "app.css").read_text()
     assert re.search(r"\.plants \.plant-crop \{[^}]*width: 100%; height: auto;", css)
