@@ -469,13 +469,83 @@ def release(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
 def alert(
     conn: psycopg.Connection, kind: str, contributor: int | None, page: int | None, detail: dict
 ) -> None:
-    """An alert to the maintainer ("Contributors"): a row, and a log line with ids only
-    (no names or emails)."""
+    """An alert to the maintainer ("Contributors"): a row, and a log line with the ids,
+    ``detail`` and a ``summary``, one sentence saying what happened (``alert_summary``),
+    which the log-based alert policy puts in its email's subject
+    (``deploy/alert_log_policy.json``). The person is named by first name and id, never
+    an email (maintainer, 2026-12-08); the labeler stores no email."""
     conn.execute(
         "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
         (kind, contributor, page, json.dumps(detail)),
     )
-    log.warning(json.dumps({"alert": kind, "contributor": contributor, "page": page, **detail}))
+    names = conn.execute(
+        """SELECT (SELECT first_name FROM contributor WHERE id = %(c)s) AS first_name,
+                  (SELECT page_number FROM page WHERE page = %(p)s) AS page_number,
+                  (SELECT line_id FROM region WHERE region = %(r)s) AS line_id""",
+        {"c": contributor, "p": page, "r": detail.get("region")},
+    ).fetchone()
+    summary = alert_summary(
+        kind, contributor, names["first_name"], page, names["page_number"], detail,
+        line_id=names["line_id"],
+    )
+    log.warning(
+        json.dumps(
+            {"alert": kind, "summary": summary, "contributor": contributor, "page": page, **detail}
+        )
+    )
+
+
+NAME_CHARS = 24  # a first name in a summary, at most: the subject stays well under 255 bytes
+
+
+def alert_summary(
+    kind: str,
+    contributor: int | None,
+    first_name: str | None,
+    page: int | None,
+    page_number: str | None,
+    detail: dict,
+    *,
+    line_id: str | None = None,
+) -> str:
+    """One plain sentence for an alert's email subject (maintainer, 2026-12-08): the
+    person's first name and id (never an email), the page as the admin page shows it (the
+    PDF page, with its printed number), and the counts from ``detail``. For example
+    ``Andy (contributor 1) missed 2 of the last 20 plants — p521 (printed 517)``."""
+    name = " ".join((first_name or "").split())[:NAME_CHARS].rstrip()
+    who = (
+        "Someone" if contributor is None
+        else f"{name} (contributor {contributor})" if name
+        else f"Contributor {contributor}"
+    )
+    where = "" if page is None else f"p{page}"
+    if where and page_number:
+        where += f" (printed {page_number})"
+    at = f" — {where}" if where else ""
+    if kind == "plant misses":
+        practice = ", practice" if "practice_attempt" in detail else ""
+        return (
+            f"{who} missed {detail['misses']} of the last {_count(detail['of'], 'plant')}"
+            f"{at}{practice}"
+        )
+    if kind == "gold disagreement":
+        line = f", line {line_id}" if line_id else ""
+        return f"{who}: a save disagrees with a gold line{at}{line}"
+    if kind == "page released twice":
+        n = detail["releases"]
+        times = "twice" if n == 2 else f"{n} times"
+        return f"{who} released {where or 'a page'}, now released {times} in pass {detail['pass']}"
+    if kind == "practice failed twice":
+        return (
+            f"{who} failed practice page {where or '?'} twice and is blocked (last try: "
+            f"{_count(detail['lines_wrong'], 'line')} wrong, "
+            f"{_count(detail['plants_missed'], 'plant')} missed)"
+        )
+    return f"{who}: {kind}{at}"
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
 def save(

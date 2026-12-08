@@ -1,7 +1,8 @@
 {
   "displayName": "labeler: an alert for the maintainer",
   "documentation": {
-    "content": "The labeler wrote an alert (a plant-miss streak, a gold disagreement, a page released twice, ...). The log entry's jsonPayload names the kind, the contributor id and the page; open the admin screen or the database for the details.",
+    "subject": "labeler: ${log.extracted_label.summary}",
+    "content": "**${log.extracted_label.summary}**\n\nThe person's report (their pages, plants, gold agreement and alerts): https://ocr.andylitalo.com/admin.html#c${log.extracted_label.contributor}\n\nThe labeler wrote a `${log.extracted_label.kind}` alert. Its log entry's jsonPayload holds the ids and counts; the admin page lists every alert, newest first. A person is named by first name and id, never an email.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",
@@ -12,7 +13,8 @@
         "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"labeler\" AND jsonPayload.alert:*",
         "labelExtractors": {
           "kind": "EXTRACT(jsonPayload.alert)",
-          "page": "EXTRACT(jsonPayload.page)"
+          "contributor": "EXTRACT(jsonPayload.contributor)",
+          "summary": "EXTRACT(jsonPayload.summary)"
         }
       }
     }

@@ -120,9 +120,10 @@ def test_the_payload_has_exactly_these_fields(client, panel, pool) -> None:
     """A whitelist at every level: a new field is a decision (aggregates only)."""
     _look_page(client, pool)
     got = _get(panel)
-    assert set(got) == {"as_of", "lines", "plan", "certainty", "categories", "missing",
-                        "projection"}
+    assert set(got) == {"as_of", "lines", "plan", "certainty", "machine", "categories",
+                        "missing", "projection"}
     assert set(got["plan"]) == {"path", "sha256", "stage0"}
+    assert set(got["machine"]) == {"lines", "point"}
     cert = got["certainty"]
     assert set(cert) == {"format", "version", "counts", "groups", "practice", "book",
                          "catch_rate", "config"}
@@ -150,6 +151,39 @@ def test_the_payload_has_exactly_these_fields(client, panel, pool) -> None:
                                    "catch", "catch_from"}
     assert all(set(b) == {"bar", "at_step", "lines"} for b in proj["bars"])
     assert all(isinstance(m, str) and not re.search(r"p\d+", m) for m in got["missing"])
+
+
+def test_while_the_point_is_missing_the_machine_drafts_is_the_rough_one(
+    client, pool, seeded: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """``machine`` is the machine draft's book estimate (the stage-0 rates on the machine
+    text), the same as its ``certainty.json``; it stays as the review goes on, and the
+    screen shows it only while the live point is missing (``test_home_shows_...``)."""
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    stage0 = {"consensus": {"wrong_rate": 0.012, "upper95": 0.037, "source": "test"},
+              "flagged": {"wrong_rate": 0.1, "upper95": 0.3, "source": "test"}}
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, stage0=stage0))
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    shutil.copy(tmp_path / "plan.json", folder / "review-2026-cycle1.json")
+    panel = _app(pool, seeded, folder)
+
+    before = _get(panel)  # nothing reviewed: the live point is the stage-0 one
+    assert before["machine"] == {"lines": 6, "point": 0.6}  # 6 flagged lines × 10%
+    assert before["certainty"]["book"]["point"] == 0.6
+
+    done_page_520(client, pool)  # pass A's changes: no catch rate yet, so no live point
+    got = _get(panel)
+    assert got["certainty"]["book"]["point"] is None
+    assert got["machine"] == {"lines": 6, "point": 0.6}
+    _, out, _ = run(pool, tmp_path, draft="machine-draft")
+    draft = json.loads((out / "certainty.json").read_text())["book"]
+    assert got["machine"] == {"lines": draft["lines"], "point": draft["point"]}
+    # one definition of the machine draft's state, for the export and the panel alike
+    assert "ex.machine_state(st)" in Path(accuracy.__file__).read_text()
+    assert "replace(st" not in Path(accuracy.__file__).read_text()
 
 
 def test_the_module_never_draws_u() -> None:
@@ -226,3 +260,22 @@ def test_home_shows_the_panel_to_admins_only() -> None:
     assert 'if (me.role === "admin") {\n    attention();\n    accuracyPanel();' in js
     assert js.count("accuracyPanel()") == 2  # its definition and that one call
     assert 'id="accuracy-card" class="card accuracy" hidden' in (web / "index.html").read_text()
+
+
+def test_the_rough_estimate_shows_only_while_the_live_point_is_missing() -> None:
+    """The first tile: the live point when there is one, else the machine draft's,
+    labelled rough (maintainer, 2026-12-08); the bound tile has no rough value."""
+    web = Path(__file__).resolve().parents[1] / "web"
+    js = (web / "app.js").read_text()
+    live = js.index("if (book && book.point != null) {\n    $(\"acc-point\")")
+    rough = js.index("} else if (rough) {")
+    unknown = js.index('$("acc-point-note").textContent = "not known yet";')
+    assert live < rough < unknown
+    assert "const rough = d.machine && d.machine.point != null ? d.machine : null;" in js
+    assert '`≈${pct(1 - rough.point / rough.lines)}`' in js
+    assert '"rough: the machine text before review, from the "' in js
+    assert '"sample checked before R0; "' in js
+    assert "`about ${num(Math.round(rough.point))} of ${num(rough.lines)} lines wrong`" in js
+    bound_tile = js[js.index('$("acc-lower").textContent'):js.index("const cr = cert")]
+    assert "rough" not in bound_tile and "machine" not in bound_tile
+    assert 'id="acc-point-label"' in (web / "index.html").read_text()

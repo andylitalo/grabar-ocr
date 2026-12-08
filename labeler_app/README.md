@@ -52,7 +52,7 @@ database. The bundle format is `labeler.bundle`.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
+| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, and a notice if my lapsed page was taken over. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others), and `finished` (`[{id, page, page_number, editable}]`: every done claim of mine, the latest first; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
@@ -74,7 +74,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
 | `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
-| `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
+| `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `machine {lines, point}` (the machine draft's book estimate: the machine text before review at the stage-0 rates, as its `certainty.json` has it), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
@@ -459,7 +459,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   contributor's home shows only "Your labeling is paused"; an admin's home is never the
   practice card, whatever their trust;
 - **The accuracy panel** (admins, on home under the tiles; maintainer, 2026-12-08) shows
-  `GET /api/admin/accuracy`: the book's lines right (point estimate) and right at least
+  `GET /api/admin/accuracy`: the book's lines right (point estimate; while it is missing,
+  the machine draft's, marked "≈" and labelled rough) and right at least
   (the 95% bound, at complete looks only), the catch rate, a pie of the kinds of line with
   a table naming each slice, the estimate per group, the team's lines to each release
   bar with what the projection assumes, and why any number is missing. Plain SVG, no
@@ -534,6 +535,34 @@ $D db -- trust UID trained --note "…"
   Credentials) with the password from Secret Manager. It refuses `dev-db`, `--dev-seed`,
   `LABELER_AUTH=dev`, and a taken 127.0.0.1:5434. The book seed's `load` needs the
   maintainer's yes.
+- **The alert policy** (`deploy/alert_log_policy.json`) is not part of `all`. Its email's
+  subject is the alert's `summary` ("labeler: Andy (contributor 1) missed 2 of the last
+  20 plants — p521 (printed 517)"; `claims.alert_summary`), and its body links to the
+  person's report on the admin page (`admin.html#c<id>`). A change to the file reaches the
+  live policy with `update`, which replaces the whole policy with the file's, so the
+  channel is set again on the same command:
+
+  ```sh
+  P=grabar-ocr
+  POLICY=$(gcloud monitoring policies list --project=$P \
+    --filter='displayName="labeler: an alert for the maintainer"' --format='value(name)')
+  CH=$(gcloud beta monitoring channels list --project=$P \
+    --filter='displayName="Maintainer"' --format='value(name)')
+  echo "$POLICY" "$CH"      # check: one name each, before the update
+  gcloud monitoring policies update "$POLICY" --project=$P \
+    --policy-from-file=labeler_app/deploy/alert_log_policy.json --set-notification-channels="$CH"
+  gcloud monitoring policies describe "$POLICY" --project=$P \
+    --format='value(documentation.subject,notificationChannels)'   # the subject and the channel
+  ```
+
+  Deploy the app (`$D app`) before applying the policy: until the running revision writes
+  `summary`, subjects come out as a bare "labeler: ". The subject is cut at 255 bytes
+  after the variables are filled in; a summary is one sentence of about 70–130
+  characters, the first name capped at 24 characters. Each distinct summary is its own
+  alert, within Cloud Monitoring's log-based caps
+  (https://docs.cloud.google.com/monitoring/quotas: 20 alerts per policy per day, 20
+  notifications per day, 2 new alerts per minute), so the admin page's alert list, not
+  the email, is the complete record.
 
 ## Tests
 

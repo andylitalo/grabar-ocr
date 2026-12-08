@@ -61,7 +61,6 @@ def test_sign_in(client: TestClient, pool) -> None:
         "practice": None,
         "claim": None,
         "notice": None,
-        "editable": [],
     }
     with pool.connection() as c:
         c.execute("UPDATE contributor SET disabled = true WHERE uid = 'alice'")

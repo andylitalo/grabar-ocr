@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, SEED_FORMAT, audit_u
-from labeler_fixtures import as_, region, texts
+from labeler_fixtures import as_, open_pages, region, texts
 
 from labeler import claims, cli, plants
 from labeler.app import create_app
@@ -383,7 +383,8 @@ def test_my_done_page_stays_editable_until_pass_b(client, pool) -> None:
     cid = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()["claim"]["id"]
     save(client, cid, region(522, 1), "Գ")
     me = client.get("/api/me", headers=as_("alice")).json()
-    assert me["claim"] is None and [e["page"] for e in me["editable"]] == [522]
+    assert me["claim"] is None and "editable" not in me
+    assert open_pages(client, "alice") == [522]
     assert client.get(f"/api/claims/{cid}", headers=as_("alice")).status_code == 200
     assert save(client, cid, region(522, 1), "Գա").status_code == 200
     with pool.connection() as c:
@@ -391,7 +392,7 @@ def test_my_done_page_stays_editable_until_pass_b(client, pool) -> None:
             "INSERT INTO claim (page, pass, contributor, lease_until) "
             "SELECT 522, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
         )
-    assert client.get("/api/me", headers=as_("alice")).json()["editable"] == []
+    assert open_pages(client, "alice") == []
 
 
 # ---------------------------------------------------------------------------- the seed

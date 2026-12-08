@@ -1,0 +1,123 @@
+"""The alert's log line and its one-sentence ``summary`` (docs/phase_12_hosted_labeler.md,
+"Contributors" and "Cloud", "Alerts"; maintainer, 2026-12-08): the email's subject names
+the person by first name and id, never an email, with the page and the counts."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+from labeler_fixtures import region
+
+from labeler import claims
+
+DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
+
+
+def test_a_plant_miss_alert() -> None:
+    s = claims.alert_summary(
+        "plant misses", 1, "Andy", 488, "484", {"claim": 7, "misses": 4, "of": 20}
+    )
+    assert s == "Andy (contributor 1) missed 4 of the last 20 plants — p488 (printed 484)"
+
+
+def test_a_plant_miss_alert_from_a_practice_page() -> None:
+    s = claims.alert_summary(
+        "plant misses", 3, "Ani", 497, "493", {"practice_attempt": 2, "misses": 2, "of": 5}
+    )
+    assert s == "Ani (contributor 3) missed 2 of the last 5 plants — p497 (printed 493), practice"
+
+
+def test_a_gold_disagreement_alert() -> None:
+    s = claims.alert_summary(
+        "gold disagreement", 1, "Andy", 488, "484", {"claim": 7, "region": "p488/ab"},
+        line_id="p488.012",
+    )
+    assert s == (
+        "Andy (contributor 1): a save disagrees with a gold line — p488 (printed 484), "
+        "line p488.012"
+    )
+
+
+def test_a_page_released_twice_alert() -> None:
+    s = claims.alert_summary(
+        "page released twice", 1, "Andy", 488, "484", {"pass": "A", "releases": 2}
+    )
+    assert s == "Andy (contributor 1) released p488 (printed 484), now released twice in pass A"
+    s = claims.alert_summary(
+        "page released twice", 2, "Bob", 488, None, {"pass": "B", "releases": 3}
+    )
+    assert s == "Bob (contributor 2) released p488, now released 3 times in pass B"
+
+
+def test_a_practice_failed_twice_alert() -> None:
+    s = claims.alert_summary(
+        "practice failed twice", 4, "Ani", 497, "493",
+        {"practice_attempt": 9, "lines_wrong": 1, "plants_missed": 2},
+    )
+    assert s == (
+        "Ani (contributor 4) failed practice page p497 (printed 493) twice and is blocked "
+        "(last try: 1 line wrong, 2 plants missed)"
+    )
+
+
+def test_a_missing_first_name_and_an_unknown_kind() -> None:
+    detail = {"claim": 7, "misses": 2, "of": 20}
+    for name in (None, "", "  "):
+        s = claims.alert_summary("plant misses", 5, name, 488, "484", detail)
+        assert s == "Contributor 5 missed 2 of the last 20 plants — p488 (printed 484)"
+    assert claims.alert_summary("something new", None, None, None, None, {}) == (
+        "Someone: something new"
+    )
+
+
+def test_a_summary_stays_well_under_the_subject_limit() -> None:
+    """Cloud Monitoring cuts a subject at 255 bytes after filling in the variables; the
+    policy's subject is ``labeler: `` and the summary. A long name is capped."""
+    name = "Աստուածատուր " * 10
+    s = claims.alert_summary(
+        "practice failed twice", 123456, name, 643, "639",
+        {"practice_attempt": 99999, "lines_wrong": 120, "plants_missed": 12},
+    )
+    assert len(("labeler: " + s).encode()) < 200
+    assert "\n" not in s
+
+
+def test_the_log_line_carries_the_summary_and_no_email(pool, seeded, caplog) -> None:
+    """Through ``claims.alert``: the first name from the contributor table, the printed
+    number from the page table, the line id from the region; never an email."""
+    with pool.connection() as c:
+        alice = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute("UPDATE contributor SET first_name = '' WHERE uid = 'bob'")
+        bob = c.execute("SELECT id FROM contributor WHERE uid = 'bob'").fetchone()["id"]
+        printed = c.execute("SELECT page_number FROM page WHERE page = 520").fetchone()
+        line = c.execute(
+            "SELECT line_id FROM region WHERE region = %s", (region(520, 1),)
+        ).fetchone()["line_id"]
+        with caplog.at_level(logging.WARNING, logger="labeler"):
+            claims.alert(c, "gold disagreement", alice, 520, {"claim": 1, "region": region(520, 1)})
+            claims.alert(c, "page released twice", bob, 521, {"pass": "A", "releases": 2})
+    lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "labeler"]
+    assert [x["alert"] for x in lines] == ["gold disagreement", "page released twice"]
+    assert lines[0]["summary"] == (
+        f"Alice (contributor {alice}): a save disagrees with a gold line — "
+        f"p520 (printed {printed['page_number']}), line {line}"
+    )
+    assert lines[0]["contributor"] == alice and lines[0]["region"] == region(520, 1)
+    assert lines[1]["summary"].startswith(f"Contributor {bob} released p521")
+    assert all("@" not in json.dumps(x) for x in lines)
+
+
+def test_the_policy_puts_the_summary_in_the_subject() -> None:
+    policy = json.loads((DEPLOY / "alert_log_policy.json").read_text())
+    extract = policy["conditions"][0]["conditionMatchedLog"]["labelExtractors"]
+    assert extract["summary"] == "EXTRACT(jsonPayload.summary)"
+    assert extract["contributor"] == "EXTRACT(jsonPayload.contributor)"
+    assert set(extract) == {"kind", "contributor", "summary"}
+    doc = policy["documentation"]
+    assert doc["subject"] == "labeler: ${log.extracted_label.summary}"
+    assert "https://ocr.andylitalo.com/admin.html#c${log.extracted_label.contributor}" in (
+        doc["content"]
+    )
+    assert "${log.extracted_label.summary}" in doc["content"]

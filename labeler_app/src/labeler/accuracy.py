@@ -7,6 +7,12 @@ database as it stands, so the panel and ``certainty.json`` never disagree: the b
 point estimate, and its 95% upper bound only at complete looks, with the catch rate
 pinned at each look's completion. Nothing is estimated from a round still in progress.
 
+**A rough estimate meanwhile** (``machine``; maintainer, 2026-12-08): the machine draft's
+book estimate (``export.certainty(..., machine=True)``), the machine text before any
+review at the plan's stage-0 rates, as the machine draft's ``certainty.json`` has it. The
+panel shows it, labelled rough, only while the live point estimate is missing; it has
+no bound.
+
 **The kinds of line** split the book's live lines, each in exactly one, by its final
 text (``export.final``): practice keys; machine text, consensus or flagged, nobody has
 reviewed; consensus audit lines reviewed; flagged lines reviewed once; lines settled by
@@ -69,6 +75,7 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
         "lines": len(finals),
         "plan": None,
         "certainty": None,
+        "machine": None,
         "categories": categories(st, finals),
         "missing": [],
         "projection": None,
@@ -81,6 +88,7 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
     audit_open = ex.open_audit(conn)
     cert = ex.certainty(conn, st, finals, plan, audit_open=audit_open)
     out["certainty"] = cert
+    out["machine"] = _machine(conn, st, plan, audit_open)
     out["missing"] += _missing(st, cert, plan, audit_open)
     out["projection"] = _projection(conn, st, cert, plan, raw, as_of)
     out["missing"] += out["projection"].pop("missing")
@@ -108,6 +116,14 @@ def _plan(conn: psycopg.Connection, plans: Path) -> tuple[dict | None, dict | No
         )
     plan["path"] = str(path.relative_to(REPO)) if path.is_relative_to(REPO) else str(path)
     return plan, json.loads(path.read_bytes()), None
+
+
+def _machine(conn: psycopg.Connection, st: ex.State, plan: dict, audit_open: set[str]) -> dict:
+    """The machine draft's book estimate, ``{lines, point}`` (module docstring):
+    ``certainty`` with ``machine=True`` on ``export.machine_state``, as the export runs it."""
+    m = ex.machine_state(st)
+    book = ex.certainty(conn, m, ex.finals_of(m), plan, machine=True, audit_open=audit_open)["book"]
+    return {"lines": book["lines"], "point": book["point"]}
 
 
 # ------------------------------------------------------------------ the kinds of line

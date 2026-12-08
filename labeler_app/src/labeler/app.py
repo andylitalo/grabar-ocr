@@ -153,7 +153,6 @@ def create_app(
             "practice": practice.status(c, who),
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
-            "editable": claims.editable(c, who),
         }
 
     @app.get("/api/progress")

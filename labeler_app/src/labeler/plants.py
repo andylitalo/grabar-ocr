@@ -3,8 +3,9 @@ corruption of a package line's prefill, applied on the server when a claim is ma
 scored by whether the change was undone.
 
 The types are the engines' actual error kinds that need no typed answer. The mix is
-uniform over the types that apply to a line, then over the places in it (maintainer,
-2026-12-04: the measured mix of types 1–2 is computed before R0 and replaces it). The
+uniform over the types that apply to a line, then over the places in it, with no
+per-type weights (maintainer, 2026-12-08: the type mix can't be measured reliably, so *c*
+is one rate pooled over the types' uniform mix; a new type joins the uniform draw). The
 texts are folded (``grabar_shared.text.fold``), as prefills and saves are stored.
 
 **Dropped-letter** (maintainer, 2026-12-06): a letter dropped inside a word, the
