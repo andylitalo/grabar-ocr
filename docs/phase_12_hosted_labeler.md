@@ -694,8 +694,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     a paused contributor). A page that ended before its result showed (a reload, say) is
     offered on home until its result is seen. A save refused because the page was
     stopped (a trust change) goes home and says why. Admins never see it, whatever their
-    trust. The screen's texts, word for word (2026-12-07, pending the maintainer's
-    wording):
+    trust. The screen's texts, word for word, kept as worded (maintainer, 2026-12-07):
     - the home card, first page: "Before real pages, you'll label 2 practice pages. After
       each line you save, you'll see whether it matches the answer key, with the
       differences marked, and any planted mistake on it. To pass a page, every line's
@@ -1185,7 +1184,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     of each page with its outcome, and the trust control on the admin page: a person's
     trust with a change to practice, trained or paused and a required note, asking first
     when the change releases the page they hold (the practice report's `claim`, the one
-    server addition; the question names the claim held when it opens, so a page claimed
+    server addition, kept (maintainer, 2026-12-07); the question names the claim held when it opens, so a page claimed
     while it is open is released unnamed, accepted, #119 review), their trust changes and
     their practice attempts; no control on an admin's row (admins aren't gated). Walked through on
     the dev labeler with fake keys: a pass of both pages, a fail then its retry, and a
