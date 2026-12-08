@@ -1,6 +1,6 @@
 # Phase 12 — hosted labeler: people correct the book-wide OCR
 
-**Status:** building (`labeler_app/`): A–C, D1 (#88), D2 (#89), E1 (#94), E2 (#95) and the deploy code (#98) merged; next the cloud setup and first deploy ("Deploy"), the page images and the seed `load`, then R0 ("Order of work", steps 5–6) · **Created:** 2026-11-17 · **Owner:** maintainer
+**Status:** deployed 2026-12-05 (`labeler_app/`, `ocr.andylitalo.com`), R0 under way ("Order of work", step 6; "Where this stands") · **Created:** 2026-11-17 · **Owner:** maintainer
 **Depends on:** Phase 9's gate and its "After the gate" steps; the region-keyed migration
 (`docs/backlog/region_keyed_data.md`), including moving the answers to private storage
 (step 4b); the book-wide OCR run with the chosen pipeline (Phase 11: hye-calfa-n + Paddle
@@ -201,11 +201,14 @@ the most expected wrong lines first, with the audit running from the start.
    strong model really made;
 4. every error the audit finds.
 
-A plant picks a type by its frequency in types 1–2, which were found without a reviewer,
-and goes only where that type can occur (a tone-code plant on a line with a tone code).
-Types 3–4 add to the list of types but not to the weights: errors found by reviewers are
-the catchable ones, so weighting by them would make plants too easy. The realism check
-("Audit") compares the catch rate on plants with the catch rate on real errors.
+A plant is to pick a type by its frequency in types 1–2, which were found without a
+reviewer, and goes only where that type can occur (a tone-code plant on a line with a tone
+code). **Not in effect yet:** plants are drawn uniformly over the types that apply to a
+line (D1's "plants of uniform type for now", still so after the dropped-letter type, #108),
+until the measured mix of types 1–2 is computed. Types 3–4 add to the list of types but
+not to the weights: errors found by reviewers are the catchable ones, so weighting by them
+would make plants too easy. The realism check ("Audit") compares the catch rate on plants
+with the catch rate on real errors.
 
 ### Releases
 
@@ -1081,8 +1084,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     (`adjudicate.items` calls `revert` only when `caught` is false). So a plant that
     difflib stored as caught but edit distance calls a miss is reverted in the export
     but left in by an audit item. The maintainer counts how many R0 plants this affects
-    on the live DB. The audit plan (`dev/ocr_eval/audit_plan.py`) simulates *c* as a
-    rate and assumes nothing about how a plant is scored, so it is unchanged. A
+    on the live DB; after that count, audit items revert through `plants.unplant` too, as
+    the export does (maintainer, 2026-12-08; "Where this stands", queued follow-ups).
+    The audit plan (`dev/ocr_eval/audit_plan.py`) simulates *c* as a rate and assumes
+    nothing about how a plant is scored, so it is unchanged. A
     simulation on the cycle-1 seed (`runs/labeler_seed/cycle1`, one place per type per
     line, each save one edit from a restore or a kept plant): restores scored as misses
     though the save is nearer the original than the plant fall from 27,965 of 562,153
@@ -1437,7 +1442,8 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **The catch rate is pinned at each look** (DC2), in the export and the panel alike
   ("Seed and export", `certainty.json`): otherwise the live bound would drift between
   looks as plants are scored, which is the peeking the planned looks exist to avoid.
-- **When a look's round was complete** (maintainer, 2026-12-08): the latest of its due
+- **When a look's round was complete** (maintainer, 2026-12-08; narrowed in review so
+  that only the decisions that complete a round date it): the latest of its due
   lines' done pass-A claim ends and the decisions that gate the round, which are those
   on its audit items and, for a line whose pass-A save isn't done, the first decision
   that resolved it (`export.look_completed`). Save times are left out, so correcting a
@@ -1471,11 +1477,11 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   slice; p.641 (582 lines) is outside the labeler and the 14,127.
 - **Cost** (DC9): the panel reads every line and save, so it is reused for 60 seconds
   (`accuracy_ttl`); each request computes it on its own REPEATABLE READ, READ ONLY
-  snapshot. The contributor panel cached per look (PR 2, proposed).
+  snapshot. The contributor panel is to be cached per look (PR 2, proposed).
 - **Why a number is missing** is said in counts: the round C1 lines audited of those due
   and awaiting a decision, no flagged bound before the flagged audit, the flagged point
   waiting for a gold line with a right prefill, a stratum short of 30 plants.
-- **Built** (PR 1; DC10: two PRs, the admin panel first): the admin panel, its route, the pin, `grabar_shared.projection`
+- **Built** (PR 1, #124; DC1: two PRs, the admin panel first): the admin panel, its route, the pin, `grabar_shared.projection`
   (moved from `dev/ocr_eval/audit_plan.py`, which re-exports it) and the plan in the
   container. Next: the contributor panel (PR 2).
 
@@ -1489,7 +1495,7 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-05)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-08)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -1503,12 +1509,49 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **Next:** R0 ("Order of work", step 6). Step 3, the moves, is still not done.
-- **Order of work:** steps 1, 2 and 4 are done: Phase 9's gate and "After the gate" (#30,
-  #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
+- **R0 under way** (2026-12-06 → 08). Merged since, most of it from the maintainer's
+  first R0 sessions:
+  - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
+    longer hides its letter (#107); readings on one line and a context view that fits
+    the window (#111); prefill buttons, a page's reveal reopened, the admin link and
+    shared marks (#115); the reveal shows each plant's line and place, results for every
+    finished page in printed order, arrows that stop at the ends (#121);
+  - text rules: the `՚ի` rule on engine readings and saves (#105); chapter numerals as
+    capitals in the fold, `labeler.cli refold` and folded reads (#109);
+  - plants: the dropped `՚` retired (#105) and the dropped letter added (#108); scored by
+    edit distance, a tie a miss, with the line-end `։` revert (#110); a missed swap put
+    back by edit distance in the export (#118); a report's current option reverted
+    (#120); a retired region's plant found again in the prefill as stored (#123);
+  - the admin page (#112) and its accuracy panel, with each look's catch rate pinned
+    (#124);
+  - practice: the key tools (#114), the server and trust (P1a, #116), the screen and the
+    trust control (P1b, #119);
+  - text caps of 400 for a line and 2,000 for a note (maintainer, 2026-12-08), and the
+    deploy's smoke check of the JS modules (#120).
+
+  The live revision is `labeler-00016-wjj`, at `607348d`. A Cloud SQL `init-db` added
+  the practice schema on 2026-12-07, after a backup.
+- **Next:** R0 ("Order of work", step 6): the maintainer labels real pages, types the
+  practice keys, then `load-practice`; then R1's design. Step 3, the moves, is still not
+  done.
+- **Queued follow-ups:**
+  - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
+    report's current option do, after the maintainer's R0 count ("Scored by edit
+    distance"; maintainer, 2026-12-08). Owner: a labeler follow-up task after R0's count.
+  - The contributor accuracy panel ("Accuracy panel", PR 2). Owner: the accuracy panel's
+    PR 2.
+  - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. Owner: a
+    labeler cleanup task.
+  - `load-practice` can't remove a practice page. Owner: a labeler cleanup task.
+  - Home's list of finished pages (`GET /api/progress`, `finished`) is unbounded. Owner:
+    a labeler cleanup task.
+- **Order of work:** steps 1, 2, 4 and 5 are done: Phase 9's gate and "After the gate"
+  (#30, #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
-  book-wide run (#90), 2026-12-04. Step 3, the moves, is not
-  done; the labeler was started ahead of it (step 5).
+  book-wide run (#90), 2026-12-04; the labeler, deployed 2026-12-05. Step 3, the moves,
+  is not done; the labeler was started ahead of it (step 5). Step 6, R0, is under way.
+  Step 11, the `corpus/` build from the export with p.641 merged in, was added
+  2026-12-08 (maintainer).
 - **The box fix is in** (#21, with its data in #22, 2026-11-19). This doc was rebased
   onto it and p497 re-checked (see Practice pages).
 - **The fix reshapes line polygons,** so region ids, which hash the boundary polygon, will
@@ -1797,7 +1840,21 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    #100): the one-time setup and the first deploy are done, and the page images, the
    seed `load` and `load-gold` are in, 2026-12-05.
 6. **R0:** the maintainer types the practice keys (p497, p610) and gold lines, labels
-   real pages, and tries the practice flow with a test account.
+   real pages, and tries the practice flow with a test account. **Under way** since
+   2026-12-05. Built for it, 2026-12-06 → 08: the practice pages and trust (P1a, #116),
+   the practice screen and the admin page's trust control (P1b, #119), the tools to type
+   and check the keys (#114, "Practice pages"), the admin page (#112, "Contributors") and
+   its accuracy panel (#124, "Accuracy panel"); the screen and plant fixes from the first
+   sessions are listed under "Where this stands". The practice schema is in the live
+   database (`init-db`, 2026-12-07, after a backup). Left:
+   - the maintainer types the practice keys in the local `/transcribe`;
+   - a Claude Code session verifies each key line against its crop (allowed to read
+     `transcriptions/practice/` and nothing else in the private repo; maintainer,
+     2026-12-07), and the maintainer settles each line not marked `agree`;
+   - `labeler.cli load-practice`;
+   - a trial of the practice flow with a test account;
+   - the maintainer's count of R0 plants that difflib stored as caught and edit distance
+     calls a miss ("Scored by edit distance").
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate, after R0, R1 and
@@ -1809,11 +1866,16 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    `labeler.cli export OUT --private DIR --draft NAME`).
 10. Pass A over the flagged lines with the round-1 audit lines, worst pages first → E and
     F → the first consensus bound once every page with a package has been claimed.
-11. Pass B by certainty, then the flagged audit's rounds.
-12. Further consensus audit rounds, until the 0.1% bar or contributors run out, with a
+11. Build `corpus/` from the release export, with p.641 merged from
+    `data/paschal_table/page_641.jsonl`: the two together cover every verified line
+    exactly once (14,127 + 582 = 14,709 lines on 184 pages), and p.641's lines carry their
+    `source` and no certainty status (maintainer, 2026-12-08; Phase 9, "The Great Paschal
+    table (p.641)"). The Draft gate needs it. Not built yet.
+12. Pass B by certainty, then the flagged audit's rounds.
+13. Further consensus audit rounds, until the 0.1% bar or contributors run out, with a
     release at each bar passed (after pass B, the next round is the one projected to lower
     the book's bound most per line checked; the flagged stretch rounds come last).
-13. If 0.1% is still short after every planned look and contributors remain: a second
+14. If 0.1% is still short after every planned look and contributors remain: a second
     audit cycle over the corrected text (Phase 11, "Beyond the planned looks"). Its
     design is recorded in Phase 11 before its random numbers are drawn.
 
@@ -1846,7 +1908,8 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
 - **Draft:** every `flagged` line has a human status (`invalid` lines resolved); every
   page has been claimed, so the audit covers the book; E and F have run and their queue is
   empty; the published estimate is recorded here with the consensus group's 95% bound;
-  the export is committed and `corpus/` is built from it.
+  the export is committed and `corpus/` is built from it, with p.641 merged in ("Order of
+  work", step 11).
 - **Final:** the 0.1% release bar is passed (the book's 95% bound, consensus plus
   flagged, Phase 11), or contributors have run out and the last bar passed (1% or 0.5%)
   and bound are recorded here. Each line's group and certainty score are published.
@@ -1854,5 +1917,6 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
 ## Out of scope
 
 The review design beyond the trusted-labeler queue; a load balancer and Cloud Armor; D;
-mobile and tablet layouts; a custom email sender; a fuller admin interface (the
-maintainer is the only admin); translation.
+mobile and tablet layouts; a custom email sender; admin tools beyond the admin page and
+its accuracy panel (#112, #124): accounts, settings and loads stay with `labeler.cli` and
+the cloud consoles (the maintainer is the only admin); translation.

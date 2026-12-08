@@ -19,7 +19,7 @@ correct  → enumerate entries, link entry → [line ids]   (the hosted labeler,
 derive   armenian-lectionary cites entries (by reference + content hash)
 ```
 
-**Where it stands (2026-12-05).** The book-wide OCR run is done and published
+**Where it stands (2026-12-08).** The book-wide OCR run is done and published
 (`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Its audit numbers are
 recorded (#93, Phase 11 "Fixed at the book-wide run"), and labeler E is merged: E1, the
 capital check and the per-stratum bound (#94), and E2, the release export (#95).
@@ -27,16 +27,27 @@ capital check and the per-stratum bound (#94), and E2, the release export (#95).
 `dev/ocr_eval/audit_plan.py` checks the plan file and prints the audit tables, with both
 stage-0 estimates from the frozen run (#97). The labeler is deployed at
 `ocr.andylitalo.com` (#98; setup fixes #100) and loaded with the frozen run's 183 pages
-and the gold lines, 2026-12-05. The draft-only export is merged (#101).
+and the gold lines, 2026-12-05. The draft-only export is merged (#101). R0 is under way:
+the practice pages, the admin page and its accuracy panel are built, with the screen,
+text-rule and plant fixes from the first sessions (#103–#124; Phase 12, "Where this
+stands"). p.641's text is complete (#113, #117) and reaches the published text through
+the corpus build (#122).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
-1. R0: the maintainer types the practice keys and gold lines and labels real pages.
-2. R1 (recalibration and the trusted queue) and R2 (invites).
+1. R0, step 6: the maintainer labels real pages and types the practice keys, a Claude
+   Code session verifies them, then `load-practice` and a trial with a test account.
+2. R1's design and build (recalibration and the trusted queue), then R2 (invites).
 3. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, through
    the draft-only export (`labeler.cli export OUT --private DIR --draft NAME`): the
    machine text only, exported as kind `draft`, locking no page (maintainer,
    2026-12-04). A finished page stays editable by its reviewer until pass B or a release
    of human-corrected text (Phase 12, "A finished page").
+4. Pass A over the flagged lines with the round-1 audit lines → E and F → the first
+   consensus bound (step 10).
+5. Build `corpus/` from the release export, with p.641 merged from
+   `data/paschal_table/page_641.jsonl`, covering every verified line exactly once
+   (14,127 + 582 = 14,709 lines on 184 pages; maintainer, 2026-12-08): step 11, which
+   the Draft gate needs.
 
 Step 3 of Phase 12's order of work, the moves (`dev/line_review` → `layout_app/`,
 `labeling_ui/` retired), is still not done.
@@ -55,6 +66,10 @@ Parked:
 - `migrate repair` doesn't restore a `stale/` entry whose region is live again (the line
   restored to its old shape). Maintainer, 2026-12-03: fix when appropriate. Owner: the
   next `migrate.py` task.
+- The transcribe app (`dev/line_review/transcribe.py`): `save_line` and `save_recheck`
+  look the line up in the layout before they take the task's lock, so a save racing a
+  re-verify and `migrate repair` can leave a record on a region that is no longer live.
+  Known, not fixed. Owner: the next `dev/line_review` (Phase 9 tools) task.
 - Rerun the ceiling's Gemini (argon) correction on the drop-cap crops as #87 made them
   final (~$0.60), so the ceiling comparison uses the same crops as the book-wide run.
   Parked in #82's review.
@@ -64,6 +79,7 @@ Parked:
 | **Line / page / section index** | Every verified line gets a volume and a section (taregir for Vol II, a season's display heading for Vol I) | Phase 9 (verified lines); the assignment waits for the region migration | Done 2026-12-03 (#63): every verified line has a volume and a section (`data/sections/sections.csv`, `dev/line_review/sections.py`). Plan: [`book_structure.md`](book_structure.md). Vol I season headings are marked by hand with the Title tool (Shift-click) right after the gate. Vol II's taregir letters are already marked, checked against `armenian-lectionary/docs/sources/second_volume_index.csv`. Roadmap §5 W1. |
 | **Entry enumeration + entry → line links** | The citation unit (one day's rubric), with a content hash and a link to its lines; each Vol II entry's month and day | OCR re-run on verified lines | Plan: [`book_structure.md`](book_structure.md) (months from the raw engine output: each header must match the expected next month and the weekdays the taregir's Easter fixes; only sections with an unverified header are reviewed). Roadmap §5 W1, maintainer ruling. Includes the dehyphenated entry-level text. |
 | **Transcription ground truth** | 300–500 hand-verified lines from *this* book, stratified by volume and typeface | Phase 9 (lines to transcribe) | Roadmap §5 W2. Gives the first real CER number for this book. |
+| **Bible verse lookup** | Settle splits in Bible verse snippets by looking up the cited verse (arak29); chapter numerals as capitals | R0 (`bible_verse_lookup.md`, "Do after") | Plan: [`bible_verse_lookup.md`](bible_verse_lookup.md) (#104). Stage 1, chapter numerals as capitals in the fold, is built (#109); the lookup and every use of a match are out of scope for now (maintainer, 2026-12-06). |
 | **`docs/ocr_approach_comparison.md`** | Fill in the `_TBD_` CER cells | Transcription ground truth | Cannot be filled honestly before then. |
 | **Region-keyed data** | Key crops, predictions and transcriptions by the page area read (a hash of the line's boundary), with line ids as an attribute of a layout | Phase 9 review + `migrate repair` | Do before the book-wide OCR run. Plan and one-time migration: [`region_keyed_data.md`](region_keyed_data.md); steps 1–6 on `main` 2026-12-03 (#52, #75): done. Leaves room for a later layout model (prefill by overlap). |
 | **OCR engine choice + re-OCR** | `hye-open-ocr` baseline (probably); `paddle-calfa-tiny`, `hye-grabar`, a Qwen-VL fine-tune as comparisons | Verified lines + ground truth | Roadmap §4, §5 W4/W5. Done: Phase 11 chose `hye-calfa-n` + `paddle-calfa-tiny` with a consensus of three correctors (2026-12-02), and the book-wide run read the book on 2026-12-04 (#90). |
