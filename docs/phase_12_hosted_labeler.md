@@ -965,8 +965,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     (`claims.saved_text`), and the machine text and gold answers folded again, so a save
     made before a rule changed reads like one made after. `labeler.cli refold` folds the
     loaded prefills, readings and gold answers again from the seed bundle (a logged
-    maintainer command; `labeler_app/README.md`). Claims made before it keep the options
-    they showed.
+    maintainer command; `labeler_app/README.md`; run on the live database for the
+    chapter-numeral rule, 4 prefills and 74 readings (run 2026-12-07)). Claims made
+    before it keep the options they showed.
   - **Plants:** none is a change of case alone, so the fold never undoes one; on every
     committed ceiling reading with a citation, each plant place scores the same with the
     rule as without (`test_the_rule_never_undoes_a_plant`). The fold can block a revert,
@@ -1517,7 +1518,8 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
     shared marks (#115); the reveal shows each plant's line and place, results for every
     finished page in printed order, arrows that stop at the ends (#121);
   - text rules: the `՚ի` rule on engine readings and saves (#105); chapter numerals as
-    capitals in the fold, `labeler.cli refold` and folded reads (#109);
+    capitals in the fold, `labeler.cli refold` and folded reads (#109; the live refold
+    run 2026-12-07);
   - plants: the dropped `՚` retired (#105) and the dropped letter added (#108); scored by
     edit distance, a tie a miss, with the line-end `։` revert (#110); a missed swap put
     back by edit distance in the export (#118); a report's current option reverted
