@@ -314,6 +314,10 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert "if (e.editable)" in rows and "page.onclick = () => openClaim(e.id);" in rows
     assert rows.count("onclick") == 2  # a closed page's name opens nothing
     assert "me.editable" not in js
+    # in printed page order (maintainer, 2026-12-08), not as the route lists them (the
+    # latest first): by the printed number, then the PDF page
+    assert "(printed(a) - printed(b)) || (a.page - b.page)" in rows
+    assert "parseInt(e.page_number, 10)" in rows and "for (const e of byPage)" in rows
     fin = re.split(r"\n(?:async )?function ", js.split("async function finished(")[1])[0]
     assert fin.startswith("claimId, lines = null)")
     assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin

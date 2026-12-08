@@ -659,8 +659,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     mistakes shows as a pop-up before the first labeling, closed with ×, Got it or Esc;
     once dismissed it doesn't show again on that device (`localStorage`; confirmed,
     maintainer, 2026-12-06). While it shows, the page behind it is inert. Under the
-    button, every page the contributor finished (`GET /api/progress`'s `finished`, the
-    latest first), each with Results, which shows that page's end-of-page reveal again
+    button, every page the contributor finished (`GET /api/progress`'s `finished`), in
+    printed page order (maintainer, 2026-12-08), each with Results, which shows that page's end-of-page reveal again
     (maintainer, 2026-12-07). A page they can still correct opens from its name; one that
     can't be corrected any more (pass B started, or released) is shown closed, and only
     its reveal opens. For admins, home ends with a

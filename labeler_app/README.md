@@ -416,8 +416,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
   92") and image, the planted change and what to look for;
-- home lists every page I finished, with Results (its reveal again); one I can still
-  correct opens from its name. Before my first labeling on a device, a pop-up tells me
+- home lists every page I finished, in printed page order, with Results (its reveal
+  again); one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
   once that pages hold planted errors (closed with ×, Got it or Esc; `labeler.told` in
   `localStorage`). While it shows, the page behind it is `inert`, so Tab can't reach the
   readings;

@@ -413,13 +413,19 @@ async function dashboard() {
 }
 
 function finishedPages(rows) {
-  // Every page I finished, the latest first, each with Results, its end-of-page reveal
-  // again (maintainer, 2026-12-07). A page I can still correct opens from its name; one
-  // past pass B or released only shows its reveal.
+  // Every page I finished, each with Results, its end-of-page reveal again (maintainer,
+  // 2026-12-07). A page I can still correct opens from its name; one past pass B or
+  // released only shows its reveal. In printed page order (maintainer, 2026-12-08): by
+  // the printed number, then the PDF page; one with no printed number goes last.
   const ul = $("finished-pages");
   ul.innerHTML = "";
   $("finished-wrap").hidden = !rows.length;
-  for (const e of rows) {
+  const printed = (e) => {
+    const n = parseInt(e.page_number, 10);
+    return Number.isNaN(n) ? Infinity : n;
+  };
+  const byPage = [...rows].sort((a, b) => (printed(a) - printed(b)) || (a.page - b.page));
+  for (const e of byPage) {
     const li = document.createElement("li");
     const name = `Page ${e.page}` + (e.page_number ? ` (printed ${e.page_number})` : "");
     let page;
