@@ -431,11 +431,15 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   and says it isn't judged. A pill is green when the first save was right, outlined red
   when not. "Next line" (or Enter on the line left unchanged) goes to the next line
   without a save; once every line has one, "See the result": "N of M lines right the
-  first time; planted mistakes found X of Y", the plants as the reveal shows them, and
-  the way on: real pages after the last page is passed, the next practice page, one
-  retry of a failed page with the plants moved, or after a second fail "the maintainer
-  will be in touch", which is then all home shows. A paused contributor's home shows
-  only "Your labeling is paused";
+  first time; planted mistakes found X of Y" (Y: the page's scored plants), the plants as
+  the reveal shows them, and the way on: real pages after the last page is passed (Start
+  labeling claims one), the next practice page, one retry of a failed page with the
+  plants moved, or after a second fail "the maintainer will be in touch", which is then
+  all home shows. A page that ended before its result showed (a reload) is offered on
+  home until it is seen (`labeler.practice.result.<uid>` in `localStorage`). A save
+  refused with 409 (the page stopped by a trust change) goes home and says why. A paused
+  contributor's home shows only "Your labeling is paused"; an admin's home is never the
+  practice card, whatever their trust;
 - **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07)
   shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
   (the plan's α per look by default), a row per contributor with their trust, every
@@ -444,7 +448,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   only that person's alerts and plants (`#c<id>` in the URL), and their trust: the state
   and since when, a control to set practice, trained or paused with a required note
   (`POST /api/admin/contributors/{id}/trust`), which asks first when the person holds a
-  page the change would release; the trust changes, who made each and their notes; and
+  page the change would release (the question names the claim held when it opens: a page
+  claimed while it is open is released unnamed), and no control on an admin's row; the
+  trust changes, who made each and their notes; and
   their practice attempts, each with its lines not right the first time beside their key
   and its plants (`GET …/{id}/practice`). It signs in through `auth.js` like the
   screen: Firebase keeps the sign-in per origin, so sign in on `/` first (locally, the

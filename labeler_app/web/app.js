@@ -287,8 +287,10 @@ function home(me) {
   // the admin page (admin.html) for admins only; its route refuses anyone else
   $("admin-link").hidden = me.role !== "admin";
   S.practice = me.practice || null;
-  const away = !!me.practice || me.trust === "paused";
+  // admins are never gated (practice.gate), whatever their trust says
+  const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");
   $("practice-card").hidden = !away;
+  unseenResult();
   $("continue-wrap").hidden = away;
   if (away) {
     // in practice, or paused: the practice card instead of the dashboard and real pages
@@ -343,6 +345,16 @@ function practiceHome(me) {
   $("practice-text").textContent = text;
 }
 
+const resultKey = () => `labeler.practice.result.${S.uid}`;
+
+function unseenResult() {
+  // A practice page that ended (its last first save) whose result wasn't shown, say after
+  // a reload: home offers it (GET /api/practice/{id}/result).
+  const id = localStorage.getItem(resultKey());
+  $("practice-result-wrap").hidden = !id;
+  $("practice-result").onclick = id ? () => practiceResult(Number(id)) : null;
+}
+
 function practiceAt(page) {
   // "k of n": the practice page's place in the order.
   const st = S.practice;
@@ -356,7 +368,10 @@ async function practiceGo() {
   $("home-error").textContent = "";
   const r = await api("/api/practice", { method: "POST" });
   if (r.status !== 200) {
-    $("home-error").textContent = detail(r);
+    // from home, or from a practice page's end (its Next and Try again)
+    const out = $("done").hidden ? $("home-error") : $("done-outcome");
+    out.hidden = false;
+    out.textContent = detail(r);
     return;
   }
   await enter(r.data, "practice");
@@ -940,14 +955,20 @@ async function practiceSave(body) {
     return;
   }
   S.unsent = null;
+  if (r.status === 409) {
+    // the page ended or was stopped (a trust change): home says where things stand
+    await goHome();
+    $("home-error").textContent = `Not saved: ${detail(r)}`;
+    return;
+  }
   if (r.status !== 200) {
-    // refused: an unlisted character (422), or the page ended or was stopped (409)
-    if (r.status === 409) banner(`${detail(r)} (${l.line_id})`);
+    // refused: an unlisted character (422)
     if (line() === l) $("line-error").textContent = `Not saved: ${detail(r)}`;
     return;
   }
   l.saved = r.data;
   S.pkg.attempt = r.data.attempt; // passed or failed once every line has a first save
+  if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);
   pills();
   if (line() !== l) return;
   options(l.options, l.saved.pick, (o) => pick(o));
@@ -1016,6 +1037,7 @@ async function practiceResult(attemptId) {
     $("done-summary").textContent = `The result didn't load (${detail(r)}).`;
     return;
   }
+  localStorage.removeItem(resultKey());
   const d = r.data;
   const at = practiceAt(d.attempt.page);
   const passed = d.attempt.state === "passed";
@@ -1031,6 +1053,7 @@ async function practiceResult(attemptId) {
   if (d.trust === "trained") {
     text = "You've passed the practice pages: real pages are open to you now.";
     button.textContent = "Start labeling";
+    button.onclick = async () => { await goHome(); claim(null); }; // as Continue labeling
   } else if (!st) {
     text = "Your labeling is paused: the maintainer will be in touch.";
   } else if (st.state === "blocked") {
@@ -1171,8 +1194,10 @@ async function decide(choice) {
 }
 
 function lineButtons(on) {
-  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision.
+  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision;
+  // nor do a practice page's banner and feedback.
   for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
+  if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;
 }
 
 // --- the line image and the context view -------------------------------------------

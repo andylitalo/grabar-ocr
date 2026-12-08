@@ -685,11 +685,42 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     be saved again; the screen says that save isn't judged. A pill is green when the
     first save was right, outlined red when not. "Next line", or Enter on the line left
     as it is, goes to the next line without a save. At the page's end: "N of M lines
-    right the first time; planted mistakes found X of 3", the plants as the reveal shows
-    them, then real pages ("real pages are open to you now") once the last page is
-    passed, the next practice page, a retry of the failed page with the plants moved,
-    or after a second fail the message that the maintainer will be in touch, which is
-    then all home shows (and "paused" for a paused contributor). Admins never see it.
+    right the first time; planted mistakes found X of Y", Y being the page's scored
+    plants (3, or fewer on a page without places for 3), the plants as the reveal shows
+    them, then real pages ("real pages are open to you now"; Start labeling claims a page
+    as Continue labeling does) once the last page is passed, the next practice page, a
+    retry of the failed page with the plants moved, or after a second fail the message
+    that the maintainer will be in touch, which is then all home shows (and "paused" for
+    a paused contributor). A page that ended before its result showed (a reload, say) is
+    offered on home until its result is seen. A save refused because the page was
+    stopped (a trust change) goes home and says why. Admins never see it, whatever their
+    trust. The screen's texts, word for word (2026-12-07, pending the maintainer's
+    wording):
+    - the home card, first page: "Before real pages, you'll label 2 practice pages. After
+      each line you save, you'll see whether it matches the answer key, with the
+      differences marked, and any planted mistake on it. To pass a page, every line's
+      first save must match the key and every planted mistake must be found. A page not
+      passed can be tried once more." (the count is the number of practice pages);
+    - a retry on home: "This page wasn't passed last time. Try it once more: the
+      planted mistakes are in new places.";
+    - no practice pages loaded: "The practice pages aren't ready yet: the maintainer
+      will let you know.";
+    - the banner: "Practice page 1 of 2", then " · second try: the planted mistakes have
+      moved" on a retry, and "Each line's first save is judged against the answer key;
+      after it you see the key.";
+    - the feedback: "Right ✓ Your line matches the key." or "Not right: your line
+      differs from the key."; a later save, "Saved again, not judged: it matches (differs
+      from) the key. Your first save, the one that counts, was right (not right)."; and
+      the hint "Only a line's first save counts. You can save the line again to try it,
+      but that save isn't judged.";
+    - a failed page's end: "To pass, every line's first save must match the key and
+      every planted mistake must be found. You get one more try at this page, with the
+      planted mistakes in new places.";
+    - blocked: "Thank you for your work on the practice pages. The maintainer will be in
+      touch about next steps.";
+    - paused: "Your labeling is paused: the maintainer will be in touch.";
+    - a result not yet seen, on home: "A practice page ended before its result showed.
+      See the result".
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom with ctrl/⌘ + wheel, a trackpad pinch or ±
   (a plain wheel scrolls the page; maintainer, 2026-12-06), pan (drag), and one click
@@ -1154,7 +1185,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     of each page with its outcome, and the trust control on the admin page: a person's
     trust with a change to practice, trained or paused and a required note, asking first
     when the change releases the page they hold (the practice report's `claim`, the one
-    server addition), their trust changes and their practice attempts. Walked through on
+    server addition; the question names the claim held when it opens, so a page claimed
+    while it is open is released unnamed, accepted, #119 review), their trust changes and
+    their practice attempts; no control on an admin's row (admins aren't gated). Walked through on
     the dev labeler with fake keys: a pass of both pages, a fail then its retry, and a
     second fail.
 - **Practice keys** are the maintainer's corrections of those pages, typed blank in the

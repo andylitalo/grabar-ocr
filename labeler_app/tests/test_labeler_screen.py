@@ -367,7 +367,8 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     assert ids.index("practice-card") < ids.index("continue-wrap") < ids.index("continue")
     js = (WEB / "app.js").read_text()
     body = _function(js, "home")
-    away = 'const away = !!me.practice || me.trust === "paused";'
+    # an admin is never away, whatever their trust (practice.gate lets admins through)
+    away = 'const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");'
     assert away in body
     assert body.index(away) < body.index("practiceHome(me);") < body.index("return;")
     assert body.index("return;") < body.index("dashboard();")
@@ -473,3 +474,43 @@ def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> No
     p = admin.split("async function person()")[1].split("\nasync function ")[0]
     assert "d.changes" in p and "d.attempts" in p
     assert "person();" in _function(admin, "only")
+
+
+def test_practice_leaves_nothing_on_real_screens_and_its_errors_show() -> None:
+    """#119 review: the pick screen hides a practice page's banner and feedback (its key
+    included); the end-of-page buttons show practiceGo's refusal where it can be seen; a
+    409 on a practice save (the page stopped by a trust change) goes home and says why;
+    "Start labeling" claims a page as Continue labeling does."""
+    js = (WEB / "app.js").read_text()
+    buttons = _function(js, "lineButtons")
+    assert 'if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;' in buttons
+    assert "lineButtons(false);" in js.split("async function nextItem()")[1].split("\nasync function ")[0]
+    go = js.split("async function practiceGo()")[1].split("\nasync function ")[0]
+    assert '$("done").hidden ? $("home-error") : $("done-outcome")' in go
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    stop = save.split("if (r.status === 409) {")[1].split("}")[0]
+    assert "await goHome();" in stop and '$("home-error").textContent' in stop
+    res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
+    assert "await goHome(); claim(null);" in res
+
+
+def test_home_offers_a_practice_result_not_yet_shown() -> None:
+    """A reload between a page's last save and its result: the attempt that ended is kept
+    in localStorage until its result shows, and home offers it."""
+    js = (WEB / "app.js").read_text()
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    assert 'if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);' in save
+    res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
+    assert res.index("if (r.status !== 200)") < res.index("localStorage.removeItem(resultKey());")
+    assert "unseenResult();" in _function(js, "home")
+    assert "practiceResult(Number(id))" in _function(js, "unseenResult")
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    assert 'id="practice-result-wrap"' in home and 'id="practice-result"' in home
+
+
+def test_the_admin_page_offers_no_trust_control_for_an_admin() -> None:
+    """Admins aren't gated: no control on their row, so nobody pauses one by mistake."""
+    admin = (WEB / "admin.js").read_text()
+    p = admin.split("async function person()")[1].split("\nasync function ")[0]
+    assert '$("trust-form").hidden = admin;' in p and '$("trust-help").hidden = admin;' in p

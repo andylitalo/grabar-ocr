@@ -191,6 +191,10 @@ async function person() {
     return;
   }
   const d = r.data;
+  // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake
+  const admin = DATA.contributors.find((c) => c.id === id)?.role === "admin";
+  $("trust-form").hidden = admin;
+  $("trust-help").hidden = admin;
   $("trust-to").value = d.trust;
   let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
   const st = d.practice;
@@ -202,6 +206,7 @@ async function person() {
     state += ` Practice (${where})` + (pages ? `: ${pages}.` : ".");
   }
   if (d.claim) state += ` Holds ${page(d.claim.page, d.claim.page_number)}.`;
+  if (admin) state = "An admin: trust doesn't gate them, and they never practise.";
   $("person-state").textContent = state;
 
   const tc = $("trust-changes").tBodies[0];
