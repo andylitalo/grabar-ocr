@@ -9,6 +9,9 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 - ``report:<report>``: a correction reported on a line outside a package, against the
   line's current text. It never counts toward the audit; once confirmed it is a fix.
 
+A line with a practice key is never an item: its key is its final text
+(``labeler.practice``).
+
 An audit line's change counts whether the line was shown blank or with options (Phase
 12, "Audit": any confirmed change on an audit line is a find).
 
@@ -90,6 +93,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
            WHERE c.pass = 'A' AND c.state = 'done' AND s.status = 'done'
              AND s.text IS DISTINCT FROM r.prefill
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'audit:' || s.id)
+             AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = cl.region)
            ORDER BY s.id""").fetchall()
     for r in rows:
         # the save as given, folded with today's fold, as the plant was scored
@@ -118,6 +122,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
         """SELECT rp.*, r.page FROM report rp JOIN region r ON r.region = rp.region
            AND r.state = 'live'
            WHERE NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)
+             AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = rp.region)
            ORDER BY rp.id"""
     ).fetchall():
         current = _current(conn, r["region"])

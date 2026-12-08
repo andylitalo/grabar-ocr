@@ -14,14 +14,17 @@ the header names the region store's page file (``data/regions/page_<N>.json``). 
 region (a bad-crop fix) carries ``successor`` and no ``final``. The final release adds
 each line's ``group``. Submissions are every save on a claim that isn't active (a page
 being labeled is left for the next export). ``certainty.json`` beside them holds the
-counts per status and the estimate per group (``certainty``).
+counts per status and the estimate per group (``certainty``). Lines with a practice key
+are in no group: their final text is the key, so they add no wrong line; ``practice``
+counts them (maintainer, 2026-12-07).
 
-**The final text and status** of a live line, in this order: ``resolved`` (a trusted
-labeler's decision, the latest), ``verified`` (the latest saves of pass A and pass B on
-done claims agree), ``single`` (one done save), else ``machine`` (the prefill). A line
-whose latest save was marked illegible, bad crop or unlisted is ``invalid`` until
-resolved. A change on an audit line, or passes A and B that differ, keep the machine text
-until a decision confirms one. A report never changes the final text by itself.
+**The final text and status** of a live line, in this order: ``resolved`` (its practice
+key, on a practice page; else a trusted labeler's decision, the latest), ``verified``
+(the latest saves of pass A and pass B on done claims agree), ``single`` (one done
+save), else ``machine`` (the prefill). A line whose latest save was marked illegible,
+bad crop or unlisted is ``invalid`` until resolved. A change on an audit line, or passes
+A and B that differ, keep the machine text until a decision confirms one. A report never
+changes the final text by itself.
 
 **Plants never reach the public files.** A submission whose text kept a missed plant
 has the plant reverted in ``text`` and ``raw_text`` (``plants.revert``), so the final
@@ -36,8 +39,9 @@ answers are folded again the same way (``claims.machine``), and compared so.
 
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
-release), gold answers, alerts, and the map from public id to credit name. It never
-writes the audit seed. The certainty score isn't built yet.
+release), gold answers, alerts, the map from public id to credit name, the practice
+keys and the practice attempts (internal analysis only). It never writes the audit
+seed. The certainty score isn't built yet.
 
 **A release** (``--release NAME``) records a ``release`` row with the pages whose human
 text it includes (a done claim): a save on such a page's done claim is refused (409) and
@@ -65,7 +69,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -99,7 +103,8 @@ PLANT_NOTE = (
     "own) has it reverted in text and raw_text; the final text never holds one."
 )
 FINAL_NOTE = (
-    "final.status: resolved (a trusted labeler decided), verified (two passes agree), "
+    "final.status: resolved (a trusted labeler decided, or a practice page's verified "
+    "answer key), verified (two passes agree), "
     "single (one pass), invalid (marked illegible, bad crop or unlisted, until resolved), "
     "machine (the prefill, not reviewed or a change not yet confirmed)."
 )
@@ -111,6 +116,8 @@ PRIVATE_FILES = (
     "gold.jsonl",
     "alerts.jsonl",
     "contributors.json",
+    "practice_keys.jsonl",
+    "practice.jsonl",
 )
 
 
@@ -220,6 +227,7 @@ class State:
     decisions: dict[str, list[dict]]  # region -> decisions, by id
     package: dict[str, dict]  # region -> its line in its latest done pass-A claim
     contributors: list[dict]
+    keys: dict[str, str] = field(default_factory=dict)  # region -> its practice key, as read
 
 
 def _read(conn: psycopg.Connection) -> State:
@@ -267,7 +275,11 @@ def _read(conn: psycopg.Connection) -> State:
     contributors = conn.execute(
         "SELECT id, public_id, first_name, last_name, credit FROM contributor ORDER BY id"
     ).fetchall()
-    return State(cfg, pages, regions, subs, decisions, package, contributors)
+    keys = {  # read as saves are: today's fold and the ``՚ի`` rule
+        r["region"]: normalize(r["answer"])
+        for r in conn.execute("SELECT region, answer FROM practice_key")
+    }
+    return State(cfg, pages, regions, subs, decisions, package, contributors, keys)
 
 
 def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
@@ -318,10 +330,19 @@ def _latest(subs: list[dict], pass_: str) -> dict | None:
     return done[-1] if done else None
 
 
-def final(region: dict, subs: list[dict], decisions: list[dict], package: dict | None) -> dict:
-    """A live line's final ``{text, status}`` (module docstring)."""
+def final(
+    region: dict,
+    subs: list[dict],
+    decisions: list[dict],
+    package: dict | None,
+    key: str | None = None,
+) -> dict:
+    """A live line's final ``{text, status}`` (module docstring). ``key``: the line's
+    practice key, which is its final text, ``resolved``."""
     # the prefill as read (``_read``: folded again with today's rules)
     machine = {"text": region["prefill"], "status": "machine"}
+    if key is not None:
+        return {"text": key, "status": "resolved"}
     if decisions:
         return {"text": decisions[-1]["text"], "status": "resolved"}
     a, b = _latest(subs, "A"), _latest(subs, "B")
@@ -407,6 +428,11 @@ def certainty(
     c_hat = bound.c_hats(strata)
     live = [r for r in st.regions if r["state"] == "live"]
     by_region = {r["region"]: r for r in live}
+    # lines with a practice key leave the groups: their final text is known (the key,
+    # ``resolved``), so they add no wrong line (maintainer, 2026-12-07). The machine draft
+    # publishes their machine text, so there they stay (``st.keys`` is empty).
+    keyed = [r for r in live if r["region"] in st.keys]
+    grouped = [r for r in live if r["region"] not in st.keys]
 
     # confirmed errors: a decision whose text differs from the machine text
     confirmed = {
@@ -420,7 +446,7 @@ def certainty(
 
     groups = {
         "consensus": _consensus(
-            [r for r in live if r["grp"] == "consensus"],
+            [r for r in grouped if r["grp"] == "consensus"],
             st,
             plan,
             alpha,
@@ -432,7 +458,7 @@ def certainty(
             looks=not machine,
         ),
         "flagged": _flagged(
-            [r for r in live if r["grp"] == "flagged"],
+            [r for r in grouped if r["grp"] == "flagged"],
             st,
             plan,
             c_hat,
@@ -455,6 +481,7 @@ def certainty(
         "version": 1,
         "counts": counts,
         "groups": groups,
+        "practice": {"pages": sorted({r["page"] for r in keyed}), "lines": len(keyed)},
         "book": book,
         "catch_rate": {
             s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()
@@ -784,7 +811,7 @@ def export(
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
     st = _read(conn)
     if machine:  # the machine text alone: as if nobody had reviewed a line
-        st = replace(st, subs={}, decisions={}, package={})
+        st = replace(st, subs={}, decisions={}, package={}, keys={})
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
     if name is not None:
         if dev:
@@ -807,6 +834,7 @@ def export(
             st.subs.get(r["region"], []),
             st.decisions.get(r["region"], []),
             st.package.get(r["region"]),
+            st.keys.get(r["region"]),
         )
         for r in st.regions
         if r["state"] == "live"
@@ -880,6 +908,51 @@ def export(
         "locked": locked if rel else [],
         "contributors": len(people),
     }
+
+
+def _practice_rows(conn: psycopg.Connection, line_id: dict, public: dict) -> list[dict]:
+    """One record per practice attempt: its saves (each judged or not, right or not) and
+    its plants."""
+    saves: dict[int, list] = defaultdict(list)
+    for s in conn.execute("SELECT * FROM practice_save ORDER BY id"):
+        saves[s["attempt"]].append(
+            {
+                "line_id": line_id[s["region"]],
+                "text": normalize(s["raw_text"]),
+                "raw_text": s["raw_text"],
+                "status": s["status"],
+                "picked": s["pick"] is not None,
+                "judged": s["judged"],
+                "correct": s["correct"],
+                "at": _iso(s["at"]),
+                "seconds": s["seconds"],
+            }
+        )
+    planted: dict[int, list] = defaultdict(list)
+    for p in conn.execute("SELECT * FROM practice_plant ORDER BY attempt, region"):
+        planted[p["attempt"]].append(
+            {
+                "line_id": line_id[p["region"]],
+                "type": p["type"],
+                "original": p["original"],
+                "planted": p["planted"],
+                "caught": p["caught"],
+            }
+        )
+    return [
+        {
+            "attempt": a["id"],
+            "contributor": public[a["contributor"]],
+            "page": a["page"],
+            "try": a["n"],
+            "state": a["state"],
+            "started_at": _iso(a["started_at"]),
+            "ended_at": None if a["ended_at"] is None else _iso(a["ended_at"]),
+            "saves": saves[a["id"]],
+            "plants": planted[a["id"]],
+        }
+        for a in conn.execute("SELECT * FROM practice_attempt ORDER BY id")
+    ]
 
 
 def _contributed(st: State) -> list[dict]:
@@ -980,6 +1053,24 @@ def _private(
         for a in conn.execute("SELECT * FROM alert ORDER BY id")
     ]
     _write_jsonl(private / "alerts.jsonl", {**head, "what": "alerts"}, alert_rows)
+    key_rows = [
+        {
+            "region": k["region"],
+            "line_id": line_id[k["region"]],
+            "page": k["page"],
+            "answer": k["answer"],
+            "raw": k["raw"],
+            "source": k["source"],
+            "verified": k["verified"],
+        }
+        for k in conn.execute("SELECT * FROM practice_key ORDER BY page, region")
+    ]
+    _write_jsonl(private / "practice_keys.jsonl", {**head, "what": "practice keys"}, key_rows)
+    _write_jsonl(
+        private / "practice.jsonl",
+        {**head, "what": "practice attempts, for internal analysis only"},
+        _practice_rows(conn, line_id, public),
+    )
     if not credit_names:  # the machine draft names nobody
         (private / "contributors.json").unlink(missing_ok=True)
         return

@@ -26,7 +26,10 @@ src/labeler/
   db.py        the connection pool and the schema
   config.py    settings from the environment
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
-  cli.py       dev-db, init-db, load (a seed bundle), load-gold, add-contributor, export
+  practice.py  practice pages and trust: the gate on real work, attempts, feedback, the
+               practice plants, passing, the retry and the block; the admin's report
+  cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
+               add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub
@@ -46,7 +49,7 @@ database. The bundle format is `labeler.bundle`.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
+| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
@@ -60,7 +63,14 @@ database. The bundle format is `labeler.bundle`.
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
-| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass. Plant answers are shown; a gold answer never is |
+| `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish); any change stops an open practice page; 422 for another value |
+| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, and every practice attempt with each line's key, first save, whether it matched, and its plants |
+| `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options |
+| `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
+| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, marks {saved, key}, plant}`: the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
+| `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
+| `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass. Plant answers are shown; a gold answer never is |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
@@ -146,6 +156,28 @@ answers are never shown. A done save on a gold line that differs from the answer
 the maintainer. A page with a gold line not yet typed (`gold.answer` null) isn't served.
 A page released twice (by anyone, the same person included) writes an `alert` row and a
 log line.
+
+**Practice pages and trust** (Phase 12, "Contributors" and "Practice pages"; maintainer,
+2026-12-07; `practice.py`). A contributor's `trust` is `practice` (a new contributor),
+`trained` or `paused`. Only `trained` contributors and admins claim pages, save on
+claims, report and decide (403 otherwise); admins never practise. A contributor in
+practice takes the practice pages (`practice_page`, loaded by `load-practice`) in order,
+one attempt at a time. An attempt shows every keyed line of its page as pass A shows a
+package line (its options; an empty box at the blank rate) and carries 3 plants, on
+distinct types where the page allows, each where the options and the key agree; a retry
+moves them to lines that had none. Each save is answered at once with the feedback: right
+or not against the key (both read with `grabar_shared.text.normalize`), the key with the
+differing spans marked, and the plant. Only a line's first save is judged. When every
+line has a first save the attempt ends, `passed` if every first save matched and every
+plant was caught, else `failed`. Passing the last page makes the contributor `trained`; a
+page failed twice since the trust was last set blocks them and alerts the maintainer
+(`practice failed twice`) until the maintainer sets their trust (`trust`, or the admin
+route), which starts the practice pages afresh. Practice plants count in the plant-miss
+window, never in *c*. Practice work stays out of the public export; the private export
+has it (`practice.jsonl`) and the keys (`practice_keys.jsonl`). A practice page is never
+served for review, and its keyed lines are in no group of the bound: their final text is
+the key, `resolved` (`certainty.json`'s `practice` counts them). The machine draft keeps
+their machine text, in their groups.
 
 ## Run locally
 
@@ -248,6 +280,18 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 
   Checking with `load` that the bundle is accepted as unchanged needs the audit seed, so
   that is the maintainer's step (`$D db -- load runs/labeler_seed/cycle1 --seed …`).
+- **`load-practice TRANSCRIPTIONS --pages 497,610`** loads the practice pages, in that
+  order, with their keys: `TRANSCRIPTIONS/practice/page_<N>.json` (the `/transcribe`
+  records, typed blank) and their verdicts `verify_<N>.jsonl`, checked with
+  `grabar_shared.practice` (`parse`, `unverified`) as the layout tools check them. It
+  refuses, loading nothing, a page with a live line whose key is missing, not `done`, not
+  typed blank, empty, or with a character outside the allowlist, or not marked `agree` at
+  the key's current text (no verdict, stale, `key-wrong` or `unsure`); a verify file with
+  a format error; a page with an active claim; and a folder inside this repo. Loading
+  again updates the keys and the order.
+- **`trust UID practice|trained|paused [--note …]`** sets a contributor's trust, as the
+  admin route does. A new contributor starts in `practice`; the contributors there when
+  the column arrived were made `trained`.
 - **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without
@@ -281,7 +325,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     audit lines that carry no plant (`due`, `planted`; planted lines count toward *c*, not
     the audit). The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
-    changed times the lines reviewed) until its audit is built;
+    changed times the lines reviewed) until its audit is built; and `practice`, the
+    practice pages and their count of lines, which are resolved by their key and left
+    out of every group (the machine draft keeps them in their groups);
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
     `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
     release), `gold.jsonl`, `alerts.jsonl` and `contributors.json` (public id → credit
@@ -406,7 +452,15 @@ $D smoke                  # health, 401s (/api/me, /api/admin/stats), the CSP on
 $D images BUNDLE dev/kraken_review/data   # the bundle's page images, create-only, md5-checked
 $D db -- init-db          # any labeler.cli command on the cloud database
 $D db -- add-contributor UID Andy --role admin
+$D db -- load-practice ../grabar-ocr-private/transcriptions --pages 497,610
+$D db -- trust UID trained --note "…"
 ```
+
+- **A schema change** reaches the cloud database through `$D db -- init-db`, before
+  `$D app`: the schema is idempotent and, since practice and trust, only adds (new tables,
+  new columns with defaults), so the running revision keeps working on it
+  (`test_the_schema_applies_over_a_database_holding_work` applies the be9e295 schema with
+  work in it, then today's, twice). The order: `init-db`, then `app`, then `hosting`.
 
 - Every command checks its logins first. `gcloud` and `firebase` sign-ins last about a
   day; an expired one stops the command before it changes anything, names the login to

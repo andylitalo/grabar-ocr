@@ -133,6 +133,8 @@ def claim(
             is None
         ):
             raise NotFound(f"no page {page}")
+        if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (page,)).fetchone():
+            raise Conflict(f"page {page} is a practice page")
         held = _held(conn, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
@@ -285,8 +287,8 @@ def _held(conn: psycopg.Connection, page: int) -> str | None:
 
 
 def _next_free(conn: psycopg.Connection, me: dict) -> int:
-    """The next free page, locked. ``SKIP LOCKED`` passes over pages others are claiming
-    right now; a page whose claim committed after this query's snapshot is locked but
+    """The next free page, locked (never a practice page). ``SKIP LOCKED`` passes over pages others
+    are claiming right now; a page whose claim committed after this query's snapshot is locked but
     held, so it is skipped too and the next one tried."""
     skip: list[int] = []
     while True:
@@ -297,6 +299,7 @@ def _next_free(conn: psycopg.Connection, me: dict) -> int:
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state = 'released' AND c.contributor = %(me)s)
                  AND p.page <> ALL(%(skip)s)
+                 AND NOT EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page)
                  AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
                                  WHERE r.page = p.page AND g.answer IS NULL)
                  AND EXISTS (SELECT 1 FROM region r WHERE r.page = p.page AND r.state = 'live'
@@ -626,40 +629,47 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         if got is False:
             missed = r["contributor"]
     if missed is not None:
-        _plant_misses(conn, missed, claim_id)
+        page = conn.execute("SELECT page FROM claim WHERE id = %s", (claim_id,)).fetchone()
+        plant_misses(conn, missed, page["page"], {"claim": claim_id})
 
 
 # Plant-miss alert (maintainer, 2026-12-04): 2 or more misses among a person's last 20
 # scored plants (caught not null, every source), on each new miss while that holds.
 MISS_WINDOW, MISS_ALERT = 20, 2
 
+# Every plant a person had, from claims and from practice pages ("Contributors": practice
+# plants count for the person's alerts, not for c): ``contributor, caught, scored_at``,
+# and ``claim, region`` to break ties on the time (a practice attempt's id negated).
+PERSON_PLANTS = """(SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region
+                    FROM plant p JOIN claim c ON c.id = p.claim
+                    UNION ALL
+                    SELECT a.contributor, pp.caught, pp.scored_at, -pp.attempt, pp.region
+                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt)"""
+
 
 def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
     """Whether each of a person's last ``MISS_WINDOW`` checked plants (``caught`` not
-    null, every source) was caught, newest first: the plant-miss alert's window."""
+    null, every source, practice plants included) was caught, newest first: the
+    plant-miss alert's window."""
     return [
         r["caught"]
         for r in conn.execute(
-            """SELECT p.caught FROM plant p JOIN claim c ON c.id = p.claim
-               WHERE c.contributor = %s AND p.caught IS NOT NULL
-               ORDER BY p.scored_at DESC, p.claim DESC, p.region LIMIT %s""",
+            f"""SELECT caught FROM {PERSON_PLANTS} w
+                WHERE contributor = %s AND caught IS NOT NULL
+                ORDER BY scored_at DESC, claim DESC, region LIMIT %s""",
             (contributor, MISS_WINDOW),
         )
     ]
 
 
-def _plant_misses(conn: psycopg.Connection, contributor: int, claim_id: int) -> None:
+def plant_misses(conn: psycopg.Connection, contributor: int, page: int, detail: dict) -> None:
+    """After a miss: alert the maintainer when the person's window holds ``MISS_ALERT``
+    misses or more. ``detail`` names the claim (or practice attempt)."""
     last = recent_plants(conn, contributor)
     misses = last.count(False)
     if misses >= MISS_ALERT:
-        page = conn.execute("SELECT page FROM claim WHERE id = %s", (claim_id,)).fetchone()
-        alert(
-            conn,
-            "plant misses",
-            contributor,
-            page["page"],
-            {"claim": claim_id, "misses": misses, "of": len(last)},
-        )
+        detail = {**detail, "misses": misses, "of": len(last)}
+        alert(conn, "plant misses", contributor, page, detail)
 
 
 def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: str) -> None:
@@ -750,12 +760,12 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
 
 
 def progress(conn: psycopg.Connection, me: dict) -> dict:
-    """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may
-    see, and nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and
-    the lines I have saved; ``current``: my page in progress, its package lines saved out
-    of all of them, or None; ``book``: pages whose pass A is done, out of the pages that
-    have a package (only those are ever served), and every loaded page (``total``), so the
-    tile shows how far through the book the work reaches (maintainer, 2026-12-06)."""
+    """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may see, and
+    nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and the lines I have
+    saved; ``current``: my page in progress, its package lines saved out of all of them, or None;
+    ``book``: pages whose pass A is done, out of the pages that have a package (only those are ever
+    served; never a practice page), and every loaded page (``total``), so the tile shows how far
+    through the book the work reaches (maintainer, 2026-12-06)."""
     claim, _ = current(conn, me)
     mine = conn.execute(
         """SELECT (SELECT count(*) FROM claim WHERE contributor = %(me)s AND state = 'done')
@@ -778,10 +788,11 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
         now = {"page": claim["page"], "page_number": row["page_number"],
                "saved": row["saved"], "lines": row["lines"]}
     book = conn.execute(
-        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done')
-                    AS pages_done,
+        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done'
+                     AND page NOT IN (SELECT page FROM practice_page)) AS pages_done,
                   (SELECT count(DISTINCT page) FROM region WHERE state = 'live'
-                     AND (grp = 'flagged' OR u_audit < %(share)s)) AS pages,
+                     AND (grp = 'flagged' OR u_audit < %(share)s)
+                     AND page NOT IN (SELECT page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page) AS total""",
         {"a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
@@ -870,12 +881,13 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
 
 def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list[dict]:
     """Pages by PDF page, printed page number or section title, with whether each is
-    free for pass A."""
+    free for pass A (``practice``: a practice page, never served for review)."""
     q = q.strip()
     rows = conn.execute(
         """SELECT p.page, p.page_number, p.section_titles,
                   (SELECT c.state FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                   AND c.state IN ('active', 'done') LIMIT 1) AS held
+                   AND c.state IN ('active', 'done') LIMIT 1) AS held,
+                  EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page) AS practice
            FROM page p
            WHERE %(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
               OR p.section_titles::text ILIKE '%%' || %(q)s || '%%'
@@ -887,7 +899,9 @@ def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list
             "page": r["page"],
             "page_number": r["page_number"],
             "section_titles": r["section_titles"],
-            "state": {"active": "claimed", "done": "done"}.get(r["held"], "free"),
+            "state": "practice"
+            if r["practice"]
+            else {"active": "claimed", "done": "done"}.get(r["held"], "free"),
         }
         for r in rows
     ]

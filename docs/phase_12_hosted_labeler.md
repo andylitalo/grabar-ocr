@@ -209,8 +209,10 @@ the catchable ones, so weighting by them would make plants too easy. The realism
 
 ### Releases
 
-- **R0:** the maintainer alone: practice pages, then real pages. Tests the operational
-  unknowns (see "Risks to test in R0").
+- **R0:** the maintainer alone: real pages, and the practice flow tried with a second,
+  test account (maintainer, 2026-12-07: admins never practise, and the maintainer types
+  the keys, so practising on them would test nothing). Tests the operational unknowns
+  (see "Risks to test in R0").
 - **R1:** recalibration pages and the trusted-labeler adjudication queue (on the pick
   screen, "The labeling screen") are built.
 - **R2:** invited contributors.
@@ -1090,17 +1092,40 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 
 ### Contributors
 
-- **Practice first:** two fixed practice pages, with ~3 plants each and feedback after
-  every line. **Passing means 100%:** every line matches the key exactly after folding,
-  and every plant is caught, judged on each line's first submission (before its
-  feedback). A fail allows one retry on the same pages with the plants moved. A second
-  fail blocks the contributor and alerts the maintainer, and the contributor is told the
-  maintainer will check in about next steps. Practice work is kept for internal analysis
-  only.
-- **Practice keys** are the maintainer's full corrections of those pages, verified by
-  Claude. Each key also becomes its page's final text, as `resolved`.
-- **Trust states:** practice → trained → back to practice or paused, only by the
-  maintainer's choice. The maintainer makes contributors trusted labelers.
+- **Practice first:** two fixed practice pages ("Practice pages"), with 3 plants each and
+  feedback after every line. **Passing means 100%:** every line matches the key exactly
+  as saves are stored (`text.normalize`: folded, then the `՚ի` rule), and every plant is caught, judged on each line's first submission
+  (before its feedback). A fail allows one retry with the plants moved, of the failed
+  page only (maintainer, 2026-12-07: a page passed once isn't redone). A page failed
+  twice blocks the contributor and alerts the maintainer, and the contributor is told
+  the maintainer will check in about next steps. Practice work is kept for internal
+  analysis only. Admins never practise (maintainer, 2026-12-07).
+  - **The feedback** (maintainer, 2026-12-07), at once after each save: right or not,
+    the key line with the spans where it differs from the save marked, and the line's
+    plant, found or slipped by, with its "what to look for" note. Exact match fails
+    mostly on conventions the store doesn't fold away (`֊` against `-` inside a line,
+    say), which can't be learned without seeing the answer; the `՚ի` rule and a chapter
+    numeral's case are folded on both sides, so they never fail it. A line can be saved again after its feedback; only the first save
+    counts. So the key leaves the server, line by line, after each first save ("Private
+    stays private"), and a retry's lines without a plant are partly a test of memory.
+  - **Built** (P1a; `labeler_app/src/labeler/practice.py`, `labeler_app/README.md`,
+    "Practice pages and trust"): the trust states and their gate, the attempts, the
+    feedback, the practice plants, passing, the retry and the block, `load-practice`,
+    the `trust` command and the admin routes, and the practice pages out of the queue and
+    the bound. The practice screen and the trust control on the admin page are P1b.
+- **Practice keys** are the maintainer's corrections of those pages, typed blank in the
+  local `/transcribe` (its `practice` set) and verified by Claude ("Practice pages").
+  Each key also becomes its page's final text, as `resolved`.
+- **Trust states:** practice → trained → back to practice or paused. Passing the
+  practice pages makes a contributor trained; every other change is the maintainer's
+  (`labeler.cli trust`, or the admin route), with a note, recorded in `trust_change`
+  (maintainer, 2026-12-07). A new contributor starts in practice; those there when the
+  states were added are trained. Only trained contributors and admins claim pages, save
+  on them, report and decide. Leaving trained releases the person's active claim
+  (not counted as a Can't Finish); setting practice again starts the practice pages
+  afresh. The block after a second fail is not a state of its own: the contributor stays
+  in practice, blocked, until the maintainer sets their trust. The maintainer makes
+  contributors trusted labelers.
 - **Recalibration:** a real page with ~3 extra plants (it counts as real work), after 25
   pages, then 50, then 100 (capped at 100) while every plant is caught; a miss resets the
   interval to 25. These extra plants, like practice plants, count for the person's alerts
@@ -1110,7 +1135,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
     means 2 misses at all;
   - any gold-line disagreement;
-  - a practice second fail;
+  - a practice page failed twice (`practice failed twice`);
   - a page released twice.
 
   Each alert links to the person's report (pages, lines, time, catch rate, gold
@@ -1168,17 +1193,19 @@ The repo is public on GitHub, so anything exported to it is world-readable.
 
 | place | what |
 |---|---|
-| **Database** (live source of truth for all human work) | accounts, claims, every submission, line statuses, gold, plants, practice keys, alerts |
+| **Database** (live source of truth for all human work) | accounts and their trust, claims, every submission, line statuses, gold, plants, practice keys and attempts, alerts |
 | **Public git** (`grabar-ocr`) | the layout and regions; the corrections export (opaque contributor ids, no names); `certainty.json`. The prefill comes from the book-wide outputs (GCS + manifest, AGENTS.md "Data storage") |
 | **Private git** (`grabar-ocr-private`, a private GitHub repo cloned beside this one; maintainer, 2026-11-17) | answers: the ceiling and test-set transcriptions, gold lines, practice keys, the plant log, the audit seed and draw, alert history, and the opaque id → credit name map. Scripts find it through a configured path |
 | **GCS, private** | page images for the app |
 | **Firebase** | emails and passwords (Google's side) |
 
 - **Private stays private:**
-  - The server enforces it, never the browser. Gold and practice answers never leave the
-    server, except in the end-of-page reveal, fetched after the page is done, and only for
-    planted lines. Admin endpoints check the role on the server. Logs never contain emails
-    or answer text.
+  - The server enforces it, never the browser. Gold answers never leave the server, and
+    plants only in the end-of-page reveal, fetched after the page is done. A practice
+    key leaves the server only in the feedback on its own line, after that line's first
+    practice save (maintainer, 2026-12-07, "Contributors"), and, as the page's final text,
+    in the releases (below). Admin endpoints check the role on the server. Logs never
+    contain emails or answer text.
   - Buckets use uniform access control with no public access; only the Cloud Run service
     account reads them. Only the maintainer's Google account has roles on the project.
   - The export writes public and private parts to different destinations. A test checks
@@ -1195,8 +1222,12 @@ The repo is public on GitHub, so anything exported to it is world-readable.
 - **Private until the final release:** each line's group and certainty score; the manifest
   shows unreviewed lines as `machine`. Either would mark the audit lines in a package.
 - **Private always** (`grabar-ocr-private`): the seed for the audit numbers *u* and the
-  draw itself, the plant log, gold and practice answers. With the seed and the public code,
-  anyone could recompute which lines are checks.
+  draw itself, the plant log, gold answers. With the seed and the public code, anyone
+  could recompute which lines are checks.
+- **Practice keys: public from the first release** (maintainer, 2026-12-07). A key is
+  its page's final text, `resolved`, so each release publishes it; the machine draft
+  doesn't (it publishes machine text only). Contributors are trusted not to look it up
+  before practising, as they are trusted with the draft and the plants (below).
 - **Trusted, not enforced:** a plant changes the prefill on the server, so a planted line's
   prefill differs from the public draft, and comparing the two would reveal every plant.
   The same goes for gold answers in old commits. Contributors are invited, and are trusted
@@ -1280,9 +1311,10 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
   - Private, to `--private DIR` (e.g. `../grabar-ocr-private/labeler/<release>/`):
     plants (line, type, caught?), the draw (each package's audit and blank lines; public,
     it would show contributors which lines are checks), each line's group until the final
-    release, gold answers, alert history, and the public id → credit name map. It never
-    writes the audit seed (`audit/.../seed.json`). Practice answers and the certainty
-    score join it when they are built. Emails are never exported.
+    release, gold answers, alert history, the public id → credit name map, the practice
+    keys (`practice_keys.jsonl`) and the practice attempts (`practice.jsonl`). It never
+    writes the audit seed (`audit/.../seed.json`). The certainty score joins it when it is
+    built. Emails are never exported.
 
 ### Non-functional
 
@@ -1483,14 +1515,44 @@ So that later sessions don't reopen them:
 ## Practice pages
 
 Both should have display lines and a drop cap, and no answers already in the public repo.
+Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
 
 - **Vol I: p497** (maintainer, 2026-11-17): 64 lines, 2 display lines (p497.001–002, by
   the 1.4× median-height rule in `dev/line_review/transcribe.py`), 1 drop cap (p497.003),
   no ceiling or test-set lines. Re-checked after the box fix (#21, #22) on 2026-11-19: the
   same counts and ids. The fix did reshape 41 of its boxes, so its line crops change.
-- **Vol II:** chosen later, once its pages are verified (only pp.453–516 are verified so
-  far). Look for a page of about 60–90 lines with a commemoration list (`, — և`, tone
-  codes such as `Գշ. ԴԿ.`), display lines and a drop cap.
+- **Vol II: p610** (printed 606; maintainer, 2026-12-07): 72 lines (13 flagged), a
+  section heading and month headings, 2 display lines by the 1.4× rule, 17 lines with
+  tone codes, 4 with a commemoration list (`, — և`), and a day-heading capital
+  (p610.003). Vol II's taregir pages have no true drop cap: of the 36 capitals there, all
+  are day headings (`data/drop_caps/review-2026.jsonl`), so a day heading stands in.
+  None of its lines is a ceiling, test-set or GPT-check line or is named in `docs/`,
+  `reports/` or the tests. The others considered, with the same checks: p592 (70 lines,
+  32 with tone codes, 23 flagged), p607 (72, 35, 19), p614 (68, 34, 21); p601 and p612
+  have line ids named in `docs/` (p612.061 beside its text). Counts from the cycle-1 seed
+  bundle's machine text.
+- **The keys** (maintainer, 2026-12-07): typed blank by the maintainer in the local
+  `/transcribe` (its `practice` set, `dev/line_review/practice.py`), into
+  `grabar-ocr-private/transcriptions/practice/page_<N>.json`; then a Claude Code session
+  on the Mac, allowed to read `transcriptions/practice/` and nothing else there, compares
+  every key line with its crop and records a verdict per line in `verify_<N>.jsonl`
+  (`grabar_shared.practice`). The maintainer settles each line not marked `agree` on the
+  scan. About 136 lines for the two pages, typed blank: an estimate of 2–3 hours, not
+  measured. `labeler.cli load-practice` loads a page only when every live line has a key
+  typed blank and marked `agree` at the key's current text, and no claim on the page is
+  active.
+- **Out of the queue and the bound** (maintainer, 2026-12-07): a practice page is never
+  served for review, and its keyed lines leave the bound's groups: their final text is
+  the key, so they add no wrong line, and since each line's *u* is drawn on its own, the
+  audit stays a random sample of the lines that remain. `certainty.json` counts them under
+  `practice`. The machine draft publishes their machine text, so there they stay in their
+  groups. Adjudication raises no item on a keyed line.
+- **Plants** (maintainer, 2026-12-07): 3 per attempt, not the rate, on distinct types
+  where the page allows, the types the contributor's latest attempt on the other page
+  didn't use first; each where every shown option and the key agree, so undoing it gives
+  the key. A retry draws them on lines that carried none in the earlier tries when it
+  can. Their count isn't told. They count in the plant-miss alert's window, never in *c*;
+  two misses in practice already put a person at the alert's threshold.
 
 ## Order of work
 
@@ -1571,7 +1633,8 @@ Both should have display lines and a drop cap, and no answers already in the pub
    draft's export is a data PR of its own. **Deployed** (#98, "Deploy"; setup fixes
    #100): the one-time setup and the first deploy are done, and the page images, the
    seed `load` and `load-gold` are in, 2026-12-05.
-6. **R0:** the maintainer types the practice keys and gold lines, and labels real pages.
+6. **R0:** the maintainer types the practice keys (p497, p610) and gold lines, labels
+   real pages, and tries the practice flow with a test account.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate, after R0, R1 and

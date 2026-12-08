@@ -243,3 +243,123 @@ CREATE TABLE IF NOT EXISTS release (
     at     timestamptz NOT NULL DEFAULT now(),
     pages  integer[] NOT NULL DEFAULT '{}'
 );
+
+-- ------------------------------------------------------------------ practice and trust
+-- (docs/phase_12_hosted_labeler.md, "Contributors" and "Practice pages"; maintainer,
+-- 2026-12-07.) Everything below is additive: new tables, and new columns with defaults,
+-- so applying it to a database that already holds work changes no existing row's data
+-- (test_labeler_practice.py, test_the_schema_applies_over_a_database_holding_work).
+
+-- A contributor's trust: `practice` (new: the practice pages come first), `trained`
+-- (real pages), `paused` (no work). Rows that exist when the column arrives are
+-- `trained` (the maintainer, 2026-12-07); new rows start in `practice`. Admins are never
+-- gated by it. `trust_at`: when it was last set; practice attempts count from it.
+ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust text NOT NULL DEFAULT 'trained'
+    CHECK (trust IN ('practice', 'trained', 'paused'));
+ALTER TABLE contributor ALTER COLUMN trust SET DEFAULT 'practice';
+ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust_at timestamptz NOT NULL DEFAULT now();
+
+-- Every change of trust: by the maintainer (`cli`, `admin`), or by
+-- the practice pages passed (`practice`). `admin`: the admin who made it, from the admin
+-- route.
+CREATE TABLE IF NOT EXISTS trust_change (
+    id           bigserial PRIMARY KEY,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    trust        text NOT NULL CHECK (trust IN ('practice', 'trained', 'paused')),
+    source       text NOT NULL CHECK (source IN ('cli', 'admin', 'practice')),
+    admin        bigint REFERENCES contributor,
+    note         text,
+    at           timestamptz NOT NULL DEFAULT now()
+);
+
+-- The practice pages, in the order a contributor takes them (`labeler.cli
+-- load-practice`). A practice page is never served for review, and its lines with a key
+-- leave the bound's groups: the key is their final text (`resolved`).
+CREATE TABLE IF NOT EXISTS practice_page (
+    page       integer PRIMARY KEY REFERENCES page,
+    ord        integer NOT NULL,
+    loaded_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- A practice page's answer key, one row per line: typed blank by the maintainer and
+-- verified by Claude (grabar-ocr-private/transcriptions/practice/). `answer` folded
+-- (grabar_shared.text.fold), as gold; `raw` as typed; `verified` the verification record
+-- it was loaded with. Private: a line's key leaves the server only as the feedback on
+-- that line, after its first practice save, and in the export as the page's final text.
+CREATE TABLE IF NOT EXISTS practice_key (
+    region     text PRIMARY KEY REFERENCES region,
+    page       integer NOT NULL REFERENCES practice_page,
+    answer     text NOT NULL,
+    raw        text NOT NULL,
+    source     text NOT NULL,
+    verified   jsonb NOT NULL,
+    loaded_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- One try at one practice page (maintainer, 2026-12-07: a page failed once is tried
+-- again with the plants moved; a page failed twice blocks). `n`: the page's tries since
+-- the contributor's `trust_at`. Ends `passed` (every line right on its first save and
+-- every plant caught) or `failed` once every line has a first save; `stopped` when a
+-- change of trust ends it first (it counts as no try).
+CREATE TABLE IF NOT EXISTS practice_attempt (
+    id              bigserial PRIMARY KEY,
+    contributor     bigint NOT NULL REFERENCES contributor,
+    page            integer NOT NULL REFERENCES practice_page,
+    n               integer NOT NULL,
+    state           text NOT NULL DEFAULT 'active'
+                    CHECK (state IN ('active', 'passed', 'failed', 'stopped')),
+    started_at      timestamptz NOT NULL DEFAULT now(),
+    last_active_at  timestamptz NOT NULL DEFAULT now(),
+    ended_at        timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS practice_attempt_one_active ON practice_attempt (contributor)
+    WHERE state = 'active';
+
+-- A practice attempt's lines: every keyed line of the page, with its options as shown
+-- (as claim_line; a blank line shows none).
+CREATE TABLE IF NOT EXISTS practice_line (
+    attempt  bigint NOT NULL REFERENCES practice_attempt,
+    region   text NOT NULL REFERENCES region,
+    ord      integer NOT NULL,
+    options  jsonb NOT NULL DEFAULT '[]',
+    blank    boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (attempt, region)
+);
+
+-- Practice saves (as submission). `judged`: the line's first save in the attempt, the
+-- one the attempt is judged on; `correct`: it matched the key (both read with
+-- grabar_shared.text.normalize), as judged when it was saved. Kept for internal analysis
+-- only: never in the public export.
+CREATE TABLE IF NOT EXISTS practice_save (
+    id           bigserial PRIMARY KEY,
+    client_id    uuid NOT NULL UNIQUE,
+    attempt      bigint NOT NULL REFERENCES practice_attempt,
+    region       text NOT NULL REFERENCES region,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    text         text NOT NULL,
+    raw_text     text NOT NULL,
+    status       text NOT NULL CHECK (status IN ('done', 'illegible', 'bad-crop', 'invalid')),
+    pick         text,
+    judged       boolean NOT NULL,
+    correct      boolean NOT NULL,
+    seconds      double precision,
+    at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS practice_save_attempt ON practice_save (attempt, region, id);
+
+-- A practice plant (as plant): 3 per attempt, on distinct types where it can, each
+-- where the shown options and the key agree, so undoing it gives the key. Scored on the
+-- line's first save. They count for the person's plant-miss alert, never for *c*.
+CREATE TABLE IF NOT EXISTS practice_plant (
+    attempt    bigint NOT NULL REFERENCES practice_attempt,
+    region     text NOT NULL REFERENCES region,
+    type       text NOT NULL,
+    at         jsonb NOT NULL,
+    original   text NOT NULL,
+    planted    text NOT NULL,
+    caught     boolean,
+    shown      text,
+    shown_pos  integer,
+    scored_at  timestamptz,
+    PRIMARY KEY (attempt, region)
+);

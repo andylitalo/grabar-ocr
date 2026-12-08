@@ -147,7 +147,10 @@ function lists() {
     // as the end-of-page reveal shows it: as shown, before the change, what to look for
     const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
       marked(p.original, p.pos, p.was), el("div", { class: "note" }, p.note));
-    const type = el("td", {}, p.type, el("span", { class: "role" }, `${p.stratum}, ${p.source}, pass ${p.pass}`));
+    // a practice plant has no claim, pass or stratum: its attempt instead
+    const where = p.source === "practice" ? `practice, attempt ${p.attempt}`
+      : `${p.stratum}, ${p.source}, pass ${p.pass}`;
+    const type = el("td", {}, p.type, el("span", { class: "role" }, where));
     tp.append(row(when(p.at), p.first_name, page(p.page, p.page_number),
       el("td", { class: "id" }, p.line_id), type, result, texts));
   }

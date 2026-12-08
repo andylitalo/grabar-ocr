@@ -1,0 +1,618 @@
+"""Practice pages and trust (docs/phase_12_hosted_labeler.md, "Contributors" and
+"Practice pages"; maintainer, 2026-12-07): loading the keys, the practice flow with its
+feedback and plants, passing, a retry and the block, trust and its gate on real work,
+practice pages out of the queue and the bound, and the schema applied over a database
+that already holds work."""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from grabar_shared import practice as shared_practice
+from grabar_shared.text import fold, normalize
+from labeler_fixtures import as_, region
+
+from labeler import adjudicate, admin, claims, cli, db, practice
+from labeler.bundle import SeedError
+
+PAGE = 530
+# (prefill, the trio's readings or None for the prefill alone, the key)
+LINES = [
+    ("Չորս տէր։", None, "Չորս տէր։"),
+    ("բձ. Օրհնեալ ես տէր։", None, "բձ. Օրհնեալ ես տէր։"),
+    ("Զգեստ գեղեցիկ։", None, "Զգեստ գեղեցիկ։"),
+    (
+        "Աստուաժ մեր։",
+        ("Աստուաժ մեր։", "Աստուած մեր։", "Աստուաժ մեր։"),
+        "Աստուած մեր։",
+    ),
+    ("Եւ ասէ զայս։", None, "Եւ ասաց զայս։"),
+]
+REGS = [region(PAGE, n) for n in range(1, len(LINES) + 1)]
+KEYS = dict(zip(REGS, (k for _, _, k in LINES)))
+
+
+def put(client, aid: int, reg: str, who: str = "dora", **body):
+    body = {"client_id": str(uuid.uuid4()), **body}
+    return client.put(f"/api/practice/{aid}/lines/{reg}", headers=as_(who), json=body)
+
+
+def key_files(root: Path, *, verdicts: dict | None = None, records: dict | None = None) -> Path:
+    """The private transcriptions with practice/page_530.json and its verify file
+    (``grabar_shared.practice``), every line ``agree`` unless ``verdicts`` says otherwise."""
+    folder = root / "priv" / "transcriptions" / "practice"
+    folder.mkdir(parents=True, exist_ok=True)
+    recs = {
+        reg: {"text": k, "status": "done", "prefill": None, "typed_as": f"p{PAGE}.{n:03d}"}
+        for n, (reg, k) in enumerate(KEYS.items(), 1)
+    }
+    recs.update(records or {})
+    (folder / f"page_{PAGE}.json").write_text(json.dumps(recs, ensure_ascii=False))
+    verdict = {reg: "agree" for reg in REGS} | (verdicts or {})
+    rows = [shared_practice.header(PAGE)] + [
+        {
+            "region": reg,
+            "key_sha256": shared_practice.key_version(recs[reg]["text"]),
+            "verdict": verdict[reg],
+            "note": "" if verdict[reg] == "agree" else "the print differs",
+            "at": "2026-12-07T00:00:00+00:00",
+        }
+        for reg in REGS
+    ]
+    (folder / f"verify_{PAGE}.jsonl").write_text(
+        "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
+    )
+    return folder.parent
+
+
+@pytest.fixture
+def practice_page(pool, seeded: Path) -> Path:
+    """Page 530 loaded as the practice page, with its keys; no blank lines; ``dora``, a
+    new contributor (in practice), and ``andy``, an admin."""
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO page (page, page_number, layout, width, height, image) "
+            "VALUES (%s, '526', 'review-2026', 100, 100, %s)",
+            (PAGE, f"page_{PAGE}/render.png"),
+        )
+        for n, (pre, trio, _) in enumerate(LINES, 1):
+            box = [[0, 10 * n], [100, 10 * n], [100, 10 * n + 9], [0, 10 * n + 9]]
+            readings = (
+                {}
+                if trio is None
+                else {"trio": {r: fold(t) for r, t in zip(("argon", "opus", "gpt"), trio)}}
+            )
+            c.execute(
+                "INSERT INTO region (region, page, line_id, ord, boundary, bbox, "
+                "prefill_engine, prefill_raw, prefill, grp, readings) VALUES "
+                "(%s, %s, %s, %s, %s, %s, 'argon', %s, %s, 'consensus', %s)",
+                (
+                    REGS[n - 1],
+                    PAGE,
+                    f"p{PAGE}.{n:03d}",
+                    n,
+                    json.dumps(box),
+                    json.dumps([0, 10 * n, 100, 10 * n + 9]),
+                    pre,
+                    fold(pre),
+                    json.dumps(readings),
+                ),
+            )
+        c.execute("UPDATE config SET value = '0' WHERE key = 'blank_rate'")
+        cli.add_contributor(c, "dora", "Dora")
+        cli.add_contributor(c, "andy", "Andy", role="admin")
+        c.execute("UPDATE contributor SET trust = 'trained' WHERE uid = 'andy'")
+        (seeded / f"page_{PAGE}").mkdir()
+        (seeded / f"page_{PAGE}" / "render.png").write_bytes(b"\x89PNG fake")
+        root = key_files(seeded)
+        assert cli.load_practice(c, root, [PAGE]) == {"pages": 1, "keys": len(LINES)}
+    return root
+
+
+def start(client, who: str = "dora") -> dict:
+    r = client.post("/api/practice", headers=as_(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def plants_of(pool, aid: int) -> dict[str, dict]:
+    with pool.connection() as c:
+        return {
+            r["region"]: r
+            for r in c.execute("SELECT * FROM practice_plant WHERE attempt = %s", (aid,))
+        }
+
+
+def contributor(pool, uid: str) -> dict:
+    with pool.connection() as c:
+        return c.execute("SELECT * FROM contributor WHERE uid = %s", (uid,)).fetchone()
+
+
+def all_right(client, aid: int, who: str = "dora") -> list[dict]:
+    return [put(client, aid, reg, who, text=KEYS[reg], seconds=1.0).json() for reg in REGS]
+
+
+# ------------------------------------------------------------------ loading the keys
+
+
+def test_load_practice_refuses_a_page_not_wholly_verified(
+    pool, practice_page: Path, seeded
+) -> None:
+    cases = [
+        ({"verdicts": {REGS[1]: "key-wrong"}}, "p530.002: not verified (key-wrong)"),
+        (
+            {"records": {REGS[2]: {"text": "x", "status": "done", "prefill": {"engine": "argon"}}}},
+            "p530.003: key not typed blank",
+        ),
+        (
+            {"records": {REGS[0]: {"text": "Չորս", "status": "illegible", "prefill": None}}},
+            "p530.001: key saved 'illegible'",
+        ),
+        (
+            {"records": {REGS[4]: {"text": "Եւ ասաց+", "status": "done", "prefill": None}}},
+            "p530.005: key has a character outside the allowlist",
+        ),
+    ]
+    for kw, why in cases:
+        root = key_files(seeded / "case", **kw)
+        with pool.connection() as c, pytest.raises(SeedError, match=re.escape(why)):
+            cli.load_practice(c, root, [PAGE])
+    # verified for another text: the key changed after its check
+    root = key_files(seeded / "changed")
+    recs = json.loads((root / "practice" / f"page_{PAGE}.json").read_text())
+    recs[REGS[0]]["text"] = "Չորս տէրն։"
+    (root / "practice" / f"page_{PAGE}.json").write_text(json.dumps(recs, ensure_ascii=False))
+    with (
+        pool.connection() as c,
+        pytest.raises(SeedError, match=re.escape("p530.001: not verified (stale)")),
+    ):
+        cli.load_practice(c, root, [PAGE])
+    # a verify file with a format error is refused whole
+    verify = root / "practice" / f"verify_{PAGE}.jsonl"
+    verify.write_text(verify.read_text().replace('"agree"', '"yes"', 1))
+    with pool.connection() as c, pytest.raises(SeedError, match="verify_530.jsonl: line 2"):
+        cli.load_practice(c, root, [PAGE])
+    with pool.connection() as c, pytest.raises(SeedError, match="inside this public repo"):
+        cli.load_practice(c, Path(__file__).resolve().parents[2] / "data", [PAGE])
+
+
+def test_load_practice_refuses_a_page_being_labeled(client, pool, practice_page: Path) -> None:
+    assert client.post("/api/claims", json={"page": 520}, headers=as_("alice")).status_code == 200
+    with pool.connection() as c, pytest.raises(SeedError, match="p520: being labeled in pass A"):
+        cli.load_practice(c, practice_page, [520])
+
+
+def test_the_keys_are_stored_folded_with_their_verification(pool, practice_page) -> None:
+    with pool.connection() as c:
+        rows = {r["region"]: r for r in c.execute("SELECT * FROM practice_key")}
+    assert rows[REGS[1]]["answer"] == fold(KEYS[REGS[1]]) and rows[REGS[1]]["raw"] == KEYS[REGS[1]]
+    assert rows[REGS[0]]["verified"]["verdict"] == "agree"
+    assert rows[REGS[0]]["verified"]["key_sha256"] == shared_practice.key_version(KEYS[REGS[0]])
+    assert rows[REGS[0]]["source"] == f"practice/page_{PAGE}.json"
+
+
+def test_loading_again_updates_the_keys_and_the_order(pool, practice_page, seeded) -> None:
+    changed = "Եւ ասաց նոցա։"
+    root = key_files(
+        seeded / "again", records={REGS[4]: {"text": changed, "status": "done", "prefill": None}}
+    )
+    (root / "practice" / "page_531.json").write_text("{}")  # a page with no lines
+    (root / "practice" / "verify_531.jsonl").write_text(
+        json.dumps(shared_practice.header(531)) + "\n"
+    )
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO page (page, page_number, layout, width, height, image) "
+            "VALUES (531, '527', 'review-2026', 100, 100, 'page_531/render.png')"
+        )
+        assert cli.load_practice(c, root, [531, PAGE]) == {"pages": 2, "keys": len(LINES)}
+        key = c.execute("SELECT * FROM practice_key WHERE region = %s", (REGS[4],)).fetchone()
+        order = [r["page"] for r in c.execute("SELECT page FROM practice_page ORDER BY ord")]
+        n = c.execute("SELECT count(*) AS n FROM practice_key").fetchone()["n"]
+    assert key["raw"] == changed and key["answer"] == fold(changed)
+    assert key["verified"]["key_sha256"] == shared_practice.key_version(changed)
+    assert order == [531, PAGE] and n == len(LINES)  # p531 has no lines: no keys
+
+
+# ------------------------------------------------------------------ the queue and the gate
+
+
+def test_a_practice_page_is_never_served_for_review(client, pool, practice_page) -> None:
+    r = client.post("/api/claims", json={"page": PAGE}, headers=as_("alice"))
+    assert r.status_code == 409 and "practice page" in r.json()["detail"]
+    with pool.connection() as c:  # make it the first page the queue would serve
+        c.execute("UPDATE page SET priority = 100 WHERE page = %s", (PAGE,))
+    assert client.post("/api/claims", json={}, headers=as_("alice")).json()["claim"]["page"] != PAGE
+    progress = client.get("/api/progress", headers=as_("alice")).json()
+    assert progress["book"]["pages"] == 3  # 520–522: the practice page has no package
+
+
+def test_the_gate_holds_on_reports_and_picks(client, practice_page) -> None:
+    """Reports and adjudication picks are real work too: refused before the contributor
+    is trained, whatever the claim or lease named."""
+    body = {"region": region(520, 2), "text": "Ս․ Ղուկ․ Բ․ 9․"}
+    r = client.post("/api/claims/1/reports", json=body, headers=as_("dora"))
+    assert r.status_code == 403 and "practice" in r.json()["detail"]
+    body = {"client_id": str(uuid.uuid4()), "key": "a", "seconds": 1}
+    r = client.post("/api/pick/1", json=body, headers=as_("dora"))
+    assert r.status_code == 403 and "practice" in r.json()["detail"]
+
+
+def _done_then_keyed(client, pool) -> None:
+    """p520 done in pass A, with a change on its audit line R1 and a report on R2; then
+    made a practice page, keyed (a page reviewed before it was chosen for practice)."""
+    from test_labeler_d2 import AGREED, R1, R2, set_config
+
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (AGREED, R1))
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = CASE WHEN region = %s THEN 0.01 "
+            "ELSE 0.9 END WHERE page = 520",
+            (R1,),
+        )
+    set_config(pool, plant_rate=0.0, plant_rate_single=0.0)
+    cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
+    cid = cid["claim"]["id"]
+    report = {"region": R2, "text": "Ս․ Ղուկ․ Բ․ 9․"}
+    r = client.post(f"/api/claims/{cid}/reports", json=report, headers=as_("alice"))
+    assert r.status_code == 200, r.text
+    body = {"client_id": str(uuid.uuid4()), "text": "Չորս Տէր։"}
+    r = client.put(f"/api/claims/{cid}/lines/{R1}", json=body, headers=as_("alice"))
+    assert r.json()["claim_state"] == "done"
+    with pool.connection() as c:
+        assert {i["region"] for i in adjudicate.items(c)} == {R1, R2}
+        assert client.get("/api/progress", headers=as_("alice")).json()["book"]["pages_done"] == 1
+        c.execute("INSERT INTO practice_page (page, ord) VALUES (520, 1)")
+        for reg in (R1, R2):
+            c.execute(
+                "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
+                "VALUES (%s, 520, 'x', 'x', 'practice/page_520.json', '{}')",
+                (reg,),
+            )
+
+
+def test_adjudication_skips_keyed_lines(client, pool, practice_page) -> None:
+    """A keyed line's final text is its key: neither an audit change nor a report on it is
+    an item to decide."""
+    _done_then_keyed(client, pool)
+    with pool.connection() as c:
+        assert adjudicate.items(c) == []
+
+
+def test_practice_pages_are_listed_as_practice_and_out_of_the_books_count(
+    client, pool, practice_page
+) -> None:
+    def states() -> dict[int, str]:
+        pages = client.get("/api/pages", headers=as_("alice")).json()
+        return {p["page"]: p["state"] for p in pages}
+
+    assert states()[PAGE] == "practice" and states()[521] == "free"  # never "free": a 409
+    _done_then_keyed(client, pool)
+    assert states()[520] == "practice"
+    assert client.get("/api/progress", headers=as_("alice")).json()["book"]["pages_done"] == 0
+
+
+def test_a_new_contributor_practises_first(client, practice_page) -> None:
+    me = client.get("/api/me", headers=as_("dora")).json()
+    assert me["trust"] == "practice"
+    assert me["practice"]["state"] == "todo" and me["practice"]["next"] == PAGE
+    for r in (
+        client.post("/api/claims", json={}, headers=as_("dora")),
+        client.get("/api/pick/next", headers=as_("dora")),
+    ):
+        assert r.status_code == 403 and "practice" in r.json()["detail"]
+    # an admin is never gated, and never practises
+    assert client.post("/api/claims", json={}, headers=as_("andy")).status_code == 200
+    assert client.get("/api/me", headers=as_("andy")).json()["practice"] is None
+    assert client.post("/api/practice", headers=as_("andy")).status_code == 403
+
+
+# ------------------------------------------------------------------ an attempt
+
+
+def test_a_practice_page_shows_every_line_with_three_plants_of_distinct_types(
+    client, pool, practice_page
+) -> None:
+    pkg = start(client)
+    assert all(x["in_package"] and x["options"] for x in pkg["lines"])
+    assert [x["region"] for x in pkg["lines"]] == REGS
+    plants_ = plants_of(pool, pkg["attempt"]["id"])
+    assert len(plants_) == practice.PLANTS == len({p["type"] for p in plants_.values()})
+    # each plant sits where the options and the key agree: undoing it gives the key there
+    for reg, p in plants_.items():
+        line = next(x for x in pkg["lines"] if x["region"] == reg)
+        for o in line["options"]:
+            pos = p["at"][o["key"]]
+            assert o["text"][pos : pos + len(p["planted"])] == p["planted"]
+    # the key of a line no option gives is nowhere in the package before it is saved
+    assert normalize(KEYS[REGS[4]]) not in json.dumps(pkg, ensure_ascii=False)
+    # reopening returns the same attempt
+    assert start(client)["attempt"]["id"] == pkg["attempt"]["id"]
+
+
+def test_every_line_right_passes_and_makes_the_contributor_trained(
+    client, pool, practice_page
+) -> None:
+    aid = start(client)["attempt"]["id"]
+    planted = plants_of(pool, aid)
+    answers = all_right(client, aid)
+    for a in answers:
+        f = a["feedback"]
+        assert a["judged"] and f["correct"] and f["first_correct"]
+        assert f["key"] == normalize(KEYS[a["region"]])
+        assert (f["plant"] is not None) == (a["region"] in planted)
+        if f["plant"]:
+            assert f["plant"]["found"] is True and f["plant"]["note"]
+    assert answers[-1]["attempt"]["state"] == "passed"
+    assert contributor(pool, "dora")["trust"] == "trained"
+    result = client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()
+    assert result["right"] == result["lines"] == len(LINES) and result["trust"] == "trained"
+    assert client.post("/api/claims", json={}, headers=as_("dora")).status_code == 200
+    with pool.connection() as c:
+        change = c.execute("SELECT * FROM trust_change ORDER BY id DESC LIMIT 1").fetchone()
+    assert (change["trust"], change["source"]) == ("trained", "practice")
+
+
+def test_only_the_first_save_of_a_line_is_judged(client, pool, practice_page) -> None:
+    aid = start(client)["attempt"]["id"]
+    wrong = put(client, aid, REGS[4], text="Եւ ասէ զայս։").json()
+    assert wrong["judged"] and not wrong["feedback"]["correct"]
+    assert wrong["feedback"]["key"] == normalize(KEYS[REGS[4]])  # shown after the save
+    assert wrong["feedback"]["marks"]["key"]  # where the key differs from the save
+    again = put(client, aid, REGS[4], text=KEYS[REGS[4]]).json()
+    assert not again["judged"] and again["feedback"]["correct"]
+    assert again["feedback"]["first_correct"] is False
+    for reg in REGS[:4]:
+        put(client, aid, reg, text=KEYS[reg])
+    assert (
+        client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()["attempt"]["state"]
+        == "failed"
+    )
+    assert contributor(pool, "dora")["trust"] == "practice"
+    # an ended attempt takes no more saves
+    assert put(client, aid, REGS[0], text=KEYS[REGS[0]]).status_code == 409
+
+
+def test_a_missed_plant_fails_the_page_and_counts_in_the_alert_window(
+    client, pool, practice_page
+) -> None:
+    pkg = start(client)
+    aid = pkg["attempt"]["id"]
+    planted = plants_of(pool, aid)
+    for line in pkg["lines"]:
+        if line["region"] in planted:  # keep the plant: pick an option as shown
+            r = put(client, aid, line["region"], key=line["options"][0]["key"]).json()
+            assert r["feedback"]["plant"]["found"] is False
+        else:
+            put(client, aid, line["region"], text=KEYS[line["region"]])
+    with pool.connection() as c:
+        assert claims.recent_plants(c, contributor(pool, "dora")["id"]).count(False) == 3
+        kinds = [a["kind"] for a in c.execute("SELECT kind FROM alert ORDER BY id")]
+    assert "plant misses" in kinds
+    st = client.get("/api/me", headers=as_("dora")).json()["practice"]
+    assert st["state"] == "todo" and st["pages"][0]["failed"] == 1
+
+
+def test_practice_plants_count_in_the_admin_stats_and_history(client, pool, practice_page) -> None:
+    pkg = start(client)
+    aid = pkg["attempt"]["id"]
+    planted = plants_of(pool, aid)
+    missed = next(iter(planted))
+    for line in pkg["lines"]:
+        if line["region"] == missed:  # keep one plant
+            put(client, aid, line["region"], key=line["options"][0]["key"])
+        else:
+            put(client, aid, line["region"], text=KEYS[line["region"]])
+    dora = contributor(pool, "dora")["id"]
+    with pool.connection() as c:
+        me = next(p for p in admin.contributors(c, []) if p["id"] == dora)
+        window = admin.recent_windows(c)[dora]
+        history = [h for h in admin.plant_history(c) if h["contributor"] == dora]
+    assert me["plants"] | {"c": None} == {
+        "scored": 3,
+        "caught": 2,
+        "missed": 1,
+        "not_checked": 0,
+        "c": None,
+    }
+    assert me["recent"]["plants"] == 3 and me["recent"]["misses"] == 1
+    assert sorted(window) == [False, True, True]
+    assert len(history) == 3
+    assert {(h["source"], h["attempt"], h["claim"], h["pass"], h["stratum"]) for h in history} == {
+        ("practice", aid, None, None, None)
+    }
+    assert {h["page"] for h in history} == {PAGE}
+    assert sum(h["found"] is False for h in history) == 1
+
+
+def test_a_retry_moves_the_plants_and_a_second_fail_blocks_and_alerts(
+    client, pool, practice_page
+) -> None:
+    first = start(client)["attempt"]["id"]
+    put(client, first, REGS[4], text="Եւ ասէ զայս։")  # wrong
+    for reg in REGS[:4]:
+        put(client, first, reg, text=KEYS[reg])
+    second = start(client)["attempt"]
+    assert second["try"] == 2
+    fresh = set(REGS) - set(plants_of(pool, first))
+    assert fresh <= set(plants_of(pool, second["id"]))  # the lines that had none first
+    put(client, second["id"], REGS[4], text="Եւ ասէ զայս։")  # wrong again
+    for reg in REGS[:4]:
+        put(client, second["id"], reg, text=KEYS[reg])
+    st = client.get("/api/me", headers=as_("dora")).json()["practice"]
+    assert st["state"] == "blocked"
+    r = client.post("/api/practice", headers=as_("dora"))
+    assert r.status_code == 403 and "maintainer will be in touch" in r.json()["detail"]
+    with pool.connection() as c:
+        alert = c.execute("SELECT * FROM alert WHERE kind = 'practice failed twice'").fetchone()
+    assert alert["page"] == PAGE and alert["detail"]["lines_wrong"] == 1
+    # the maintainer sends them back to practice: the tries start afresh
+    with pool.connection() as c:
+        practice.set_trust(c, contributor(pool, "dora")["id"], "practice", "cli", note="talked")
+    assert client.get("/api/me", headers=as_("dora")).json()["practice"]["state"] == "todo"
+    assert start(client)["attempt"]["try"] == 1
+
+
+def test_a_save_is_refused_on_someone_elses_practice(client, practice_page) -> None:
+    aid = start(client)["attempt"]["id"]
+    assert put(client, aid, REGS[0], who="alice", text="x").status_code == 403
+    assert client.get(f"/api/practice/{aid}", headers=as_("alice")).status_code == 403
+    assert client.get(f"/api/practice/{aid}/image", headers=as_("dora")).status_code == 200
+
+
+def test_a_retried_save_returns_the_first_answer(client, practice_page) -> None:
+    aid = start(client)["attempt"]["id"]
+    body = {"client_id": str(uuid.uuid4()), "text": KEYS[REGS[0]]}
+    a = client.put(f"/api/practice/{aid}/lines/{REGS[0]}", headers=as_("dora"), json=body)
+    b = client.put(f"/api/practice/{aid}/lines/{REGS[0]}", headers=as_("dora"), json=body)
+    assert a.json() == b.json() and b.json()["judged"]
+
+
+# ------------------------------------------------------------------ trust
+
+
+def test_the_maintainer_pauses_and_trains(
+    client, pool, practice_page, pg_url, monkeypatch, capsys
+) -> None:
+    cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]
+    alice = contributor(pool, "alice")["id"]
+    r = client.post(
+        f"/api/admin/contributors/{alice}/trust", headers=as_("alice"), json={"trust": "paused"}
+    )
+    assert r.status_code == 403  # admins only
+    r = client.post(
+        f"/api/admin/contributors/{alice}/trust",
+        headers=as_("andy"),
+        json={"trust": "paused", "note": "a break"},
+    )
+    assert r.status_code == 200 and r.json()["trust"] == "paused"
+    with pool.connection() as c:
+        held = c.execute("SELECT state, releases FROM claim WHERE id = %s", (cid,)).fetchone()
+        change = c.execute("SELECT * FROM trust_change ORDER BY id DESC LIMIT 1").fetchone()
+    assert held == {"state": "released", "releases": 0}  # not a Can't Finish
+    assert (change["source"], change["admin"], change["note"]) == (
+        "admin",
+        contributor(pool, "andy")["id"],
+        "a break",
+    )
+    r = client.post("/api/claims", json={}, headers=as_("alice"))
+    assert r.status_code == 403 and "paused" in r.json()["detail"]
+    assert (
+        client.post(
+            f"/api/admin/contributors/{alice}/trust", headers=as_("andy"), json={"trust": "boss"}
+        ).status_code
+        == 422
+    )
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    cli.main(["trust", "alice", "trained", "--note", "back"])
+    assert "is now trained" in capsys.readouterr().out
+    assert client.post("/api/claims", json={}, headers=as_("alice")).status_code == 200
+    report = client.get(f"/api/admin/contributors/{alice}/practice", headers=as_("andy")).json()
+    assert [c["trust"] for c in report["changes"]] == ["paused", "trained"]
+
+
+def test_a_trust_change_stops_an_open_practice_page(client, pool, practice_page) -> None:
+    aid = start(client)["attempt"]["id"]
+    with pool.connection() as c:
+        practice.set_trust(c, contributor(pool, "dora")["id"], "trained", "cli")
+        state = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid,)).fetchone()
+    assert state["state"] == "stopped"
+
+
+# ------------------------------------------------------------------ the export and the bound
+
+
+def test_keys_are_the_final_text_and_leave_the_groups(
+    client, pool, practice_page, tmp_path
+) -> None:
+    from test_labeler_export import plan_file, run
+
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path))
+        c.execute("UPDATE region SET grp = 'consensus' WHERE page = 520")
+    aid = start(client)["attempt"]["id"]
+    all_right(client, aid)
+    _, out, private = run(pool, tmp_path)
+    rows = [json.loads(x) for x in (out / f"page_{PAGE}.jsonl").read_text().splitlines()[1:]]
+    assert {r["region"]: r["final"] for r in rows} == {
+        reg: {"text": normalize(k), "status": "resolved"} for reg, k in KEYS.items()
+    }
+    assert all(r["submissions"] == [] for r in rows)  # practice work is never public
+    cert = json.loads((out / "certainty.json").read_text())
+    assert cert["practice"] == {"pages": [PAGE], "lines": len(LINES)}
+    assert cert["groups"]["consensus"]["lines"] == 3  # page 520's, not the practice page's
+    assert cert["book"]["lines"] == 3 + 2 + 1 + len(LINES)
+    keys_ = [json.loads(x) for x in (private / "practice_keys.jsonl").read_text().splitlines()[1:]]
+    assert {k["region"] for k in keys_} == set(REGS)
+    tries = [json.loads(x) for x in (private / "practice.jsonl").read_text().splitlines()[1:]]
+    assert tries[0]["state"] == "passed" and len(tries[0]["saves"]) == len(LINES)
+
+
+def test_the_machine_draft_keeps_practice_lines_as_machine_text(
+    pool, practice_page, tmp_path
+) -> None:
+    from test_labeler_export import plan_file, run
+
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path))
+    _, out, _ = run(pool, tmp_path, draft="machine-1")
+    rows = [json.loads(x) for x in (out / f"page_{PAGE}.jsonl").read_text().splitlines()[1:]]
+    assert {r["final"]["status"] for r in rows} == {"machine"}
+    cert = json.loads((out / "certainty.json").read_text())
+    assert cert["practice"] == {"pages": [], "lines": 0}
+    assert cert["groups"]["consensus"]["lines"] == len(LINES)
+
+
+# ------------------------------------------------------------------ the schema, applied over work
+
+
+def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:
+    """The be9e295 schema with a contributor, a page, a claim and a save; then today's
+    schema, twice: no existing row changes, the existing contributor is trained, a new one
+    starts in practice."""
+    old = (Path(__file__).parent / "data" / "schema_be9e295.sql").read_text(encoding="utf-8")
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        c.execute(old)
+        c.execute(
+            "INSERT INTO contributor (uid, first_name, role) VALUES ('andy', 'Andy', 'admin')"
+        )
+        c.execute(
+            "INSERT INTO page (page, layout, width, height, image) "
+            "VALUES (497, 'review-2026', 1, 1, 'p.png')"
+        )
+        c.execute(
+            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
+            "VALUES ('p497/0123456789abcdef', 497, 'p497.001', 1, '[]', '[]', 'Ա')"
+        )
+        c.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "VALUES (497, 'A', 1, now() + interval '1 day')"
+        )
+        c.execute(
+            "INSERT INTO submission (client_id, claim, region, contributor, pass, text, "
+            "raw_text, status) VALUES (gen_random_uuid(), 1, 'p497/0123456789abcdef', 1, 'A', "
+            "'Ա', 'Ա', 'done')"
+        )
+        tables = ("contributor", "page", "region", "claim", "submission", "config")
+        before = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}
+        db.apply_schema(c)
+        db.apply_schema(c)  # idempotent
+        after = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}
+        assert {t: len(v) for t, v in after.items()} == {t: len(v) for t, v in before.items()}
+        for t in tables:
+            if t != "contributor":
+                assert after[t] == before[t], t
+        andy = c.execute("SELECT * FROM contributor WHERE uid = 'andy'").fetchone()
+        cols = [d.name for d in c.execute("SELECT * FROM contributor LIMIT 0").description]
+        assert dict(zip(cols, andy))["trust"] == "trained"
+        assert tuple(andy)[: len(before["contributor"][0])] == tuple(before["contributor"][0])
+        c.execute("INSERT INTO contributor (uid, first_name) VALUES ('dora', 'Dora')")
+        assert c.execute("SELECT trust FROM contributor WHERE uid = 'dora'").fetchone()[0] == (
+            "practice"
+        )
