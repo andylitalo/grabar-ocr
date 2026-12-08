@@ -17,7 +17,11 @@ Decisions 3, 4, 6 and 7, the arak29 source, the verse lookup and every use of a 
   scratch scan of the `cycle1` bundle, like this plan's (stage 0 commits the scan). The
   rule asks a little more than the scan's regexes: the numeral is a word of its own with
   falling decimal places, which leaves `Համբ․ 43․` and misreads like `ժէԷ` alone. The re-fold on the live
-  database is the maintainer's, after the merge (`labeler_app/README.md`, `refold`).
+  database is the maintainer's, after the merge (`labeler_app/README.md`, `refold`): done
+  (run 2026-12-07), by the README's steps 1–6 on revision `labeler-00006-xkr` (`8f81627`).
+  The dry run found 183 pages and 14,127 regions; the apply changed 4 prefills and 74
+  readings, and its log is committed in the private repo; a second dry run found 0 and
+  0.
 - **No rebuilt bundle (decided 2026-12-06).** Decision 5 expected `load` to refuse the
   original bundle after a re-fold. It doesn't: the bundle holds the raw readings and
   `load` folds them when it compares, so after `refold` the original bundle is accepted

@@ -1,6 +1,6 @@
 # Phase 9 — human review of line segmentation
 
-**Status:** review done, gate passed 2026-11-23; "After the gate" done: step 3 2026-11-23 (#30), step 4 (strata recomputed, report committed) 2026-11-30 · **Created:** 2026-09-30 · **Owner:** —
+**Status:** review done, gate passed 2026-11-23; "After the gate" done: step 3 2026-11-23 (#30), step 4 (strata recomputed, report committed) 2026-11-30; p.641's text from the closed form plus 22 typed lines (#113, #117), and its way into `corpus/` decided (#122), 2026-12-08 · **Created:** 2026-09-30 · **Owner:** —
 **Depends on:** `docs/phase_8_line_segmentation_survey.md`, which supplies the chosen
 baseline segmenter's output for pp.453–643 in the common `segmentation.json` format.
 **Baseline (chosen 2026-09-30):** `paddle-filled`: hyocr-paddle lines plus the kraken lines
@@ -350,7 +350,8 @@ so out of the hosted labeler.
   verified line exactly once: 14,127 + 582 = 14,709 lines on 184 pages. It emits p.641's
   lines with their `source` (`closed-form` or `typed`) and no certainty status. The
   labeler, its database, the export format and `certainty.json` don't change. The merge
-  happens in the step that builds `corpus/` from the export.
+  happens in the step that builds `corpus/` from the export (Phase 12, "Order of work",
+  step 11; not built yet).
 - **The release bars.** p.641 doesn't count in the book's lines for the release bars: the
   book stays 14,127 lines. The bars measure OCR error, and p.641 is not OCR.
 - **The source label** stays `closed-form`, with a hyphen, as committed.

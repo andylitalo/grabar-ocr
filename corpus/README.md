@@ -107,6 +107,13 @@ order, so the human-verified run wins on overlapping pages) and `--translator ge
 Re-running is content-idempotent (only the manifest `generated` timestamp changes). See
 `pipeline/corpus.py` for the logic.
 
+This rebuilds the first corpus. Its successor is planned, not built: `corpus/` built from
+the hosted labeler's release export, with p.641 merged from
+`data/paschal_table/page_641.jsonl`, covering every verified line exactly once (14,127 +
+582 = 14,709 lines on 184 pages): `docs/phase_12_hosted_labeler.md`, "Order of work",
+step 11, and `docs/phase_9_line_segmentation_review.md`, "The Great Paschal table
+(p.641)".
+
 ## License
 
 **CC BY-NC 4.0** — see [`LICENSE`](LICENSE), which also records how the text was produced.

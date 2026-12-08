@@ -1,6 +1,6 @@
 # Phase 11 — OCR engine comparison on the Տօնացոյց
 
-**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04, its audit numbers recorded (#93), the capital check built (#94) and the audit plan checked with both stage-0 estimates (#97) the same day ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
+**Status:** gate met 2026-10-11 by a changed route: engine + correction chosen on the ceiling sample (Decision below); first pass by a consensus of correctors (decided 2026-12-02); book-wide run done 2026-12-04, its audit numbers recorded (#93), the capital check built (#94) and the audit plan checked with both stage-0 estimates (#97) the same day; each look's catch rate pinned in the labeler (#124, 2026-12-08) ("Where this stands") · **Created:** 2026-10-05 · **Owner:** —
 **Depends on:** Phase 10's test set (`data/transcriptions/testset/`) as planned; in practice
 the choice rests on the ceiling sample (160 typed lines over the whole book), because the
 test set can only grow as pages are verified (12 lines so far). The engine-comparison
@@ -1443,6 +1443,9 @@ random sample.
 
 At each look every stratum's *c*<sub>L</sub> is taken at the *c* row's α per look; the bound
 uses the lowest, so the strata don't split it ("The bound").
+Each look's ĉ and *c*<sub>L</sub> are pinned to the plants scored by the time its round was
+complete, so plants scored later never move a look's bound (Phase 12, "Accuracy panel";
+maintainer, 2026-12-08).
 
 By the union bound, every published bound holds at the same time with probability at least
 95%. So stopping at any look, for any reason (the bound reached 0.1%, or the people ran
@@ -1937,9 +1940,9 @@ How the capital's readings and status are recorded is decided in the next sectio
   flagged 4 of 42 (9.52%, 95% upper 20.5%). At that consensus rate, scenario A (203 wrong
   consensus lines) misses 0.5% in cycle 1; 0.5% stays the realistic top bar (maintainer,
   2026-12-04).
-- **Next:** no Phase 11 step before R0. Phase 12 goes on (`docs/phase_12_hosted_labeler.md`,
-  "Deploy" and "Order of work"): the cloud setup and first deploy, the page images and the
-  seed `load` from the frozen run, then R0. Then human review of the output → v6 vs v4.
+- **Next:** no Phase 11 step before R0. Phase 12 is deployed and loaded with the frozen
+  run (2026-12-05), and R0 is under way (`docs/phase_12_hosted_labeler.md`, "Order of
+  work", step 6). Then human review of the output → v6 vs v4.
 - **Drop-cap work before the book-wide run** ("Drop-cap lines" and "Drop-cap capitals"
   above), on the final line boxes, so after the migration:
   1. **Find the missed drop caps.** Done 2026-12-02 (`experiments/drop_caps/SWEEP.md`):

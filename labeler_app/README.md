@@ -34,7 +34,8 @@ src/labeler/
                add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
-               Firebase sign-in, or the dev stub
+               Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
+               pages share; limits.js: the text caps, as the server's
 deploy/        the container (Dockerfile), deploy.py, the alert and image-cleanup policies
 firebase.json  Firebase Hosting: web/, and /api/** rewritten to Cloud Run
 tests/         API and save-race tests on a real Postgres; the deploy's commands
