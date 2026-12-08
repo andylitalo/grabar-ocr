@@ -49,7 +49,7 @@ The Tōnatsooyts is in **two volumes**, both digitized here:
 |--------|-----------|-----------------|----------------|
 | **Volume I** | The **temporal/festal cycle** — the actual readings (Tone, Psalm, Prophet, Apostle/Epistle, Gospel, Alleluia, Litany, Prayer) for the moving and fixed feasts of the year. Opens with the title page + dedication (p.453–454). | ~453–551 | **pp.453–551** ✓ |
 | **Volume II** | The **per-taregir skeleton calendar** — one section per year-type (Easter date), giving each day's weekday, tone, Sunday-number, and saint/feast identity. **Carries no readings** — every entry says "See the First Volume." | ~553–641 | pp.553–641 |
-| **Appendix** | The **532-year Great Paschal table** (year → taregir + veradir). | **p.641** | transcribed as a CSV (see below) |
+| **Appendix** | The **532-year Great Paschal table** (year → taregir + veradir). | **p.641** | in [`../data/paschal_table/page_641.jsonl`](../data/paschal_table/page_641.jsonl) (see below); this corpus's p.641 page is junk |
 
 **How they work together:** Volume II tells you *which* feast/saint falls on a given date in
 a given year-type; Volume I tells you *what to read* for that feast. To resolve a modern
@@ -125,11 +125,28 @@ Sunday-number · saint/feast.
   The **36th type Ք** (p.638) is leap-only, sharing Փ's Easter.
 
 ## Appendix — the Great Paschal cycle (p.641)
-The 532-year perpetual table (civil year → **taregir** + **veradir/epact**) is transcribed as
-[`../../armenian_lectionary/docs/sources/great_paschal_cycle_index.csv`](../../armenian_lectionary/docs/sources/great_paschal_cycle_index.csv)
-(years 1909–2079), explained in
-[`great_paschal_cycle_index.md`](../../armenian_lectionary/docs/sources/great_paschal_cycle_index.md).
-*(p.641 is NOT blank — the table lives in that CSV.)*
+The 532-year perpetual table (civil year → **taregir** + **veradir/epact**) is in
+[`../data/paschal_table/page_641.jsonl`](../data/paschal_table/page_641.jsonl): one record
+per line of the page, 582 in all. The 532 taregir cells and 28 year labels (source
+`closed-form`) come from the closed form (`grabar_shared.paschal`), which repeats every 532
+years; the 2 title lines, the rotated side label
+and the 19 veradir header cells (source `typed`) are typed from the scan and verified. How
+the table works, and how it was checked: `../docs/phase_9_line_segmentation_review.md`,
+"The Great Paschal table (p.641)".
+
+> **⚠️ This corpus's p.641 page is junk.** `pages/page_0641.md`, `pages/page_0641.lines.json`
+> and the `page_0641_auto` section of `book.grabar.md` and `book.english.md` come from the
+> first auto run, which could not read the table: 4 lines of noise and the translation
+> "[Unclear text / Rubric] ✷✷✷…". Use the file
+> above instead. The page stays junk until `corpus/` is rebuilt from the labeler's export,
+> which merges in `page_641.jsonl`.
+
+`armenian-lectionary` also transcribed the table, as
+[`great_paschal_cycle_index.csv`](../../armenian_lectionary/docs/sources/great_paschal_cycle_index.csv)
+(explained in
+[`great_paschal_cycle_index.md`](../../armenian_lectionary/docs/sources/great_paschal_cycle_index.md)),
+but it covers only 1909–2079 (171 years). Its two ԻՑ errors (1956 and 2040, ՒՑ in print)
+were fixed in andylitalo/armenian-lectionary#68.
 
 ---
 
@@ -158,7 +175,8 @@ Volume II taregir lists were set — no liturgical content.
 ## How to use this corpus (for a future agent)
 1. Need **readings** for a feast → Volume I (section index above).
 2. Need a **date's feast/saint identity** in a given year → Volume II section for that
-   year-type (find the letter via the Paschal-cycle CSV, then the page via
+   year-type (find the letter via the Paschal table, `../data/paschal_table/page_641.jsonl`
+   or `grabar_shared.paschal.taregir(year)`, then the page via
    `second_volume_index.csv`).
 3. Always **map the Julian taregir to Gregorian** before comparing to a modern calendar
    (gotcha #1).

@@ -302,8 +302,9 @@ taregir cells.
   independently before, in `armenian-lectionary` (`docs/sources/great_paschal_cycle_index.md`,
   `dev/paschal_index.py`), and checked there on a human transcription of the table's
   1909-2079 (171 years). That transcription agrees with it but for the two Ւ leap pairs,
-  1956 and 2040, which it reads ԻՑ for ՒՑ (the Ւ/Ի confusion below; a fix is proposed
-  in andylitalo/armenian-lectionary#68), and it agrees with the header's printed Թ and ԺԴ.
+  1956 and 2040, which it read ԻՑ for ՒՑ (the Ւ/Ի confusion below; fixed in
+  andylitalo/armenian-lectionary#68, merged 2026-12-07), and it agrees with the header's
+  printed Թ and ԺԴ.
 - **The engines against it** (`tess-calfa-n` and `paddle-calfa-tiny`, `--drop-caps`;
   `uv run python -m dev.ocr_eval.paschal_table compare`, capitals folded): on the 532
   cells, tess reads 418 right (error 21.4%, one-sided 95% upper limit 24.6%), paddle 454
@@ -321,9 +322,13 @@ taregir cells.
   Չ → `9` (and ՋՊ → `29`), Ջ → Զ, Լ → `1` or `և` (and Կ → `և`), and drops a letter (ՊՉ → Պ,
   ԶԵ → Զ, an empty Ղ or Ը). The comparison reads lowercase as capitals, so case is no confusion here.
 - **What the file holds** (`data/paschal_table/page_641.jsonl`, `paschal_table write`):
-  the 532 cells and 28 year labels from the closed form; the title lines, the side label
-  and the header are typed from the scan (`paschal_table type`), `pending` until then.
-  Engine readings aren't stored as text.
+  582 lines, one per layout line. The 532 cells and 28 year labels (560 lines, source
+  `closed-form`) come from the closed form (#113); the 2 title lines, the side label and
+  the 19 header cells (22 lines, source `typed`) are typed from the scan
+  (`paschal_table type`, #117). Engine readings aren't stored as text.
+- **The 22 typed lines are verified (maintainer, 2026-12-08).** #117's review cropped
+  each one from the scan, and all 22 agree with it; the 19 header values also match
+  `armenian-lectionary`'s epact column.
 - **The header has no closed form here.** 17 of its 19 values follow the Julian epact
   sequence (25 − *d* mod 30, *d* the Paschal full moon's days after March 21); the book
   prints Թ over 1919's column where the sequence gives Ժ, and ԺԴ over 1922's where it
@@ -334,6 +339,27 @@ taregir cells.
   and corrector of the book-wide run reads it; the table prints ՈՇ, which is what the
   closed form gives, and ՈՉ isn't a reverse-consecutive pair. p.640 keeps «ՈՉ» as printed
   (`corpus/TYPOS.md`, i2).
+
+**2026-12-08: p.641 reaches the published text through the corpus build, not the labeler
+(maintainer).** p.641 is not OCR, so it stays out of the book-wide run
+(`ceiling.EXCLUDED_PAGES = {641}`, through `dev/ocr_eval/correct.py` `book_pages()`) and
+so out of the hosted labeler.
+
+- **The merge.** When `corpus/` is rebuilt from the labeler's export, the build merges in
+  `data/paschal_table/page_641.jsonl`. It checks that the two together cover every
+  verified line exactly once: 14,127 + 582 = 14,709 lines on 184 pages. It emits p.641's
+  lines with their `source` (`closed-form` or `typed`) and no certainty status. The
+  labeler, its database, the export format and `certainty.json` don't change. The merge
+  happens in the step that builds `corpus/` from the export.
+- **The release bars.** p.641 doesn't count in the book's lines for the release bars: the
+  book stays 14,127 lines. The bars measure OCR error, and p.641 is not OCR.
+- **The source label** stays `closed-form`, with a hyphen, as committed.
+- **`corpus/` until the rebuild.** Its p.641 page (`corpus/pages/page_0641.md` and
+  `.lines.json`, `page_0641_auto`) comes from the first auto run and is 4 lines of junk.
+  Those files are `pipeline.promote` output, so they stay as generated;
+  `corpus/STRUCTURE.md` marks the page as junk and points at
+  `data/paschal_table/page_641.jsonl` for the table, in place of `armenian-lectionary`'s
+  CSV, which covers only 1909–2079.
 
 ## Out of scope
 
