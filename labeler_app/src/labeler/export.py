@@ -325,6 +325,13 @@ def final(
     return {"text": s["text"], "status": "single"}
 
 
+def machine_state(st: State) -> State:
+    """``st`` as the machine draft reads it: the machine text alone, as if nobody had
+    reviewed a line (no save, decision, package or practice key). The machine draft's
+    export and the accuracy panel's rough estimate both read it."""
+    return replace(st, subs={}, decisions={}, package={}, keys={})
+
+
 def finals_of(st: State) -> dict[str, dict]:
     """Every live line's final ``{text, status}`` (``final``), by region."""
     return {
@@ -837,8 +844,8 @@ def export(
     if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
     st = read_state(conn)
-    if machine:  # the machine text alone: as if nobody had reviewed a line
-        st = replace(st, subs={}, decisions={}, package={}, keys={})
+    if machine:
+        st = machine_state(st)
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
     if name is not None:
         if dev:

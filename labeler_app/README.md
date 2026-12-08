@@ -555,8 +555,14 @@ $D db -- trust UID trained --note "…"
     --format='value(documentation.subject,notificationChannels)'   # the subject and the channel
   ```
 
-  The subject is cut at 255 bytes after the variables are filled in; a summary is
-  one sentence of about 70–130 characters, the first name capped at 24 characters.
+  Deploy the app (`$D app`) before applying the policy: until the running revision writes
+  `summary`, subjects come out as a bare "labeler: ". The subject is cut at 255 bytes
+  after the variables are filled in; a summary is one sentence of about 70–130
+  characters, the first name capped at 24 characters. Each distinct summary is its own
+  alert, within Cloud Monitoring's log-based caps
+  (https://docs.cloud.google.com/monitoring/quotas: 20 alerts per policy per day, 20
+  notifications per day, 2 new alerts per minute), so the admin page's alert list, not
+  the email, is the complete record.
 
 ## Tests
 

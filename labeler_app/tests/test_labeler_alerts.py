@@ -114,6 +114,7 @@ def test_the_policy_puts_the_summary_in_the_subject() -> None:
     extract = policy["conditions"][0]["conditionMatchedLog"]["labelExtractors"]
     assert extract["summary"] == "EXTRACT(jsonPayload.summary)"
     assert extract["contributor"] == "EXTRACT(jsonPayload.contributor)"
+    assert set(extract) == {"kind", "contributor", "summary"}
     doc = policy["documentation"]
     assert doc["subject"] == "labeler: ${log.extracted_label.summary}"
     assert "https://ocr.andylitalo.com/admin.html#c${log.extracted_label.contributor}" in (

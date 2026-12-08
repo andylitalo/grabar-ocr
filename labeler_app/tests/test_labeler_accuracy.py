@@ -181,6 +181,9 @@ def test_while_the_point_is_missing_the_machine_drafts_is_the_rough_one(
     _, out, _ = run(pool, tmp_path, draft="machine-draft")
     draft = json.loads((out / "certainty.json").read_text())["book"]
     assert got["machine"] == {"lines": draft["lines"], "point": draft["point"]}
+    # one definition of the machine draft's state, for the export and the panel alike
+    assert "ex.machine_state(st)" in Path(accuracy.__file__).read_text()
+    assert "replace(st" not in Path(accuracy.__file__).read_text()
 
 
 def test_the_module_never_draws_u() -> None:

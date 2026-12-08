@@ -13,7 +13,6 @@
         "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"labeler\" AND jsonPayload.alert:*",
         "labelExtractors": {
           "kind": "EXTRACT(jsonPayload.alert)",
-          "page": "EXTRACT(jsonPayload.page)",
           "contributor": "EXTRACT(jsonPayload.contributor)",
           "summary": "EXTRACT(jsonPayload.summary)"
         }

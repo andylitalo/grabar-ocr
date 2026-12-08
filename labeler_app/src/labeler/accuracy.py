@@ -38,7 +38,6 @@ one. The route checks the role.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -120,10 +119,9 @@ def _plan(conn: psycopg.Connection, plans: Path) -> tuple[dict | None, dict | No
 
 
 def _machine(conn: psycopg.Connection, st: ex.State, plan: dict, audit_open: set[str]) -> dict:
-    """The machine draft's book estimate, ``{lines, point}`` (module docstring): the
-    state read as the machine draft reads it (``export.export``: no save, decision,
-    package or practice key) and ``certainty`` with ``machine=True``."""
-    m = replace(st, subs={}, decisions={}, package={}, keys={})
+    """The machine draft's book estimate, ``{lines, point}`` (module docstring):
+    ``certainty`` with ``machine=True`` on ``export.machine_state``, as the export runs it."""
+    m = ex.machine_state(st)
     book = ex.certainty(conn, m, ex.finals_of(m), plan, machine=True, audit_open=audit_open)["book"]
     return {"lines": book["lines"], "point": book["point"]}
 
