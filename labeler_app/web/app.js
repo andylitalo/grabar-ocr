@@ -25,6 +25,7 @@
 // the dev stub locally.
 import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
+import { LINE_MAX } from "./limits.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -44,6 +45,10 @@ const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 const LINE_PAD = 6;
 const LINE_MAX_HEIGHT = 200;
 const LINE_MAX_SCALE = 3;
+// The end-of-page reveal shows each plant's line cut the same way, compact: at most
+// PLANT_LINE_HEIGHT CSS px tall (maintainer, 2026-12-07: the same words can stand on two
+// lines of a page, so the id alone didn't say which line a plant was on).
+const PLANT_LINE_HEIGHT = 56;
 // The readings and the box are set about the size of the line image's text: the page's
 // typical line height (not the box's own, which varies with its ascenders and
 // descenders) at this line image's scale, times TEXT_PER_LINE, rounded down to one of
@@ -86,6 +91,8 @@ const S = {
   item: null,           // the adjudication item shown
   prefill: null,        // the reading put in the box by its prefill button, until the box
                         // is edited: saved unedited, it counts as picking that reading
+  done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
+                        // plants, loaded after it, land on it and not on a later one
 };
 
 // --- the server ------------------------------------------------------------------
@@ -261,23 +268,8 @@ function home(me) {
   S.mode = "label";
   const name = (me.first_name || "").trim();
   $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
-  const ed = $("editable");
-  ed.innerHTML = "";
-  $("editable-wrap").hidden = !(me.editable || []).length;
-  for (const e of me.editable || []) {
-    // the page, to correct it, and its end-of-page reveal again (maintainer, 2026-12-07)
-    const li = document.createElement("li");
-    const open = document.createElement("button");
-    open.className = "free";
-    open.textContent = `Page ${e.page}`;
-    open.onclick = () => openClaim(e.id);
-    const results = document.createElement("button");
-    results.className = "link";
-    results.textContent = "Results";
-    results.onclick = () => finished(e.id);
-    li.append(open, results);
-    ed.appendChild(li);
-  }
+  $("finished-pages").innerHTML = "";
+  $("finished-wrap").hidden = true; // the dashboard lists them (finishedPages)
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
@@ -294,7 +286,6 @@ function home(me) {
   $("continue-wrap").hidden = away;
   if (away) {
     // in practice, or paused: the practice card instead of the dashboard and real pages
-    $("editable-wrap").hidden = true;
     practiceHome(me);
     return;
   }
@@ -412,11 +403,49 @@ async function dashboard() {
   $("book-note").textContent = `${book.pages} of ${book.total} pages in the book have lines to label`;
   $("book-bar").max = Math.max(1, book.pages);
   $("book-bar").value = book.pages_done;
+  finishedPages(r.data.finished);
   const waiting = decide && decide.count;
   $("decide-card").hidden = !waiting;
   if (waiting) {
     $("decide-count").textContent = `(${decide.count})`;
     lineList($("decide-lines"), decide.lines.map((l) => ({ id: l.line_id })), decide.count);
+  }
+}
+
+function finishedPages(rows) {
+  // Every page I finished, each with Results, its end-of-page reveal again (maintainer,
+  // 2026-12-07). A page I can still correct opens from its name; one past pass B or
+  // released only shows its reveal. In printed page order (maintainer, 2026-12-08): by
+  // the printed number, then the PDF page; one with no printed number goes last.
+  const ul = $("finished-pages");
+  ul.innerHTML = "";
+  $("finished-wrap").hidden = !rows.length;
+  const printed = (e) => {
+    const n = parseInt(e.page_number, 10);
+    return Number.isNaN(n) ? Infinity : n;
+  };
+  const byPage = [...rows].sort((a, b) => (printed(a) - printed(b)) || (a.page - b.page));
+  for (const e of byPage) {
+    const li = document.createElement("li");
+    const name = `Page ${e.page}` + (e.page_number ? ` (printed ${e.page_number})` : "");
+    let page;
+    if (e.editable) {
+      page = document.createElement("button");
+      page.className = "free";
+      page.title = "Open this page to correct it";
+      page.onclick = () => openClaim(e.id);
+    } else {
+      page = document.createElement("span");
+      page.className = "closed";
+      page.title = "Closed: a second reviewer has started on it, or it was released";
+    }
+    page.textContent = name;
+    const results = document.createElement("button");
+    results.className = "link";
+    results.textContent = "Results";
+    results.onclick = () => finished(e.id);
+    li.append(page, results);
+    ul.appendChild(li);
   }
 }
 
@@ -517,7 +546,8 @@ async function enter(pkg, mode = "label") {
   draw();
 }
 
-async function loadImageFrom(url) {
+async function loadImageFrom(url,
+  failed = "The page image didn't load; the lines can still be typed.") {
   // Loaded once per claim; the line views are cut from it in the canvas. Without it the
   // line can still be typed. In the cloud the server answers with a signed URL for the
   // bucket's object ({url, expires}), stable for half an hour so the browser's cache can
@@ -532,7 +562,7 @@ async function loadImageFrom(url) {
     await img.decode();
     return img;
   } catch (e) {
-    banner("The page image didn't load; the lines can still be typed.");
+    if (failed) banner(failed); // the label screen's; the reveal passes none
     return null;
   }
 }
@@ -613,6 +643,15 @@ function go(i) {
   resetView();
   hint();
   pills();
+}
+
+function step(d) {
+  // Back/Next and the arrow keys: the line before or after. At either end nothing
+  // happens: go() on the same line would show it again from its save, dropping what is
+  // typed or prefilled in the box and not yet saved.
+  const i = S.idx + d;
+  if (i < 0 || i >= S.lines.length) return;
+  go(i);
 }
 
 function focusLine() {
@@ -727,7 +766,7 @@ function pills() {
     b.className = `pill ${st} ${i === S.idx ? "current" : ""}`;
     b.title = `${l.line_id}${{ pending: " (unsaved)", error: " (refused)",
       wrong: " (not right the first time)" }[st] || ""}`;
-    b.onclick = () => go(i);
+    b.onclick = () => { if (i !== S.idx) go(i); }; // the line shown: nothing, as step()
     div.appendChild(b);
   });
   if (S.mode === "practice") {
@@ -864,7 +903,9 @@ async function finished(claimId, lines = null) {
   // Shown when a page is done (`lines` its count), and again from home's list of
   // finished pages.
   doneScreen("Page done");
+  const seq = S.done;
   const r = await api(`/api/claims/${claimId}/reveal`);
+  if (S.done !== seq) return; // another end-of-page screen since: this answer is stale
   if (r.status !== 200) {
     $("done-summary").textContent = lines === null
       ? `This page's results didn't load (${detail(r)}).` : `${lines} lines saved. Thank you.`;
@@ -878,11 +919,46 @@ async function finished(claimId, lines = null) {
     text += ` Hidden errors: ${found} found` + (slipped ? `, ${slipped} slipped by.` : " ✓");
   }
   $("done-summary").textContent = text;
-  for (const p of d.plants) $("done-plants").appendChild(plantItem(p));
+  await revealPlants(d.plants, seq, () => claimImage(claimId));
+}
+
+function claimImage(claimId) {
+  // The claim's page image: the one the label screen loaded when it is that claim's (the
+  // reveal right after its last line), else loaded, quietly (the reveal has no banner).
+  const here = S.pkg && S.pkg.claim && S.pkg.claim.id === claimId && S.img;
+  return here ? Promise.resolve(S.img) : loadImageFrom(`/api/claims/${claimId}/image`, null);
+}
+
+async function revealPlants(plants, seq, image) {
+  // The reveal's plants (the page's reveal, and a practice page's result), each with its
+  // place on the page and its line cut from the page image as the label screen cuts it.
+  // `image` loads the page image, once and only for a plant whose line has a box; the
+  // lines show on white until it arrives, and are taken away if it doesn't. `seq`: the
+  // end-of-page screen they belong to (S.done), so a late answer never lands on another.
+  if (S.done !== seq) return;
+  const crops = [];
+  for (const p of plants) {
+    const li = plantItem(p);
+    if (p.bbox && p.boundary) {
+      const c = document.createElement("canvas");
+      c.className = "plant-crop";
+      li.insertBefore(div("plant-line", c), li.children[1] || null);
+      crops.push([c, p]);
+    }
+    $("done-plants").appendChild(li);
+  }
+  if (!crops.length) return;
+  for (const [c, p] of crops) cutLine(c, p.boundary, viewFor(c, p.bbox, PLANT_LINE_HEIGHT), null);
+  const img = await image();
+  for (const [c, p] of crops) {
+    if (img) cutLine(c, p.boundary, viewFor(c, p.bbox, PLANT_LINE_HEIGHT), img);
+    else c.parentElement.hidden = true;
+  }
 }
 
 function doneScreen(title) {
   // The end-of-page screen, empty, with Home as its one way on.
+  S.done = (S.done || 0) + 1;
   show("done");
   $("done-title").textContent = title;
   $("done-summary").textContent = "";
@@ -897,17 +973,25 @@ function plantItem(p, full = false) {
   // slipped by with the reading as shown, the planted change marked, what it read before
   // and what to look for. `full` (the practice feedback): the change and the note
   // whatever the result.
+  // In the reveal, the line's place on the page too (`place`), as "line 71 of 92".
   const li = document.createElement("li");
   const id = document.createElement("span");
   id.className = "id";
   id.textContent = p.line_id;
+  const head = [id];
+  if (p.place) {
+    const at = document.createElement("span");
+    at.className = "place";
+    at.textContent = `line ${p.place.n} of ${p.place.of}`;
+    head.push(at);
+  }
   const what = p.found === true ? "found ✓"
     : p.found === null ? `not checked (marked ${p.status})` : "slipped by";
   if (!full && p.found !== false) {
-    li.append(div("plant-head", id, what));
+    li.append(div("plant-head", ...head, what));
     return li;
   }
-  li.append(div("plant-head", id, `${full ? "Planted mistake " : ""}${what}. It showed`),
+  li.append(div("plant-head", ...head, `${full ? "Planted mistake " : ""}${what}. It showed`),
     marked(p.shown, p.pos, p.planted),
     div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
     div("note", p.note));
@@ -1032,7 +1116,9 @@ async function practiceResult(attemptId) {
   // page is passed, the next practice page, one retry of a failed page with the plants
   // moved, or after a second fail the maintainer's message (home then shows only that).
   doneScreen("Practice page");
+  const seq = S.done;
   const r = await api(`/api/practice/${attemptId}/result`);
+  if (S.done !== seq) return; // another end-of-page screen since: this answer is stale
   if (r.status !== 200) {
     $("done-summary").textContent = `The result didn't load (${detail(r)}).`;
     return;
@@ -1045,7 +1131,6 @@ async function practiceResult(attemptId) {
   const found = d.plants.filter((p) => p.found === true).length;
   $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time; `
     + `planted mistakes found ${found} of ${d.plants.length}.`;
-  for (const p of d.plants) $("done-plants").appendChild(plantItem(p));
   S.practice = d.practice; // null once trained (or paused meanwhile)
   const st = d.practice;
   const button = $("done-home");
@@ -1072,6 +1157,21 @@ async function practiceResult(attemptId) {
   }
   $("done-outcome").textContent = text;
   $("done-outcome").hidden = false;
+  // The plants, after the way on is shown, so a slow page or image never holds up the
+  // button. Where each plant's line is comes from the practice page's package (its lines
+  // in reading order), as the reveal's comes from the server.
+  const pkg = await api(`/api/practice/${attemptId}`).catch(() => ({ status: 0 }));
+  if (S.done !== seq) return;
+  const lines = pkg.status === 200 ? pkg.data.lines : [];
+  revealPlants(placed(d.plants, lines), seq,
+    () => loadImageFrom(`/api/practice/${attemptId}/image`, null));
+}
+
+function placed(plants, lines) {
+  // The plants with their lines' place among the page's lines and their geometry.
+  const at = new Map(lines.map((l, i) => [l.line_id,
+    { place: { n: i + 1, of: lines.length }, bbox: l.bbox, boundary: l.boundary }]));
+  return plants.map((p) => ({ ...p, ...(at.get(p.line_id) || {}) }));
 }
 
 async function refreshFromServer() {
@@ -1224,22 +1324,32 @@ function layoutLine() {
   // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
   // bitmap's aspect ratio, so only the bitmap is set here, at the device's pixel ratio.
   // The readings and the box get a font size class (textSize).
-  const c = $("line");
+  const [, y1, , y2] = focus().bbox;
+  S.lineView = viewFor($("line"), focus().bbox, LINE_MAX_HEIGHT, S.typical && S.typical.w);
+  textSize((S.typical ? S.typical.h : y2 - y1) * S.lineView.s * TEXT_PER_LINE);
+  drawLine();
+}
+
+function viewFor(c, bbox, maxHeight, typicalW = null) {
+  // A line's view on canvas c, as {s, r, ox, oy, w, h} (canvas = (page - o) * s in CSS
+  // px; r the bitmap's pixel ratio; w, h the box and its LINE_PAD in page px): as wide as
+  // the canvas's row, at most maxHeight CSS px tall and LINE_MAX_SCALE times the page
+  // image's size, and with `typicalW` (the page's typical line width) no larger than the
+  // scale that fits that line to the row. Sets the bitmap at the device's pixel ratio,
+  // only when its size changes (setting it clears the canvas): app.css sets the width,
+  // the bitmap's aspect ratio the height. The label screen's line image, and the reveal's.
   const r = window.devicePixelRatio || 1;
-  const [x1, y1, x2, y2] = focus().bbox;
+  const [x1, y1, x2, y2] = bbox;
   const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
   const cw = c.clientWidth || c.parentElement.clientWidth;
-  const page = S.typical ? cw / (S.typical.w + 2 * LINE_PAD) : Infinity;
-  const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
-  // the bitmap is set only when its size changes: setting it clears the canvas
+  const page = typicalW ? cw / (typicalW + 2 * LINE_PAD) : Infinity;
+  const s = Math.min(cw / w, maxHeight / h, LINE_MAX_SCALE, page);
   const bw = Math.round(cw * r), bh = Math.round(h * s * r);
   if (c.width !== bw || c.height !== bh) {
     c.width = bw;
     c.height = bh;
   }
-  S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
-  textSize((S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE);
-  drawLine();
+  return { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
 }
 
 function stepAtMost(px) {
@@ -1295,21 +1405,28 @@ function outline(g, boundary, v) {
 function drawLine() {
   // The line's box alone, cut from the page image, on white. Drawn when the line is laid
   // out and when the page image arrives; panning the context view leaves it alone.
-  const c = $("line"), g = c.getContext("2d"), v = S.lineView;
+  const v = S.lineView;
+  cutLine($("line"), S.img && v ? focus().boundary : null, v, S.img);
+}
+
+function cutLine(c, boundary, v, img) {
+  // On canvas c, white, then the box and its pad of view v ({s, r, ox, oy, w, h}) cut from
+  // the page image along the line's polygon: the line image, and a reveal's plant lines.
+  const g = c.getContext("2d");
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = "#fff";
   g.fillRect(0, 0, c.width, c.height);
-  if (!S.img || !v) return;
-  g.setTransform(v.r, 0, 0, v.r, 0, 0); // layoutLine's ratio, which sized the bitmap
+  if (!img || !v || !boundary) return;
+  g.setTransform(v.r, 0, 0, v.r, 0, 0); // the ratio that sized the bitmap
   g.save();
-  outline(g, focus().boundary, v);
+  outline(g, boundary, v);
   g.clip();
   g.imageSmoothingQuality = "high";
   // only the box and its pad, cut from the page image
   const sx = Math.max(0, v.ox), sy = Math.max(0, v.oy);
-  const sw = Math.min(S.img.width, v.ox + v.w) - sx, sh = Math.min(S.img.height, v.oy + v.h) - sy;
+  const sw = Math.min(img.width, v.ox + v.w) - sx, sh = Math.min(img.height, v.oy + v.h) - sy;
   if (sw > 0 && sh > 0) {
-    g.drawImage(S.img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
+    g.drawImage(img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
   }
   g.restore();
 }
@@ -1448,6 +1565,8 @@ function wire() {
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
+  // the one box for a label, a practice line and a decision: the server's cap (limits.js)
+  $("text").maxLength = LINE_MAX;
   $("text").addEventListener("input", () => { edited(); applyCharMap(); });
   $("options").addEventListener("keydown", (e) => {
     // A number key picks that reading, Alt + a number prefills it (before the pick:
@@ -1458,8 +1577,8 @@ function wire() {
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
       e.preventDefault();
       if (!e.repeat) pick(opts[n - 1]);
-    } else if (e.key === "ArrowUp" && S.mode !== "pick") { e.preventDefault(); go(S.idx - 1); }
-    else if (e.key === "ArrowDown" && S.mode !== "pick") { e.preventDefault(); go(S.idx + 1); }
+    } else if (e.key === "ArrowUp" && S.mode !== "pick") { e.preventDefault(); step(-1); }
+    else if (e.key === "ArrowDown" && S.mode !== "pick") { e.preventDefault(); step(1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
@@ -1468,13 +1587,13 @@ function wire() {
     // number keys type digits here; Alt + a number prefills that reading
     if (altPrefill(e)) return;
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); go(S.idx + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }
   });
   $("submit").onclick = () => submit("done");
-  $("back").onclick = () => go(S.idx - 1);
-  $("next").onclick = () => go(S.idx + 1);
+  $("back").onclick = () => step(-1);
+  $("next").onclick = () => step(1);
   $("illegible").onclick = () => submit("illegible");
   $("bad-crop").onclick = () => submit("bad-crop");
   $("unlisted").onclick = () => submit("invalid");

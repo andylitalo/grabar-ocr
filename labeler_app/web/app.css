@@ -119,9 +119,11 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 3px
 progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .empty { color: var(--muted); font-size: 1.05rem; margin: 1.6rem 0 0; }
 #home .cta { margin: 2.4rem 0 1rem; }
-#editable { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
+#finished-pages { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
 .admin-link { color: var(--muted); font-size: .9rem; margin: 2rem 0 0; }
-#editable li { display: flex; align-items: center; gap: .1rem; }
+#finished-pages li { display: flex; align-items: center; gap: .1rem; }
+/* a finished page past pass B or released: its reveal only (Results) */
+.closed { color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: .3rem .9rem; }
 .free { cursor: pointer; color: var(--accent); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .9rem; }
 .free:hover { border-color: var(--accent); }
 
@@ -267,6 +269,11 @@ mark.sign {
 .plants li { background: var(--bg); border-radius: 10px; padding: 1rem 1.2rem; }
 .plants .plant-head { font-weight: 600; }
 .plants .plant-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-weight: 400; margin-right: .4rem; }
+/* the line's place on the page and its image, so a plant's line can't be taken for another
+   with the same words (maintainer, 2026-12-07) */
+.plants .plant-head .place { color: var(--muted); font-weight: 400; font-size: .85rem; margin-right: .6rem; }
+.plants .plant-line { background: #fff; border-radius: 6px; padding: 3px; margin-top: .5rem; }
+.plants .plant-crop { display: block; width: 100%; height: auto; }
 .plants .was { color: var(--muted); font-size: .85rem; margin-top: .7rem; }
 .plants .armenian { font-size: 1.7rem; line-height: 1.4; }
 .plants .armenian mark:not(.sign) { padding: 0 .08em; }

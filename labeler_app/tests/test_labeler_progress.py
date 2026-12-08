@@ -54,6 +54,7 @@ def test_a_new_contributor_sees_zeros_and_the_books_pages(client) -> None:
         "current": None,
         "book": {"pages_done": 0, "pages": 3, "total": 3},  # every fixture line is flagged
         "decide": None,  # not a decider
+        "finished": [],
     }
 
 
@@ -106,3 +107,32 @@ def test_an_item_leased_to_someone_else_isnt_counted(client, pool) -> None:
     with pool.connection() as c:
         c.execute("UPDATE pick_lease SET until = now() - interval '1 second'")
     assert _progress(client, "carol")["decide"]["count"] == 1
+
+
+def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None:
+    """Home's Results reopens the reveal of any page I finished (maintainer, 2026-12-07):
+    every done claim of mine, the latest first; a page past pass B or released is listed
+    too, not editable, and its reveal still loads."""
+    a = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()["claim"]["id"]
+    _put(client, a, region(522, 1), "alice", text="Գ")
+    b = client.post("/api/claims", json={"page": 521}, headers=as_("alice")).json()["claim"]["id"]
+    _put(client, b, region(521, 1), "alice", text="Ա")
+    _put(client, b, region(521, 2), "alice", text="Բ")
+    c_ = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]
+    _put(client, c_["id"], R1, "alice", text="Սկիզբն")  # in progress: not finished
+    assert _progress(client, "alice")["finished"] == [
+        {"id": b, "page": 521, "page_number": "517", "editable": True},
+        {"id": a, "page": 522, "page_number": "518", "editable": True},
+    ]
+    with pool.connection() as c:  # pass B starts on p522
+        c.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "SELECT 522, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
+        )
+        c.execute("INSERT INTO release (name, kind, pages) VALUES ('r-test', 'release', '{521}')")
+    finished = _progress(client, "alice")["finished"]
+    assert [(e["id"], e["editable"]) for e in finished] == [(b, False), (a, False)]
+    for e in finished:  # read-only, but its reveal still shows
+        r = client.get(f"/api/claims/{e['id']}/reveal", headers=as_("alice"))
+        assert r.status_code == 200, r.text
+    assert _progress(client, "bob")["finished"] == []

@@ -120,6 +120,8 @@ def test_every_scored_plant_newest_first_as_the_reveal_shows_it(client, pool, wo
     bob_claim = plants[0]["claim"]
     reveal = client.get(f"/api/claims/{bob_claim}/reveal", headers=as_("bob")).json()
     for shown, revealed in zip(plants[:3], reveal["plants"]):
+        # the reveal adds where the line is (claims.reveal); the plant itself is the same
+        revealed = {k: v for k, v in revealed.items() if k not in ("place", "bbox", "boundary")}
         assert {k: shown[k] for k in revealed} == revealed
     p = plants[2]
     assert p["original"] == AGREED and p["shown"] != AGREED

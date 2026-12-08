@@ -685,8 +685,13 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     """The end-of-page reveal ("Audit: gold lines and plants"), once the claim is done:
     lines done, time taken, and each plant found, slipped by, or not checked (its line
     marked illegible, bad crop or unlisted), with its change (and where it is, in the
-    reading it was scored against) and a note on what to look for. Gold answers are never
-    revealed."""
+    reading it was scored against) and a note on what to look for. Each plant also says
+    where its line is (``place``: ``{n, of}``, its place among the page's live lines in
+    reading order) with the line's ``bbox`` and ``boundary``, so the screen shows the
+    line's image cut from the page as the label screen does: the same words can stand on
+    two lines of a page (maintainer, 2026-12-07). Gold answers are never revealed. Any
+    done claim of mine, a page locked by a release or past pass B too: the reveal only
+    reads."""
     c = own(conn, me, claim_id)
     if c["state"] != "done":
         raise Conflict("the page isn't done yet")
@@ -699,14 +704,25 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     ).fetchone()
     found = []
     for p in conn.execute(
-        "SELECT p.*, r.line_id, s.status FROM plant p "
-        "JOIN region r USING (region) "
-        "LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim "
-        "AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true "
-        "WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord",
+        """SELECT p.*, r.line_id, r.bbox, r.boundary, s.status,
+                  (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live'
+                     AND q.ord <= r.ord) AS n,
+                  (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live')
+                     AS of
+           FROM plant p JOIN region r USING (region)
+           LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim
+                AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
+           WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord""",
         (claim_id,),
     ):
-        found.append(plant_view(p))
+        found.append(
+            {
+                **plant_view(p),
+                "place": {"n": p["n"], "of": p["of"]},
+                "bbox": p["bbox"],
+                "boundary": p["boundary"],
+            }
+        )
     return {"claim": summary(c), "lines": t["lines"], "seconds": t["seconds"], "plants": found}
 
 
@@ -765,7 +781,10 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
     saved; ``current``: my page in progress, its package lines saved out of all of them, or None;
     ``book``: pages whose pass A is done, out of the pages that have a package (only those are ever
     served; never a practice page), and every loaded page (``total``), so the tile shows how far
-    through the book the work reaches (maintainer, 2026-12-06)."""
+    through the book the work reaches (maintainer, 2026-12-06); ``finished``: every done claim of
+    mine, the latest first, as ``{id, page, page_number, editable}``, so home's Results can show
+    any finished page's reveal again; ``editable`` as ``editable()`` has it (a pass-A page before
+    pass B and any release), the others read-only (maintainer, 2026-12-07)."""
     claim, _ = current(conn, me)
     mine = conn.execute(
         """SELECT (SELECT count(*) FROM claim WHERE contributor = %(me)s AND state = 'done')
@@ -796,7 +815,22 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                   (SELECT count(*) FROM page) AS total""",
         {"a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
-    return {"mine": dict(mine), "current": now, "book": dict(book)}
+    open_ = {c["id"] for c in editable(conn, me)}
+    finished = [
+        {
+            "id": r["id"],
+            "page": r["page"],
+            "page_number": r["page_number"],
+            "editable": r["id"] in open_,
+        }
+        for r in conn.execute(
+            """SELECT c.id, c.page, p.page_number FROM claim c JOIN page p USING (page)
+               WHERE c.contributor = %s AND c.state = 'done'
+               ORDER BY c.ended_at DESC, c.id DESC""",
+            (me["id"],),
+        )
+    ]
+    return {"mine": dict(mine), "current": now, "book": dict(book), "finished": finished}
 
 
 def admin_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
