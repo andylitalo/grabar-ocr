@@ -218,17 +218,30 @@ def test_hosting_waits_for_the_service(monkeypatch) -> None:
 # --- smoke checks --------------------------------------------------------------------------
 
 
+def _js(body: bytes, **headers: str) -> dp.Response:
+    h = {"content-type": "text/javascript; charset=utf-8", "x-content-type-options": "nosniff"}
+    return dp.Response(200, {**h, **headers}, body)
+
+
 def _site(**over):
     good = {
         "/api/health": dp.Response(200, {"cache-control": "no-store"}, b'{"ok":true}'),
         "/api/me": dp.Response(401, {}, b'{"detail":"sign in"}'),
         "/api/admin/stats": dp.Response(401, {}, b'{"detail":"sign in"}'),
         "/": dp.Response(
-            200, {"content-security-policy": "default-src 'self'"}, b"<!DOCTYPE html>"
+            200,
+            {"content-security-policy": "default-src 'self'"},
+            b'<!DOCTYPE html><script type="module" src="app.js"></script>',
         ),
         "/admin.html": dp.Response(
-            200, {"content-security-policy": "default-src 'self'"}, b"<!DOCTYPE html>"
+            200,
+            {"content-security-policy": "default-src 'self'"},
+            b'<!DOCTYPE html><script type="module" src="admin.js"></script>',
         ),
+        "/app.js": _js(b'import { setup } from "./auth.js";\nimport { marked } from "./marks.js";'),
+        "/admin.js": _js(b'import { setup } from "./auth.js";'),
+        "/auth.js": _js(b"const fa = await import(`${SDK}/firebase-auth.js`);"),
+        "/marks.js": _js(b"export function marked() {}"),
         "/__/firebase/init.json": dp.Response(
             200,
             {},
@@ -239,8 +252,10 @@ def _site(**over):
 
     def get(url, headers=None):
         path = "/" + url.split("/", 3)[3] if url.count("/") >= 3 else "/"
-        return good[path]
+        get.urls.append(url)
+        return good.get(path, dp.Response(404, {}, b"not found"))
 
+    get.urls = []
     return get
 
 
@@ -278,6 +293,40 @@ def test_smoke_checks_the_admin_page_and_its_route() -> None:
     )
     assert any("/api/admin/stats unsigned: 200" in b for b in bad)
     assert any("/admin.html: 404, CSP missing" in b for b in bad)
+
+
+def test_smoke_fetches_every_module_the_pages_load() -> None:
+    """The modules come from the pages' <script src> and each module's imports; the
+    Firebase SDK, on another host, isn't fetched."""
+    get = _site()
+    assert dp.smoke("https://h", None, get) == []
+    js = [u for u in get.urls if u.endswith(".js")]
+    assert js == ["https://h/app.js", "https://h/admin.js", "https://h/auth.js", "https://h/marks.js"]
+
+
+def test_smoke_catches_a_module_missing_mistyped_or_sniffable() -> None:
+    bad = dp.smoke(
+        "https://h",
+        None,
+        _site(
+            **{
+                "/marks.js": dp.Response(404, {"x-content-type-options": "nosniff"}, b""),
+                "/auth.js": _js(b"", **{"content-type": "text/html"}),
+                "/admin.js": _js(b"", **{"x-content-type-options": ""}),
+            }
+        ),
+    )
+    assert bad == [
+        "https://h/admin.js: X-Content-Type-Options ''",
+        "https://h/auth.js: 200, content type 'text/html'",
+        "https://h/marks.js: 404, content type 'missing'",
+    ]
+
+
+def test_smoke_fails_a_page_that_names_no_module() -> None:
+    page = dp.Response(200, {"content-security-policy": "x"}, b"<!DOCTYPE html>")
+    bad = dp.smoke("https://h", None, _site(**{"/admin.html": page}))
+    assert bad == ["https://h/admin.html: no <script src> found"]
 
 
 def test_smoke_needs_the_web_apps_keys_in_init_json() -> None:

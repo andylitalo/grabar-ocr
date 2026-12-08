@@ -36,6 +36,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -44,6 +45,7 @@ import tarfile
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -344,11 +346,15 @@ def smoke(base: str, run_url: str | None, get: Callable[..., Response] = fetch) 
                         f"{root}{route} {'with a bad token' if headers else 'unsigned'}: "
                         f"{r.status}, expected 401"
                     )
+    pages = []
     for path in ("/", "/admin.html"):  # the labeling screen, the admin page
         page = get(f"{base}{path}")
         if page.status != 200 or "content-security-policy" not in page.headers:
             csp = "present" if "content-security-policy" in page.headers else "missing"
             bad.append(f"{base}{path}: {page.status}, CSP {csp}")
+        if page.status == 200:
+            pages.append((f"{base}{path}", page.body))
+    bad += _check_modules(base, pages, get)
     init = get(f"{base}/__/firebase/init.json")
     cfg = _json(init.body)
     # the site linked to the labeler-web app: without one, init.json lacks the app's keys
@@ -358,6 +364,50 @@ def smoke(base: str, run_url: str | None, get: Callable[..., Response] = fetch) 
         or not all(cfg.get(k) for k in ("apiKey", "authDomain"))
     ):
         bad.append(f"{base}/__/firebase/init.json: {init.status} {init.body[:200]!r}")
+    return bad
+
+
+# A page's module scripts, and a module's static imports by path (``import … from
+# "./x.js"``, ``import "./x.js"``, ``export … from "./x.js"``), each at a line's start.
+_SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']([^"']+)["']""", re.IGNORECASE)
+_IMPORT = re.compile(
+    r"""^[ \t]*(?:import\b[^;'"()]*?|export\b[^;'"()=]*?\bfrom\s*)["'](\.{0,2}/[^"']+)["']""",
+    re.MULTILINE,
+)
+JS_TYPES = ("text/javascript", "application/javascript")
+
+
+def _check_modules(
+    base: str, pages: list[tuple[str, bytes]], get: Callable[..., Response]
+) -> list[str]:
+    """Every JavaScript module the pages load from the site, found from their
+    ``<script src>`` and then each module's imports: a 200, a JavaScript content type and
+    ``X-Content-Type-Options: nosniff``. Modules on other hosts (the Firebase SDK) are
+    left out. The failures, and one if a page names no module at all."""
+    bad: list[str] = []
+    todo: list[str] = []
+    for url, body in pages:
+        html = body.decode(errors="replace")
+        found = [urllib.parse.urljoin(url, m) for m in _SCRIPT.findall(html)]
+        if not found:
+            bad.append(f"{url}: no <script src> found")
+        todo += found
+    seen: set[str] = set()
+    while todo:
+        url = todo.pop(0)
+        if url in seen or not url.startswith(f"{base}/"):
+            continue
+        seen.add(url)
+        r = get(url)
+        kind = r.headers.get("content-type", "").split(";")[0].strip().lower()
+        if r.status != 200 or kind not in JS_TYPES:
+            bad.append(f"{url}: {r.status}, content type {kind or 'missing'!r}")
+        if r.headers.get("x-content-type-options", "").lower() != "nosniff":
+            nosniff = r.headers.get("x-content-type-options")
+            bad.append(f"{url}: X-Content-Type-Options {nosniff!r}")
+        if r.status == 200:
+            text = r.body.decode(errors="replace")
+            todo += [urllib.parse.urljoin(url, m) for m in _IMPORT.findall(text)]
     return bad
 
 

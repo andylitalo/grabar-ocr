@@ -77,6 +77,10 @@ database. The bundle format is `labeler.bundle`.
 Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
 Saves are limited to 10 a second per contributor (bursts of 30) and claims to 1 a second
 (bursts of 3), per instance: 429. Reports and the pick routes share the saves' limit.
+A line's text (a save, a practice save, a decision, a report) is at most 400 characters
+and a trust note at most 2,000 (`app.LINE_MAX`, `NOTE_MAX`): 422 over them. 400 is 4×
+the longest seed line (82), rounded up; the cap keeps the quadratic comparisons
+(`plants._lev`, difflib) short.
 
 A save's `text` (and a decision's or a report's) is stored folded with the `՚ի` rule
 (`grabar_shared.text.normalize`: a standalone ի gets its `՚`, and the fold upper-cases a
@@ -141,7 +145,8 @@ plants alert the maintainer, again on each new miss while that holds.
 **Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
 line whose done pass-A save differs from the machine text (a missed plant put back
 first; a planted line's change is a fix, not an audit find), and a report against the
-line's current text. A trusted labeler or admin takes one with a 5-minute lease (`FOR
+line's current text (its latest done save, a missed plant reverted as the export
+reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
 UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
 decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
 held (released or lapsed claims included). The first decision settles it, if the item
@@ -479,7 +484,7 @@ D="uv run --extra dev python -m labeler_app.deploy.deploy"
 $D check                  # the gcloud and firebase logins, and each resource the deploy reads
 $D all                    # app (Cloud Run), hosting, then the smoke checks
 $D app --dry-run          # print the gcloud command and build the folder; deploy nothing
-$D smoke                  # health, 401s (/api/me, /api/admin/stats), the CSP on / and /admin.html, the web config
+$D smoke                  # health, 401s (/api/me, /api/admin/stats), the CSP on / and /admin.html, their JS modules (200, a JS type, nosniff), the web config
 $D images BUNDLE dev/kraken_review/data   # the bundle's page images, create-only, md5-checked
 $D db -- init-db          # any labeler.cli command on the cloud database
 $D db -- add-contributor UID Andy --role admin

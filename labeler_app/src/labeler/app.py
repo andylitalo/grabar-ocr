@@ -32,13 +32,23 @@ from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
 
+# Caps on the free text a client sends (422 over them): ``plants._lev`` and difflib are
+# quadratic in its length, so an unbounded line could stall a request. A line: 4× the
+# longest seed line (82 characters, among every prefill and engine reading of the 14,127
+# lines in ``runs/labeler_seed/cycle1``), rounded up. A note is free prose for the
+# maintainer.
+LINE_MAX = 400
+NOTE_MAX = 2000
+Line = Annotated[str, Field(max_length=LINE_MAX)]
+
+
 class ClaimRequest(BaseModel):
     page: int | None = None
 
 
 class SaveRequest(BaseModel):
     client_id: str
-    text: str | None = None  # typed in the box; or
+    text: Line | None = None  # typed in the box; or
     key: str | None = None  # an option picked
     status: str = "done"
     seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
@@ -46,19 +56,19 @@ class SaveRequest(BaseModel):
 
 class PickRequest(BaseModel):
     client_id: str
-    text: str | None = None
+    text: Line | None = None
     key: str | None = None
     seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
 
 
 class ReportRequest(BaseModel):
     region: str
-    text: str
+    text: Line
 
 
 class TrustRequest(BaseModel):
     trust: str
-    note: str | None = None
+    note: Annotated[str, Field(max_length=NOTE_MAX)] | None = None
 
 
 def create_app(

@@ -40,6 +40,8 @@ from dataclasses import dataclass
 
 from grabar_shared import text as tx
 
+from . import readings as rd
+
 # A hymn's tone code, folded: a lowercase tone letter, a second letter, the dot
 # (dev/ocr_eval/routing.py, HYMN_TONE_CODE, on folded text).
 TONE_CODE = re.compile(r"(?:^|(?<=[\s․,։]))([աբգդ])([ձկյՁԿՉԶ])․(?=\s|$)")
@@ -360,3 +362,47 @@ def draw_shared(
 def apply_at(plant: Plant, text: str, pos: int) -> str:
     """``plant`` applied to ``text`` at ``pos`` (its place in that option)."""
     return Plant(plant.type, pos, plant.original, plant.planted).apply(text)
+
+
+def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
+    """The planted text a submission started from, and the plant's place in it: the
+    plant's scored ``shown``, else the option picked (or, typed, the closest), else the
+    prefill with the plant put back in (a retired region's package line is gone)."""
+    if s["shown"] is not None:
+        return s["shown"], s["shown_pos"]
+    at = s["plant_at"] or {}
+    if s["options"]:
+        o = next((o for o in s["options"] if o["key"] == s["pick"]), None)
+        o = o or rd.closest(s["options"], tx.fold(s["raw_text"]))  # as score_plants matches
+        return None if o["key"] not in at else (o["text"], at[o["key"]])
+    if prefill is not None:
+        for pos in sorted(set(at.values())):
+            if prefill[pos : pos + len(s["original"])] == s["original"]:
+                return prefill[:pos] + s["planted"] + prefill[pos + len(s["original"]) :], pos
+    return None
+
+
+def unplant(s: dict, prefill: str | None) -> tuple[str, str]:
+    """A submission's ``text`` and ``raw_text`` with a missed plant reverted, for the
+    export (``export._read``) and a report's current text (``adjudicate._current``).
+    ``s`` is the submission joined with its plant (``plant_type``, ``original``,
+    ``planted``, ``plant_at``, ``shown``, ``shown_pos``) and its package line
+    (``options``, ``pick``). The plant is judged on the save as given (folded with
+    today's fold, before the ``՚ի`` rule), as it was scored (``claims.score_plants``), so
+    the rule never hides one. The raw text is reverted the same way; if its fold still
+    differs from the reverted text, the reverted (folded) text stands for it, so no plant
+    is left in either. The returned text is folded only; the caller applies the ``՚ի``
+    rule (``grabar_shared.text.normalize``)."""
+    text, raw = tx.fold(s["raw_text"]), s["raw_text"]
+    got = None if s["plant_type"] is None else _shown(s, prefill)
+    if got is None:
+        return text, raw
+    shown, pos = got
+    if shown[pos : pos + len(s["planted"])] != s["planted"]:
+        return text, raw
+    plant = Plant(s["plant_type"], pos, s["original"], s["planted"])
+    new = revert(shown, plant, text)
+    if new == text:
+        return text, raw
+    new_raw = revert(shown, plant, raw)
+    return new, (new_raw if tx.fold(new_raw) == new else new)

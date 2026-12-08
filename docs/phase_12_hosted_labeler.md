@@ -521,7 +521,9 @@ dev/kraken_review/data`, then `deploy.py db -- load BUNDLE --seed
 
 `deploy.py all` ends with `smoke`, from outside: `/api/health` through Hosting answers
 `{"ok": true}` with `Cache-Control: no-store`; `/api/me` without a token and with a bad
-one is 401, through Hosting and on the `run.app` URL; `/` carries the CSP; and
+one is 401, through Hosting and on the `run.app` URL; `/` carries the CSP; every module
+the pages import (found from the HTML, then each module's imports) is a 200 with a
+JavaScript content type and `X-Content-Type-Options: nosniff`; and
 `/__/firebase/init.json` names project `grabar-ocr` with an `apiKey` and `authDomain`.
 `smoke` checks the gcloud login first and fails if the service has no URL. By hand, the
 first time:
@@ -1057,11 +1059,13 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     reveal and adjudication's choice of which saves to revert read the stored `caught`.
     **The revert keeps judging with today's rule** (decided 2026-12-07, under the
     maintainer's 2026-12-06 decision to score by edit distance): `plants.revert` calls
-    `caught` again. The export re-judges every plant: `export._unplant` calls `revert`
-    whatever is stored. Adjudication re-judges only plants stored as misses
+    `caught` again. The export re-judges every plant: `plants.unplant` calls `revert`
+    whatever is stored. A report's `current` option in adjudication, the line's latest
+    done save, is reverted the same way (`adjudicate._current` calls `plants.unplant`).
+    Adjudication's audit items re-judge only plants stored as misses
     (`adjudicate.items` calls `revert` only when `caught` is false). So a plant that
     difflib stored as caught but edit distance calls a miss is reverted in the export
-    but left in by adjudication. The maintainer counts how many R0 plants this affects
+    but left in by an audit item. The maintainer counts how many R0 plants this affects
     on the live DB. The audit plan (`dev/ocr_eval/audit_plan.py`) simulates *c* as a
     rate and assumes nothing about how a plant is scored, so it is unchanged. A
     simulation on the cycle-1 seed (`runs/labeler_seed/cycle1`, one place per type per

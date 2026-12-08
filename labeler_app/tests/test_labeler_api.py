@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from labeler_fixtures import as_, region, texts
 
 from labeler import auth
+from labeler import app as app_mod
 from labeler.app import create_app
 from labeler.config import Settings
 
@@ -339,6 +340,35 @@ def test_save_request_is_validated(client: TestClient) -> None:
     r = save(client, "alice", cid, region(521, 1), "  ")
     assert r.status_code == 422 and "empty" in r.json()["detail"]
     assert save(client, "alice", cid, region(521, 1), "", status="illegible").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "model,field,cap,rest",
+    [
+        (app_mod.SaveRequest, "text", app_mod.LINE_MAX, {"client_id": "x"}),
+        (app_mod.PickRequest, "text", app_mod.LINE_MAX, {"client_id": "x"}),
+        (app_mod.ReportRequest, "text", app_mod.LINE_MAX, {"region": "r"}),
+        (app_mod.TrustRequest, "note", app_mod.NOTE_MAX, {"trust": "paused"}),
+    ],
+)
+def test_free_text_is_capped(model, field, cap, rest) -> None:
+    """A line's text (a save, a practice save, a decision, a report) and a trust note have
+    a length cap: at it is accepted, over it refused."""
+    assert getattr(model(**rest, **{field: "Ա" * cap}), field) == "Ա" * cap
+    with pytest.raises(ValueError, match=f"at most {cap} characters"):
+        model(**rest, **{field: "Ա" * (cap + 1)})
+
+
+def test_a_line_over_the_cap_is_a_422_that_says_so(client: TestClient) -> None:
+    cid = claim(client, "alice", 521).json()["claim"]["id"]
+    reg = region(521, 1)
+    assert save(client, "alice", cid, reg, "Ա" * app_mod.LINE_MAX).status_code == 200
+    r = save(client, "alice", cid, reg, "Ա" * (app_mod.LINE_MAX + 1))
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"text: String should have at most {app_mod.LINE_MAX} characters"
+    body = {"region": region(521, 2), "text": "Ա" * (app_mod.LINE_MAX + 1)}
+    r = client.post(f"/api/claims/{cid}/reports", json=body, headers=as_("alice"))
+    assert r.status_code == 422 and "at most" in r.json()["detail"]
 
 
 def test_a_client_id_is_only_the_senders(client: TestClient) -> None:

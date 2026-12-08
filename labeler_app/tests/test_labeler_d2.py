@@ -561,6 +561,44 @@ def test_a_report_on_a_line_outside_the_package_goes_to_adjudication(client, poo
     assert sorted(texts(item)) == ["Ս․ Ղուկ․ Բ․ 8․", "Ս․ Ղուկ․ Բ․ 9․"]
 
 
+@pytest.mark.parametrize(
+    "typed,current",
+    [
+        (lambda shown: shown[:-1] + "Բ", "Չ Բ"),  # the plant missed, another change made
+        (lambda shown: shown, "Չ Ա"),  # the plant missed, nothing else changed
+        (lambda shown: "Չ Բ", "Չ Բ"),  # the plant caught, another change made
+    ],
+)
+def test_a_reports_current_text_has_a_missed_plant_put_back(client, pool, typed, current) -> None:
+    """The current option on a report is the line's latest done save with a missed plant
+    reverted, as the export reverts it; a caught one leaves the save as it is."""
+    set_config(pool, plant_rate=1.0, plant_rate_single=1.0)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = 'Չ Ա' WHERE region = %s", (R1,))
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = CASE WHEN region = %s THEN 0.01 "
+            "ELSE 0.9 END WHERE page = 520",
+            (R1,),
+        )
+    pkg = claim(client, "alice", 520)
+    cid, (opt,) = pkg["claim"]["id"], line(pkg, R1)["options"]
+    with pool.connection() as c:
+        p = c.execute("SELECT * FROM plant WHERE region = %s", (R1,)).fetchone()
+    assert p["type"] == "confusable" and opt["text"] != "Չ Ա"  # Չ planted as Ձ or Զ
+    assert put(client, cid, R1, text=typed(opt["text"])).status_code == 200
+    with pool.connection() as c:
+        alice = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        # a report on the line (the screen doesn't offer one; its route checks the package)
+        c.execute(
+            "INSERT INTO report (claim, region, contributor, text, raw_text) "
+            "VALUES (%s, %s, %s, 'Չ Գ', 'Չ Գ')",
+            (cid, R1, alice),
+        )
+        assert adjudicate._current(c, R1) == current
+        (it,) = [it for it in adjudicate.items(c) if it["item"].startswith("report:")]
+    assert it["options"] == [(current, "current"), ("Չ Գ", "report")]
+
+
 # ------------------------------------------------------------------ admin
 
 

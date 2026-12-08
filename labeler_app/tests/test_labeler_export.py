@@ -17,6 +17,7 @@ from labeler_fixtures import as_, region
 
 from labeler import cli
 from labeler import export as ex
+from labeler import plants
 from labeler.bundle import SeedError
 from labeler.export import ExportError
 
@@ -769,9 +770,9 @@ def test_a_retired_regions_plant_is_found_again_from_the_prefill() -> None:
     # the package line is gone (options None, not scored): the prefill with the plant put
     # back in is what was shown
     s = _sub(text="Սկիղբն", raw_text="Սկիղբն", plant_at={"k1": 3})
-    assert ex._shown(s, "Սկիզբն") == ("Սկիղբն", 3)
-    assert ex._unplant(s, "Սկիզբն") == ("Սկիզբն", "Սկիզբն")
-    assert ex._shown(_sub(plant_at={"k1": 0}), "Սկիզբն") is None  # no place: left as is
+    assert plants._shown(s, "Սկիզբն") == ("Սկիղբն", 3)
+    assert plants.unplant(s, "Սկիզբն") == ("Սկիզբն", "Սկիզբն")
+    assert plants._shown(_sub(plant_at={"k1": 0}), "Սկիզբն") is None  # no place: left as is
 
 
 def test_a_raw_text_the_plant_cant_be_reverted_in_takes_the_reverted_text() -> None:
@@ -787,10 +788,10 @@ def test_a_raw_text_the_plant_cant_be_reverted_in_takes_the_reverted_text() -> N
         shown="ա․",
         shown_pos=2,
     )
-    assert ex._unplant(s, None) == ("ա․։", "ա․։")
+    assert plants.unplant(s, None) == ("ա․։", "ա․։")
     # without the space, the ։ goes back at the edge of the edit that ends at its place
     # (the "." typed for ․), in the raw text too
-    assert ex._unplant({**s, "raw_text": "ա."}, None) == ("ա․։", "ա.։")
+    assert plants.unplant({**s, "raw_text": "ա."}, None) == ("ա․։", "ա.։")
 
 
 def test_a_failed_private_export_leaves_the_public_folder_as_it_was(
