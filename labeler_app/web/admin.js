@@ -1,6 +1,8 @@
 // The admin page (docs/phase_12_hosted_labeler.md, "Contributors"; maintainer, 2026-12-07):
 // the catch rate, each contributor's numbers, every alert and every scored plant, from
-// GET /api/admin/stats. The server checks the caller is an admin (403 otherwise) and never
+// GET /api/admin/stats. A name shows that person alone: their alerts and plants, and their
+// trust with its control, its changes and their practice attempts (GET and POST
+// /api/admin/contributors/{id}/practice and …/trust). The server checks the caller is an admin (403 otherwise) and never
 // sends a gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per
 // origin, so a maintainer signed in there is signed in here; locally the dev stub's id.
 
@@ -11,9 +13,13 @@ const $ = (id) => document.getElementById(id);
 let AUTH = null;
 let DATA = null;
 let ONLY = null; // a contributor id: show only their alerts and plants
+let ALPHA = null; // the α typed in, or null for the plan's
 
-async function api(path) {
-  const r = await fetch(path, { headers: await AUTH.headers() });
+async function api(path, { method = "GET", body } = {}) {
+  const headers = await AUTH.headers();
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, { method, headers,
+    body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null;
   try { data = await r.json(); } catch (e) { /* no body */ }
   return { status: r.status, data };
@@ -64,6 +70,7 @@ function only(id) {
   ONLY = id;
   history.replaceState(null, "", id === null ? location.pathname : `#c${id}`);
   lists();
+  person();
 }
 
 function personLink(id, label) {
@@ -101,6 +108,11 @@ function people(d) {
   for (const c of d.contributors) {
     const name = personLink(c.id, `${c.first_name} ${c.last_name || ""}`.trim());
     const who = el("td", {}, name, el("span", { class: "role" }, c.role + (c.disabled ? ", disabled" : "")));
+    // admins never practise: their trust doesn't gate them
+    const trust = c.role === "admin"
+      ? el("td", { class: "trust admin" }, "–", el("span", { class: "role" }, "admins aren't gated"))
+      : el("td", { class: `trust ${c.trust}` }, c.trust,
+        el("span", { class: "role" }, `since ${when(c.trust_at)}`));
     const recent = num(c.recent.plants ? `${c.recent.misses} of ${c.recent.plants}` : "–");
     recent.title = `misses among the last ${c.recent.window} checked plants; ${c.recent.alert_at} alert`;
     if (c.recent.misses >= c.recent.alert_at) recent.classList.add("bad");
@@ -108,7 +120,7 @@ function people(d) {
     if (c.gold.agree < c.gold.lines) gold.classList.add("bad");
     const alerts = num(c.alerts);
     if (c.alerts) alerts.classList.add("bad");
-    tb.append(row(who, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
+    tb.append(row(who, trust, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
       num(pct(c.plants.c)), recent, gold, alerts, when(c.last_save)));
   }
@@ -157,9 +169,116 @@ function lists() {
   if (!plants.length) tp.append(row(el("td", { colspan: "7", class: "empty" }, "No scored plants yet.")));
 }
 
+// --- one person: trust and practice -----------------------------------------------------
+
+const nameOf = (id) => {
+  const c = DATA.contributors.find((x) => x.id === id);
+  return c ? `${c.first_name} ${c.last_name || ""}`.trim() : `#${id}`;
+};
+
+async function person() {
+  // The person shown: their trust and its control, its changes, and their practice
+  // attempts (GET /api/admin/contributors/{id}/practice; keys shown, to admins only).
+  $("person").hidden = ONLY === null;
+  if (ONLY === null) return;
+  const id = ONLY;
+  $("person-name").textContent = nameOf(id);
+  $("trust-msg").textContent = "";
+  const r = await api(`/api/admin/contributors/${id}/practice`);
+  if (ONLY !== id) return;
+  if (r.status !== 200) {
+    $("person-state").textContent = `Their trust didn't load (${detail(r)}).`;
+    return;
+  }
+  const d = r.data;
+  // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake
+  const admin = DATA.contributors.find((c) => c.id === id)?.role === "admin";
+  $("trust-form").hidden = admin;
+  $("trust-help").hidden = admin;
+  $("trust-to").value = d.trust;
+  let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
+  const st = d.practice;
+  if (st) {
+    const pages = st.pages.map((p) => `p${p.page}: ${p.passed ? "passed"
+      : p.tries ? `failed ${p.failed} of ${st.tries}` : "not tried"}`).join(", ");
+    const where = { todo: "to do", active: "a page open", blocked: "blocked (a page failed twice)",
+      passed: "passed", none: "no practice pages loaded" }[st.state] || st.state;
+    state += ` Practice (${where})` + (pages ? `: ${pages}.` : ".");
+  }
+  if (d.claim) state += ` Holds ${page(d.claim.page, d.claim.page_number)}.`;
+  if (admin) state = "An admin: trust doesn't gate them, and they never practise.";
+  $("person-state").textContent = state;
+
+  const tc = $("trust-changes").tBodies[0];
+  tc.replaceChildren();
+  for (const c of d.changes) {
+    const by = c.source === "admin" ? `${nameOf(c.admin)} (admin page)`
+      : c.source === "practice" ? "passing the practice pages" : "the CLI";
+    tc.append(row(when(c.at), c.trust, by, c.note || "–"));
+  }
+  if (!d.changes.length) tc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
+
+  const ta = $("attempts").tBodies[0];
+  ta.replaceChildren();
+  for (const a of [...d.attempts].reverse()) {
+    const judged = a.lines.filter((l) => l.correct !== null);
+    const right = judged.filter((l) => l.correct).length;
+    const scored = a.plants.filter((p) => p.caught !== null && p.caught !== undefined);
+    const found = a.plants.filter((p) => p.caught === true).length;
+    const details = el("td", { class: "texts" });
+    for (const l of a.lines.filter((x) => x.correct === false)) {
+      details.append(el("div", { class: "attempt-line" }, el("span", { class: "id" }, l.line_id),
+        l.status === "done" ? el("span", { class: "armenian" }, l.first) : `marked ${l.status}`,
+        el("span", { class: "role" }, "key"), el("span", { class: "armenian" }, l.key)));
+    }
+    for (const p of a.plants) {
+      const res = p.caught === true ? "found" : p.caught === false ? "slipped by" : "not scored";
+      details.append(el("div", { class: "attempt-plant" }, el("span", { class: "id" }, p.line_id),
+        `${p.type}: `, el("span", { class: "armenian" }, `${p.original || "∅"} → ${p.planted || "∅"}`),
+        ` ${res}`));
+    }
+    const stateCell = el("td", { class: a.state === "passed" ? "ok" : a.state === "failed" ? "bad" : "" }, a.state);
+    ta.append(row(when(a.started_at), page(a.page), num(a.try), stateCell,
+      num(`${right} of ${a.lines.length}`), num(`${found} of ${scored.length || a.plants.length}`), details));
+  }
+  if (!d.attempts.length) ta.append(row(el("td", { colspan: "7", class: "empty" }, "No practice attempts.")));
+}
+
+async function setTrust(e) {
+  // POST …/trust with a required note; asks first when the change releases a page they
+  // hold (any change away from trained does: practice.set_trust).
+  e.preventDefault();
+  const id = ONLY;
+  const to = $("trust-to").value;
+  const note = $("trust-note").value.trim();
+  if (!note) {
+    $("trust-msg").textContent = "A note is required: why the change.";
+    $("trust-note").focus();
+    return;
+  }
+  const now = await api(`/api/admin/contributors/${id}/practice`); // the claim held now
+  if (now.status !== 200) {
+    $("trust-msg").textContent = detail(now);
+    return;
+  }
+  const held = now.data.claim;
+  if (held && to !== "trained" && !confirm(`${nameOf(id)} holds ${page(held.page, held.page_number)}. `
+      + `Setting their trust to ${to} releases it back to the queue (not counted as a Can't `
+      + "finish). Go ahead?")) return;
+  const r = await api(`/api/admin/contributors/${id}/trust`, { method: "POST", body: { trust: to, note } });
+  if (r.status !== 200) {
+    $("trust-msg").textContent = detail(r);
+    return;
+  }
+  $("trust-note").value = "";
+  await load(ALPHA);
+  $("trust-msg").textContent = `Set to ${r.data.trust}.`;
+}
+
 // --- loading ---------------------------------------------------------------------------
 
 async function load(alpha) {
+  ALPHA = alpha || null;
   const q = alpha ? `?alpha=${encodeURIComponent(alpha)}` : "";
   const r = await api(`/api/admin/stats${q}`);
   $("alpha-section").hidden = r.status === 401 || r.status === 403;
@@ -171,6 +290,7 @@ async function load(alpha) {
   catchRate(DATA);
   people(DATA);
   lists();
+  await person();
   $("stats").hidden = false;
 }
 
@@ -185,6 +305,7 @@ async function main() {
   $("who").textContent = AUTH.mode === "dev" ? `dev: ${uid}` : "";
   $("alpha-form").addEventListener("submit", (e) => { e.preventDefault(); load($("alpha").value.trim()); });
   $("filter-clear").addEventListener("click", () => only(null));
+  $("trust-form").addEventListener("submit", setTrust);
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);
   await load(null);

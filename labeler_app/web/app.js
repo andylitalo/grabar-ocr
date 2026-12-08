@@ -7,6 +7,12 @@
 // the context-free folds as the labeler types and keeps unconfirmed saves in
 // localStorage, retrying until the server answers ("Optimistic submit").
 //
+// A contributor in practice (GET /api/me: `trust` practice) gets the practice pages
+// instead, on the same screen (docs/phase_12_hosted_labeler.md, "Contributors"): a save
+// there waits for the server, which answers with the feedback (right or not, the key with
+// the differences marked, the line's plant); only a line's first save is judged. Admins
+// never practise.
+//
 // Saves are never dropped silently. Per signed-in contributor, localStorage holds:
 // - the queue: saves the server hasn't answered yet, sent in order and retried on a
 //   network error, a 5xx or a 401;
@@ -18,7 +24,7 @@
 // A module (strict by default): sign-in comes from auth.js, Firebase Auth on Hosting or
 // the dev stub locally.
 import { setup } from "./auth.js";
-import { markSpan, marked } from "./marks.js";
+import { marked, withMarks } from "./marks.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -71,7 +77,12 @@ const S = {
   retry: null,          // the one retry timer
   signedOut: false,     // the last send got a 401
   refresh: null,        // the one timer for refreshing after another tab's change
-  mode: "label",        // "label" (a claim's package) or "pick" (the adjudication queue)
+  mode: "label",        // "label" (a claim's package), "pick" (the adjudication queue) or
+                        // "practice" (a practice page's package: S.pkg.attempt, no claim)
+  practice: null,       // GET /api/me's `practice` (where a contributor in practice stands)
+  busy: false,          // a practice save is waiting for the server
+  unsent: null,         // {region, sig, client_id}: a practice save the server may not
+                        // have had, sent again with the same client_id
   item: null,           // the adjudication item shown
   prefill: null,        // the reading put in the box by its prefill button, until the box
                         // is edited: saved unedited, it counts as picking that reading
@@ -273,10 +284,97 @@ function home(me) {
   $("decide-card").hidden = true;
   $("attention-card").hidden = true;
   for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
-  dashboard();
   // the admin page (admin.html) for admins only; its route refuses anyone else
   $("admin-link").hidden = me.role !== "admin";
+  S.practice = me.practice || null;
+  // admins are never gated (practice.gate), whatever their trust says
+  const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");
+  $("practice-card").hidden = !away;
+  unseenResult();
+  $("continue-wrap").hidden = away;
+  if (away) {
+    // in practice, or paused: the practice card instead of the dashboard and real pages
+    $("editable-wrap").hidden = true;
+    practiceHome(me);
+    return;
+  }
+  dashboard();
   if (me.role === "admin") attention();
+}
+
+function practiceHome(me) {
+  // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
+  // on: start, continue or retry a practice page. Blocked after a page failed twice, or
+  // paused by the maintainer, home shows only that message.
+  const st = me.practice;
+  const go = $("practice-go");
+  $("practice-cta").hidden = true;
+  let title = "", text = "";
+  if (!st) {
+    text = "Your labeling is paused: the maintainer will be in touch.";
+  } else if (st.state === "blocked") {
+    text = "Thank you for your work on the practice pages. The maintainer will be in "
+      + "touch about next steps.";
+  } else if (st.state === "none" || st.state === "passed") {
+    text = "The practice pages aren't ready yet: the maintainer will let you know.";
+  } else {
+    const at = practiceAt(st.next); // an open page is the next one not passed
+    const p = st.pages.find((x) => x.page === st.next);
+    $("practice-cta").hidden = false;
+    if (st.state === "active") {
+      title = "Practice";
+      text = "You have a practice page open.";
+      go.textContent = `Continue practice page ${at}`;
+    } else if (p && p.failed) {
+      title = `Practice page ${at}: one more try`;
+      text = "This page wasn't passed last time. Try it once more: the planted mistakes "
+        + "are in new places.";
+      go.textContent = `Try practice page ${at} again`;
+    } else {
+      title = at.startsWith("1 ") ? "Practice first" : `Practice page ${at}`;
+      text = `Before real pages, you'll label ${st.pages.length} practice pages. After each `
+        + "line you save, you'll see whether it matches the answer key, with the "
+        + "differences marked, and any planted mistake on it. To pass a page, every line's "
+        + "first save must match the key and every planted mistake must be found. A page "
+        + "not passed can be tried once more.";
+      go.textContent = `Start practice page ${at}`;
+    }
+  }
+  $("practice-title").hidden = !title;
+  $("practice-title").textContent = title;
+  $("practice-text").textContent = text;
+}
+
+const resultKey = () => `labeler.practice.result.${S.uid}`;
+
+function unseenResult() {
+  // A practice page that ended (its last first save) whose result wasn't shown, say after
+  // a reload: home offers it (GET /api/practice/{id}/result).
+  const id = localStorage.getItem(resultKey());
+  $("practice-result-wrap").hidden = !id;
+  $("practice-result").onclick = id ? () => practiceResult(Number(id)) : null;
+}
+
+function practiceAt(page) {
+  // "k of n": the practice page's place in the order.
+  const st = S.practice;
+  if (!st) return "";
+  const i = st.pages.findIndex((x) => x.page === page);
+  return `${i < 0 ? "?" : i + 1} of ${st.pages.length}`;
+}
+
+async function practiceGo() {
+  // My open practice page, else my next one (POST /api/practice).
+  $("home-error").textContent = "";
+  const r = await api("/api/practice", { method: "POST" });
+  if (r.status !== 200) {
+    // from home, or from a practice page's end (its Next and Try again)
+    const out = $("done").hidden ? $("home-error") : $("done-outcome");
+    out.hidden = false;
+    out.textContent = detail(r);
+    return;
+  }
+  await enter(r.data, "practice");
 }
 
 async function dashboard() {
@@ -384,30 +482,39 @@ async function openClaim(id) {
 
 // --- a claim -----------------------------------------------------------------------
 
-async function enter(pkg) {
+async function enter(pkg, mode = "label") {
+  // A claim's package (`label`), or a practice page's (`practice`: no Can't finish, a
+  // banner with the page's place in the order, saves that wait for the feedback).
   S.pkg = pkg;
   S.lines = pkg.lines.filter((l) => l.in_package);
   S.typical = typical(pkg.lines);
   const p = pkg.page;
   $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
   banner(null);
-  S.mode = "label";
+  S.mode = mode;
+  S.busy = false;
+  S.unsent = null;
   lineButtons(true);
+  const practice = mode === "practice";
+  $("release").hidden = practice;
+  $("practice-banner").hidden = !practice;
+  if (practice) {
+    $("practice-at").textContent = `Practice page ${practiceAt(pkg.attempt.page)}`;
+    $("practice-try").textContent = pkg.attempt.try > 1
+      ? " · second try: the planted mistakes have moved" : "";
+  }
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
   S.img = null;
   const first = S.lines.findIndex((l) => !status(l));
   go(first < 0 ? 0 : first);
   told();
-  const img = await loadImage(pkg.claim.id);
+  const img = await loadImageFrom(practice ? `/api/practice/${pkg.attempt.id}/image`
+    : `/api/claims/${pkg.claim.id}/image`);
   if (S.pkg !== pkg) return;
   S.img = img;
   drawLine();
   draw();
-}
-
-async function loadImage(claimId) {
-  return loadImageFrom(`/api/claims/${claimId}/image`);
 }
 
 async function loadImageFrom(url) {
@@ -436,6 +543,11 @@ function line() {
 
 function status(l) {
   // "pending" (the server hasn't answered), "error" (refused, text kept), "saved", or "".
+  // A practice line: "saved" (right the first time), "wrong" (not), or "".
+  if (S.mode === "practice") {
+    if (!l.saved) return "";
+    return l.saved.feedback.first_correct ? "saved" : "wrong";
+  }
   const id = S.pkg.claim.id;
   if (queue().some((q) => q.claim === id && q.region === l.region)) return "pending";
   if (rejected()[lineKey(id, l.region)]) return "error";
@@ -444,6 +556,7 @@ function status(l) {
 
 function latest(l) {
   // The line's latest save as {text, key}: unsent, else refused, else saved; or null.
+  if (S.mode === "practice") return l.saved ? { text: l.saved.text, key: l.saved.pick } : null;
   const id = S.pkg.claim.id;
   const pending = queue().filter((q) => q.claim === id && q.region === l.region);
   if (pending.length) return pending[pending.length - 1];
@@ -473,12 +586,7 @@ function options(opts, picked, onPick) {
     n.textContent = `${i + 1}`;
     const t = document.createElement("span");
     t.className = "reading";
-    let at = 0;
-    for (const [a, b] of o.marks) {
-      t.append(o.text.slice(at, a), ...markSpan(o.text.slice(a, b)));
-      at = b;
-    }
-    t.append(o.text.slice(at));
+    t.append(...withMarks(o.text, o.marks));
     li.append(n, t);
     li.onclick = () => onPick(o);
     ol.appendChild(li);
@@ -487,7 +595,7 @@ function options(opts, picked, onPick) {
 }
 
 function go(i) {
-  if (S.mode !== "label" || !S.lines.length) return;
+  if (S.mode === "pick" || !S.lines.length) return;
   S.idx = Math.max(0, Math.min(S.lines.length - 1, i));
   const l = line();
   $("line-id").textContent = l.line_id;
@@ -497,6 +605,8 @@ function go(i) {
   options(l.options, last && last.key, (o) => pick(o));
   prefillButtons(l.options);
   box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
+  $("line-error").textContent = "";
+  feedback(l);
   focusLine();
   S.shownAt = Date.now();
   layoutLine();
@@ -615,10 +725,18 @@ function pills() {
     const st = status(l);
     const b = document.createElement("span");
     b.className = `pill ${st} ${i === S.idx ? "current" : ""}`;
-    b.title = `${l.line_id}${st === "pending" ? " (unsaved)" : st === "error" ? " (refused)" : ""}`;
+    b.title = `${l.line_id}${{ pending: " (unsaved)", error: " (refused)",
+      wrong: " (not right the first time)" }[st] || ""}`;
     b.onclick = () => go(i);
     div.appendChild(b);
   });
+  if (S.mode === "practice") {
+    // a practice save is never queued: its error stays as practiceSave put it
+    const saved = S.lines.filter((l) => l.saved).length;
+    const right = S.lines.filter((l) => status(l) === "saved").length;
+    $("progress").textContent = `${saved} of ${S.lines.length} saved, ${right} right the first time`;
+    return;
+  }
   const saved = S.lines.filter((l) => status(l) === "saved").length;
   $("progress").textContent = `${saved} of ${S.lines.length} saved`;
   const rej = rejected()[lineKey(S.pkg.claim.id, line().region)];
@@ -680,6 +798,7 @@ function insert(c) {
 async function pick(o) {
   // A reading picked: saved as shown, done; the next line shows at once.
   if (S.mode === "pick") return decide({ key: o.key });
+  if (S.mode === "practice") return practiceSave({ key: o.key });
   const l = line();
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
@@ -695,6 +814,11 @@ async function submit(status_) {
   // (`key`); edited, it is typed text.
   if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
+  if (S.mode === "practice" && status_ === "done" && line().saved
+      && $("text").value === textFor(line())) {
+    // Enter on a saved practice line left as it is moves on; edited, it is saved again
+    return practiceNext();
+  }
   if (status_ === "done" && !$("text").value.trim() && line().options.length) {
     $("line-error").textContent = "Pick a reading (its number) or type the line.";
     return;
@@ -703,6 +827,7 @@ async function submit(status_) {
     $("line-error").textContent = "This line has characters outside the allowlist (above).";
     return;
   }
+  if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });
   const l = line();
   const seconds = (Date.now() - S.shownAt) / 1000;
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
@@ -716,7 +841,7 @@ async function submit(status_) {
 }
 
 function answered(item, r) {
-  if (!S.pkg || S.pkg.claim.id !== item.claim) return;
+  if (!S.pkg || !S.pkg.claim || S.pkg.claim.id !== item.claim) return;
   const l = S.lines.find((x) => x.region === item.region);
   if (!l) return;
   if (r.status === 200) l.saved = r.data;
@@ -738,10 +863,7 @@ async function finished(claimId, lines = null) {
   // The end-of-page reveal: lines done, time taken, and each hidden error found or not.
   // Shown when a page is done (`lines` its count), and again from home's list of
   // finished pages.
-  show("done");
-  const ul = $("done-plants");
-  ul.innerHTML = "";
-  $("done-summary").textContent = "";
+  doneScreen("Page done");
   const r = await api(`/api/claims/${claimId}/reveal`);
   if (r.status !== 200) {
     $("done-summary").textContent = lines === null
@@ -756,28 +878,206 @@ async function finished(claimId, lines = null) {
     text += ` Hidden errors: ${found} found` + (slipped ? `, ${slipped} slipped by.` : " ✓");
   }
   $("done-summary").textContent = text;
-  for (const p of d.plants) {
-    const li = document.createElement("li");
-    const id = document.createElement("span");
-    id.className = "id";
-    id.textContent = p.line_id;
-    if (p.found === true) {
-      li.append(div("plant-head", id, "found ✓"));
-    } else if (p.found === null) {
-      li.append(div("plant-head", id, `not checked (marked ${p.status})`));
-    } else {
-      li.append(div("plant-head", id, "slipped by. It showed"), marked(p.shown, p.pos, p.planted),
-        div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
-        div("note", p.note));
-    }
-    ul.appendChild(li);
+  for (const p of d.plants) $("done-plants").appendChild(plantItem(p));
+}
+
+function doneScreen(title) {
+  // The end-of-page screen, empty, with Home as its one way on.
+  show("done");
+  $("done-title").textContent = title;
+  $("done-summary").textContent = "";
+  $("done-plants").innerHTML = "";
+  $("done-outcome").hidden = true;
+  $("done-home").textContent = "Home";
+  $("done-home").onclick = goHome;
+}
+
+function plantItem(p, full = false) {
+  // A scored plant (claims.plant_view) as the reveal shows it: found, not checked, or
+  // slipped by with the reading as shown, the planted change marked, what it read before
+  // and what to look for. `full` (the practice feedback): the change and the note
+  // whatever the result.
+  const li = document.createElement("li");
+  const id = document.createElement("span");
+  id.className = "id";
+  id.textContent = p.line_id;
+  const what = p.found === true ? "found ✓"
+    : p.found === null ? `not checked (marked ${p.status})` : "slipped by";
+  if (!full && p.found !== false) {
+    li.append(div("plant-head", id, what));
+    return li;
   }
+  li.append(div("plant-head", id, `${full ? "Planted mistake " : ""}${what}. It showed`),
+    marked(p.shown, p.pos, p.planted),
+    div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
+    div("note", p.note));
+  return li;
+}
+
+// --- practice (a contributor in practice) ----------------------------------------------
+
+const STATUS_NAMES = { illegible: "Illegible", "bad-crop": "Bad crop", invalid: "Unlisted character" };
+
+async function practiceSave(body) {
+  // A practice save waits for the server, which answers with the feedback: never queued.
+  // One that may not have arrived (no connection, a 5xx, the rate limit) is sent again
+  // with the same client_id when the line is saved the same way, so the server judges it
+  // once.
+  if (S.busy) return;
+  const l = line();
+  const a = S.pkg.attempt;
+  if (a.state !== "active") {
+    $("line-error").textContent = "This practice page has ended: see the result.";
+    return;
+  }
+  const sig = JSON.stringify([a.id, l.region, body]);
+  const clientId = S.unsent && S.unsent.sig === sig ? S.unsent.client_id : crypto.randomUUID();
+  S.unsent = { sig, client_id: clientId };
+  S.busy = true;
+  $("submit").disabled = true;
+  $("line-error").textContent = "";
+  $("hint").textContent = "Saving…";
+  let r;
+  try {
+    r = await api(`/api/practice/${a.id}/lines/${l.region}`, { method: "PUT",
+      body: { client_id: clientId, seconds: (Date.now() - S.shownAt) / 1000, ...body } });
+  } catch (e) {
+    r = null; // offline
+  }
+  S.busy = false;
+  $("submit").disabled = false;
+  if (S.mode !== "practice" || !S.pkg || S.pkg.attempt.id !== a.id) return;
+  hint();
+  if (!r || r.status >= 500 || r.status === 429 || r.status === 401) {
+    if (r && r.status === 401) banner(SIGNED_OUT);
+    const why = !r ? "no connection" : r.status === 401 ? "sign in again" : detail(r);
+    if (line() === l) $("line-error").textContent = `Not saved (${why}): save again to retry.`;
+    return;
+  }
+  S.unsent = null;
+  if (r.status === 409) {
+    // the page ended or was stopped (a trust change): home says where things stand
+    await goHome();
+    $("home-error").textContent = `Not saved: ${detail(r)}`;
+    return;
+  }
+  if (r.status !== 200) {
+    // refused: an unlisted character (422)
+    if (line() === l) $("line-error").textContent = `Not saved: ${detail(r)}`;
+    return;
+  }
+  l.saved = r.data;
+  S.pkg.attempt = r.data.attempt; // passed or failed once every line has a first save
+  if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);
+  pills();
+  if (line() !== l) return;
+  options(l.options, l.saved.pick, (o) => pick(o));
+  $("text").value = textFor(l);
+  edited();
+  hint();
+  feedback(l);
+  $("fb-next").focus();
+}
+
+function feedback(l) {
+  // A practice line's feedback once it has a save (practice.py's `_answer`): right or
+  // not, the key with the spans where the save differs marked, and the line's planted
+  // mistake with its note. A later save of the line gets the same feedback, and says it
+  // isn't judged.
+  const s = S.mode === "practice" ? l.saved : null;
+  $("feedback").hidden = !s;
+  if (!s) return;
+  const f = s.feedback;
+  const verdict = $("fb-verdict");
+  verdict.className = `fb-verdict ${!s.judged ? "again" : f.correct ? "ok" : "bad"}`;
+  verdict.textContent = s.judged
+    ? (f.correct ? "Right ✓ Your line matches the key." : "Not right: your line differs from the key.")
+    : `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
+      + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`;
+  const rows = $("fb-lines");
+  rows.innerHTML = "";
+  const row = (label, ...nodes) => {
+    const t = document.createElement("div");
+    t.className = "fb-text";
+    t.append(...nodes);
+    rows.append(div("fb-row", div("fb-label", label), t));
+  };
+  if (!f.correct) {
+    row("Yours", ...(s.status === "done" ? withMarks(s.text, f.marks.saved)
+      : [`marked ${STATUS_NAMES[s.status] || s.status}`]));
+  }
+  row("Key", ...withMarks(f.key, f.correct ? [] : f.marks.key));
+  const plant = $("fb-plant");
+  plant.innerHTML = "";
+  if (f.plant) plant.appendChild(plantItem(f.plant, true));
+  plant.hidden = !f.plant;
+  $("fb-next").textContent = S.pkg.attempt.state === "active" ? "Next line ⏎" : "See the result ⏎";
+}
+
+function practiceNext() {
+  // The next line without a save (after this one, wrapping round); once the page has
+  // ended, its result.
+  if (S.pkg.attempt.state !== "active") return practiceResult(S.pkg.attempt.id);
+  const n = S.lines.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (S.idx + k) % n;
+    if (!S.lines[i].saved) return go(i);
+  }
+  return go(S.idx + 1);
+}
+
+async function practiceResult(attemptId) {
+  // The end of a practice page (GET /api/practice/{id}/result): its lines right the first
+  // time and its planted mistakes found, then the way on: real pages once every practice
+  // page is passed, the next practice page, one retry of a failed page with the plants
+  // moved, or after a second fail the maintainer's message (home then shows only that).
+  doneScreen("Practice page");
+  const r = await api(`/api/practice/${attemptId}/result`);
+  if (r.status !== 200) {
+    $("done-summary").textContent = `The result didn't load (${detail(r)}).`;
+    return;
+  }
+  localStorage.removeItem(resultKey());
+  const d = r.data;
+  const at = practiceAt(d.attempt.page);
+  const passed = d.attempt.state === "passed";
+  $("done-title").textContent = `Practice page ${at}: ${passed ? "passed" : "not passed"}`;
+  const found = d.plants.filter((p) => p.found === true).length;
+  $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time; `
+    + `planted mistakes found ${found} of ${d.plants.length}.`;
+  for (const p of d.plants) $("done-plants").appendChild(plantItem(p));
+  S.practice = d.practice; // null once trained (or paused meanwhile)
+  const st = d.practice;
+  const button = $("done-home");
+  let text;
+  if (d.trust === "trained") {
+    text = "You've passed the practice pages: real pages are open to you now.";
+    button.textContent = "Start labeling";
+    button.onclick = async () => { await goHome(); claim(null); }; // as Continue labeling
+  } else if (!st) {
+    text = "Your labeling is paused: the maintainer will be in touch.";
+  } else if (st.state === "blocked") {
+    text = "Thank you for your work on the practice pages. The maintainer will be in touch "
+      + "about next steps.";
+  } else if (passed) {
+    text = `Next: practice page ${practiceAt(st.next)}.`;
+    button.textContent = `Start practice page ${practiceAt(st.next)}`;
+    button.onclick = practiceGo;
+  } else {
+    text = "To pass, every line's first save must match the key and every planted mistake "
+      + "must be found. You get one more try at this page, with the planted mistakes in "
+      + "new places.";
+    button.textContent = "Try again";
+    button.onclick = practiceGo;
+  }
+  $("done-outcome").textContent = text;
+  $("done-outcome").hidden = false;
 }
 
 async function refreshFromServer() {
   // Another tab changed the saves: reread this claim's saves and redraw the pills.
   S.refresh = null;
-  if (!S.pkg || $("label").hidden) return;
+  if (!S.pkg || !S.pkg.claim || $("label").hidden) return;
   const r = await api(`/api/claims/${S.pkg.claim.id}`);
   if (r.status !== 200) return;
   const saved = Object.fromEntries(r.data.lines.map((l) => [l.region, l.saved]));
@@ -894,8 +1194,10 @@ async function decide(choice) {
 }
 
 function lineButtons(on) {
-  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision.
+  // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision;
+  // nor do a practice page's banner and feedback.
   for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
+  if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;
 }
 
 // --- the line image and the context view -------------------------------------------
@@ -1141,6 +1443,8 @@ function wire() {
     if (e.key === "Escape" && !$("told").hidden) { e.preventDefault(); closeTold(); }
   });
   $("continue").onclick = () => claim(null);
+  $("practice-go").onclick = practiceGo;
+  $("fb-next").onclick = practiceNext;
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
@@ -1154,8 +1458,8 @@ function wire() {
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
       e.preventDefault();
       if (!e.repeat) pick(opts[n - 1]);
-    } else if (e.key === "ArrowUp" && S.mode === "label") { e.preventDefault(); go(S.idx - 1); }
-    else if (e.key === "ArrowDown" && S.mode === "label") { e.preventDefault(); go(S.idx + 1); }
+    } else if (e.key === "ArrowUp" && S.mode !== "pick") { e.preventDefault(); go(S.idx - 1); }
+    else if (e.key === "ArrowDown" && S.mode !== "pick") { e.preventDefault(); go(S.idx + 1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });

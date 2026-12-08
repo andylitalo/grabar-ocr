@@ -211,17 +211,18 @@ def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
     mark_span = marks.split("export function markSpan(")[1].split("\nexport function ")[0]
     assert 'createElement("mark")' in mark_span and '"sign"' in mark_span
     assert "...markSpan(" in marks.split("export function marked(")[1]
-    # every mark on both pages comes from marks.js
+    assert "...markSpan(" in marks.split("export function withMarks(")[1]
+    # every mark on both pages comes from marks.js: the readings and the practice feedback
+    # through withMarks, the reveal through marked
     for page in ("app.js", "admin.js"):
         js = (WEB / page).read_text()
         assert "<mark" not in js and '"mark"' not in js and "SIGNS" not in js, page
-    js = (WEB / "app.js").read_text()
-    assert js.count("markSpan(") == 1  # the readings; the reveal through marked
+        assert "markSpan(" not in js, page
     css = (WEB / "app.css").read_text()
     rule = re.search(r"\nmark\.sign \{([^}]*)\}", css)[1]
     assert "transparent" in rule and "var(--bg)" not in rule, rule
     # the reveal's padding would push the accent off its letter
-    assert "#done-plants .armenian mark:not(.sign) { padding" in css
+    assert ".plants .armenian mark:not(.sign) { padding" in css
 
 
 def test_the_empty_prompt_is_16px_on_a_tablet_and_keeps_the_typed_height() -> None:
@@ -316,12 +317,14 @@ def test_the_screen_and_the_admin_page_share_the_marks() -> None:
     allows scripts from the site only: no inline script), not as a copy on each page."""
     marks = (WEB / "marks.js").read_text()
     assert "export function markSpan(" in marks and "export function marked(" in marks
+    assert "export function withMarks(" in marks
     app = (WEB / "app.js").read_text()
     admin = (WEB / "admin.js").read_text()
-    assert 'import { markSpan, marked } from "./marks.js";' in app
+    assert 'import { marked, withMarks } from "./marks.js";' in app
     assert 'import { marked } from "./marks.js";' in admin
     for js in (app, admin):
         assert "function markSpan(" not in js and "function marked(" not in js
+        assert "function withMarks(" not in js
 
 
 def test_the_admin_page_shows_each_plants_note() -> None:
@@ -339,3 +342,175 @@ def test_home_links_the_admin_page_for_admins_only() -> None:
     assert '<p id="admin-link" class="admin-link" hidden><a href="admin.html">' in home
     js = (WEB / "app.js").read_text()
     assert '$("admin-link").hidden = me.role !== "admin";' in _function(js, "home")
+
+
+def test_the_admin_page_shows_a_practice_plants_attempt() -> None:
+    """A practice plant has no claim, pass or stratum (labeler.admin): the plant history
+    shows "practice, attempt N" instead (#116 review)."""
+    admin = (WEB / "admin.js").read_text()
+    lists = _function(admin, "lists")
+    line = 'const where = p.source === "practice" ? `practice, attempt ${p.attempt}`'
+    assert line in lists
+    assert lists.index(line) < lists.index("`${p.stratum}, ${p.source}, pass ${p.pass}`")
+
+
+# ------------------------------------------------------------------ practice (P1b)
+
+
+def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
+    """GET /api/me's `practice` (null for admins and the trained) puts the practice card
+    on home instead of the dashboard and Continue labeling; paused, the card holds only
+    its message (docs/phase_12_hosted_labeler.md, "Contributors")."""
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    ids = re.findall(r'id="([^"]+)"', home)
+    assert ids.index("practice-card") < ids.index("continue-wrap") < ids.index("continue")
+    js = (WEB / "app.js").read_text()
+    body = _function(js, "home")
+    # an admin is never away, whatever their trust (practice.gate lets admins through)
+    away = 'const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");'
+    assert away in body
+    assert body.index(away) < body.index("practiceHome(me);") < body.index("return;")
+    assert body.index("return;") < body.index("dashboard();")
+    # the admin link is set before the practice card returns
+    assert body.index('$("admin-link").hidden') < body.index(away)
+    practice_home = _function(js, "practiceHome")
+    for state in ('"blocked"', '"active"', '"none"'):
+        assert state in practice_home, state
+    assert "will be in touch" in practice_home
+    assert '$("practice-go").onclick = practiceGo;' in js
+    assert '"/api/practice", { method: "POST" }' in _function(js, "practiceGo")
+
+
+def test_practice_reuses_the_label_screen_with_a_banner_and_no_cant_finish() -> None:
+    js = (WEB / "app.js").read_text()
+    body = js.split("async function enter(pkg, mode = \"label\") {")[1].split("\nasync function ")[0]
+    assert "S.lines = pkg.lines.filter((l) => l.in_package);" in body
+    assert '$("release").hidden = practice;' in body
+    assert '$("practice-banner").hidden = !practice;' in body
+    assert "`Practice page ${practiceAt(pkg.attempt.page)}`" in body
+    assert "`/api/practice/${pkg.attempt.id}/image`" in body
+    assert 'enter(r.data, "practice")' in js
+    section = _label_section()
+    assert section.index('id="practice-banner"') < section.index('id="pills"')
+
+
+def test_practice_saves_wait_for_the_server_and_are_never_queued() -> None:
+    """Practice saves aren't optimistic: the line stays until the server's feedback
+    comes back, and a save that may not have arrived is sent again with its client_id."""
+    js = (WEB / "app.js").read_text()
+    assert 'if (S.mode === "practice") return practiceSave({ key: o.key });' in _function(js, "pick")
+    submit = js.split("async function submit(")[1].split("\nasync function ")[0]
+    to_save = 'if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });'
+    assert to_save in submit
+    assert submit.index(to_save) < submit.index("enqueue(")
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    assert "enqueue(" not in save and "flush(" not in save
+    assert "if (S.busy) return;" in save
+    assert "await api(`/api/practice/${a.id}/lines/${l.region}`" in save
+    assert "S.unsent.sig === sig ? S.unsent.client_id" in save
+    assert save.index("await api(") < save.index("l.saved = r.data;") < save.index("feedback(l);")
+    assert "go(" not in save  # the line stays, with its feedback
+
+
+def test_practice_feedback_marks_the_key_and_says_only_the_first_save_counts() -> None:
+    js = (WEB / "app.js").read_text()
+    fb = _function(js, "feedback")
+    assert "withMarks(f.key," in fb and "withMarks(s.text, f.marks.saved)" in fb
+    assert "plantItem(f.plant, true)" in fb  # the planted change and its note
+    assert "s.judged" in fb and "not judged" in fb
+    section = _label_section()
+    feedback = section.split('<div id="feedback"')[1].split('id="fb-next"')[0]
+    assert "Only a line's first save counts" in feedback
+    assert section.index('id="text"') < section.index('id="feedback"') < section.index('id="palette"')
+    # a plant's change and note: always in the feedback, only when slipped in the reveal
+    item = _function(js, "plantItem")
+    assert "if (!full && p.found !== false)" in item and "p.note" in item
+
+
+def test_a_practice_line_shown_blank_shows_no_reading() -> None:
+    """A line shown blank comes with no options; nothing else on the screen shows a
+    package line's machine text or its key before its first save."""
+    js = (WEB / "app.js").read_text()
+    go = _function(js, "go")
+    assert "options(l.options," in go and "prefillButtons(l.options)" in go
+    assert not re.search(r"\bl\.text\b", js)  # a non-package line's machine text: never shown
+    fb = _function(js, "feedback")
+    assert fb.index('$("feedback").hidden = !s;') < fb.index("f.key")
+    assert 'const s = S.mode === "practice" ? l.saved : null;' in fb
+
+
+def test_the_practice_page_end_has_its_three_outcomes() -> None:
+    """The end of a practice page: lines right the first time and planted mistakes
+    found; then real pages, the next page, a retry with the plants moved, or after a
+    second fail the maintainer's message."""
+    js = (WEB / "app.js").read_text()
+    res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
+    assert "`/api/practice/${attemptId}/result`" in res
+    assert "lines right the first time; " in res and "planted mistakes found ${found} of" in res
+    assert "real pages are open to you now" in res
+    assert '"Try again"' in res and "new places" in res
+    assert 'st.state === "blocked"' in res and "will be in touch" in res
+    assert "S.practice = d.practice;" in res
+    assert "practiceResult(S.pkg.attempt.id)" in _function(js, "practiceNext")
+
+
+def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> None:
+    """The trust control (maintainer, 2026-12-07): practice, trained or paused, a
+    required note, POST …/trust; it asks first when the change releases the page the
+    person holds (the practice report's `claim`)."""
+    html = (WEB / "admin.html").read_text()
+    person = html.split('<section id="person"')[1].split("</section>")[0]
+    for v in ("practice", "trained", "paused"):
+        assert f'<option value="{v}">' in person, v
+    for t in ('id="trust-changes"', 'id="attempts"', 'id="trust-note"'):
+        assert t in person, t
+    admin = (WEB / "admin.js").read_text()
+    body = admin.split("async function setTrust(")[1].split("\n// ---")[0]
+    assert body.index("if (!note)") < body.index("confirm(") < body.index('method: "POST"')
+    assert 'held && to !== "trained" && !confirm(' in body
+    assert "`/api/admin/contributors/${id}/practice`" in body  # the claim held now
+    assert "`/api/admin/contributors/${id}/trust`" in body
+    p = admin.split("async function person()")[1].split("\nasync function ")[0]
+    assert "d.changes" in p and "d.attempts" in p
+    assert "person();" in _function(admin, "only")
+
+
+def test_practice_leaves_nothing_on_real_screens_and_its_errors_show() -> None:
+    """#119 review: the pick screen hides a practice page's banner and feedback (its key
+    included); the end-of-page buttons show practiceGo's refusal where it can be seen; a
+    409 on a practice save (the page stopped by a trust change) goes home and says why;
+    "Start labeling" claims a page as Continue labeling does."""
+    js = (WEB / "app.js").read_text()
+    buttons = _function(js, "lineButtons")
+    assert 'if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;' in buttons
+    assert "lineButtons(false);" in js.split("async function nextItem()")[1].split("\nasync function ")[0]
+    go = js.split("async function practiceGo()")[1].split("\nasync function ")[0]
+    assert '$("done").hidden ? $("home-error") : $("done-outcome")' in go
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    stop = save.split("if (r.status === 409) {")[1].split("}")[0]
+    assert "await goHome();" in stop and '$("home-error").textContent' in stop
+    res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
+    assert "await goHome(); claim(null);" in res
+
+
+def test_home_offers_a_practice_result_not_yet_shown() -> None:
+    """A reload between a page's last save and its result: the attempt that ended is kept
+    in localStorage until its result shows, and home offers it."""
+    js = (WEB / "app.js").read_text()
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    assert 'if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);' in save
+    res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
+    assert res.index("if (r.status !== 200)") < res.index("localStorage.removeItem(resultKey());")
+    assert "unseenResult();" in _function(js, "home")
+    assert "practiceResult(Number(id))" in _function(js, "unseenResult")
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    assert 'id="practice-result-wrap"' in home and 'id="practice-result"' in home
+
+
+def test_the_admin_page_offers_no_trust_control_for_an_admin() -> None:
+    """Admins aren't gated: no control on their row, so nobody pauses one by mistake."""
+    admin = (WEB / "admin.js").read_text()
+    p = admin.split("async function person()")[1].split("\nasync function ")[0]
+    assert '$("trust-form").hidden = admin;' in p and '$("trust-help").hidden = admin;' in p

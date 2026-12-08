@@ -144,6 +144,9 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .pill.pending { background: var(--warn); }
 .pill.saved { background: var(--ok); }
 .pill.error { background: var(--danger); }
+/* practice: a line whose first save didn't match the key */
+.pill.wrong { background: transparent; border-color: var(--danger); }
+.pill.wrong.current { background: var(--danger); border-color: #fff; }
 .pill.current { border-color: #fff; }
 /* the line alone: app.js sizes the canvas's bitmap, and CSS keeps its aspect ratio */
 #line-wrap { background: #fff; border-radius: 10px; padding: 6px; }
@@ -254,18 +257,40 @@ mark.sign {
 #view.dragging { cursor: grabbing; }
 .view-tools { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; }
 
-/* the end-of-page reveal */
+/* the end-of-page reveal, and a practice page's result */
 .done-card { margin-top: 2.5rem; padding: 2rem 2.2rem; }
 .done-card h1 { margin: 0 0 .4rem; text-align: center; }
 .done-card .lead { text-align: center; }
-#done-plants { list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
-#done-plants li { background: var(--bg); border-radius: 10px; padding: 1rem 1.2rem; }
-#done-plants .plant-head { font-weight: 600; }
-#done-plants .plant-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-weight: 400; margin-right: .4rem; }
-#done-plants .was { color: var(--muted); font-size: .85rem; margin-top: .7rem; }
-#done-plants .armenian { font-size: 1.7rem; line-height: 1.4; }
-#done-plants .armenian mark:not(.sign) { padding: 0 .08em; }
-#done-plants .note { color: var(--muted); margin-top: .7rem; }
+.done-card .outcome { text-align: center; font-size: 1.1rem; margin: 1.6rem 0 0; }
+/* a scored plant: in the reveal, the practice result and the practice feedback */
+.plants { list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
+.plants li { background: var(--bg); border-radius: 10px; padding: 1rem 1.2rem; }
+.plants .plant-head { font-weight: 600; }
+.plants .plant-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-weight: 400; margin-right: .4rem; }
+.plants .was { color: var(--muted); font-size: .85rem; margin-top: .7rem; }
+.plants .armenian { font-size: 1.7rem; line-height: 1.4; }
+.plants .armenian mark:not(.sign) { padding: 0 .08em; }
+.plants .note { color: var(--muted); margin-top: .7rem; }
+
+/* practice: home's card, the label screen's banner, and the feedback under the box */
+.practice-card { margin: 0 0 1.2rem; }
+.practice-card h2 { margin: 0 0 .6rem; }
+.practice-card .lead { color: var(--ink); line-height: 1.55; margin: 0; }
+.practice-card .cta { margin: 1.6rem 0 .4rem; }
+.practice-banner { background: #1f2f4a; color: #cfe0ff; border: 1px solid #2f4a75; padding: .6rem 1rem; border-radius: 10px; margin: .4rem 0 .6rem; }
+.practice-banner .practice-rule { display: block; color: var(--muted); font-size: .85rem; margin-top: .2rem; }
+.feedback { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.2rem; margin: .8rem 0 0; }
+.fb-verdict { font-weight: 600; font-size: 1.05rem; }
+.fb-verdict.ok { color: var(--ok); }
+.fb-verdict.bad { color: var(--danger); }
+.fb-row { display: flex; gap: .9em; align-items: baseline; margin-top: .6rem; }
+.fb-label { color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; width: 3.2rem; flex-shrink: 0; }
+/* the key and the save at the readings' size, so the marked letters compare with them */
+.fb-text { font-family: var(--armenian); font-size: var(--line-font); line-height: 1.35; min-width: 0; overflow-wrap: anywhere;
+  font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0; }
+.feedback .plants { margin: .9rem 0 0; }
+.feedback .hint { margin: .8rem 0 0; }
+.fb-next-row { margin: .9rem 0 0; text-align: right; }
 /* phones: iOS zooms into any field under 16px on focus, and stays zoomed; the box's id
    rules outrank `input`, so it is held at 16px too, empty or typed */
 @media (hover: none) and (pointer: coarse) {
