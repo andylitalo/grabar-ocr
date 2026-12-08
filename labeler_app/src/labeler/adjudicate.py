@@ -7,7 +7,8 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
   differs from the machine text. A missed plant on the line is reverted first; the line
   is an item only if more changed, and then it is marked a fix, not an audit find.
 - ``report:<report>``: a correction reported on a line outside a package, against the
-  line's current text. It never counts toward the audit; once confirmed it is a fix.
+  line's current text (its latest done save, a missed plant reverted as the export
+  reverts it). It never counts toward the audit; once confirmed it is a fix.
 
 A line with a practice key is never an item: its key is its final text
 (``labeler.practice``).
@@ -54,17 +55,28 @@ _RNG = random.SystemRandom()
 
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
-    """A line's current text: its latest done save, else the machine text, as read
-    (``saved_text``, ``machine``)."""
+    """A line's current text: its latest done save with a missed plant taken out, as the
+    export takes it out (``export._unplant``: the plant judged again on the save as
+    given), else the machine text; as read (``saved_text``, ``machine``)."""
+    from .export import _unplant  # export imports this module
+
     row = conn.execute(
-        """SELECT (SELECT raw_text FROM submission WHERE region = %(r)s AND status = 'done'
-                   ORDER BY id DESC LIMIT 1) AS raw_text, prefill
-           FROM region WHERE region = %(r)s""",
+        """SELECT r.prefill, s.raw_text, s.pick, cl.options, p.type AS plant_type,
+                  p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos
+           FROM region r
+           LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.region = r.region
+                              AND s.status = 'done' ORDER BY s.id DESC LIMIT 1) s ON true
+           LEFT JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
+           LEFT JOIN plant p ON p.claim = s.claim AND p.region = s.region
+           WHERE r.region = %(r)s""",
         {"r": region},
     ).fetchone()
     if row is None:
         return None
-    return machine(row["prefill"]) if row["raw_text"] is None else saved_text(row)
+    prefill = machine(row["prefill"])
+    if row["raw_text"] is None:
+        return prefill
+    return tx.normalize(_unplant(row, prefill)[0])
 
 
 def items(conn: psycopg.Connection) -> list[dict]:
