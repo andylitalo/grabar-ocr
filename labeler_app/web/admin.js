@@ -5,8 +5,8 @@
 // origin, so a maintainer signed in there is signed in here; locally the dev stub's id.
 
 import { setup } from "./auth.js";
+import { marked } from "./marks.js";
 
-const SIGNS = /^[՛՜՞]+/; // as app.js: a changed accent at a span's start is marked apart
 const $ = (id) => document.getElementById(id);
 let AUTH = null;
 let DATA = null;
@@ -57,19 +57,6 @@ function duration(seconds) {
 
 function page(p, number) {
   return p === null || p === undefined ? "–" : `p${p}` + (number ? ` (${number})` : "");
-}
-
-function marked(text, pos, span) {
-  // `text` with the changed span marked (a caret where something was left out), as the
-  // end-of-page reveal shows it.
-  const out = el("div", { class: "armenian" });
-  const s = span || "‸";
-  const lead = s.match(SIGNS)?.[0] ?? "";
-  const marks = [[lead, "sign"], [s.slice(lead.length), ""]]
-    .filter(([part]) => part)
-    .map(([part, cls]) => el("mark", cls ? { class: cls } : {}, part));
-  out.append(text.slice(0, pos), ...marks, text.slice(pos + (span || "").length));
-  return out;
 }
 
 function only(id) {
@@ -157,8 +144,9 @@ function lists() {
     const result = p.found === true ? el("td", { class: "ok" }, "found ✓")
       : p.found === false ? el("td", { class: "bad" }, "slipped by")
       : el("td", { class: "muted" }, `not checked (${p.status})`);
+    // as the end-of-page reveal shows it: as shown, before the change, what to look for
     const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
-      marked(p.original, p.pos, p.was));
+      marked(p.original, p.pos, p.was), el("div", { class: "note" }, p.note));
     const type = el("td", {}, p.type, el("span", { class: "role" }, `${p.stratum}, ${p.source}, pass ${p.pass}`));
     tp.append(row(when(p.at), p.first_name, page(p.page, p.page_number),
       el("td", { class: "id" }, p.line_id), type, result, texts));

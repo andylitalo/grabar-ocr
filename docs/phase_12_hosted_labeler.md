@@ -621,7 +621,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
   Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
   ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
-  below, not a solid box, so the letter under it shows (2026-12-06).
+  below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
+  admin page mark a change with the same code (`web/marks.js`).
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
@@ -631,7 +632,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
     reading fits on one line with 4% to spare ("better a little small than a little
     big", maintainer, 2026-12-07); the box types at that size, and at least 16 px on a
-    phone, where iOS zooms into a smaller field. It is recomputed for each line and when
+    phone, where iOS zooms into a smaller field. Empty, its prompt is ordinary 16 px text
+    (at most 16 px on a desktop), padded so the box keeps its typed height. It is recomputed for each line and when
     the window is resized, as is the context view: it opens on the whole line fitted to
     its width, and after + / − it keeps its zoom relative to that fit.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
@@ -652,7 +654,24 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     page search is gone from the screen. The notice that some pages hide planted
     mistakes shows as a pop-up before the first labeling, closed with ×, Got it or Esc;
     once dismissed it doesn't show again on that device (`localStorage`; confirmed,
-    maintainer, 2026-12-06). While it shows, the page behind it is inert.
+    maintainer, 2026-12-06). While it shows, the page behind it is inert. Under the
+    button, the contributor's finished pages they can still correct, each with Results,
+    which shows that page's end-of-page reveal again (maintainer, 2026-12-07). A
+    finished page that can no longer be corrected (pass B started, or released) isn't
+    listed, so its reveal can't be reopened from the screen. For admins, home ends with a
+    link to the admin page (`admin.html`, below under "Contributors"; maintainer,
+    2026-12-07).
+  - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
+    and a small numbered button per reading, on the label screen and the pick screen;
+    none on a line shown blank. A button puts that reading's text, as the readings show
+    it, in the box, the cursor at its end, to fix a letter or two; the box shows nothing
+    new until one is pressed. The button stays lit until the box is edited, and another
+    button switches the text and the light, edited or not. Saved unedited, the line
+    counts as that reading picked (sent as its `key`, as its number key would; the
+    server stores the option's text and its key as `pick`, and scores a plant against
+    it); edited, as typed text (`text`, scored against the closest reading). Alt (⌥) + a
+    number prefills too; a number key in the box still types the digit, and the buttons
+    stay out of the Tab order, so Enter and the number keys never land on one.
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom with ctrl/⌘ + wheel, a trackpad pinch or ±
   (a plain wheel scrolls the page; maintainer, 2026-12-06), pan (drag), and one click
@@ -1101,7 +1120,8 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
   Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
   the alert's window of 20, gold lines agreeing out of those saved, alerts), every alert
-  newest first, every scored plant newest first as the reveal shows it, and the catch
+  newest first, every scored plant newest first as the reveal shows it, with its note on
+  what to look for (2026-12-07), and the catch
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
   the bounds use. A name shows only that person's alerts and plants. Plant answers are
   shown; gold answers never leave the server, even to an admin.

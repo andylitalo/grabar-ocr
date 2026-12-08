@@ -425,7 +425,7 @@ def test_the_screen_fits_a_phone_without_inline_styles() -> None:
     html = (web / "index.html").read_text()
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in html
     assert "style=" not in html and "<style" not in html
-    for js in ("app.js", "auth.js"):
+    for js in ("app.js", "auth.js", "marks.js"):
         src = (web / js).read_text()
         for inline in ("style=", ".style.", '"style"', "cssText"):
             assert inline not in src, (js, inline)

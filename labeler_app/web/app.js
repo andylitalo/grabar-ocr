@@ -18,6 +18,7 @@
 // A module (strict by default): sign-in comes from auth.js, Firebase Auth on Hosting or
 // the dev stub locally.
 import { setup } from "./auth.js";
+import { markSpan, marked } from "./marks.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -52,11 +53,6 @@ const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
 const TEXT_PER_LINE = 0.7;
 const FIT_MARGIN = 0.96;
 const $ = (id) => document.getElementById(id);
-// The accents ՛ ՜ ՞ sit over the letter before them: the bundled font kerns that letter
-// back under them, so a mark's box on the accent lies over the letter. A changed span
-// that starts with one marks those accents `mark.sign` (app.css: the accent in the
-// highlight color on a see-through tint), and the rest as any other change.
-const SIGNS = /^[՛՜՞]+/;
 
 const S = {
   uid: null,            // the signed-in user id (Firebase's, or the dev stub's)
@@ -77,6 +73,8 @@ const S = {
   refresh: null,        // the one timer for refreshing after another tab's change
   mode: "label",        // "label" (a claim's package) or "pick" (the adjudication queue)
   item: null,           // the adjudication item shown
+  prefill: null,        // the reading put in the box by its prefill button, until the box
+                        // is edited: saved unedited, it counts as picking that reading
 };
 
 // --- the server ------------------------------------------------------------------
@@ -256,10 +254,17 @@ function home(me) {
   ed.innerHTML = "";
   $("editable-wrap").hidden = !(me.editable || []).length;
   for (const e of me.editable || []) {
+    // the page, to correct it, and its end-of-page reveal again (maintainer, 2026-12-07)
     const li = document.createElement("li");
-    li.className = "free";
-    li.textContent = `Page ${e.page}`;
-    li.onclick = () => openClaim(e.id);
+    const open = document.createElement("button");
+    open.className = "free";
+    open.textContent = `Page ${e.page}`;
+    open.onclick = () => openClaim(e.id);
+    const results = document.createElement("button");
+    results.className = "link";
+    results.textContent = "Results";
+    results.onclick = () => finished(e.id);
+    li.append(open, results);
     ed.appendChild(li);
   }
   $("home-error").textContent = "";
@@ -269,6 +274,8 @@ function home(me) {
   $("attention-card").hidden = true;
   for (const id of ["stats", "tile-current", "empty", "dash-note"]) $(id).hidden = true;
   dashboard();
+  // the admin page (admin.html) for admins only; its route refuses anyone else
+  $("admin-link").hidden = me.role !== "admin";
   if (me.role === "admin") attention();
 }
 
@@ -488,6 +495,7 @@ function go(i) {
   box.value = textFor(l);
   const last = latest(l);
   options(l.options, last && last.key, (o) => pick(o));
+  prefillButtons(l.options);
   box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
   focusLine();
   S.shownAt = Date.now();
@@ -505,6 +513,77 @@ function focusLine() {
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
   }
+}
+
+function shown() {
+  // The readings on screen: the package line's, or the adjudication item's.
+  return S.mode === "pick" ? S.item.options : line().options;
+}
+
+function prefillButtons(opts) {
+  // "Prefill with: 1 2" above the box (maintainer, 2026-12-07): a button per reading puts
+  // its text in the box, to fix a letter or two. None on a line shown blank. Kept out of
+  // the Tab order, so Enter and the number keys never land on one.
+  const div = $("prefill");
+  for (const b of div.querySelectorAll("button")) b.remove();
+  S.prefill = null;
+  opts.forEach((o, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.tabIndex = -1;
+    b.dataset.key = o.key;
+    b.textContent = `${i + 1}`;
+    b.title = `Put reading ${i + 1} in the box to edit it (Alt/⌥+${i + 1})`;
+    b.onclick = () => prefill(o);
+    div.appendChild(b);
+  });
+  div.hidden = !opts.length;
+  prefillMarks();
+}
+
+function prefill(o) {
+  // The reading's text as shown replaces the box's, the cursor at its end; its button
+  // stays highlighted until the box is edited.
+  const box = $("text");
+  box.value = o.text;
+  S.prefill = o;
+  prefillMarks();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  hint();
+  $("line-error").textContent = "";
+}
+
+function edited() {
+  // Any edit of the box: the text is typed now, not the prefilled reading.
+  if (!S.prefill) return;
+  S.prefill = null;
+  prefillMarks();
+}
+
+function prefillMarks() {
+  for (const b of $("prefill").querySelectorAll("button")) {
+    const on = !!S.prefill && b.dataset.key === S.prefill.key;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", `${on}`);
+  }
+}
+
+function prefilled() {
+  // The prefilled reading when the box still holds it unedited, else null.
+  return S.prefill && $("text").value === S.prefill.text ? S.prefill : null;
+}
+
+function altPrefill(e) {
+  // Alt (⌥) + a number prefills that reading. By e.code: ⌥ + a digit types a symbol on a
+  // Mac, so e.key isn't the digit there. Ctrl+Alt is AltGr on Windows, left alone.
+  const m = /^Digit([1-9])$/.exec(e.code);
+  if (!e.altKey || e.ctrlKey || e.metaKey || !m) return false;
+  const o = shown()[Number(m[1]) - 1];
+  if (!o) return false;
+  e.preventDefault();
+  if (!e.repeat) prefill(o);
+  return true;
 }
 
 function told() {
@@ -592,6 +671,7 @@ function insert(c) {
   box.value = box.value.slice(0, a) + c + box.value.slice(b);
   box.setSelectionRange(a + c.length, a + c.length);
   box.focus();
+  edited();
   hint();
 }
 
@@ -611,6 +691,9 @@ async function pick(o) {
 }
 
 async function submit(status_) {
+  // A prefilled reading saved unedited is that reading picked, as its number key would
+  // (`key`); edited, it is typed text.
+  if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
   if (status_ === "done" && !$("text").value.trim() && line().options.length) {
     $("line-error").textContent = "Pick a reading (its number) or type the line.";
@@ -641,30 +724,7 @@ function answered(item, r) {
   if ($("label").hidden) return;
   pills();
   if (r.status === 200 && r.data.claim_state === "done" && !pendingFor(item.claim).length
-      && S.lines.every((x) => status(x) === "saved")) finished();
-}
-
-function markSpan(span) {
-  // A changed span as `<mark>`s: its leading accents (SIGNS) apart as `mark.sign`.
-  const lead = span.match(SIGNS)?.[0] ?? "";
-  const out = [];
-  for (const [part, cls] of [[lead, "sign"], [span.slice(lead.length), ""]]) {
-    if (!part) continue;
-    const m = document.createElement("mark");
-    if (cls) m.className = cls;
-    m.textContent = part;
-    out.push(m);
-  }
-  return out;
-}
-
-function marked(text, pos, span) {
-  // `text` with the changed span marked (a caret where something was left out), set large
-  // in the bundled Armenian font.
-  const out = document.createElement("div");
-  out.className = "armenian";
-  out.append(text.slice(0, pos), ...markSpan(span || "‸"), text.slice(pos + span.length));
-  return out;
+      && S.lines.every((x) => status(x) === "saved")) finished(item.claim, S.lines.length);
 }
 
 function div(className, ...children) {
@@ -674,14 +734,18 @@ function div(className, ...children) {
   return d;
 }
 
-async function finished() {
+async function finished(claimId, lines = null) {
   // The end-of-page reveal: lines done, time taken, and each hidden error found or not.
+  // Shown when a page is done (`lines` its count), and again from home's list of
+  // finished pages.
   show("done");
   const ul = $("done-plants");
   ul.innerHTML = "";
-  const r = await api(`/api/claims/${S.pkg.claim.id}/reveal`);
+  $("done-summary").textContent = "";
+  const r = await api(`/api/claims/${claimId}/reveal`);
   if (r.status !== 200) {
-    $("done-summary").textContent = `${S.lines.length} lines saved. Thank you.`;
+    $("done-summary").textContent = lines === null
+      ? `This page's results didn't load (${detail(r)}).` : `${lines} lines saved. Thank you.`;
     return;
   }
   const d = r.data;
@@ -807,6 +871,7 @@ async function nextItem() {
   $("text").value = "";
   $("text").placeholder = "or type the line if neither is right";
   options(it.options, null, (o) => pick(o));
+  prefillButtons(it.options);
   $("options").focus();
   S.shownAt = Date.now();
   S.img = null;
@@ -1079,10 +1144,12 @@ function wire() {
   $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
   $("done-home").onclick = goHome;
   $("release").onclick = release;
-  $("text").addEventListener("input", applyCharMap);
+  $("text").addEventListener("input", () => { edited(); applyCharMap(); });
   $("options").addEventListener("keydown", (e) => {
-    // A number key picks that reading; any other key goes to the box.
-    const opts = S.mode === "pick" ? S.item.options : line().options;
+    // A number key picks that reading, Alt + a number prefills it (before the pick:
+    // e.key is the digit under Alt on Windows); any other key goes to the box.
+    if (altPrefill(e)) return;
+    const opts = shown();
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
       e.preventDefault();
@@ -1094,6 +1161,8 @@ function wire() {
   });
   $("decide").onclick = nextItem;
   $("text").addEventListener("keydown", (e) => {
+    // number keys type digits here; Alt + a number prefills that reading
+    if (altPrefill(e)) return;
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); go(S.idx - 1); }
     else if (e.key === "ArrowDown") { e.preventDefault(); go(S.idx + 1); }
