@@ -1,26 +1,26 @@
-{"about":"The Great Paschal table, p.641 (dev/ocr_eval/paschal_table.py). One record per line of the layout, in reading order. year and cell lines come from the closed form (grabar_shared.paschal); title, side_label and header lines are typed from the scan (source typed), or pending (text null) until they are.","page":641,"layout":"review-2026","lines":582,"pending":22}
-{"id":"p641.001","region":"p641/a0e50ed0e2edb9db","kind":"side_label","row":null,"col":null,"year":null,"text":null,"source":"pending"}
-{"id":"p641.002","region":"p641/02e9691a46bbcbd1","kind":"title","row":null,"col":null,"year":null,"text":null,"source":"pending"}
-{"id":"p641.003","region":"p641/d1888ad1f3e6554b","kind":"title","row":null,"col":null,"year":null,"text":null,"source":"pending"}
-{"id":"p641.004","region":"p641/7f386e7077d41cfe","kind":"header","row":null,"col":0,"year":null,"text":null,"source":"pending"}
-{"id":"p641.005","region":"p641/73e2f6fe63827a2c","kind":"header","row":null,"col":1,"year":null,"text":null,"source":"pending"}
-{"id":"p641.006","region":"p641/e76f1734804dc1fc","kind":"header","row":null,"col":2,"year":null,"text":null,"source":"pending"}
-{"id":"p641.007","region":"p641/273a1ea9287e1913","kind":"header","row":null,"col":3,"year":null,"text":null,"source":"pending"}
-{"id":"p641.008","region":"p641/ae76e6c8d28dff33","kind":"header","row":null,"col":4,"year":null,"text":null,"source":"pending"}
-{"id":"p641.009","region":"p641/38cd5782f3152a27","kind":"header","row":null,"col":5,"year":null,"text":null,"source":"pending"}
-{"id":"p641.010","region":"p641/04746b356af0b9c3","kind":"header","row":null,"col":6,"year":null,"text":null,"source":"pending"}
-{"id":"p641.011","region":"p641/6890d70f965c403f","kind":"header","row":null,"col":7,"year":null,"text":null,"source":"pending"}
-{"id":"p641.012","region":"p641/d51cb15fa7ed3590","kind":"header","row":null,"col":8,"year":null,"text":null,"source":"pending"}
-{"id":"p641.013","region":"p641/345c50b158a6a3b7","kind":"header","row":null,"col":9,"year":null,"text":null,"source":"pending"}
-{"id":"p641.014","region":"p641/d375bb695c0defbc","kind":"header","row":null,"col":10,"year":null,"text":null,"source":"pending"}
-{"id":"p641.015","region":"p641/c7efb0ccbd9dfe40","kind":"header","row":null,"col":11,"year":null,"text":null,"source":"pending"}
-{"id":"p641.016","region":"p641/d381ac23f13ac5a0","kind":"header","row":null,"col":12,"year":null,"text":null,"source":"pending"}
-{"id":"p641.017","region":"p641/ea297fa83804012b","kind":"header","row":null,"col":13,"year":null,"text":null,"source":"pending"}
-{"id":"p641.018","region":"p641/1b504e8507cb8185","kind":"header","row":null,"col":14,"year":null,"text":null,"source":"pending"}
-{"id":"p641.019","region":"p641/34c65f0c493b7763","kind":"header","row":null,"col":15,"year":null,"text":null,"source":"pending"}
-{"id":"p641.020","region":"p641/6de25a7b72f1e811","kind":"header","row":null,"col":16,"year":null,"text":null,"source":"pending"}
-{"id":"p641.021","region":"p641/1e89c95572fd23f0","kind":"header","row":null,"col":17,"year":null,"text":null,"source":"pending"}
-{"id":"p641.022","region":"p641/f31958ccb2a8d9de","kind":"header","row":null,"col":18,"year":null,"text":null,"source":"pending"}
+{"about":"The Great Paschal table, p.641 (dev/ocr_eval/paschal_table.py). One record per line of the layout, in reading order. year and cell lines come from the closed form (grabar_shared.paschal); title, side_label and header lines are typed from the scan (source typed), or pending (text null) until they are.","page":641,"layout":"review-2026","lines":582,"pending":0}
+{"id":"p641.001","region":"p641/a0e50ed0e2edb9db","kind":"side_label","row":null,"col":null,"year":null,"text":"Ամք Տեառն","source":"typed"}
+{"id":"p641.002","region":"p641/02e9691a46bbcbd1","kind":"title","row":null,"col":null,"year":null,"text":"ՅԱՌԱՋՆՈՒՄ ՏՈՂԻ ՄԵԾ ԵՐԿԱԹԱԳԻՐՔՆ ԵՆ ՎԵՐԱԴԻՐՔ","source":"typed"}
+{"id":"p641.003","region":"p641/d1888ad1f3e6554b","kind":"title","row":null,"col":null,"year":null,"text":"ԻՍԿ Ի ՏՈՒՓՍ ԵՆ ՏԱՐԵԳԻՐՔ","source":"typed"}
+{"id":"p641.004","region":"p641/7f386e7077d41cfe","kind":"header","row":null,"col":0,"year":null,"text":"ԺԹ","source":"typed"}
+{"id":"p641.005","region":"p641/73e2f6fe63827a2c","kind":"header","row":null,"col":1,"year":null,"text":"Լ","source":"typed"}
+{"id":"p641.006","region":"p641/e76f1734804dc1fc","kind":"header","row":null,"col":2,"year":null,"text":"ԺԱ","source":"typed"}
+{"id":"p641.007","region":"p641/273a1ea9287e1913","kind":"header","row":null,"col":3,"year":null,"text":"ԻԲ","source":"typed"}
+{"id":"p641.008","region":"p641/ae76e6c8d28dff33","kind":"header","row":null,"col":4,"year":null,"text":"Գ","source":"typed"}
+{"id":"p641.009","region":"p641/38cd5782f3152a27","kind":"header","row":null,"col":5,"year":null,"text":"ԺԴ","source":"typed"}
+{"id":"p641.010","region":"p641/04746b356af0b9c3","kind":"header","row":null,"col":6,"year":null,"text":"ԻԵ","source":"typed"}
+{"id":"p641.011","region":"p641/6890d70f965c403f","kind":"header","row":null,"col":7,"year":null,"text":"Զ","source":"typed"}
+{"id":"p641.012","region":"p641/d51cb15fa7ed3590","kind":"header","row":null,"col":8,"year":null,"text":"ԺԷ","source":"typed"}
+{"id":"p641.013","region":"p641/345c50b158a6a3b7","kind":"header","row":null,"col":9,"year":null,"text":"ԻԸ","source":"typed"}
+{"id":"p641.014","region":"p641/d375bb695c0defbc","kind":"header","row":null,"col":10,"year":null,"text":"Թ","source":"typed"}
+{"id":"p641.015","region":"p641/c7efb0ccbd9dfe40","kind":"header","row":null,"col":11,"year":null,"text":"ԻԱ","source":"typed"}
+{"id":"p641.016","region":"p641/d381ac23f13ac5a0","kind":"header","row":null,"col":12,"year":null,"text":"Բ","source":"typed"}
+{"id":"p641.017","region":"p641/ea297fa83804012b","kind":"header","row":null,"col":13,"year":null,"text":"ԺԴ","source":"typed"}
+{"id":"p641.018","region":"p641/1b504e8507cb8185","kind":"header","row":null,"col":14,"year":null,"text":"ԻԴ","source":"typed"}
+{"id":"p641.019","region":"p641/34c65f0c493b7763","kind":"header","row":null,"col":15,"year":null,"text":"Ե","source":"typed"}
+{"id":"p641.020","region":"p641/6de25a7b72f1e811","kind":"header","row":null,"col":16,"year":null,"text":"ԺԶ","source":"typed"}
+{"id":"p641.021","region":"p641/1e89c95572fd23f0","kind":"header","row":null,"col":17,"year":null,"text":"ԻԷ","source":"typed"}
+{"id":"p641.022","region":"p641/f31958ccb2a8d9de","kind":"header","row":null,"col":18,"year":null,"text":"Ը","source":"typed"}
 {"id":"p641.023","region":"p641/28e5787b14507ffe","kind":"year","row":0,"col":null,"year":1909,"text":"1909","source":"closed-form"}
 {"id":"p641.024","region":"p641/3514af72f397c6c1","kind":"cell","row":0,"col":0,"year":1909,"text":"Ը","source":"closed-form"}
 {"id":"p641.025","region":"p641/183a9a8fe9ef5f3e","kind":"cell","row":0,"col":1,"year":1910,"text":"Ռ","source":"closed-form"}
