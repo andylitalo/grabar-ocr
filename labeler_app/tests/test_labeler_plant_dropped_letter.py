@@ -16,7 +16,6 @@ import pytest
 from grabar_shared import text as tx
 from labeler_fixtures import as_, region
 
-from labeler import export as ex
 from labeler import plants
 
 R1 = region(520, 1)
@@ -158,12 +157,12 @@ def test_a_missed_one_is_reverted_in_the_export() -> None:
         "original": "տ",
         "planted": "",
     }
-    assert ex._unplant(s, None) == (original, original)
+    assert plants.unplant(s, None) == (original, original)
     # caught: the save stands as given
     caught = {**s, "text": "Եւ ասէ Տէր Աստուած։", "raw_text": "Եւ ասէ Տէր Աստուած։"}
-    assert ex._unplant(caught, None) == ("Եւ ասէ Տէր Աստուած։",) * 2
+    assert plants.unplant(caught, None) == ("Եւ ասէ Տէր Աստուած։",) * 2
     # a retired region's line: found again from the prefill
-    assert ex._unplant({**s, "shown": None, "plant_at": {"k1": pos}}, original) == (
+    assert plants.unplant({**s, "shown": None, "plant_at": {"k1": pos}}, original) == (
         original,
         original,
     )

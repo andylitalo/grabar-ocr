@@ -78,9 +78,9 @@ Every `/api/` response is `Cache-Control: no-store` and `X-Content-Type-Options:
 Saves are limited to 10 a second per contributor (bursts of 30) and claims to 1 a second
 (bursts of 3), per instance: 429. Reports and the pick routes share the saves' limit.
 A line's text (a save, a practice save, a decision, a report) is at most 400 characters
-and a trust note at most 2,000 (`app.LINE_MAX`, `NOTE_MAX`): 422 over them. The longest
-line in the cycle-1 seed is 82 characters, so 400 is about 5 times it; the cap keeps the
-quadratic comparisons (`plants._lev`, difflib) short.
+and a trust note at most 2,000 (`app.LINE_MAX`, `NOTE_MAX`): 422 over them. 400 is 4×
+the longest seed line (82), rounded up; the cap keeps the quadratic comparisons
+(`plants._lev`, difflib) short.
 
 A save's `text` (and a decision's or a report's) is stored folded with the `՚ի` rule
 (`grabar_shared.text.normalize`: a standalone ի gets its `՚`, and the fold upper-cases a

@@ -33,10 +33,10 @@ from .limits import CLAIMS, SAVES, Limiter
 
 
 # Caps on the free text a client sends (422 over them): ``plants._lev`` and difflib are
-# quadratic in its length, so an unbounded line could stall a request. The longest line
-# in the cycle-1 seed (``runs/labeler_seed/cycle1``, 14,143 lines: every prefill and
-# engine reading) is 82 characters; a line may be 4 times that, rounded up. A note is
-# free prose for the maintainer.
+# quadratic in its length, so an unbounded line could stall a request. A line: 4× the
+# longest seed line (82 characters, among every prefill and engine reading of the 14,127
+# lines in ``runs/labeler_seed/cycle1``), rounded up. A note is free prose for the
+# maintainer.
 LINE_MAX = 400
 NOTE_MAX = 2000
 Line = Annotated[str, Field(max_length=LINE_MAX)]

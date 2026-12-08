@@ -56,10 +56,8 @@ _RNG = random.SystemRandom()
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
     """A line's current text: its latest done save with a missed plant taken out, as the
-    export takes it out (``export._unplant``: the plant judged again on the save as
+    export takes it out (``plants.unplant``: the plant judged again on the save as
     given), else the machine text; as read (``saved_text``, ``machine``)."""
-    from .export import _unplant  # export imports this module
-
     row = conn.execute(
         """SELECT r.prefill, s.raw_text, s.pick, cl.options, p.type AS plant_type,
                   p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos
@@ -73,10 +71,10 @@ def _current(conn: psycopg.Connection, region: str) -> str | None:
     ).fetchone()
     if row is None:
         return None
-    prefill = machine(row["prefill"])
     if row["raw_text"] is None:
-        return prefill
-    return tx.normalize(_unplant(row, prefill)[0])
+        return machine(row["prefill"])
+    # the stored prefill: the text the plant's places were drawn on
+    return tx.normalize(plants.unplant(row, row["prefill"])[0])
 
 
 def items(conn: psycopg.Connection) -> list[dict]:

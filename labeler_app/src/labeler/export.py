@@ -27,7 +27,7 @@ A and B that differ, keep the machine text until a decision confirms one. A repo
 changes the final text by itself.
 
 **Plants never reach the public files.** A submission whose text kept a missed plant
-has the plant reverted in ``text`` and ``raw_text`` (``plants.revert``), so the final
+has the plant reverted in ``text`` and ``raw_text`` (``plants.unplant``), so the final
 text is the reverted one too. The header says so.
 
 **Texts are read with today's rules** (``grabar_shared.text.normalize``: the fold, then
@@ -75,10 +75,9 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
-from grabar_shared.text import fold, normalize
+from grabar_shared.text import normalize
 
 from . import plants
-from . import readings as rd
 from .adjudicate import catch_rate, items
 from .claims import machine as machine_text
 
@@ -255,7 +254,7 @@ def _read(conn: psycopg.Connection) -> State:
            WHERE c.state <> 'active'
            ORDER BY s.id"""
     ):
-        s["text"], s["raw_text"] = _unplant(s, prefill.get(s["region"]))
+        s["text"], s["raw_text"] = plants.unplant(s, prefill.get(s["region"]))
         s["text"] = normalize(s["text"])  # read with today's rules, whenever it was saved
         subs[s["region"]].append(s)
     decisions: dict[str, list[dict]] = defaultdict(list)
@@ -280,46 +279,6 @@ def _read(conn: psycopg.Connection) -> State:
         for r in conn.execute("SELECT region, answer FROM practice_key")
     }
     return State(cfg, pages, regions, subs, decisions, package, contributors, keys)
-
-
-def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
-    """The planted text a submission started from, and the plant's place in it: the
-    plant's scored ``shown``, else the option picked (or, typed, the closest), else the
-    prefill with the plant put back in (a retired region's package line is gone)."""
-    if s["shown"] is not None:
-        return s["shown"], s["shown_pos"]
-    at = s["plant_at"] or {}
-    if s["options"]:
-        o = next((o for o in s["options"] if o["key"] == s["pick"]), None)
-        o = o or rd.closest(s["options"], fold(s["raw_text"]))  # as score_plants matches
-        return None if o["key"] not in at else (o["text"], at[o["key"]])
-    if prefill is not None:
-        for pos in sorted(set(at.values())):
-            if prefill[pos : pos + len(s["original"])] == s["original"]:
-                return prefill[:pos] + s["planted"] + prefill[pos + len(s["original"]) :], pos
-    return None
-
-
-def _unplant(s: dict, prefill: str | None) -> tuple[str, str]:
-    """A submission's ``text`` and ``raw_text`` with a missed plant reverted. The plant
-    is judged on the save as given (folded with today's fold, before the ``՚ի`` rule), as
-    it was scored (``claims.score_plants``), so the rule never hides one. The raw text is
-    reverted the same way; if its fold still differs from the reverted text, the reverted
-    (folded) text stands for it, so no plant is left in either. The returned text is
-    folded only; ``_read`` applies the ``՚ի`` rule."""
-    text, raw = fold(s["raw_text"]), s["raw_text"]
-    got = None if s["plant_type"] is None else _shown(s, prefill)
-    if got is None:
-        return text, raw
-    shown, pos = got
-    if shown[pos : pos + len(s["planted"])] != s["planted"]:
-        return text, raw
-    plant = plants.Plant(s["plant_type"], pos, s["original"], s["planted"])
-    new = plants.revert(shown, plant, text)
-    if new == text:
-        return text, raw
-    new_raw = plants.revert(shown, plant, raw)
-    return new, (new_raw if fold(new_raw) == new else new)
 
 
 # ------------------------------------------------------------------ final text and status
