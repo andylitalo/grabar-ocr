@@ -224,12 +224,15 @@ class State:
     regions: list[dict]
     subs: dict[str, list[dict]]  # region -> submissions on claims not active, by id
     decisions: dict[str, list[dict]]  # region -> decisions, by id
-    package: dict[str, dict]  # region -> its line in its latest done pass-A claim
+    package: dict[str, dict]  # region -> its line in its latest done pass-A claim, with
+    # that claim's id and ended_at
     contributors: list[dict]
     keys: dict[str, str] = field(default_factory=dict)  # region -> its practice key, as read
 
 
-def _read(conn: psycopg.Connection) -> State:
+def read_state(conn: psycopg.Connection) -> State:
+    """What the export reads (``State``), from ``conn``'s snapshot; the accuracy panel
+    (``labeler.accuracy``) reads the same."""
     cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
     pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
     stored = conn.execute(
@@ -259,13 +262,15 @@ def _read(conn: psycopg.Connection) -> State:
         subs[s["region"]].append(s)
     decisions: dict[str, list[dict]] = defaultdict(list)
     for d in conn.execute(
-        "SELECT id, item, region, contributor, raw_text, fix, stratum FROM decision ORDER BY id"
+        "SELECT id, item, region, contributor, raw_text, fix, stratum, at FROM decision "
+        "ORDER BY id"
     ):
         decisions[d["region"]].append({**d, "text": normalize(d["raw_text"])})
     package = {
         r["region"]: r
         for r in conn.execute(
-            """SELECT DISTINCT ON (cl.region) cl.region, cl.kind, cl.blank, cl.options
+            """SELECT DISTINCT ON (cl.region) cl.region, cl.kind, cl.blank, cl.options,
+                      c.id AS claim, c.ended_at
                FROM claim_line cl JOIN claim c ON c.id = cl.claim
                WHERE c.pass = 'A' AND c.state = 'done'
                ORDER BY cl.region, c.id DESC"""
@@ -284,7 +289,8 @@ def _read(conn: psycopg.Connection) -> State:
 # ------------------------------------------------------------------ final text and status
 
 
-def _latest(subs: list[dict], pass_: str) -> dict | None:
+def latest(subs: list[dict], pass_: str) -> dict | None:
+    """The latest save of ``pass_`` on a done claim, if any."""
     done = [s for s in subs if s["pass"] == pass_ and s["claim_state"] == "done"]
     return done[-1] if done else None
 
@@ -298,13 +304,13 @@ def final(
 ) -> dict:
     """A live line's final ``{text, status}`` (module docstring). ``key``: the line's
     practice key, which is its final text, ``resolved``."""
-    # the prefill as read (``_read``: folded again with today's rules)
+    # the prefill as read (``read_state``: folded again with today's rules)
     machine = {"text": region["prefill"], "status": "machine"}
     if key is not None:
         return {"text": key, "status": "resolved"}
     if decisions:
         return {"text": decisions[-1]["text"], "status": "resolved"}
-    a, b = _latest(subs, "A"), _latest(subs, "B")
+    a, b = latest(subs, "A"), latest(subs, "B")
     got = [s for s in (a, b) if s is not None]
     if not got:
         return machine
@@ -317,6 +323,21 @@ def final(
     if kind in AUDIT_KINDS and region["prefill"] is not None and s["text"] != region["prefill"]:
         return machine  # an audit line's change waits for its confirmation
     return {"text": s["text"], "status": "single"}
+
+
+def finals_of(st: State) -> dict[str, dict]:
+    """Every live line's final ``{text, status}`` (``final``), by region."""
+    return {
+        r["region"]: final(
+            r,
+            st.subs.get(r["region"], []),
+            st.decisions.get(r["region"], []),
+            st.package.get(r["region"]),
+            st.keys.get(r["region"]),
+        )
+        for r in st.regions
+        if r["state"] == "live"
+    }
 
 
 def _iso(t: datetime) -> str:
@@ -369,10 +390,14 @@ def certainty(
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
     the release bar the book's bound passes. A look counts only once its round is
     complete: every live line of the group with *u* below the round's share is audited (in
-    a done pass-A package, saved done or decided) and no change on one awaits a decision. The bound takes the lowest stratum's *c*<sub>L</sub> at the catch
-    rate's α per look over all strata (``grabar_shared.bound``), and the effective share:
-    the look's share times the share of its due lines that carry no plant (planted lines
-    count toward *c*, not the audit). ``plan``:
+    a done pass-A package, saved done or decided) and no change on one awaits a decision.
+    The bound takes the lowest stratum's *c*<sub>L</sub> at the catch rate's α per look
+    over all strata (``grabar_shared.bound``), from the plants scored by the look's
+    completion (``look``'s ``at`` and ``plants``; maintainer, 2026-12-08), and the
+    effective share: the look's share times the share of its due lines that carry no
+    plant (planted lines count toward *c*, not the audit). The look's point estimate uses
+    the same pinned ĉ; ``catch_rate`` is the rate now, which the flagged group's point
+    estimate (no look yet) uses. ``plan``:
     ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
     machine text alone: no plant, look or review counts, the stage-0 point estimates."""
     alpha = _looks(plan["fixed"])
@@ -405,12 +430,11 @@ def certainty(
 
     groups = {
         "consensus": _consensus(
+            conn,
             [r for r in grouped if r["grp"] == "consensus"],
             st,
             plan,
             alpha,
-            strata,
-            c_hat,
             _planted(conn),
             confirmed,
             {it["region"] for it in items(conn) if it["item"].startswith("audit:")},
@@ -482,12 +506,11 @@ def _planted(conn: psycopg.Connection) -> set[str]:
 
 
 def _consensus(
+    conn: psycopg.Connection,
     lines: list[dict],
     st: State,
     plan: dict,
     alpha: dict,
-    strata: dict,
-    c_hat: dict,
     planted: set[str],
     confirmed: dict,
     open_audit: set[str],
@@ -497,17 +520,14 @@ def _consensus(
     """The consensus group: at its last complete look (``certainty``), its point estimate
     and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
     undecided change on an audit line. ``looks=False``: no look counts (the machine
-    draft)."""
+    draft).
+
+    **The catch rate is pinned at the look** (maintainer, 2026-12-08; Phase 12,
+    "Accuracy panel"): ĉ and *c*<sub>L</sub> count only the plants scored by the time the
+    look's round was complete (``look_completed``), so the bound doesn't move between
+    looks as later plants are scored."""
     regs = {r["region"] for r in lines}
-    # an audit line is audited once its pass-A save is done, or once it is decided: a
-    # line marked illegible, bad crop or unlisted isn't, until it is resolved
-    audited = set()
-    for reg in regs:
-        if reg not in st.package or st.package[reg]["kind"] not in AUDIT_KINDS:
-            continue
-        a = _latest(st.subs.get(reg, []), "A")
-        if st.decisions.get(reg) or (a is not None and a["status"] == "done"):
-            audited.add(reg)
+    audited = audited_lines(st, regs)
     found = len(regs & confirmed.keys())
     out = {
         "lines": len(lines),
@@ -523,10 +543,11 @@ def _consensus(
     rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
     if not looks or any(r["u_audit"] is None for r in lines):  # not drawn: no audit line
         rounds = []
+    done_due: set[str] = set()
     for f in rounds:  # a round is complete: every due line audited, and none undecided
         due = {r["region"] for r in lines if r["u_audit"] is not None and r["u_audit"] < f}
         if due <= audited and not due & open_audit:
-            look = f
+            look, done_due = f, due
         else:
             break
     if look is None:
@@ -546,6 +567,10 @@ def _consensus(
         ]
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
+    at = look_completed(st, done_due)
+    pinned = catch_rate(conn, alpha["c"], before=at)["strata"]
+    strata = {s: (v["caught"], v["plants"]) for s, v in pinned.items()}
+    c_hat = bound.c_hats(strata)
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     # planted lines count toward c, not the audit: the effective share is the look's share
     # times the share of its due lines that carry no plant
@@ -559,6 +584,8 @@ def _consensus(
         "planted": n_planted,
         "alpha": alpha["consensus"],
         "k": dict(sorted(k.items())),
+        "at": None if at is None else _iso(at),
+        "plants": {s: {"plants": n, "caught": c} for s, (c, n) in strata.items()},
         "c_lower": c_low,
     }
     point = bound.audit_point(k, f_eff, c_hat, found)
@@ -568,6 +595,34 @@ def _consensus(
             sum(k.values()), f_eff, c_low, alpha["consensus"], found
         )
     return out
+
+
+def audited_lines(st: State, regs: set[str]) -> set[str]:
+    """Of ``regs``, the audit lines audited: an audit line is audited once its pass-A
+    save is done, or once it is decided; a line marked illegible, bad crop or unlisted
+    isn't, until it is resolved."""
+    out = set()
+    for reg in regs:
+        if reg not in st.package or st.package[reg]["kind"] not in AUDIT_KINDS:
+            continue
+        a = latest(st.subs.get(reg, []), "A")
+        if st.decisions.get(reg) or (a is not None and a["status"] == "done"):
+            out.add(reg)
+    return out
+
+
+def look_completed(st: State, due: set[str]) -> datetime | None:
+    """When a look's round was complete: the latest of its due lines' moments of being
+    audited, each the later of its done pass-A claim's end and its latest decision. A
+    save on a done claim doesn't move it: the claim's end stays, so correcting a finished
+    page later doesn't add plants to a look (one that leaves a change to decide makes the
+    round incomplete until it is decided). None for a round with no due line."""
+    times = []
+    for reg in due:
+        pkg = st.package.get(reg) or {}
+        ds = st.decisions.get(reg, [])
+        times += [t for t in (pkg.get("ended_at"), ds and ds[-1]["at"]) if t]
+    return max(times, default=None)
 
 
 def _flagged(
@@ -586,7 +641,7 @@ def _flagged(
     changed: dict[str, int] = defaultdict(int)
     reviewed = 0
     for r in lines:
-        a = _latest(st.subs.get(r["region"], []), "A")
+        a = latest(st.subs.get(r["region"], []), "A")
         if a is None:
             continue
         reviewed += 1
@@ -636,7 +691,7 @@ def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
         ans = gold.get(r["region"])
         if r["state"] != "live" or ans is None or r["prefill"] != ans:
             continue
-        a = _latest(st.subs.get(r["region"], []), "A")
+        a = latest(st.subs.get(r["region"], []), "A")
         if a is None or a["status"] != "done":
             continue
         right += 1
@@ -768,7 +823,7 @@ def export(
     share = audit_share(conn)
     if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
-    st = _read(conn)
+    st = read_state(conn)
     if machine:  # the machine text alone: as if nobody had reviewed a line
         st = replace(st, subs={}, decisions={}, package={}, keys={})
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
@@ -787,17 +842,7 @@ def export(
                 "before any release (a later machine draft is a new review with its own "
                 "database)"
             )
-    finals = {
-        r["region"]: final(
-            r,
-            st.subs.get(r["region"], []),
-            st.decisions.get(r["region"], []),
-            st.package.get(r["region"]),
-            st.keys.get(r["region"]),
-        )
-        for r in st.regions
-        if r["state"] == "live"
-    }
+    finals = finals_of(st)
     cert = certainty(conn, st, finals, audit_plan, machine=machine)
 
     locked = (

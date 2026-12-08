@@ -313,3 +313,30 @@ mark.sign {
   /* the prefill buttons, big enough for a finger */
   #prefill button { font-size: .9rem; min-width: 2.2rem; min-height: 2rem; }
 }
+
+/* The admins' accuracy panel (maintainer, 2026-12-08): a pie of the kinds of line, in the
+   dark categorical palette's fixed order (validated on --panel: dataviz validator, all
+   checks pass), with a table that names every slice, so identity is never colour alone. */
+.accuracy { margin: 1.2rem 0; }
+.accuracy h3 { margin-top: 1.6rem; }
+.acc-tiles { margin: 1rem 0; }
+.accuracy .tile { background: var(--bg); }
+.acc-split { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: center; }
+.acc-pie { width: 200px; height: 200px; flex: none; }
+.acc-pie path { stroke: var(--panel); stroke-width: .02; }
+.acc-pie path:hover { opacity: .8; }
+.acc-table { border-collapse: collapse; font-size: .9rem; }
+.acc-table.wide { width: 100%; }
+.acc-table th { text-align: left; color: var(--muted); font-weight: 500; padding: .3rem .6rem; }
+.acc-table td { padding: .3rem .6rem; border-top: 1px solid var(--border); }
+.acc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.acc-swatch { display: inline-block; width: .8em; height: .8em; border-radius: 3px; }
+.acc-k0 { background: #338ced; fill: #338ced; }
+.acc-k1 { background: #e76624; fill: #e76624; }
+.acc-k2 { background: #00a888; fill: #00a888; }
+.acc-k3 { background: #d28e05; fill: #d28e05; }
+.acc-k4 { background: #e24d8b; fill: #e24d8b; }
+.acc-k5 { background: #0aac23; fill: #0aac23; }
+.acc-k6 { background: #9887ef; fill: #9887ef; }
+.acc-missing { margin: .4rem 0 0; padding-left: 1.2rem; }
+.acc-missing li { margin: .2rem 0; }

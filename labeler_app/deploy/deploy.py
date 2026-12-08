@@ -69,13 +69,15 @@ HERE = Path(__file__).resolve().parent
 LABELER_APP = HERE.parent
 REPO = LABELER_APP.parent
 # What the container is built from (labeler_app/deploy/Dockerfile): the labeler, the
-# shared package and the workspace's lock, nothing else of the repo.
+# shared package and the workspace's lock, and the audit plans the accuracy panel reads
+# (maintainer, 2026-12-08); nothing else of the repo.
 CONTEXT_PATHS = (
     "pyproject.toml",
     "uv.lock",
     "grabar_shared",
     "labeler_app/pyproject.toml",
     "labeler_app/src",
+    "data/audit",
 )
 
 # What Firebase Hosting serves, and its config.

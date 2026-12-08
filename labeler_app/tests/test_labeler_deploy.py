@@ -123,8 +123,11 @@ def test_the_build_folder_holds_the_labeler_and_nothing_else(tmp_path: Path) -> 
     ).stdout.strip()
     ctx = dp.stage_context(head, tmp_path / "ctx", repo=REPO)
     top = sorted(p.name for p in ctx.iterdir())
-    assert top == ["Dockerfile", "grabar_shared", "labeler_app", "pyproject.toml", "uv.lock"]
+    assert top == ["Dockerfile", "data", "grabar_shared", "labeler_app", "pyproject.toml",
+                   "uv.lock"]
     assert sorted(p.name for p in (ctx / "labeler_app").iterdir()) == ["pyproject.toml", "src"]
+    assert [p.name for p in (ctx / "data").iterdir()] == ["audit"]  # the plans, nothing else
+    assert (ctx / "data/audit/review-2026-cycle1.json").is_file()
     assert (ctx / "labeler_app/src/labeler/schema.sql").is_file()
     committed = subprocess.run(
         ["git", "-C", str(REPO), "show", f"{head}:labeler_app/deploy/Dockerfile"],
@@ -151,6 +154,9 @@ def test_the_container_installs_only_the_labeler() -> None:
     assert "uv sync --frozen --package grabar-labeler --no-dev --no-editable" in docker
     assert "FROM python:3.12-slim" in docker
     assert "labeler.app:create_app --factory" in docker
+    # the accuracy panel's audit plans, where Settings finds them
+    assert "COPY --from=build /src/data/audit /plans" in docker
+    assert "LABELER_AUDIT_PLANS=/plans" in docker
 
 
 # --- Cloud Run -----------------------------------------------------------------------------

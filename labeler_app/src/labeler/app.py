@@ -13,6 +13,8 @@ per contributor (``limits``: 429).
 
 # No `from __future__ import annotations`: FastAPI must see the Annotated dependencies
 # defined inside create_app.
+import threading
+import time
 from typing import Annotated, Iterator
 
 import psycopg
@@ -24,7 +26,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
-from . import adjudicate, admin as admin_stats, claims, db, practice
+from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice
 from .auth import Authenticator, authenticator
 from .config import Settings
 from .errors import Forbidden, LabelerError, NotFound
@@ -256,6 +258,25 @@ def create_app(
         scored plant (labeler.admin). Never a gold answer."""
         admin(who)
         return admin_stats.stats(c, alpha)
+
+    accuracy_cache: dict = {}
+    accuracy_lock = threading.Lock()
+
+    @app.get("/api/admin/accuracy")
+    def get_accuracy(c: Conn, who: Me) -> dict:
+        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
+        book's estimate as the export computes it, the kinds of line, and the team's lines
+        to each release bar; aggregates only. Reused for ``accuracy_ttl`` seconds: it reads
+        every line and save."""
+        admin(who)
+        with accuracy_lock:
+            hit = accuracy_cache.get("view")
+            if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+                return hit[1]
+            with pool.connection() as snap:  # its own snapshot, read only
+                view = accuracy.admin_view(snap, settings.plans_dir())
+            accuracy_cache["view"] = (time.monotonic(), view)
+            return view
 
     @app.post("/api/admin/contributors/{contributor}/trust")
     def post_trust(contributor: int, req: TrustRequest, c: Conn, who: Me) -> dict:
