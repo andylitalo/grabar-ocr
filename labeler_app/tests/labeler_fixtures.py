@@ -20,3 +20,10 @@ def as_(uid: str) -> dict:
 def texts(line: dict) -> list[str]:
     """The texts a package line shows, in the order shown."""
     return [o["text"] for o in line["options"]]
+
+
+def open_pages(client, uid: str) -> list[int]:
+    """The pages of ``uid``'s finished claims they can still correct (``GET /api/progress``,
+    ``finished``), latest first."""
+    finished = client.get("/api/progress", headers=as_(uid)).json()["finished"]
+    return [e["page"] for e in finished if e["editable"]]

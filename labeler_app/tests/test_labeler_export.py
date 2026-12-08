@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from grabar_shared import bound
 from grabar_shared.text import fold
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, open_pages, region
 
 from labeler import cli
 from labeler import export as ex
@@ -549,15 +549,13 @@ def test_a_release_locks_its_done_pages_against_saves_and_editing(
     cid = done_page_520(client, pool)
     other = claim(client, "bob", 521)["claim"]["id"]
     put(client, other, region(521, 1), who="bob", text="Ա")  # active: not locked
-    assert [e["page"] for e in client.get("/api/me", headers=as_("alice")).json()["editable"]] == [
-        520
-    ]
+    assert open_pages(client, "alice") == [520]
     summary, out, _ = run(pool, planned, release="r1")
     assert summary["release"]["kind"] == "release" and summary["locked"] == [520]
     assert page(out, 520)[0]["release"]["name"] == "r1"
     r = put(client, cid, R1, text="Սկիզբն")
     assert r.status_code == 409 and "r1" in r.json()["detail"]
-    assert client.get("/api/me", headers=as_("alice")).json()["editable"] == []
+    assert open_pages(client, "alice") == []
     assert put(client, other, region(521, 2), who="bob", text="Բ").status_code == 200
     with pytest.raises(ExportError, match="already exists"):
         run(pool, planned, release="r1")
@@ -998,9 +996,7 @@ def test_the_machine_draft_locks_no_page(client, pool, planned: Path) -> None:
         row = c.execute("SELECT kind, pages FROM release").fetchone()
     assert (row["kind"], row["pages"]) == ("draft", [])
     assert put(client, cid, R1, text="Սկիզբն").status_code == 200  # still editable
-    assert [e["page"] for e in client.get("/api/me", headers=as_("alice")).json()["editable"]] == [
-        520
-    ]
+    assert open_pages(client, "alice") == [520]
     summary = export_to(pool, planned, planned / "release", release="r1")
     assert summary["release"]["kind"] == "release" and summary["locked"] == [520]
     with pytest.raises(ExportError, match="already exists"):

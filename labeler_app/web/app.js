@@ -494,9 +494,25 @@ async function accuracyPanel() {
 
   const cert = d.certainty;
   const book = cert ? cert.book : null;
-  $("acc-point").textContent = book && book.point != null ? pct(1 - book.point / book.lines) : "–";
-  $("acc-point-note").textContent = book && book.point != null
-    ? `about ${num(Math.round(book.point))} of ${num(book.lines)} lines wrong` : "not known yet";
+  // the live point estimate; while it is missing, the machine draft's, labelled rough
+  // (the machine text before review, at the stage-0 rates; maintainer, 2026-12-08)
+  const rough = d.machine && d.machine.point != null ? d.machine : null;
+  if (book && book.point != null) {
+    $("acc-point").textContent = pct(1 - book.point / book.lines);
+    $("acc-point-label").textContent = "of lines right (point estimate)";
+    $("acc-point-note").textContent =
+      `about ${num(Math.round(book.point))} of ${num(book.lines)} lines wrong`;
+  } else if (rough) {
+    $("acc-point").textContent = `≈${pct(1 - rough.point / rough.lines)}`;
+    $("acc-point-label").textContent = "of lines right (rough)";
+    $("acc-point-note").textContent = "rough: the machine text before review, from the "
+      + "sample checked before R0; "
+      + `about ${num(Math.round(rough.point))} of ${num(rough.lines)} lines wrong`;
+  } else {
+    $("acc-point").textContent = "–";
+    $("acc-point-label").textContent = "of lines right (point estimate)";
+    $("acc-point-note").textContent = "not known yet";
+  }
   $("acc-lower").textContent = book && book.bound != null
     ? pctFloor(1 - book.bound / book.lines) : "–";
   $("acc-lower-note").textContent = book && book.bound != null

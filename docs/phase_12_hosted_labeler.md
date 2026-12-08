@@ -397,7 +397,13 @@ are in `labeler_app/README.md`, "Deploy".
   timeout, and a policy that fires when 2 regions fail for 10 minutes
   (`deploy/uptime_policy.json`); and a log-based policy on the labeler's alert lines
   (`jsonPayload.alert`, `deploy/alert_log_policy.json`: the app's `log.warning(json…)`
-  reaches stderr as one JSON line, which Cloud Run parses). Three regions every 15
+  reaches stderr as one JSON line, which Cloud Run parses). The line's `summary` (first
+  name and id, never an email; maintainer, 2026-12-08) is the email's subject
+  (`documentation.subject`, cut at 255 bytes), and the body links to the person's report
+  (`admin.html#c<id>`). Cloud Monitoring treats each combination of extracted labels as
+  its own rule for notifications, so two alerts with different summaries both email.
+  A change to the file reaches the live policy with `gcloud monitoring
+  policies update` (labeler README, "Deploy"). Three regions every 15
   minutes is a request about every 5 minutes, and Cloud Run keeps an idle instance up to
   about 15 minutes, so with min 0 the instance mostly stays warm, at almost no cost, and
   R0 will rarely see a cold start. The $50 budget already exists.
@@ -1253,6 +1259,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   Each alert links to the person's report (pages, lines, time, catch rate, gold
   agreement, misses with their lines), so the maintainer can tell a borderline slip from
   something that needs a conversation. Thresholds are adjusted if they prove noisy.
+  Each alert's email says what happened in its subject, one sentence naming the person
+  by **first name and id, never an email** (maintainer, 2026-12-08), the page and the
+  counts: "Andy (contributor 1) missed 2 of the last 20 plants — p521 (printed 517)"
+  (`claims.alert_summary`; "Cloud", "Alerts").
   **Built** as the admin page (maintainer, 2026-12-07; `labeler_app/web/admin.html`,
   `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
   Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
@@ -1489,6 +1499,14 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **Cost** (DC9): the panel reads every line and save, so it is reused for 60 seconds
   (`accuracy_ttl`); each request computes it on its own REPEATABLE READ, READ ONLY
   snapshot. The contributor panel is to be cached per look (PR 2, proposed).
+- **A rough estimate meanwhile** (maintainer, 2026-12-08: "Even a rough estimate is
+  helpful"): while the book's live point estimate is missing (until round C1 is complete
+  and the flagged point exists), the first tile shows the machine draft's instead, marked
+  "≈" and labelled rough: the machine text before review at the stage-0 rates
+  (`export.certainty(..., machine=True)`, as the machine draft's `certainty.json` has
+  it). At the plan's group sizes (`data/audit/review-2026-cycle1.json`: 11,210 consensus
+  lines at 1.81%, 2,917 flagged at 9.52%) that is about 481 of the 14,127 lines wrong,
+  ≈96.6% right. The 95% bound tile has no rough value. **Built** (LABELER-SMALL).
 - **Why a number is missing** is said in counts: the round C1 lines audited of those due
   and awaiting a decision, no flagged bound before the flagged audit, the flagged point
   waiting for a gold line with a right prefill, a stratum short of 30 plants.
@@ -1552,8 +1570,9 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
     distance"; maintainer, 2026-12-08). Owner: a labeler follow-up task after R0's count.
   - The contributor accuracy panel ("Accuracy panel", PR 2). Owner: the accuracy panel's
     PR 2.
-  - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. Owner: a
-    labeler cleanup task.
+  - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. **Done**
+    (LABELER-SMALL): finished pages and whether each can be corrected are in
+    `GET /api/progress` (`finished`) only.
   - `load-practice` can't remove a practice page. Owner: a labeler cleanup task.
   - Home's list of finished pages (`GET /api/progress`, `finished`) is unbounded. Owner:
     a labeler cleanup task.
