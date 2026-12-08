@@ -91,6 +91,8 @@ const S = {
   item: null,           // the adjudication item shown
   prefill: null,        // the reading put in the box by its prefill button, until the box
                         // is edited: saved unedited, it counts as picking that reading
+  done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
+                        // plants, loaded after it, land on it and not on a later one
 };
 
 // --- the server ------------------------------------------------------------------
@@ -538,7 +540,8 @@ async function enter(pkg, mode = "label") {
   draw();
 }
 
-async function loadImageFrom(url) {
+async function loadImageFrom(url,
+  failed = "The page image didn't load; the lines can still be typed.") {
   // Loaded once per claim; the line views are cut from it in the canvas. Without it the
   // line can still be typed. In the cloud the server answers with a signed URL for the
   // bucket's object ({url, expires}), stable for half an hour so the browser's cache can
@@ -553,7 +556,7 @@ async function loadImageFrom(url) {
     await img.decode();
     return img;
   } catch (e) {
-    banner("The page image didn't load; the lines can still be typed.");
+    if (failed) banner(failed); // the label screen's; the reveal passes none
     return null;
   }
 }
@@ -894,6 +897,7 @@ async function finished(claimId, lines = null) {
   // Shown when a page is done (`lines` its count), and again from home's list of
   // finished pages.
   doneScreen("Page done");
+  const seq = S.done;
   const r = await api(`/api/claims/${claimId}/reveal`);
   if (r.status !== 200) {
     $("done-summary").textContent = lines === null
@@ -908,14 +912,23 @@ async function finished(claimId, lines = null) {
     text += ` Hidden errors: ${found} found` + (slipped ? `, ${slipped} slipped by.` : " ✓");
   }
   $("done-summary").textContent = text;
-  await revealPlants(d.plants, () => loadImageFrom(`/api/claims/${claimId}/image`));
+  await revealPlants(d.plants, seq, () => claimImage(claimId));
 }
 
-async function revealPlants(plants, image) {
+function claimImage(claimId) {
+  // The claim's page image: the one the label screen loaded when it is that claim's (the
+  // reveal right after its last line), else loaded, quietly (the reveal has no banner).
+  const here = S.pkg && S.pkg.claim && S.pkg.claim.id === claimId && S.img;
+  return here ? Promise.resolve(S.img) : loadImageFrom(`/api/claims/${claimId}/image`, null);
+}
+
+async function revealPlants(plants, seq, image) {
   // The reveal's plants (the page's reveal, and a practice page's result), each with its
   // place on the page and its line cut from the page image as the label screen cuts it.
   // `image` loads the page image, once and only for a plant whose line has a box; the
-  // lines show on white until it arrives.
+  // lines show on white until it arrives, and are taken away if it doesn't. `seq`: the
+  // end-of-page screen they belong to (S.done), so a late answer never lands on another.
+  if (S.done !== seq) return;
   const crops = [];
   for (const p of plants) {
     const li = plantItem(p);
@@ -928,30 +941,17 @@ async function revealPlants(plants, image) {
     $("done-plants").appendChild(li);
   }
   if (!crops.length) return;
-  for (const [c, p] of crops) cutLine(c, p.boundary, plantView(c, p.bbox), null);
+  for (const [c, p] of crops) cutLine(c, p.boundary, viewFor(c, p.bbox, PLANT_LINE_HEIGHT), null);
   const img = await image();
-  for (const [c, p] of crops) cutLine(c, p.boundary, plantView(c, p.bbox), img);
-}
-
-function plantView(c, bbox) {
-  // A reveal line's view, as layoutLine's: the box and LINE_PAD, as wide as its row, at
-  // most PLANT_LINE_HEIGHT tall and LINE_MAX_SCALE times the page image's size; sets the
-  // bitmap at the device's pixel ratio (app.css sets the width, the bitmap the height).
-  const r = window.devicePixelRatio || 1;
-  const [x1, y1, x2, y2] = bbox;
-  const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
-  const cw = c.clientWidth || c.parentElement.clientWidth;
-  const s = Math.min(cw / w, PLANT_LINE_HEIGHT / h, LINE_MAX_SCALE);
-  const bw = Math.round(cw * r), bh = Math.round(h * s * r);
-  if (c.width !== bw || c.height !== bh) {
-    c.width = bw;
-    c.height = bh;
+  for (const [c, p] of crops) {
+    if (img) cutLine(c, p.boundary, viewFor(c, p.bbox, PLANT_LINE_HEIGHT), img);
+    else c.parentElement.hidden = true;
   }
-  return { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
 }
 
 function doneScreen(title) {
   // The end-of-page screen, empty, with Home as its one way on.
+  S.done = (S.done || 0) + 1;
   show("done");
   $("done-title").textContent = title;
   $("done-summary").textContent = "";
@@ -966,7 +966,7 @@ function plantItem(p, full = false) {
   // slipped by with the reading as shown, the planted change marked, what it read before
   // and what to look for. `full` (the practice feedback): the change and the note
   // whatever the result.
-  // In the reveal, the line's place on the page too (`place`), as "line 71 of 98".
+  // In the reveal, the line's place on the page too (`place`), as "line 71 of 92".
   const li = document.createElement("li");
   const id = document.createElement("span");
   id.className = "id";
@@ -1109,6 +1109,7 @@ async function practiceResult(attemptId) {
   // page is passed, the next practice page, one retry of a failed page with the plants
   // moved, or after a second fail the maintainer's message (home then shows only that).
   doneScreen("Practice page");
+  const seq = S.done;
   const r = await api(`/api/practice/${attemptId}/result`);
   if (r.status !== 200) {
     $("done-summary").textContent = `The result didn't load (${detail(r)}).`;
@@ -1122,12 +1123,6 @@ async function practiceResult(attemptId) {
   const found = d.plants.filter((p) => p.found === true).length;
   $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time; `
     + `planted mistakes found ${found} of ${d.plants.length}.`;
-  // where each plant's line is comes from the practice page's package (its lines in
-  // reading order), as the reveal's comes from the server
-  const pkg = await api(`/api/practice/${attemptId}`);
-  const lines = pkg.status === 200 ? pkg.data.lines : [];
-  await revealPlants(placed(d.plants, lines),
-    () => loadImageFrom(`/api/practice/${attemptId}/image`));
   S.practice = d.practice; // null once trained (or paused meanwhile)
   const st = d.practice;
   const button = $("done-home");
@@ -1154,6 +1149,13 @@ async function practiceResult(attemptId) {
   }
   $("done-outcome").textContent = text;
   $("done-outcome").hidden = false;
+  // The plants, after the way on is shown, so a slow page or image never holds up the
+  // button. Where each plant's line is comes from the practice page's package (its lines
+  // in reading order), as the reveal's comes from the server.
+  const pkg = await api(`/api/practice/${attemptId}`).catch(() => ({ status: 0 }));
+  const lines = pkg.status === 200 ? pkg.data.lines : [];
+  revealPlants(placed(d.plants, lines), seq,
+    () => loadImageFrom(`/api/practice/${attemptId}/image`, null));
 }
 
 function placed(plants, lines) {
@@ -1313,22 +1315,32 @@ function layoutLine() {
   // LINE_MAX_HEIGHT tall. The canvas's width comes from app.css and its height from the
   // bitmap's aspect ratio, so only the bitmap is set here, at the device's pixel ratio.
   // The readings and the box get a font size class (textSize).
-  const c = $("line");
+  const [, y1, , y2] = focus().bbox;
+  S.lineView = viewFor($("line"), focus().bbox, LINE_MAX_HEIGHT, S.typical && S.typical.w);
+  textSize((S.typical ? S.typical.h : y2 - y1) * S.lineView.s * TEXT_PER_LINE);
+  drawLine();
+}
+
+function viewFor(c, bbox, maxHeight, typicalW = null) {
+  // A line's view on canvas c, as {s, r, ox, oy, w, h} (canvas = (page - o) * s in CSS
+  // px; r the bitmap's pixel ratio; w, h the box and its LINE_PAD in page px): as wide as
+  // the canvas's row, at most maxHeight CSS px tall and LINE_MAX_SCALE times the page
+  // image's size, and with `typicalW` (the page's typical line width) no larger than the
+  // scale that fits that line to the row. Sets the bitmap at the device's pixel ratio,
+  // only when its size changes (setting it clears the canvas): app.css sets the width,
+  // the bitmap's aspect ratio the height. The label screen's line image, and the reveal's.
   const r = window.devicePixelRatio || 1;
-  const [x1, y1, x2, y2] = focus().bbox;
+  const [x1, y1, x2, y2] = bbox;
   const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
   const cw = c.clientWidth || c.parentElement.clientWidth;
-  const page = S.typical ? cw / (S.typical.w + 2 * LINE_PAD) : Infinity;
-  const s = Math.min(cw / w, LINE_MAX_HEIGHT / h, LINE_MAX_SCALE, page);
-  // the bitmap is set only when its size changes: setting it clears the canvas
+  const page = typicalW ? cw / (typicalW + 2 * LINE_PAD) : Infinity;
+  const s = Math.min(cw / w, maxHeight / h, LINE_MAX_SCALE, page);
   const bw = Math.round(cw * r), bh = Math.round(h * s * r);
   if (c.width !== bw || c.height !== bh) {
     c.width = bw;
     c.height = bh;
   }
-  S.lineView = { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
-  textSize((S.typical ? S.typical.h : y2 - y1) * s * TEXT_PER_LINE);
-  drawLine();
+  return { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
 }
 
 function stepAtMost(px) {

@@ -314,10 +314,14 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert "if (e.editable)" in rows and "page.onclick = () => openClaim(e.id);" in rows
     assert rows.count("onclick") == 2  # a closed page's name opens nothing
     assert "me.editable" not in js
-    fin = js.split("async function finished(")[1].split("\nasync function ")[0]
+    fin = re.split(r"\n(?:async )?function ", js.split("async function finished(")[1])[0]
     assert fin.startswith("claimId, lines = null)")
     assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin
     assert "finished(item.claim, S.lines.length)" in js
+    # its page image: the label screen's when it is that claim's, else loaded (from home)
+    image = _function(js, "claimImage")
+    assert "S.pkg.claim.id === claimId && S.img" in image
+    assert "loadImageFrom(`/api/claims/${claimId}/image`, null)" in image
     html = (WEB / "index.html").read_text()
     assert 'id="finished-pages"' in html and 'id="editable"' not in html
 
@@ -342,15 +346,25 @@ def test_each_plant_in_the_reveal_shows_its_place_and_its_line() -> None:
     js = (WEB / "app.js").read_text()
     assert "line ${p.place.n} of ${p.place.of}" in _function(js, "plantItem")
     plants = _function(js, "revealPlants")
-    assert "cutLine(c, p.boundary, plantView(c, p.bbox), img)" in plants
+    assert "cutLine(c, p.boundary, viewFor(c, p.bbox, PLANT_LINE_HEIGHT), img)" in plants
     assert "await image()" in plants  # loaded only when some line has a box
+    assert "c.parentElement.hidden = true" in plants  # no image: no blank strips
+    assert "if (S.done !== seq) return;" in plants  # never on a later end-of-page screen
+    # the line image and the reveal's lines are sized by one helper
+    assert "viewFor($(\"line\"), focus().bbox, LINE_MAX_HEIGHT" in _function(js, "layoutLine")
+    # the label screen's banner isn't the reveal's: it loads the image quietly
+    load = js.split("async function loadImageFrom(")[1].split("\nfunction ")[0]
+    assert "if (failed) banner(failed);" in load
     # the label screen's line image and the reveal's share the cut
     assert "cutLine($(\"line\")" in _function(js, "drawLine")
-    fin = js.split("async function finished(")[1].split("\nasync function ")[0]
-    assert "revealPlants(d.plants, () => loadImageFrom(`/api/claims/${claimId}/image`))" in fin
+    fin = re.split(r"\n(?:async )?function ", js.split("async function finished(")[1])[0]
+    assert "revealPlants(d.plants, seq, () => claimImage(claimId))" in fin
     res = js.split("async function practiceResult(")[1].split("\nfunction ")[0]
-    assert "revealPlants(placed(d.plants, lines)" in res
-    assert "`/api/practice/${attemptId}/image`" in res
+    assert "revealPlants(placed(d.plants, lines), seq," in res
+    assert "loadImageFrom(`/api/practice/${attemptId}/image`, null)" in res
+    # the way on shows before the plants load, so a slow image never hides its button
+    assert res.index('$("done-outcome").hidden = false;') < res.index("/api/practice/${attemptId}`")
+    assert "await revealPlants" not in res
     assert "{ place: { n: i + 1, of: lines.length }" in _function(js, "placed")
     css = (WEB / "app.css").read_text()
     assert re.search(r"\.plants \.plant-crop \{[^}]*width: 100%; height: auto;", css)

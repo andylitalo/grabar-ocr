@@ -736,7 +736,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   prefilled in the box and not yet saved stays (before, they showed the same line again
   from its save, dropping it).
 - **The end-of-page reveal** (and a practice page's result): each plant with its line
-  id, its place on the page ("line 71 of 98", among the page's live lines in reading
+  id, its place on the page ("line 71 of 92", among the page's live lines in reading
   order) and the line's image, cut from the page image as the line image is, at most 56
   px tall, then whether it was found and, when it slipped by, the reading with the change
   and the note. The maintainer took p488.071's plant for p488.036's, the same word

@@ -409,17 +409,18 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the reason on its line, red, until the line is saved again. Saves are never dropped:
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
-- ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved text in the box stays. Illegible, Bad crop and Unlisted character save the line with
+- ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
+  text in the box stays. Illegible, Bad crop and Unlisted character save the line with
   that status; Can't finish waits for pending saves, then releases the page. A 429 is
   retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
-  98") and image, the planted change and what to look for;
+  92") and image, the planted change and what to look for;
 - home lists every page I finished, with Results (its reveal again); one I can still
-  correct opens from its name. Before my first labeling on a
-  device, a pop-up tells me once that pages hold planted errors (closed with ×, Got it
-  or Esc; `labeler.told` in `localStorage`). While it shows, the page behind it is
-  `inert`, so Tab can't reach the readings;
+  correct opens from its name. Before my first labeling on a device, a pop-up tells me
+  once that pages hold planted errors (closed with ×, Got it or Esc; `labeler.told` in
+  `localStorage`). While it shows, the page behind it is `inert`, so Tab can't reach the
+  readings;
 - there is no link to report a correction on one of the page's other lines (outside the
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
   line if the transcription is not shown". The report route stays on the server;
