@@ -1,8 +1,9 @@
 """Plant scoring by edit distance (maintainer, 2026-12-06; Phase 12, "Audit: gold lines
 and plants"): a plant is caught iff the save is closer, in edit distance, to the shown
 text with the plant's original put back than to the shown text, for every type. A tie is
-a miss. And the export's revert of a missed line-end ``։`` when the save also edits the
-line's last letter (#108's review, F5)."""
+a miss. And the export's revert of a missed plant: a line-end ``։`` when the save also
+edits the line's last letter (#108's review, F5), and a swapped letter kept with an edit
+beside it, which the alignment alone left in."""
 
 from __future__ import annotations
 
@@ -150,6 +151,100 @@ def test_a_line_end_full_stop(saved: str, found: bool, exported: str) -> None:
     shown = p.apply("տէր։")
     assert plants.caught(shown, p, saved) is found
     assert plants.revert(shown, p, saved) == exported
+
+
+@pytest.mark.parametrize(
+    "line, plant, saved, exported",
+    [
+        # the plant kept and a letter typed right beside it: difflib aligned the planted
+        # letter with the typed one, so the export kept the plant
+        (
+            "մատուցանելոյ․ և ոչ",
+            plants.Plant("confusable", 8, "ե", "է"),
+            "մատուցանխէլոյ․ և ոչ",
+            "մատուցանխելոյ․ և ոչ",
+        ),
+        (
+            "մատուցանելոյ․ և ոչ",
+            plants.Plant("confusable", 8, "ե", "է"),
+            "մատուցանէբլոյ․ և ոչ",
+            "մատուցանեբլոյ․ և ոչ",
+        ),
+        (
+            "Աստուածածին զքեզ։",
+            plants.Plant("confusable", 14, "ե", "է"),
+            "Աստուածածին զքէպզ։",
+            "Աստուածածին զքեպզ։",
+        ),
+        ("Սաղ․ ՃԹ․", plants.Plant("confusable", 2, "ղ", "զ"), "Սաեզ․ ՃԹ․", "Սաեղ․ ՃԹ․"),
+        (
+            "Առաքեալքն, զարդարեալք",
+            plants.Plant("confusable", 11, "զ", "ղ"),
+            "Առաքեալքն, հղարդարեալք",
+            "Առաքեալքն, հզարդարեալք",
+        ),
+        ("Հարց աձ․ Եւ", plants.Plant("tone-code", 6, "ձ", "կ"), "Հարց ակմ․ Եւ", "Հարց աձմ․ Եւ"),
+        ("Հարց աձ․ Եւ", plants.Plant("tone-code", 5, "ա", "գ"), "Հարց մգձ․ Եւ", "Հարց մաձ․ Եւ"),
+    ],
+)
+def test_a_kept_swap_with_an_edit_beside_it_is_reverted(line, plant, saved, exported) -> None:
+    shown = plant.apply(line)
+    assert not plants.caught(shown, plant, saved)
+    assert plants.revert(shown, plant, saved) == exported
+    assert plants._lev(exported, line) < plants._lev(saved, line)
+
+
+def test_a_tie_beside_a_swap_is_kept_as_saved() -> None:
+    """The original typed beside the kept plant (``զքէզ`` saved as ``զքեէզ``) is as near
+    the original as the plant: a miss, and no swap brings it nearer, so it stays."""
+    p = plants.Plant("confusable", 2, "ե", "է")
+    shown = p.apply("զքեզ")
+    saved = "զքեէզ"
+    assert plants._lev(saved, "զքեզ") == plants._lev(saved, shown) == 1
+    assert not plants.caught(shown, p, saved)
+    assert plants.revert(shown, p, saved) == saved
+
+
+def _one_edit(text: str, rng: random.Random, lo: int, hi: int, keep: range) -> str:
+    i = rng.randrange(max(lo, 0), min(hi, len(text)) + 1)
+    op = rng.choice(("insert", "delete", "sub") if i < len(text) and i not in keep else ("insert",))
+    c = rng.choice([x for x in "աբգդեզէթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆ" if x != text[i : i + 1]])
+    if op == "insert":
+        return text[:i] + c + text[i:]
+    return text[:i] + ("" if op == "delete" else c) + text[i + 1 :]
+
+
+@pytest.mark.parametrize("kind", ["confusable", "tone-code"])
+def test_a_swap_revert_never_harms_the_save(kind: str) -> None:
+    """For random saves near a swap plant (restored or kept, with one or two edits beside
+    it or a third letter at the place): a caught save is returned as it is; a missed
+    one is returned as it is or with one planted letter swapped back, never farther from
+    the original; and a kept plant with one edit beside it, at a clear distance, is
+    always reverted."""
+    plant, third = PLANTS[kind]
+    shown = plant.apply(LINE)
+    rng = random.Random(kind)
+    n = len(plant.planted)
+    keep = range(plant.pos, plant.pos + n)
+    for _ in range(3000):
+        start = rng.choice((shown, LINE, shown[: plant.pos] + third + shown[plant.pos + n :]))
+        saved = start
+        for _ in range(rng.choice((1, 1, 2))):
+            saved = _one_edit(saved, rng, plant.pos - 3, plant.pos + n + 3, keep)
+        out = plants.revert(shown, plant, saved)
+        if plants.caught(shown, plant, saved):
+            assert out == saved
+            continue
+        assert plants._lev(out, LINE) <= plants._lev(saved, LINE), (saved, out)
+        if out != saved:
+            assert len(out) == len(saved)
+            diff = [j for j in range(len(out)) if out[j] != saved[j]]
+            assert len(diff) == 1 and saved[diff[0]] == plant.planted, (saved, out)
+            assert out[diff[0]] == plant.original
+            assert plants._lev(out, LINE) < plants._lev(saved, LINE)
+        clear = plants._lev(saved, LINE) != plants._lev(saved, shown)
+        if start == shown and clear and plants._lev(saved, shown) == 1:
+            assert out != saved, saved
 
 
 def _naive_lev(a: str, b: str) -> int:

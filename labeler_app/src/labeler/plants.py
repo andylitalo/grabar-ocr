@@ -60,6 +60,8 @@ CONFUSABLE = {
     "դ": "գ",
 }
 FULL_STOP = "։"
+# How far either side of the place ``revert`` looks for a missed swap-type plant.
+SWAP_WINDOW = 3
 # The letter numerals, Ա (1) to Ռ (1000) in either case (``grabar_shared.text.NUMERALS``,
 # as the fold's chapter-numeral rule; docs/backlog/bible_verse_lookup.md); a run of up to
 # four of them before a dot is a chapter, verse-end or psalm number, and no dropped-letter
@@ -177,8 +179,13 @@ def caught(shown: str, plant: Plant, submitted: str) -> bool:
 
 
 def revert(shown: str, plant: Plant, submitted: str) -> str:
-    """``submitted`` with a missed ``plant`` taken out again (its aligned span put back to
-    the original); unchanged if the plant was caught or can't be found.
+    """``submitted`` with a missed ``plant`` taken out again; unchanged if the plant was
+    caught or can't be found. Neither kind of plant is put back where that would leave the
+    save farther from the original.
+
+    A swapped letter (a confusable or tone-code plant) is put back where the save reads
+    as the plant and that brings it closest to the original, if closer at all
+    (``_swap_back``).
 
     A dropped character is put back where its place maps to, if that brings the save
     closer (``_lev``) to the shown text with the character in it, or leaves it as close
@@ -209,10 +216,49 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
                 if i == plant.pos and (after := _lev(reverted, unplanted)) < closest:
                     best, closest = reverted, after
         return best
-    span = _aligned(shown, plant.pos, plant.pos + len(plant.planted), submitted)
-    if span is None or submitted[span[0] : span[1]] != plant.planted:
-        return submitted
-    return submitted[: span[0]] + plant.original + submitted[span[1] :]
+    return _swap_back(shown, plant, submitted)
+
+
+def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
+    """A missed swap-type plant (a letter for a letter) put back where that brings
+    ``submitted`` closest (``_lev``) to the shown text with the original in it, if closer
+    at all; else ``submitted`` as it is.
+
+    The places tried are those of ``submitted`` that read as the planted span: the span
+    the alignment gives (``_aligned``), the edges of the edits that touch the place, and
+    a window of ``SWAP_WINDOW`` characters either side of where the place maps to. The
+    alignment alone misses the plant when an edit sits right beside it (``մատուցանէլոյ``
+    saved as ``մատուցանխէլոյ``, difflib aligning the planted ``է`` with the typed ``խ``).
+    Among places that bring the save equally close, the aligned span wins, then the one
+    nearest the place. A third letter typed at the place (a partial fix) is no copy of
+    the plant there, and no swap elsewhere brings the save closer, so it stays."""
+    n = len(plant.planted)
+    unplanted = _unplanted(shown, plant)
+    before = _lev(submitted, unplanted)
+    start, end = plant.pos, plant.pos + n
+    span = _aligned(shown, start, end, submitted)
+    aligned = span[0] if span is not None and span[1] - span[0] == n else None
+    mapped = start + len(submitted) - len(shown)  # where the place lands if edited before it
+    near = {aligned} if aligned is not None else set()
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, shown, submitted, autojunk=False
+    ).get_opcodes():
+        if i1 <= end and i2 >= start:  # the opcode touches the place
+            near |= {j1, j2 - n, j1 + start - i1}
+            if tag != "equal":
+                near |= {j1 - n, j2}
+    for centre in (start, mapped):
+        near |= set(range(centre - SWAP_WINDOW, centre + SWAP_WINDOW + 1))
+    best, rank = submitted, None
+    for j in sorted(j for j in near if 0 <= j <= len(submitted) - n):
+        if submitted[j : j + n] != plant.planted:
+            continue
+        reverted = submitted[:j] + plant.original + submitted[j + n :]
+        after = _lev(reverted, unplanted)
+        key = (after, j != aligned, min(abs(j - start), abs(j - mapped)))
+        if after < before and (rank is None or key < rank):
+            best, rank = reverted, key
+    return best
 
 
 def _lev(a: str, b: str) -> int:
