@@ -1028,18 +1028,24 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     letter changed).
     A missed confusable or tone-code plant (a letter for a letter) is swapped back in
     the export where the save reads as the plant and the swap brings the save closer, in
-    edit distance, to the original (approved by the maintainer 2026-12-07;
-    `plants._swap_back`). The places tried are the span difflib aligns with the place,
-    the edges of the edits that touch it, and three characters either side of where it
-    maps; the closest wins, and among equals the aligned span, then the nearest. The
-    alignment alone left a plant kept with an edit beside it in the export when difflib
-    paired the planted letter with a typed one (`մատուցանէլոյ` saved as
-    `մատուցանխէլոյ`): in the simulation above, 26,260 of 200,099 confusable and 4,531 of
-    34,168 tone-code saves. Now 682 and 117 are left in, every one a tie, which no swap
-    brings nearer (the original typed beside the kept plant: `զքէզ` saved as `զքեէզ`).
-    Every swap brings the save exactly one closer to the original, so no save is left
-    farther and the contributor's other edits stay; a third letter typed at the place
-    (a partial fix) is kept, as before; scoring and the other types' rows are unchanged.
+    edit distance, to the original and no closer to the shown text (approved by the
+    maintainer 2026-12-07; `plants._swap_back`). The places tried are the span difflib
+    aligns with the place, the edges of the edits that touch it, and three characters
+    either side of the place and of where it maps to; of the places that qualify, the
+    aligned span wins, then the nearest. One swap changes a distance by one at most, so
+    each swap made brings the save exactly one closer to the original and changes only
+    that letter. The alignment alone left a plant kept with an edit beside it in the
+    export when difflib paired the planted letter with a typed one (`մատուցանէլոյ` saved
+    as `մատուցանխէլոյ`): in the simulation above, 26,260 of 200,099 confusable and 4,531
+    of 34,168 tone-code saves. Now 682 and 117 are left in, every one a tie, which no
+    swap brings nearer (the original typed beside the kept plant: `զքէզ` saved as
+    `զքեէզ`). The guard on the shown text keeps a planted letter the contributor typed
+    near a partly fixed or deleted plant (`Մեսե` planted as `Մէսե`, saved as `Մծսէ`):
+    swapping it would bring the save nearer the original only by undoing their edit. In
+    a stress run (the plant changed to a third letter or deleted, then one edit within
+    three characters that may type the planted or the original letter), the swap
+    without the guard made 168 such swaps; with it, none, as on `main`. Scoring and the
+    other types' rows are unchanged.
   - **The dropped `՚` is retired** (maintainer, 2026-12-06): the `՚ի` rule on saves
     ("Text rules") would put most of them back by itself. No new one is placed; one
     placed before keeps scoring as it did (on the save before the rule) and keeps its

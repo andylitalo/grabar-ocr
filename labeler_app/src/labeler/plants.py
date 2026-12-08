@@ -145,13 +145,15 @@ def draw(text: str, rng: random.Random) -> Plant | None:
     return None if drawn is None else drawn[0]
 
 
-def _aligned(shown: str, start: int, end: int, submitted: str) -> tuple[int, int] | None:
-    """The span of ``submitted`` that aligns with ``shown[start:end]`` (an empty span: the
-    insertion point), or None if nothing aligns."""
+Opcodes = list[tuple[str, int, int, int, int]]
+
+
+def _aligned(ops: Opcodes, start: int, end: int) -> tuple[int, int] | None:
+    """The span of the save that aligns with ``shown[start:end]`` (an empty span: the
+    insertion point), or None if nothing aligns; ``ops`` are difflib's opcodes from the
+    shown text to the save."""
     lo = hi = None
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
-        None, shown, submitted, autojunk=False
-    ).get_opcodes():
+    for tag, i1, i2, j1, j2 in ops:
         if tag == "equal":
             a, b = max(i1, start), min(i2, end)
             if a < b or (start == end and i1 <= start <= i2):
@@ -184,8 +186,8 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
     save farther from the original.
 
     A swapped letter (a confusable or tone-code plant) is put back where the save reads
-    as the plant and that brings it closest to the original, if closer at all
-    (``_swap_back``).
+    as the plant, if that brings the save closer to the original and no closer to the
+    shown text (``_swap_back``).
 
     A dropped character is put back where its place maps to, if that brings the save
     closer (``_lev``) to the shown text with the character in it, or leaves it as close
@@ -220,29 +222,35 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
 
 
 def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
-    """A missed swap-type plant (a letter for a letter) put back where that brings
-    ``submitted`` closest (``_lev``) to the shown text with the original in it, if closer
-    at all; else ``submitted`` as it is.
+    """A missed swap-type plant (a letter for a letter) put back in ``submitted``: the
+    planted span swapped for the original where that brings the save closer (``_lev``)
+    to the shown text with the original in it and no closer to the shown text; else
+    ``submitted`` as it is.
 
     The places tried are those of ``submitted`` that read as the planted span: the span
     the alignment gives (``_aligned``), the edges of the edits that touch the place, and
-    a window of ``SWAP_WINDOW`` characters either side of where the place maps to. The
-    alignment alone misses the plant when an edit sits right beside it (``մատուցանէլոյ``
-    saved as ``մատուցանխէլոյ``, difflib aligning the planted ``է`` with the typed ``խ``).
-    Among places that bring the save equally close, the aligned span wins, then the one
-    nearest the place. A third letter typed at the place (a partial fix) is no copy of
-    the plant there, and no swap elsewhere brings the save closer, so it stays."""
+    ``SWAP_WINDOW`` characters either side of the place and of where it maps to (the
+    place shifted by the difference in length). The alignment alone misses the plant when
+    an edit sits right beside it (``մատուցանէլոյ`` saved as ``մատուցանխէլոյ``, difflib
+    aligning the planted ``է`` with the typed ``խ``). A swap must also leave the save no
+    closer to the shown text: swapping a letter the contributor typed (``Մէսե``, planted
+    from ``Մեսե``, saved as ``Մծսէ``: a third letter at the place and the last ``ե``
+    corrected to ``է``) would bring it closer, undoing their edit. So a third letter at
+    the place (a partial fix) or a deleted plant is kept as saved. One swap changes a
+    distance by one at most, so every swap made brings the save exactly one closer to the
+    original; among the places that qualify, the aligned span wins, then the one nearest
+    the place."""
     n = len(plant.planted)
     unplanted = _unplanted(shown, plant)
     before = _lev(submitted, unplanted)
+    seen = _lev(submitted, shown)
     start, end = plant.pos, plant.pos + n
-    span = _aligned(shown, start, end, submitted)
+    ops = difflib.SequenceMatcher(None, shown, submitted, autojunk=False).get_opcodes()
+    span = _aligned(ops, start, end)
     aligned = span[0] if span is not None and span[1] - span[0] == n else None
     mapped = start + len(submitted) - len(shown)  # where the place lands if edited before it
     near = {aligned} if aligned is not None else set()
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
-        None, shown, submitted, autojunk=False
-    ).get_opcodes():
+    for tag, i1, i2, j1, j2 in ops:
         if i1 <= end and i2 >= start:  # the opcode touches the place
             near |= {j1, j2 - n, j1 + start - i1}
             if tag != "equal":
@@ -254,9 +262,10 @@ def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
         if submitted[j : j + n] != plant.planted:
             continue
         reverted = submitted[:j] + plant.original + submitted[j + n :]
-        after = _lev(reverted, unplanted)
-        key = (after, j != aligned, min(abs(j - start), abs(j - mapped)))
-        if after < before and (rank is None or key < rank):
+        if _lev(reverted, unplanted) >= before or _lev(reverted, shown) < seen:
+            continue
+        key = (j != aligned, min(abs(j - start), abs(j - mapped)))
+        if rank is None or key < rank:
             best, rank = reverted, key
     return best
 
