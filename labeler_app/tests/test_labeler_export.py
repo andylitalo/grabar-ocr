@@ -400,6 +400,61 @@ def test_a_retired_region_carries_its_successor_and_no_final(client, pool, plann
     assert rows[new]["final"]["status"] == "machine"
 
 
+def test_a_retired_regions_missed_plant_is_found_again_in_the_prefill_as_stored(
+    client, pool, planned: Path
+) -> None:
+    """A plant's places are drawn on the options as composed at load (folded, no ``՚ի``
+    rule). A retired region's package line is gone, so its plant is found again in the
+    prefill as stored; read with the rule, a standalone ``ի`` before it gains a ``՚`` and
+    every place after it moves by one, and the plant would stay in the export."""
+    from labeler import claims
+
+    stored = fold("ի Սկիզբն աւետա-")  # the rule would make it ՚ի Սկիզբն…
+    pos = stored.index("զ")
+    planted = stored[:pos] + "ղ" + stored[pos + 1 :]
+    with pool.connection() as c:  # no plant drawn (``seeded``): the one below is placed
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (stored, R1))
+    cid = claim(client, "alice", 520)["claim"]["id"]
+    with pool.connection() as c:  # a confusable plant on its one option, as drawn
+        (key,) = [
+            o["key"]
+            for o in c.execute(
+                "SELECT options FROM claim_line WHERE claim = %s AND region = %s", (cid, R1)
+            ).fetchone()["options"]
+        ]
+        c.execute(
+            "UPDATE claim_line SET options = jsonb_set(options, '{0,text}', %s) "
+            "WHERE claim = %s AND region = %s",
+            (json.dumps(planted), cid, R1),
+        )
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted) "
+            "VALUES (%s, %s, 'rate', 'single', 'confusable', %s, 'զ', 'ղ')",
+            (cid, R1, json.dumps({key: pos})),
+        )
+    assert put(client, cid, R1, key=key).status_code == 200  # kept: missed, not yet scored
+    new = "p520/" + "f" * 16
+    with pool.connection() as c:  # a bad-crop fix while the claim is open
+        c.execute(
+            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
+            "VALUES (%s, 520, 'p520.001x', 1, '[]', '[]', NULL)",
+            (new,),
+        )
+        claims.retire_region(c, R1, new)
+        claims.refresh_package(c, cid)  # the package line goes; the plant stays unscored
+    for reg, t in ((new, stored), (R2, P2), (R3, "Ա")):
+        assert put(client, cid, reg, text=t).status_code == 200, (reg, t)
+    with pool.connection() as c:
+        state = c.execute("SELECT state FROM claim WHERE id = %s", (cid,)).fetchone()["state"]
+        assert state == "done"
+        assert c.execute("SELECT shown FROM plant").fetchone()["shown"] is None
+    _, out, _ = run(pool, planned)
+    rec = page(out, 520)[1][R1]
+    assert rec["prefill"]["text"] == "՚" + stored  # published as read, with the rule
+    (s,) = rec["submissions"]
+    assert (s["text"], s["raw_text"]) == ("՚" + stored, stored)
+
+
 def test_the_public_export_holds_no_private_field(client, pool, planned: Path) -> None:
     set_config(pool, plant_rate_single=1.0)
     done_page_520(client, pool)

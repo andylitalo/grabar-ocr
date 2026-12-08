@@ -232,14 +232,14 @@ class State:
 def _read(conn: psycopg.Connection) -> State:
     cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
     pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
-    regions = [
-        {**r, "prefill": machine_text(r["prefill"])}
-        for r in conn.execute(
-            "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
-            "successor FROM region ORDER BY page, ord, region"
-        )
-    ]
-    prefill = {r["region"]: r["prefill"] for r in regions}
+    stored = conn.execute(
+        "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
+        "successor FROM region ORDER BY page, ord, region"
+    ).fetchall()
+    regions = [{**r, "prefill": machine_text(r["prefill"])} for r in stored]
+    # a retired region's plant is found again in its prefill as stored: the text its
+    # places were drawn on (``claims._add_line``), not the one read with today's rules
+    prefill = {r["region"]: r["prefill"] for r in stored}
     subs: dict[str, list[dict]] = defaultdict(list)
     for s in conn.execute(
         """SELECT s.id, s.claim, s.region, s.pass, s.raw_text, s.status, s.at,
