@@ -201,14 +201,24 @@ the most expected wrong lines first, with the audit running from the start.
    strong model really made;
 4. every error the audit finds.
 
-A plant is to pick a type by its frequency in types 1–2, which were found without a
-reviewer, and goes only where that type can occur (a tone-code plant on a line with a tone
-code). **Not in effect yet:** plants are drawn uniformly over the types that apply to a
-line (D1's "plants of uniform type for now", still so after the dropped-letter type, #108),
-until the measured mix of types 1–2 is computed. Types 3–4 add to the list of types but
-not to the weights: errors found by reviewers are the catchable ones, so weighting by them
-would make plants too easy. The realism check ("Audit") compares the catch rate on plants
+**Plants are drawn uniformly over the types a line allows, with no per-type weights, and
+*c* is one rate pooled over all types** (maintainer, 2026-12-08): the type mix can't be
+measured reliably (type 1 has 4 typed errors, and type 2 disagrees with it), and weights
+would mean fixing ratios by hand. A plant goes only where its type can occur (a tone-code
+plant on a line with a tone code). Types 3–4 can still add types to the list; a new type
+joins the uniform draw. The realism check ("Audit") compares the catch rate on plants
 with the catch rate on real errors.
+
+**Finding: the mix as measured** (2026-12-08, on the frozen run's seed bundle,
+`runs/labeler_seed/cycle1`; readings folded with the `՚ի` rule). Type 2: each engine's
+reading against the trio's agreed reading on the 13,335 lines where the trio agree (26,670
+readings), counting only the errors a plant reproduces, gives confusable 2,254 (85.1%),
+tone-code 204 (7.7%), dropped letter 190 (7.2%) and missing `։` 1. 59% of the differences
+fit no plant type; the most common is a missing `․` (155), a possible future plant type.
+Type 1, the typed ceiling lines the trio agree on but get wrong: 4; a plant could
+reproduce 2 of them, and neither is a confusable (95% upper bound 78%), against type 2's
+85%. The uniform draw gives consensus lines confusable 36.9%, dropped letter
+42.4%, missing `։` 20.5% and tone code 0.2% (#108).
 
 ### Releases
 
@@ -1022,7 +1032,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     counts suggest only about 0–3 such lines, so plants carry most of the measurement and
     consensus gold is a realism check, not a second *c*.
 - **Audit lines** ("Progressive review"): plants go on audit lines at the same rate as on
-  any checked line (below), following the consensus error mix. A planted line counts
+  any checked line (below), of the same types. A planted line counts
   toward *c*, not toward the audit. *c* is the pooled catch rate on plants, and the bound
   uses its lower limit (Phase 11, "Catch rate"). A change on an audit line counts as a
   found error only once a trusted labeler confirms it. A missed plant on an audit line
@@ -1148,8 +1158,8 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     7,310 to 0, and no save is left farther from the original). The reveal
     note: "A letter can go missing inside a word: check each word, letter by letter,
     against the page." Under the uniform mix the type applies to almost every line, so
-    it becomes the most common type, ahead of the confusable letters, and the mix behind
-    *c* shifts again when it goes live. The candidates, from the engines' error kinds on
+    it becomes the most common type, ahead of the confusable letters. The candidates,
+    from the engines' error kinds on
     the frozen run's 11,210 consensus lines (each engine's reading, folded and with the
     rule, against the agreed reading; lines with at least one, Tesseract / Paddle): a
     dropped letter inside a word 83 / 132 (the ceiling's p593 `եդեալքդ` → `եդեալդ` is one
@@ -1802,8 +1812,8 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    `signals-trio` (a labeled `--dev-groups` stand-in until the run is frozen); *u* drawn
    at `load` with `grabar_shared.audit.audit_u` and stored only in the database; round
    1's audit share 0.10 and `BLANK_RATE` 0.03, both in a `config` table with the plant
-   rate 0.01 (0.04 since 2026-12-04, maintainer); plants of uniform type for now (the
-   measured mix of types 1–2 is computed before R0); the reveal at
+   rate 0.01 (0.04 since 2026-12-04, maintainer); plants of uniform type (kept, with
+   no weights: maintainer, 2026-12-08, "Progressive review"); the reveal at
    `GET /api/claims/{id}/reveal`; the gold gate; alerts in a
    table and the log; `needs_review` stored per save, listed at `GET /api/admin/review`;
    rate limits of 10 saves a second (bursts of 30) and 1 claim a second; flagged

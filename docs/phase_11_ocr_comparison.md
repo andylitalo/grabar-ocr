@@ -1297,12 +1297,12 @@ Why it holds:
 
 **Catch rate *c*.**
 
-- **Plants** are drawn in proportion to the consensus error types. The mix comes from
-  Phase 12's types 1–2: the ceiling's agreed-but-wrong lines, which were typed blind, and
-  the engines' mined confusions. Neither was found by a reviewer, so the mix doesn't lean
-  toward the errors reviewers catch. Because plants follow the mix, each stratum's catch
-  rate estimates *c* for that mix directly, with no weighting step. Types that reviewers
-  find later (Phase 12's types 3–4) are added to the list of types but not to the weights.
+- **Plants** are drawn uniformly over the types a line allows, with no per-type weights,
+  and *c* is one rate pooled over all types (maintainer, 2026-12-08; Phase 12,
+  "Progressive review"): the type mix can't be measured reliably (Phase 12's type 1 has 4
+  typed errors, and type 2 disagrees with it), and weights would mean fixing ratios by
+  hand. So *c* is the catch rate for the plant types' uniform mix, not for the consensus
+  errors' own mix; how far the two differ is what the realism checks below look for.
 - **Two strata** (maintainer, 2026-12-04; Phase 12, "Audit: gold lines and plants"). Pass
   A shows each line's readings, and a line shown with one option is read differently from
   one shown with several. So *c* is measured apart for **single** and **multi**, each with
