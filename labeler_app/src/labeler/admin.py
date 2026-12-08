@@ -204,15 +204,19 @@ def alerts(conn: psycopg.Connection) -> list[dict]:
 
 
 def plant_history(conn: psycopg.Connection) -> list[dict]:
-    """Every scored plant, newest first: who had it, where, its type, stratum and
-    source, and the reveal's view of it (``claims.plant_view``: found, slipped by or not
-    checked, the reading as shown and before the change)."""
+    """Every scored plant, newest first, practice plants included: who had it, where,
+    its type, stratum and source, and the reveal's view of it (``claims.plant_view``:
+    found, slipped by or not checked, the reading as shown and before the change). A
+    practice plant has ``source`` ``practice`` and its ``attempt``, and no claim, pass or
+    stratum; a claim's plant has no attempt. Its status is that of the save it was scored
+    on: the line's first practice save."""
     return [
         {
             "at": p["scored_at"].isoformat(),
             "contributor": p["contributor"],
             "first_name": p["first_name"],
             "claim": p["claim"],
+            "attempt": p["attempt"],
             "pass": p["pass"],
             "page": p["page"],
             "page_number": p["page_number"],
@@ -222,16 +226,28 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
             **plant_view(p),
         }
         for p in conn.execute(
-            """SELECT p.*, r.line_id, r.page, pg.page_number, c.contributor, c.pass,
-                      k.first_name, s.status
-               FROM plant p
-               JOIN claim c ON c.id = p.claim
-               JOIN contributor k ON k.id = c.contributor
-               JOIN region r ON r.region = p.region
-               JOIN page pg ON pg.page = r.page
-               LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim
-                    AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
-               WHERE p.scored_at IS NOT NULL
-               ORDER BY p.scored_at DESC, p.claim DESC, r.ord"""
+            """SELECT x.*, k.first_name, pg.page_number FROM (
+                 SELECT p.scored_at, p.type, p.stratum, p.source, p.shown, p.shown_pos,
+                        p.original, p.planted, p.caught, p.claim, NULL::bigint AS attempt,
+                        c.pass, c.contributor, r.line_id, r.page, r.ord, s.status
+                 FROM plant p
+                 JOIN claim c ON c.id = p.claim
+                 JOIN region r ON r.region = p.region
+                 LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim
+                      AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
+                 WHERE p.scored_at IS NOT NULL
+                 UNION ALL
+                 SELECT p.scored_at, p.type, NULL, 'practice', p.shown, p.shown_pos,
+                        p.original, p.planted, p.caught, NULL, p.attempt,
+                        NULL, a.contributor, r.line_id, r.page, r.ord, s.status
+                 FROM practice_plant p
+                 JOIN practice_attempt a ON a.id = p.attempt
+                 JOIN region r ON r.region = p.region
+                 LEFT JOIN practice_save s ON s.attempt = p.attempt AND s.region = p.region
+                      AND s.judged
+                 WHERE p.scored_at IS NOT NULL) x
+               JOIN contributor k ON k.id = x.contributor
+               JOIN page pg ON pg.page = x.page
+               ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord"""
         )
     ]

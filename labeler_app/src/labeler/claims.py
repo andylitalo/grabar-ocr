@@ -788,8 +788,8 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
         now = {"page": claim["page"], "page_number": row["page_number"],
                "saved": row["saved"], "lines": row["lines"]}
     book = conn.execute(
-        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done')
-                    AS pages_done,
+        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done'
+                     AND page NOT IN (SELECT page FROM practice_page)) AS pages_done,
                   (SELECT count(DISTINCT page) FROM region WHERE state = 'live'
                      AND (grp = 'flagged' OR u_audit < %(share)s)
                      AND page NOT IN (SELECT page FROM practice_page)) AS pages,
@@ -881,12 +881,13 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
 
 def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list[dict]:
     """Pages by PDF page, printed page number or section title, with whether each is
-    free for pass A."""
+    free for pass A (``practice``: a practice page, never served for review)."""
     q = q.strip()
     rows = conn.execute(
         """SELECT p.page, p.page_number, p.section_titles,
                   (SELECT c.state FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                   AND c.state IN ('active', 'done') LIMIT 1) AS held
+                   AND c.state IN ('active', 'done') LIMIT 1) AS held,
+                  EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page) AS practice
            FROM page p
            WHERE %(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
               OR p.section_titles::text ILIKE '%%' || %(q)s || '%%'
@@ -898,7 +899,9 @@ def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list
             "page": r["page"],
             "page_number": r["page_number"],
             "section_titles": r["section_titles"],
-            "state": {"active": "claimed", "done": "done"}.get(r["held"], "free"),
+            "state": "practice"
+            if r["practice"]
+            else {"active": "claimed", "done": "done"}.get(r["held"], "free"),
         }
         for r in rows
     ]

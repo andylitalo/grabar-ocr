@@ -67,7 +67,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, and every practice attempt with each line's key, first save, whether it matched, and its plants |
 | `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
-| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, marks {saved, key}, plant}`: the key shows only here, after the save; 409 once the page has ended |
+| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, marks {saved, key}, plant}`: the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
 | `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass. Plant answers are shown; a gold answer never is |
@@ -325,7 +325,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     audit lines that carry no plant (`due`, `planted`; planted lines count toward *c*, not
     the audit). The flagged group has a point
     estimate only (pass A's changes × (1 − ĉ)/ĉ, plus the gold lines' rate of right lines
-    changed times the lines reviewed) until its audit is built;
+    changed times the lines reviewed) until its audit is built; and `practice`, the
+    practice pages and their count of lines, which are resolved by their key and left
+    out of every group (the machine draft keeps them in their groups);
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
     `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
     release), `gold.jsonl`, `alerts.jsonl` and `contributors.json` (public id → credit

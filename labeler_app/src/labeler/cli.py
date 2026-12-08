@@ -62,7 +62,6 @@ from grabar_shared import capitals as caps
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared import text as tx
-from grabar_shared.text import fold
 from psycopg.rows import dict_row
 
 from . import db
@@ -136,7 +135,7 @@ def _priority(header: dict, lines: list[dict]) -> float:
     n = 0
     for line in lines:
         texts = {
-            None if t is None else fold(t)
+            None if t is None else tx.fold(t)
             for e, t in line["readings"].items()
             if e in header["engines"]
         }
@@ -167,7 +166,7 @@ def stored_readings(header: dict, line: dict) -> dict:
 
 def stored_text(raw: str | None, line: dict) -> str | None:
     """A reading as stored: folded, with the line's typed capital put in."""
-    return None if raw is None else put_typed(fold(raw), line.get("capital"))
+    return None if raw is None else put_typed(tx.fold(raw), line.get("capital"))
 
 
 def _differences(
@@ -370,7 +369,7 @@ def _capital_drift(line: dict) -> bool:
     cap, raw = line.get("capital"), line.get("prefill")
     if cap is None:
         return False
-    text = fold(raw) if raw else ""
+    text = tx.fold(raw) if raw else ""
     return (caps.position(text) or 0, caps.letter(text)) != (
         cap["pos"],
         cap["letters"].get(caps.DRAFT),
@@ -478,7 +477,7 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
         "SELECT g.region, g.answer, r.line_id FROM gold g JOIN region r USING (region) "
         "WHERE g.answer IS NOT NULL ORDER BY g.region"
     ).fetchall():
-        new = fold(g["answer"])
+        new = tx.fold(g["answer"])
         if new != g["answer"]:
             counts["gold"] += 1
             changes.append({"region": g["region"], "line_id": g["line_id"], "gold": True})
@@ -594,7 +593,7 @@ def load_gold(
                     "INSERT INTO gold (region, answer, source) VALUES (%s, %s, %s) "
                     "ON CONFLICT (region) DO UPDATE SET answer = EXCLUDED.answer, "
                     "source = EXCLUDED.source",
-                    (region, fold(rec["text"]), path.parent.name),
+                    (region, tx.fold(rec["text"]), path.parent.name),
                 )
                 counts["added"] += 1
     # Gold a run with a looser exclusion added (--no-exclude-docs) leaves again. Nothing
@@ -643,7 +642,12 @@ def load_practice(
     problems: list[str] = []
     keys: list[tuple] = []
     for page in pages:
-        if conn.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is None:
+        # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
+        # claim is made on the page between this check and the commit
+        if (
+            conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone()
+            is None
+        ):
             problems.append(f"p{page}: not loaded")
             continue
         active = conn.execute(
@@ -669,10 +673,11 @@ def load_practice(
             "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
             (page,),
         ).fetchall()
-        typed = {  # the raw texts, as the page file holds them
+        typed = {  # the raw texts of the lines typed done, as the page file holds them
             r["region"]: records[r["region"]]["text"]
             for r in lines
-            if isinstance((records.get(r["region"]) or {}).get("text"), str)
+            if (records.get(r["region"]) or {}).get("status") == "done"
+            and isinstance(records[r["region"]].get("text"), str)
         }
         stale = shared_practice.unverified([r["region"] for r in lines], typed, verdicts)
         latest = shared_practice.current(verdicts)
@@ -693,8 +698,16 @@ def load_practice(
             if why:
                 problems.append(f"{r['line_id']}: {why}")
             else:
-                keys.append((r["region"], page, fold(rec["text"]), rec["text"],
-                             f"{PRACTICE_TASK}/{path.name}", json.dumps(latest[r["region"]])))
+                keys.append(
+                    (
+                        r["region"],
+                        page,
+                        tx.fold(rec["text"]),
+                        rec["text"],
+                        f"{PRACTICE_TASK}/{path.name}",
+                        json.dumps(latest[r["region"]]),
+                    )
+                )
     if problems:
         more = f"; and {len(problems) - 20} more" if len(problems) > 20 else ""
         raise SeedError(f"practice pages not loaded: {'; '.join(problems[:20])}{more}")

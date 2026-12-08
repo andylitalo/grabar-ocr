@@ -248,7 +248,7 @@ CREATE TABLE IF NOT EXISTS release (
 -- (docs/phase_12_hosted_labeler.md, "Contributors" and "Practice pages"; maintainer,
 -- 2026-12-07.) Everything below is additive: new tables, and new columns with defaults,
 -- so applying it to a database that already holds work changes no existing row's data
--- (test_labeler_schema_upgrade).
+-- (test_labeler_practice.py, test_the_schema_applies_over_a_database_holding_work).
 
 -- A contributor's trust: `practice` (new: the practice pages come first), `trained`
 -- (real pages), `paused` (no work). Rows that exist when the column arrives are

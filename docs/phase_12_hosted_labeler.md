@@ -1094,7 +1094,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 
 - **Practice first:** two fixed practice pages ("Practice pages"), with 3 plants each and
   feedback after every line. **Passing means 100%:** every line matches the key exactly
-  after folding, and every plant is caught, judged on each line's first submission
+  as saves are stored (`text.normalize`: folded, then the `՚ի` rule), and every plant is caught, judged on each line's first submission
   (before its feedback). A fail allows one retry with the plants moved, of the failed
   page only (maintainer, 2026-12-07: a page passed once isn't redone). A page failed
   twice blocks the contributor and alerts the maintainer, and the contributor is told
@@ -1103,8 +1103,9 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   - **The feedback** (maintainer, 2026-12-07), at once after each save: right or not,
     the key line with the spans where it differs from the save marked, and the line's
     plant, found or slipped by, with its "what to look for" note. Exact match fails
-    mostly on conventions (`֊`, `՚ի`, a numeral's case), which can't be learned without
-    seeing the answer. A line can be saved again after its feedback; only the first save
+    mostly on conventions the store doesn't fold away (`֊` against `-` inside a line,
+    say), which can't be learned without seeing the answer; the `՚ի` rule and a chapter
+    numeral's case are folded on both sides, so they never fail it. A line can be saved again after its feedback; only the first save
     counts. So the key leaves the server, line by line, after each first save ("Private
     stays private"), and a retry's lines without a plant are partly a test of memory.
   - **Built** (P1a; `labeler_app/src/labeler/practice.py`, `labeler_app/README.md`,
