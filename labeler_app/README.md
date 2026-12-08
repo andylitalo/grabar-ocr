@@ -50,14 +50,14 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
 | `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, a notice if my lapsed page was taken over, and my finished pages I can still correct (`editable`: until pass B claims them) |
-| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
+| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others), and `finished` (`[{id, page, page_number, editable}]`: every done claim of mine, the latest first; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character, an unknown key), 429 (rate limit) |
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
-| `GET /api/claims/{id}/reveal` | once the page is done: lines, time, and each plant found or slipped by, with the change and a note; 409 before |
+| `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, and where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`); 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
@@ -409,12 +409,14 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the reason on its line, red, until the line is saved again. Saves are never dropped:
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
-- ↑/↓ move between lines. Illegible, Bad crop and Unlisted character save the line with
+- ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved text in the box stays. Illegible, Bad crop and Unlisted character save the line with
   that status; Can't finish waits for pending saves, then releases the page. A 429 is
   retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
-  each hidden error found or slipped by, with the planted change and what to look for;
-- home lists my finished pages that I can still correct. Before my first labeling on a
+  each hidden error found or slipped by, with its line's place on the page ("line 71 of
+  98") and image, the planted change and what to look for;
+- home lists every page I finished, with Results (its reveal again); one I can still
+  correct opens from its name. Before my first labeling on a
   device, a pop-up tells me once that pages hold planted errors (closed with ×, Got it
   or Esc; `labeler.told` in `localStorage`). While it shows, the page behind it is
   `inert`, so Tab can't reach the readings;

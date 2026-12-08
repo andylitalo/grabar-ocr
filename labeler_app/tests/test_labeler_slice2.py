@@ -150,6 +150,32 @@ def test_plants_are_scored_once_and_revealed_when_the_page_is_done(client, pool)
     assert client.get(f"/api/claims/{cid}/reveal", headers=as_("bob")).status_code == 403
 
 
+def test_the_reveal_says_where_each_plants_line_is(client, pool) -> None:
+    """The same words can stand on two lines of a page (p488.071 and p488.036; maintainer,
+    2026-12-07), so each plant says its line's place among the page's live lines and
+    carries the line's box, for the screen to cut its image from the page."""
+    set_lines(pool, plant_rate=1.0, plant_rate_single=1.0)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = 'Չորս տէր։' WHERE region IN (%s, %s)", (R1, R3))
+    pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
+    cid = pkg["claim"]["id"]
+    save(client, cid, R1, "Չորս տէր։")
+    save(client, cid, R3, "Չորս տէր։")
+    rev = client.get(f"/api/claims/{cid}/reveal", headers=as_("alice")).json()
+    geometry = {ln["line_id"]: (ln["bbox"], ln["boundary"]) for ln in pkg["lines"]}
+    assert [(p["line_id"], p["place"]) for p in rev["plants"]] == [
+        ("p520.001", {"n": 1, "of": 3}),
+        ("p520.003", {"n": 3, "of": 3}),
+    ]
+    for p in rev["plants"]:
+        assert (p["bbox"], p["boundary"]) == geometry[p["line_id"]]
+    # the place counts live lines only: a retired line before p520.003 drops out
+    with pool.connection() as c:
+        claims.retire_region(c, R2)
+    rev = client.get(f"/api/claims/{cid}/reveal", headers=as_("alice")).json()
+    assert [p["place"] for p in rev["plants"]] == [{"n": 1, "of": 2}, {"n": 2, "of": 2}]
+
+
 def test_a_retired_package_line_brings_in_its_successor_and_no_other(client, pool) -> None:
     set_lines(pool)
     cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]

@@ -8,6 +8,7 @@
 
 import { setup } from "./auth.js";
 import { marked } from "./marks.js";
+import { NOTE_MAX } from "./limits.js";
 
 const $ = (id) => document.getElementById(id);
 let AUTH = null;
@@ -306,6 +307,7 @@ async function main() {
   $("alpha-form").addEventListener("submit", (e) => { e.preventDefault(); load($("alpha").value.trim()); });
   $("filter-clear").addEventListener("click", () => only(null));
   $("trust-form").addEventListener("submit", setTrust);
+  $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);
   await load(null);

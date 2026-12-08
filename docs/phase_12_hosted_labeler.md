@@ -659,10 +659,11 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     mistakes shows as a pop-up before the first labeling, closed with ×, Got it or Esc;
     once dismissed it doesn't show again on that device (`localStorage`; confirmed,
     maintainer, 2026-12-06). While it shows, the page behind it is inert. Under the
-    button, the contributor's finished pages they can still correct, each with Results,
-    which shows that page's end-of-page reveal again (maintainer, 2026-12-07). A
-    finished page that can no longer be corrected (pass B started, or released) isn't
-    listed, so its reveal can't be reopened from the screen. For admins, home ends with a
+    button, every page the contributor finished (`GET /api/progress`'s `finished`, the
+    latest first), each with Results, which shows that page's end-of-page reveal again
+    (maintainer, 2026-12-07). A page they can still correct opens from its name; one that
+    can't be corrected any more (pass B started, or released) is shown closed, and only
+    its reveal opens. For admins, home ends with a
     link to the admin page (`admin.html`, below under "Contributors"; maintainer,
     2026-12-07).
   - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
@@ -730,6 +731,20 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   too but not yet tried in Safari. The page image is loaded once per claim; the
   browser cuts the line image from it along the line's polygon, and the context view
   draws the page with the polygon outlined.
+- **Moving between lines:** Back and Next, ↑ and ↓, and the pills. At either end Back,
+  Next and the arrows do nothing, as does the current line's pill, so what is typed or
+  prefilled in the box and not yet saved stays (before, they showed the same line again
+  from its save, dropping it).
+- **The end-of-page reveal** (and a practice page's result): each plant with its line
+  id, its place on the page ("line 71 of 98", among the page's live lines in reading
+  order) and the line's image, cut from the page image as the line image is, at most 56
+  px tall, then whether it was found and, when it slipped by, the reading with the change
+  and the note. The maintainer took p488.071's plant for p488.036's, the same word
+  standing on both (2026-12-07). The reveal's plants carry `place` (`{n, of}`), `bbox`
+  and `boundary`; a practice result's take them from the practice page's lines.
+- **Text caps:** the box stops at 400 characters (a line's text on the label, practice
+  and pick screens) and the admin page's trust note at 2000, the server's caps (#120,
+  which refuses longer text with a 422); the numbers are kept in `web/limits.js`.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
   `invalid` instead of submitting).
 - **Optimistic submit:** the next line shows at once; the save runs in the background,

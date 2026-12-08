@@ -121,7 +121,9 @@ def test_the_line_image_is_cut_like_the_engines_crops() -> None:
     crops = (REPO / "dev/line_review/crops.py").read_text()
     assert int(re.search(r"^PAD = (\d+)", crops, re.M)[1]) == pad
     draw_line = js.split("function drawLine()")[1].split("\nfunction ")[0]
-    assert "g.clip()" in draw_line and "focus().boundary" in draw_line
+    assert "cutLine(" in draw_line and "focus().boundary" in draw_line
+    cut = js.split("function cutLine(")[1].split("\nfunction ")[0]
+    assert "outline(g, boundary, v);" in cut and "g.clip()" in cut
 
 
 def test_home_greets_the_contributor_by_first_name() -> None:
@@ -300,16 +302,59 @@ def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
 
 
 def test_home_reopens_a_finished_pages_reveal() -> None:
-    """Each finished page on home has Results, which shows its end-of-page reveal again
+    """Every finished page on home has Results, which shows its end-of-page reveal again
     (maintainer, 2026-12-07; GET /api/claims/{id}/reveal serves any done claim to its
-    contributor)."""
+    contributor). The list is GET /api/progress's `finished`, every done claim: a page
+    still editable opens from its name, a page past pass B or released is shown closed,
+    its reveal only."""
     js = (WEB / "app.js").read_text()
-    home = _function(js, "home")
-    assert "results.onclick = () => finished(e.id);" in home
+    assert "finishedPages(r.data.finished);" in _function(js, "dashboard")
+    rows = _function(js, "finishedPages")
+    assert "results.onclick = () => finished(e.id);" in rows
+    assert "if (e.editable)" in rows and "page.onclick = () => openClaim(e.id);" in rows
+    assert rows.count("onclick") == 2  # a closed page's name opens nothing
+    assert "me.editable" not in js
     fin = js.split("async function finished(")[1].split("\nasync function ")[0]
     assert fin.startswith("claimId, lines = null)")
     assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin
     assert "finished(item.claim, S.lines.length)" in js
+    html = (WEB / "index.html").read_text()
+    assert 'id="finished-pages"' in html and 'id="editable"' not in html
+
+
+def test_the_arrows_and_back_next_do_nothing_at_either_end() -> None:
+    """ArrowUp on the first line or ArrowDown on the last showed the same line again,
+    dropping the text typed or prefilled in the box (UI4, 2026-12-07). The keys, Back,
+    Next and the current line's pill now leave it alone."""
+    js = (WEB / "app.js").read_text()
+    step = _function(js, "step")
+    assert "if (i < 0 || i >= S.lines.length) return;" in step
+    wire = _function(js, "wire")
+    assert "go(S.idx" not in wire, "a key or button calls go() past an end"
+    assert wire.count("step(-1)") == 3 and wire.count("step(1)") == 3  # 2 key handlers, Back/Next
+    assert "if (i !== S.idx) go(i);" in _function(js, "pills")
+
+
+def test_each_plant_in_the_reveal_shows_its_place_and_its_line() -> None:
+    """The maintainer took p488.071's plant for p488.036's, the same word standing on both
+    (2026-12-07): each plant in the reveal (and a practice page's result) says "line n of
+    N" and shows its line, cut from the page image as the label screen cuts it."""
+    js = (WEB / "app.js").read_text()
+    assert "line ${p.place.n} of ${p.place.of}" in _function(js, "plantItem")
+    plants = _function(js, "revealPlants")
+    assert "cutLine(c, p.boundary, plantView(c, p.bbox), img)" in plants
+    assert "await image()" in plants  # loaded only when some line has a box
+    # the label screen's line image and the reveal's share the cut
+    assert "cutLine($(\"line\")" in _function(js, "drawLine")
+    fin = js.split("async function finished(")[1].split("\nasync function ")[0]
+    assert "revealPlants(d.plants, () => loadImageFrom(`/api/claims/${claimId}/image`))" in fin
+    res = js.split("async function practiceResult(")[1].split("\nfunction ")[0]
+    assert "revealPlants(placed(d.plants, lines)" in res
+    assert "`/api/practice/${attemptId}/image`" in res
+    assert "{ place: { n: i + 1, of: lines.length }" in _function(js, "placed")
+    css = (WEB / "app.css").read_text()
+    assert re.search(r"\.plants \.plant-crop \{[^}]*width: 100%; height: auto;", css)
+    assert int(re.search(r"const PLANT_LINE_HEIGHT = (\d+);", js)[1]) <= 80  # compact
 
 
 def test_the_screen_and_the_admin_page_share_the_marks() -> None:
@@ -514,3 +559,35 @@ def test_the_admin_page_offers_no_trust_control_for_an_admin() -> None:
     admin = (WEB / "admin.js").read_text()
     p = admin.split("async function person()")[1].split("\nasync function ")[0]
     assert '$("trust-form").hidden = admin;' in p and '$("trust-help").hidden = admin;' in p
+
+
+def test_text_inputs_stop_at_the_servers_caps() -> None:
+    """The server refuses longer text with a 422 (labeler.app: LINE_MAX for a line's text,
+    a decision and a report; NOTE_MAX for the trust note). The inputs stop there too, the
+    numbers kept in one module both pages import (web/limits.js), and match the server's
+    when it has them."""
+    limits = (WEB / "limits.js").read_text()
+    line_max = int(re.search(r"export const LINE_MAX = (\d+);", limits)[1])
+    note_max = int(re.search(r"export const NOTE_MAX = (\d+);", limits)[1])
+    assert (line_max, note_max) == (400, 2000)
+    app_py = (WEB.parent / "src/labeler/app.py").read_text()
+    for name, n in (("LINE_MAX", line_max), ("NOTE_MAX", note_max)):
+        m = re.search(rf"^{name} = (\d+)$", app_py, re.M)
+        assert m is None or int(m[1]) == n, name  # the server's, once it caps (#120)
+    app = (WEB / "app.js").read_text()
+    assert 'import { LINE_MAX } from "./limits.js";' in app
+    assert '$("text").maxLength = LINE_MAX;' in _function(app, "wire")
+    admin = (WEB / "admin.js").read_text()
+    assert 'import { NOTE_MAX } from "./limits.js";' in admin
+    assert '$("trust-note").maxLength = NOTE_MAX;' in admin
+    # one text box takes every line's text (label, practice, a decision), and no other
+    # text input on the screen takes free text but sign-in's
+    html = (WEB / "index.html").read_text()
+    ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', html)
+    assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text"], ids
+    admin_html = (WEB / "admin.html").read_text()
+    ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
+    assert sorted(ids) == ["alpha", "trust-note"], ids
+    for src in (app, admin):  # the numbers live in limits.js only
+        assert re.search(r"maxLength = \d", src) is None
+    assert "maxlength" not in html.lower() and "maxlength" not in admin_html.lower()
