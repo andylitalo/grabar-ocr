@@ -1,5 +1,6 @@
-// A changed span marked, shared by the labeling screen (app.js: the readings and the
-// end-of-page reveal) and the admin page (admin.js: its plants). A module file served from
+// A changed span marked, shared by the labeling screen (app.js: the readings, the
+// practice feedback and the end-of-page reveal) and the admin page (admin.js: its plants
+// and practice attempts). A module file served from
 // the site, as the CSP asks (no inline script).
 //
 // The accents ՛ ՜ ՞ sit over the letter before them: the bundled font kerns that letter
@@ -28,5 +29,18 @@ export function marked(text, pos, span) {
   const out = document.createElement("div");
   out.className = "armenian";
   out.append(text.slice(0, pos), ...markSpan(span || "‸"), text.slice(pos + (span || "").length));
+  return out;
+}
+
+export function withMarks(text, spans) {
+  // `text` as nodes, each `[start, end)` of `spans` (in order, apart) marked: a reading's
+  // differences from the others, or a practice save's from the key.
+  const out = [];
+  let at = 0;
+  for (const [a, b] of spans) {
+    out.push(text.slice(at, a), ...markSpan(text.slice(a, b)));
+    at = b;
+  }
+  out.push(text.slice(at));
   return out;
 }

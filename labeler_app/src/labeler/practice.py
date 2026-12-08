@@ -620,11 +620,18 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
 
 
 def report(conn: psycopg.Connection, contributor: int) -> dict:
-    """Admins: a contributor's trust, its changes, and every practice attempt with each
-    line's first save against the key and its plant (the admin may see keys)."""
+    """Admins: a contributor's trust, its changes, the claim a change away from
+    ``trained`` would release (``claim``: their active one, or None; the admin page asks
+    before such a change), and every practice attempt with each line's first save against
+    the key and its plant (the admin may see keys)."""
     me = conn.execute("SELECT * FROM contributor WHERE id = %s", (contributor,)).fetchone()
     if me is None:
         raise NotFound(f"no contributor {contributor}")
+    held = conn.execute(  # what set_trust releases
+        "SELECT c.id, c.page, p.page_number FROM claim c JOIN page p ON p.page = c.page "
+        "WHERE c.contributor = %s AND c.state = 'active'",
+        (contributor,),
+    ).fetchone()
     changes = [
         {
             "trust": r["trust"],
@@ -689,6 +696,7 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
         "trust": me["trust"],
         "trust_at": me["trust_at"].isoformat(),
         "practice": status(conn, me),
+        "claim": None if held is None else dict(held),
         "changes": changes,
         "attempts": attempts,
     }

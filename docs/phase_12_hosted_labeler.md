@@ -674,6 +674,22 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     it); edited, as typed text (`text`, scored against the closest reading). Alt (⌥) + a
     number prefills too; a number key in the box still types the digit, and the buttons
     stay out of the Tab order, so Enter and the number keys never land on one.
+  - **Practice** (maintainer, 2026-12-07; "Contributors"): a contributor in practice
+    gets, on home, a card instead of the dashboard and Continue labeling: start,
+    continue or retry "practice page k of n". The page opens on the label screen (its
+    readings, prefill buttons, box, palette and context view; a line shown blank has no
+    readings) with a "Practice page 1 of 2" banner ("second try" on a retry) and no
+    Can't finish. Saves wait for the server: the line stays, with its feedback under the
+    box, right or not, the save and the key with their differing spans marked, and the
+    line's planted mistake, found or slipped by, with the change and its note. A line can
+    be saved again; the screen says that save isn't judged. A pill is green when the
+    first save was right, outlined red when not. "Next line", or Enter on the line left
+    as it is, goes to the next line without a save. At the page's end: "N of M lines
+    right the first time; planted mistakes found X of 3", the plants as the reveal shows
+    them, then real pages ("real pages are open to you now") once the last page is
+    passed, the next practice page, a retry of the failed page with the plants moved,
+    or after a second fail the message that the maintainer will be in touch, which is
+    then all home shows (and "paused" for a paused contributor). Admins never see it.
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom with ctrl/⌘ + wheel, a trackpad pinch or ±
   (a plain wheel scrolls the page; maintainer, 2026-12-06), pan (drag), and one click
@@ -1133,12 +1149,21 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     feedback, the practice plants, passing, the retry and the block, `load-practice`,
     the `trust` command and the admin routes, and the practice pages out of the queue and
     the bound. The practice screen and the trust control on the admin page are P1b.
+  - **Built** (P1b; `labeler_app/web/`, "The labeling screen", **Practice**): the
+    practice screen on home and the label screen, its feedback after each save, the end
+    of each page with its outcome, and the trust control on the admin page: a person's
+    trust with a change to practice, trained or paused and a required note, asking first
+    when the change releases the page they hold (the practice report's `claim`, the one
+    server addition), their trust changes and their practice attempts. Walked through on
+    the dev labeler with fake keys: a pass of both pages, a fail then its retry, and a
+    second fail.
 - **Practice keys** are the maintainer's corrections of those pages, typed blank in the
   local `/transcribe` (its `practice` set) and verified by Claude ("Practice pages").
   Each key also becomes its page's final text, as `resolved`.
 - **Trust states:** practice → trained → back to practice or paused. Passing the
   practice pages makes a contributor trained; every other change is the maintainer's
-  (`labeler.cli trust`, or the admin route), with a note, recorded in `trust_change`
+  (`labeler.cli trust`, or the admin route, which the admin page's trust control uses),
+  with a note, recorded in `trust_change`
   (maintainer, 2026-12-07). A new contributor starts in practice; those there when the
   states were added are trained. Only trained contributors and admins claim pages, save
   on them, report and decide. Leaving trained releases the person's active claim

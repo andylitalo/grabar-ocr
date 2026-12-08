@@ -481,6 +481,8 @@ def test_the_maintainer_pauses_and_trains(
 ) -> None:
     cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]
     alice = contributor(pool, "alice")["id"]
+    report = client.get(f"/api/admin/contributors/{alice}/practice", headers=as_("andy")).json()
+    assert report["claim"] == {"id": cid, "page": 520, "page_number": "516"}  # what a pause releases
     r = client.post(
         f"/api/admin/contributors/{alice}/trust", headers=as_("alice"), json={"trust": "paused"}
     )
@@ -514,6 +516,7 @@ def test_the_maintainer_pauses_and_trains(
     assert client.post("/api/claims", json={}, headers=as_("alice")).status_code == 200
     report = client.get(f"/api/admin/contributors/{alice}/practice", headers=as_("andy")).json()
     assert [c["trust"] for c in report["changes"]] == ["paused", "trained"]
+    assert report["claim"]["id"] != cid  # the paused claim was released; the new one is held
 
 
 def test_a_trust_change_stops_an_open_practice_page(client, pool, practice_page) -> None:

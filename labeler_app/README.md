@@ -64,13 +64,13 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
 | `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish); any change stops an open practice page; 422 for another value |
-| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, and every practice attempt with each line's key, first save, whether it matched, and its plants |
+| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), and every practice attempt with each line's key, first save, whether it matched, and its plants |
 | `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
 | `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, marks {saved, key}, plant}`: the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
-| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass. Plant answers are shown; a gold answer never is |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
 
@@ -417,14 +417,39 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
   line if the transcription is not shown". The report route stays on the server;
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen).
+- **Practice** (Phase 12, "Contributors"; maintainer, 2026-12-07): a contributor whose
+  `/api/me` has `practice` (trust `practice`; never an admin) gets a practice card on
+  home instead of the dashboard and Continue labeling: start, continue or retry
+  "practice page k of n" (`POST /api/practice`). The page opens on the label screen with
+  its readings, prefill buttons, box, palette and context view, a "Practice page 1 of 2"
+  banner (and "second try" on a retry), and no Can't finish. A line shown blank has no
+  readings. A save waits for the server (no queue; one that may not have arrived is
+  sent again with the same `client_id`), and the line stays with its feedback under the
+  box: right or not, the save and the key with the spans where they differ marked
+  (`marks.js`, `withMarks`), and the line's planted mistake, found or slipped by, with
+  the change and its note. Only a line's first save is judged; a later one is allowed
+  and says it isn't judged. A pill is green when the first save was right, outlined red
+  when not. "Next line" (or Enter on the line left unchanged) goes to the next line
+  without a save; once every line has one, "See the result": "N of M lines right the
+  first time; planted mistakes found X of Y", the plants as the reveal shows them, and
+  the way on: real pages after the last page is passed, the next practice page, one
+  retry of a failed page with the plants moved, or after a second fail "the maintainer
+  will be in touch", which is then all home shows. A paused contributor's home shows
+  only "Your labeling is paused";
 - **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07)
   shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
-  (the plan's α per look by default), a row per contributor, every alert and every
-  scored plant with the planted change marked as the reveal marks it. A name (in the
-  table or an alert) shows only that person's alerts and plants (`#c<id>` in the URL).
-  It signs in through `auth.js` like the screen: Firebase keeps the sign-in per origin,
-  so sign in on `/` first (locally, the dev stub's id); a non-admin is told the page is
-  for admins (403). There is no link to it from home yet: open `/admin.html`.
+  (the plan's α per look by default), a row per contributor with their trust, every
+  alert and every scored plant with the planted change marked as the reveal marks it (a
+  practice plant shows "practice, attempt N"). A name (in the table or an alert) shows
+  only that person's alerts and plants (`#c<id>` in the URL), and their trust: the state
+  and since when, a control to set practice, trained or paused with a required note
+  (`POST /api/admin/contributors/{id}/trust`), which asks first when the person holds a
+  page the change would release; the trust changes, who made each and their notes; and
+  their practice attempts, each with its lines not right the first time beside their key
+  and its plants (`GET …/{id}/practice`). It signs in through `auth.js` like the
+  screen: Firebase keeps the sign-in per origin, so sign in on `/` first (locally, the
+  dev stub's id); a non-admin is told the page is for admins (403). Home links it for
+  admins.
 - **The font** (maintainer, 2026-12-06): Noto Sans Armenian v2.008, bundled as
   `web/fonts/NotoSansArmenian-v2.008.woff2` (the variable `wght` 400–700 font,
   14,544 bytes) with its licence `web/fonts/OFL.txt`, so every reader sees the same

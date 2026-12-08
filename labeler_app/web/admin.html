@@ -44,13 +44,14 @@
 
     <section>
       <h2>Contributors</h2>
-      <p class="hint">Plants of every source count here. “Recent”: misses among the person's
+      <p class="hint">Trust: practice (a new contributor, on the practice pages), trained
+        (real pages) or paused. Plants of every source count here. “Recent”: misses among the person's
         last checked plants, the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
         that match the answer (the answers stay on the server). Click a name to show only
         their alerts and plants.</p>
       <table id="people">
-        <thead><tr><th>name</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
+        <thead><tr><th>name</th><th>trust</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
           <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
           <th class="num">recent</th><th class="num">gold</th><th class="num">alerts</th><th>last save</th></tr></thead>
         <tbody></tbody>
@@ -60,6 +61,37 @@
     <p id="filter" class="notice" hidden>
       Showing <strong id="filter-name"></strong> only. <button id="filter-clear" class="link">Show everyone</button>
     </p>
+
+    <!-- the person shown (a name clicked): their trust, its control, and their practice -->
+    <section id="person" hidden>
+      <h2>Trust and practice: <span id="person-name"></span></h2>
+      <p id="person-state" class="lead"></p>
+      <form id="trust-form" class="inline">
+        <label>Set trust <select id="trust-to">
+          <option value="practice">practice</option>
+          <option value="trained">trained</option>
+          <option value="paused">paused</option>
+        </select></label>
+        <label>Note <input id="trust-note" size="40" placeholder="why (required)" autocomplete="off"></label>
+        <button>Change</button>
+        <span id="trust-msg" class="hint"></span>
+      </form>
+      <p class="hint">Leaving trained releases the page they hold (asked first; not counted as a
+        Can't finish). Any change stops an open practice page, and practice starts the
+        practice pages afresh.</p>
+      <h3>Trust changes</h3>
+      <table id="trust-changes">
+        <thead><tr><th>when</th><th>trust</th><th>by</th><th>note</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h3>Practice attempts</h3>
+      <p class="hint">Each line's first save against the key, and the planted mistakes.</p>
+      <table id="attempts">
+        <thead><tr><th>started</th><th>page</th><th class="num">try</th><th>state</th>
+          <th class="num">right first time</th><th class="num">plants found</th><th>lines not right, plants</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
 
     <section>
       <h2>Alerts <span id="alerts-count" class="count"></span></h2>

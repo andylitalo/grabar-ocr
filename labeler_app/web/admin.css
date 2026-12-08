@@ -70,3 +70,24 @@ mark.sign {
   background: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--ink);
   box-shadow: inset 0 -.12em var(--warn); padding: 0;
 }
+
+/* trust: in the table, and the person's control, changes and practice attempts */
+td.trust { white-space: nowrap; }
+td.trust.practice { color: var(--warn); }
+td.trust.paused { color: var(--danger); }
+h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 1.6rem 0 .4rem; }
+#person { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: .2rem 1.2rem 1rem; margin-top: 1.2rem; }
+#person h2 { margin-top: 1rem; }
+#person th { background: var(--panel); }
+select {
+  background: var(--bg); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+  padding: .35rem .5rem; font: inherit; font-size: .9rem;
+}
+#person input { background: var(--bg); }
+#trust-form { flex-wrap: wrap; margin: .6rem 0 .2rem; }
+#trust-form label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
+.attempt-line, .attempt-plant { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin: .15rem 0; }
+.attempt-line .role { display: inline; }
+.attempt-line .armenian, .attempt-plant .armenian { font-size: 1.1rem; }
+.attempt-line .id, .attempt-plant .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; }
+td.trust.admin { color: var(--muted); }

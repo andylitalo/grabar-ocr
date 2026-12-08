@@ -41,6 +41,12 @@
   <section id="home" hidden>
     <h1 id="hello"></h1>
     <p id="notice" class="notice" hidden></p>
+    <!-- a contributor in practice, or paused: this instead of the dashboard and real pages -->
+    <div id="practice-card" class="card practice-card" hidden>
+      <h2 id="practice-title"></h2>
+      <p id="practice-text" class="lead"></p>
+      <p id="practice-cta" class="cta" hidden><button id="practice-go" class="primary round big"></button></p>
+    </div>
     <div id="decide-card" class="card" hidden>
       <div class="card-head">
         <h2>Changes to decide <span id="decide-count" class="count"></span></h2>
@@ -77,7 +83,7 @@
     <p id="dash-note" class="hint" hidden>Your progress isn't available right now: reload the
       page to try again.</p>
     <p id="empty" class="empty" hidden>Nothing labeled yet: your first page is one click away.</p>
-    <p class="cta"><button id="continue" class="primary round big">Continue labeling</button></p>
+    <p id="continue-wrap" class="cta"><button id="continue" class="primary round big">Continue labeling</button></p>
     <div id="editable-wrap" hidden>
       <h3>Your finished pages</h3>
       <p class="hint">You can still correct these until a second reviewer starts on them.
@@ -98,6 +104,9 @@
       <button id="home-btn">Home</button>
       <button id="release">Can't finish</button>
     </div>
+    <p id="practice-banner" class="practice-banner" hidden><strong id="practice-at"></strong><span
+      id="practice-try"></span><span class="practice-rule">Each line's first save is judged
+      against the answer key; after it you see the key.</span></p>
     <div id="pills"></div>
     <p id="banner" class="error banner" hidden></p>
     <div id="line-wrap"><canvas id="line" width="1200" height="80"></canvas></div>
@@ -110,6 +119,15 @@
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
     <div id="hint" class="hint"></div>
     <div id="line-error" class="error"></div>
+    <!-- practice: the feedback on the line's latest save (app.js, feedback) -->
+    <div id="feedback" class="feedback" aria-live="polite" hidden>
+      <div id="fb-verdict" class="fb-verdict"></div>
+      <div id="fb-lines"></div>
+      <ul id="fb-plant" class="plants" hidden></ul>
+      <p class="hint">Only a line's first save counts. You can save the line again to try
+        it, but that save isn't judged.</p>
+      <p class="fb-next-row"><button id="fb-next" class="primary round">Next line ⏎</button></p>
+    </div>
     <div class="buttons tools-row">
       <div id="palette"></div>
       <div class="line-status">
@@ -136,9 +154,10 @@
 
   <section id="done" hidden>
     <div class="card done-card">
-      <h1>Page done</h1>
+      <h1 id="done-title">Page done</h1>
       <p id="done-summary" class="lead"></p>
-      <ul id="done-plants"></ul>
+      <ul id="done-plants" class="plants"></ul>
+      <p id="done-outcome" class="outcome" hidden></p>
       <p class="cta"><button id="done-home" class="primary round big">Home</button></p>
     </div>
   </section>
