@@ -199,6 +199,7 @@ def test_a_dry_run_writes_every_line_as_machine_text_and_locks_nothing(
         "page_520.jsonl",
         "page_521.jsonl",
         "page_522.jsonl",
+        "typos.jsonl",
     ]
     assert sorted(p.name for p in private.iterdir()) == sorted(ex.PRIVATE_FILES)
     with pool.connection() as c:

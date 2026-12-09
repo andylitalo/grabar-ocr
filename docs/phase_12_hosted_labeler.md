@@ -775,6 +775,18 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   which refuses longer text with a 422); the numbers are kept in `web/limits.js`.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
   `invalid` instead of submitting).
+- **Typo in print** (maintainer, 2026-12-08, TYPO-MARK T1a): with the cursor in a word, or
+  letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
+  beside Illegible opens a small field under the box, "Typo in the print: «word», meant:",
+  prefilled with the word from another option shown when it differs there (the
+  correctors often fix typos), else with the word itself, the selected letters selected
+  so typing replaces them. Enter confirms and Esc cancels; the mark shows under the box
+  as "Typo: X → Y ×", and Enter saves the line as usual. To mark a reading that would be
+  picked, prefill it (⌥ + its number) first: saved unedited, it is still that reading
+  picked. The field says "Faded or poorly printed? Type the letter the context makes
+  clear: no mark needed." A line with no typo costs nothing more. What a mark is and where
+  it goes: "Typos in the print". The server side is built; the screen and the admin
+  queue are next (TYPO-MARK PR 2).
 - **Optimistic submit:** the next line shows at once; the save runs in the background,
   is kept in browser storage and retried until the server confirms. A pill turns green
   only once the server confirms; until then it shows "unsaved". The end-of-page reveal
@@ -1022,6 +1034,13 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     2026-12-08).
   - **Nothing on the book side for now** (maintainer, 2026-12-08): the book's text is
     right under the convention, so there is no public list of poorly printed letters.
+- **A true typo is typed as printed, and marked** (maintainer, 2026-12-08, TYPO-MARK): the
+  contributor marks it on the line as they save it ("Typo in print", above), and the
+  typos the maintainer confirms are listed with the export ("Typos in the print").
+  - **Known limit: a standalone ի printed without its `՚`.** The `՚ի` rule puts the `՚`
+    back in every save, so such a misprint can't be typed as printed or marked. The rule
+    stands (77 of 77 standalone ի in the typed refs have it); such a case goes in
+    `corpus/TYPOS.md` by hand.
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review
@@ -1045,6 +1064,61 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
       (7 `-`, 1 `*`, 1 `o`). Their `-` failures include cases that look like abbreviations
       (p466 `թի-։`, p485 `աս-։`, p584 `Միջ-ց`, p478 `Այ-ր`), not yet checked against the
       page: perhaps a printed abbreviation sign read as `-`.
+
+### Typos in the print (maintainer, 2026-12-08)
+
+A true typo in the print is typed as printed ("Text rules") and marked as the line is
+saved ("The labeling screen", "Typo in print"). Decided (TYPO-MARK T1–T7, maintainer,
+2026-12-08):
+
+- **A mark is stored with its save** (T2a; `typo_mark`, `labeler.typos`): words `word` to
+  `word + count − 1` of the line were printed where `intended` was meant (empty: the
+  words shouldn't be there). Who, which claim and pass, and when come from the save; at
+  most 8 on a line, and only on a line saved done. A later save of the line supersedes
+  its marks with its own, as it supersedes the text.
+  - **Anchored by word, not by character.** A save is read from its raw text with
+    today's rules, which move characters (the fold collapses spaces and drops zero-width
+    characters; the `՚ի` rule inserts a `՚`) but never split or join a word, so word *n*
+    of the raw text is word *n* of the text as read, under any rules. The intended
+    reading is folded in its line, so a chapter numeral's case and a standalone `՚ի` see
+    their neighbours.
+  - **A mark lives with the final text.** It counts on a line's final text, as the export
+    computes it (pass B, a decision, a reverted plant), while its words stand there
+    unchanged (difflib over the words); otherwise it is dropped. Two contributors who
+    disagree: texts that differ go to adjudication as any do, and the mark follows the
+    text; when only one marked a word they both typed, the mark stands; different
+    intended readings both go to the maintainer.
+- **The maintainer confirms** (T3a; `typo_verdict`, `labeler.typo_review`,
+  `GET`/`POST /api/admin/typos`): the queue lists each marked place on the final texts,
+  unjudged first, with each intended reading and who gave it. A line with a change
+  awaiting a decision waits until it is decided. The verdicts: `typo`, with its class as
+  `corpus/TYPOS.md` classes typos (`consequential`, `inconsequential`); `not-typo`
+  (printed so, rightly); `misread` (the print has the intended reading), which corrects
+  the line by a decision (a fix, never an audit find), on a reviewed line only, since on
+  any other a decision would count an audit line as audited without its review. The
+  maintainer may judge any live line, marked or not (the typos `corpus/TYPOS.md` already
+  lists, a line outside a package), and lines they reviewed themselves. The latest
+  verdict on a place stands, carried to the final text as a mark is.
+- **The output** (T4a; "Seed and export"): the export writes the confirmed typos that stand
+  in the final texts to the public `typos.jsonl`, with their offsets in the final text,
+  and every mark and verdict to the private `typo_marks.jsonl`. `corpus/typos.jsonl` and a
+  per-line field come with step 11's corpus build ("Order of work"); `corpus/TYPOS.md`
+  stays hand-written, with the reasoning behind each typo, and p.641's ԺԴ, which is
+  outside the labeler.
+- **Plants** (T5a): a mark never changes how a plant is scored (on the text alone). A
+  planted change kept and marked as a typo is a miss: the contributor saw something odd
+  and didn't check the page, which doesn't have the change. The export reverts the plant,
+  which changes the word, so the mark is dropped and never reaches the queue or the list.
+  The reveal and the admin page's plants say so (`typo_marked`), and the screen will add
+  a hint: check the page before marking a typo.
+- **Gold** stays private: the save's response, the reveal and the queue never compare a mark
+  with a gold answer or say a line is gold. A gold answer typed with the intended form
+  before the convention raises the gold-disagreement alert on a save typed as printed;
+  the maintainer fixes the answer (`load-gold`).
+- **Typo only** (T6a): poorly printed letters are typed as intended and need no mark
+  ("Text rules"); the stored `kind` leaves room for more.
+- **Practice:** no marks on practice saves for now; typos in the practice keys and their
+  feedback could follow.
 
 ### Audit: gold lines and plants
 
@@ -1345,7 +1419,7 @@ The repo is public on GitHub, so anything exported to it is world-readable.
 
 | place | what |
 |---|---|
-| **Database** (live source of truth for all human work) | accounts and their trust, claims, every submission, line statuses, gold, plants, practice keys and attempts, alerts |
+| **Database** (live source of truth for all human work) | accounts and their trust, claims, every submission, line statuses, gold, plants, practice keys and attempts, alerts, typo marks and verdicts |
 | **Public git** (`grabar-ocr`) | the layout and regions; the corrections export (opaque contributor ids, no names); `certainty.json`. The prefill comes from the book-wide outputs (GCS + manifest, AGENTS.md "Data storage") |
 | **Private git** (`grabar-ocr-private`, a private GitHub repo cloned beside this one; maintainer, 2026-11-17) | answers: the ceiling and test-set transcriptions, gold lines, practice keys, the plant log, the audit seed and draw, alert history, and the opaque id → credit name map. Scripts find it through a configured path |
 | **GCS, private** | page images for the app |
@@ -1467,6 +1541,11 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     draft|release|final, at, pages}`): the pages whose human text it includes (a done
     claim) can't be saved again on that claim (409), and leave "my finished pages". An
     export without `--release` is a dry run and locks nothing.
+  - The typos in the print (maintainer, 2026-12-08, "Typos in the print"): `typos.jsonl`
+    beside the page files, a header and then each typo the maintainer confirmed that
+    stands in a line's final text, in page and line order, `{region, line_id, page, at,
+    end, printed, intended, class, note}`, `at` and `end` code points of the final text
+    from 0 (as the practice keys' `worn` offsets count). The machine draft lists none.
   - Credits: the release-notes list (names who opted in with `add-contributor --credit`,
     anonymous ones as a count), written to a file the caller names (`--credits`), never
     committed and not keyed by contributor id.
@@ -1474,7 +1553,8 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     plants (line, type, caught?), the draw (each package's audit and blank lines; public,
     it would show contributors which lines are checks), each line's group until the final
     release, gold answers, alert history, the public id → credit name map, the practice
-    keys (`practice_keys.jsonl`) and the practice attempts (`practice.jsonl`). It never
+    keys (`practice_keys.jsonl`), the practice attempts (`practice.jsonl`), and every typo
+    mark on a save and every verdict (`typo_marks.jsonl`). It never
     writes the audit seed (`audit/.../seed.json`). The certainty score joins it when it is
     built. Emails are never exported.
 

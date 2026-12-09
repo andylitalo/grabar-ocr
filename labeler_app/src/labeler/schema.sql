@@ -369,3 +369,51 @@ CREATE TABLE IF NOT EXISTS practice_plant (
     scored_at  timestamptz,
     PRIMARY KEY (attempt, region)
 );
+
+-- ------------------------------------------------------------------ typos in the print
+-- (docs/phase_12_hosted_labeler.md, "Typos in the print"; maintainer, 2026-12-08,
+-- TYPO-MARK.) A true typo is typed as printed and marked. Additive: new tables only.
+
+-- A save's typo marks (labeler.typos), written in the save's transaction and never
+-- changed, like the save: a later save of the line supersedes them with its own. Words
+-- `word` to `word + count - 1` of the save's raw text (each word there is the same word
+-- of the text as read, whatever the rules: labeler.typos) were printed where `intended`
+-- was meant ('': the words shouldn't be there). `printed` and `intended` as read when
+-- saved; `intended_raw` as typed, read again with today's rules. Who, which claim and
+-- when come from the submission.
+CREATE TABLE IF NOT EXISTS typo_mark (
+    submission    bigint NOT NULL REFERENCES submission,
+    n             smallint NOT NULL,        -- the mark's place in the save's, word order
+    kind          text NOT NULL DEFAULT 'typo' CHECK (kind IN ('typo')),
+    word          integer NOT NULL CHECK (word >= 0),
+    count         integer NOT NULL CHECK (count >= 1),
+    printed       text NOT NULL,
+    intended      text NOT NULL,
+    intended_raw  text NOT NULL,
+    PRIMARY KEY (submission, n)
+);
+
+-- The maintainer's verdicts on typos (labeler.typo_review, the admin's typo queue): on
+-- words `word`.. of `text`, the line as judged (as read), `printed` there; `intended`
+-- the maintainer's reading. `typo` (with its `class`, as corpus/TYPOS.md classes them)
+-- puts it on the public list (typos.jsonl) while the final text keeps those words;
+-- `not-typo`: printed so, rightly; `misread`: the print has the intended reading, so the
+-- line is corrected by a decision (`decision`). The latest verdict on a place stands.
+CREATE TABLE IF NOT EXISTS typo_verdict (
+    id        bigserial PRIMARY KEY,
+    region    text NOT NULL REFERENCES region,
+    text      text NOT NULL,
+    word      integer NOT NULL CHECK (word >= 0),
+    count     integer NOT NULL CHECK (count >= 1),
+    printed   text NOT NULL,
+    intended  text NOT NULL,
+    verdict   text NOT NULL CHECK (verdict IN ('typo', 'not-typo', 'misread')),
+    class     text CHECK (class IN ('consequential', 'inconsequential')),
+    note      text,
+    admin     bigint NOT NULL REFERENCES contributor,
+    decision  bigint REFERENCES decision,
+    at        timestamptz NOT NULL DEFAULT now(),
+    CHECK ((verdict = 'typo') = (class IS NOT NULL)),
+    CHECK ((verdict = 'misread') = (decision IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS typo_verdict_region ON typo_verdict (region, id);

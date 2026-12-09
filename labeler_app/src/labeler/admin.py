@@ -16,7 +16,7 @@ from grabar_shared import bound
 from grabar_shared import text as tx
 
 from . import adjudicate
-from .claims import MISS_ALERT, MISS_WINDOW, PERSON_PLANTS, plant_view, saved_text
+from .claims import MISS_ALERT, MISS_WINDOW, PERSON_PLANTS, plant_view, saved_text, typo_on_plant
 from .errors import Invalid
 from .export import plan_alpha
 
@@ -209,7 +209,8 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
     found, slipped by or not checked, the reading as shown and before the change). A
     practice plant has ``source`` ``practice`` and its ``attempt``, and no claim, pass or
     stratum; a claim's plant has no attempt. Its status is that of the save it was scored
-    on: the line's first practice save."""
+    on: the line's first practice save. ``typo_marked``: a claim's plant slipped by on a
+    word the contributor marked as a typo, as the reveal says."""
     return [
         {
             "at": p["scored_at"].isoformat(),
@@ -224,22 +225,28 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
             "stratum": p["stratum"],
             "source": p["source"],
             **plant_view(p),
+            "typo_marked": (
+                p["source"] != "practice" and p["caught"] is False and typo_on_plant(conn, p)
+            ),
         }
         for p in conn.execute(
             """SELECT x.*, k.first_name, pg.page_number FROM (
                  SELECT p.scored_at, p.type, p.stratum, p.source, p.shown, p.shown_pos,
                         p.original, p.planted, p.caught, p.claim, NULL::bigint AS attempt,
-                        c.pass, c.contributor, r.line_id, r.page, r.ord, s.status
+                        c.pass, c.contributor, r.line_id, r.page, r.ord, s.status,
+                        p.at, r.prefill, s.id AS sub_id, s.raw_text, s.pick, cl.options
                  FROM plant p
                  JOIN claim c ON c.id = p.claim
                  JOIN region r ON r.region = p.region
-                 LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim
+                 JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
+                 LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
                       AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
                  WHERE p.scored_at IS NOT NULL
                  UNION ALL
                  SELECT p.scored_at, p.type, NULL, 'practice', p.shown, p.shown_pos,
                         p.original, p.planted, p.caught, NULL, p.attempt,
-                        NULL, a.contributor, r.line_id, r.page, r.ord, s.status
+                        NULL, a.contributor, r.line_id, r.page, r.ord, s.status,
+                        p.at, NULL, NULL, NULL, NULL, NULL
                  FROM practice_plant p
                  JOIN practice_attempt a ON a.id = p.attempt
                  JOIN region r ON r.region = p.region

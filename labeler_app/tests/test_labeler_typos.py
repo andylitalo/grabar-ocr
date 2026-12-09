@@ -6,10 +6,10 @@ the published text's."""
 from __future__ import annotations
 
 import pytest
-from grabar_shared import text as tx
-
 from labeler import typos
 from labeler.typos import Mark, MarkError
+
+from grabar_shared import text as tx
 
 LINE = "Եւ ճոնաւորութիւն սրբոց հարց։"
 
@@ -22,7 +22,7 @@ LINE = "Եւ ճոնաւորութիւն սրբոց հարց։"
     [
         LINE,
         "  Եւ   ճոնաւորութիւն սրբոց  ",  # runs of spaces, a non-breaking space
-        "Եւ ​ ճոն​աւոր",  # a word of zero-width characters alone, one inside
+        "Եւ \u200b ճոն\u200bաւոր",  # a word of zero-width characters alone, one inside
         "ի տէր ի վերայ երկրի.",  # standalone ի gets its ՚
         "Զաքար. ժա. 11. և",  # a chapter numeral is upper-cased
         "- և Հիպերիքեանց, - և բազ-",  # dashes and a line-end hyphen
@@ -76,7 +76,9 @@ def test_a_spurious_word_is_meant_as_nothing() -> None:
         (1, "ճոնաւորութիւն", "ճգնաւորութիwն", "not in the allowlist"),
     ],
 )
-def test_a_mark_that_cant_be_made_says_why(word: int, printed: str, intended: str, why: str) -> None:
+def test_a_mark_that_cant_be_made_says_why(
+    word: int, printed: str, intended: str, why: str
+) -> None:
     with pytest.raises(MarkError, match=why):
         typos.make(LINE, word, printed, intended)
 
