@@ -17,9 +17,9 @@ shows every keyed line of its page as pass A shows a package line: the line's op
 (``readings.compose``), or an empty box for about ``blank_rate`` of them. Saves are
 answered at once with feedback: whether the line matches the key (both read with
 ``grabar_shared.text.normalize``), the key itself with every place they differ
-(``differences``), and the plant on the line, if any, found or slipped by. Only a line's first save is judged
-(``judged``); later saves get feedback but change nothing. Once every line has a first
-save the attempt ends: ``passed`` when every first save matched and every plant was
+(``differences``), and the plant on the line, if any, found or slipped by. Only a
+line's first save is judged (``judged``); later saves get feedback but change nothing.
+Once every line has a first save the attempt ends: ``passed`` when every first save matched and every plant was
 caught, else ``failed``. A failed page is tried again with the plants moved to other
 lines; a page failed twice since ``trust_at`` blocks the contributor (they can do
 nothing until the maintainer sets their trust) and alerts the maintainer (``practice

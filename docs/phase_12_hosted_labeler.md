@@ -710,8 +710,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     not, the save and the key with every difference marked (2026-12-08: a substitution on
     both sides, a letter left out as a caret ‸ at its place, a letter extra struck
     through, never a letter both have; from `practice.differences`, difflib's opcodes as
-    the readings' marks use), a line listing them in words ("2 differences: word 1, ղ
-    where the key has զ; word 2, ո missing."), and the line's planted mistake, found or
+    the readings' marks use), a line listing them in words ("2 differences: word 2, ղ
+    where the key has զ; word 3, ո missing."), and the line's planted mistake, found or
     slipped by, with the change and its note. A line can be saved again; the screen says
     that save isn't judged. A pill is green when the first save was right, outlined red
     when not. "Next line", or Enter on the line left as it is, goes to the next line

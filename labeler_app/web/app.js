@@ -1299,14 +1299,15 @@ function feedback(l) {
 }
 
 function differenceList(saved, key, diffs) {
-  // Every difference in words, under the rows: "2 differences: word 1, ղ where the key
-  // has զ; word 2, ո missing." A run of spaces reads "a space".
+  // Every difference in words, under the rows: "2 differences: word 2, ղ where the key
+  // has զ; word 3, ո missing." A run of spaces reads "a space"; a run with letters
+  // shows them without its edge spaces.
   const out = div("fb-diffs", `${diffs.length} difference${diffs.length === 1 ? "" : "s"}: `);
   const chars = (t) => {
-    if (/^\s+$/.test(t)) return document.createTextNode("a space");
+    if (!t.trim()) return document.createTextNode("a space");
     const c = document.createElement("span");
     c.className = "armenian";
-    c.textContent = t;
+    c.textContent = t.trim();
     return c;
   };
   diffs.forEach((d, i) => {

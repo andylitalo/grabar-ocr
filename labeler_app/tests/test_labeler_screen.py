@@ -524,8 +524,8 @@ def test_practice_feedback_marks_the_key_and_says_only_the_first_save_counts() -
 def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -> None:
     """Maintainer, 2026-12-08: a letter left out shows as a caret at its place, never as
     a mark on a letter both lines have; a letter the save has extra is struck through;
-    and a line under the rows lists every difference in words ("2 differences: word 1,
-    ղ where the key has զ; word 2, ո missing."). The spans come from the server
+    and a line under the rows lists every difference in words ("2 differences: word 2,
+    ղ where the key has զ; word 3, ո missing."), a run's edge spaces trimmed. The spans come from the server
     (practice.differences, tested in test_labeler_practice.py); there is no JS test
     harness, so the rendering is checked here as source."""
     marks = (WEB / "marks.js").read_text()
@@ -535,6 +535,7 @@ def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -
     assert "if (cls) for (const m of marks) m.classList.add(cls);" in with_marks
     js = (WEB / "app.js").read_text()
     words = _function(js, "differenceList")
+    assert "t.trim()" in words  # "word 2, ա extra", not "word 2,  ա extra"
     for t in ('" where the key has "', '" missing"', '" extra"', '"a space"',
               "`word ${a}, `", "`words ${a}–${b}, `", "${diffs.length} difference"):
         assert t in words, t

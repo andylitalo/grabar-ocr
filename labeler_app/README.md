@@ -449,7 +449,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   every difference marked (`marks.js`, `withMarks`: a substitution on both sides, a
   letter left out as a caret ‸ at its place in the save, a letter the save has extra
   struck through, with a caret in the key), a line listing them in words ("2
-  differences: word 1, ղ where the key has զ; word 2, ո missing."), and the line's
+  differences: word 2, ղ where the key has զ; word 3, ո missing."), and the line's
   planted mistake, found or slipped by, with the change and its note. Only a line's
   first save is judged; a later one is allowed and says it isn't judged. A pill is green
   when the first save was right, outlined red when not. "Next line" (or Enter on the

@@ -414,8 +414,9 @@ def test_differences_list_both_on_the_line_the_maintainer_hit() -> None:
     """p497.007: option 2 had a planted dropped ո and ղ where the key has զ. Both
     show: the ղ/զ on both sides, and a gap where ո was left out, never on the ն beside
     it (the spans marked before marked the letters either side of a gap)."""
-    key, saved = "բազմոցի սեղանոյն:", "բաղմոցի սեղանյն:"
-    assert _diffs(saved, key) == [("ղ", "զ", [1, 1]), ("", "ո", [2, 2])]
+    key = "րայ բազմոցի սեղանոյն։ Հետեւակ շա-"
+    saved = "րայ բաղմոցի սեղանյն։ Հետեւակ շա-"
+    assert _diffs(saved, key) == [("ղ", "զ", [2, 2]), ("", "ո", [3, 3])]
     for d in practice.differences(saved, key):
         a, b = d["saved"]
         assert a == b or saved[a:b] != key[slice(*d["key"])]  # nothing marked matches
