@@ -1719,7 +1719,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
     report's current option do, after the maintainer's R0 count ("Scored by edit
-    distance"; maintainer, 2026-12-08). **Done** (#PRNUM): the R0 count found 0 of 11
+    distance"; maintainer, 2026-12-08). **Done** (#134): the R0 count found 0 of 11
     scored plants affected.
   - The contributor accuracy panel ("Accuracy panel", PR 2). Owner: the accuracy panel's
     PR 2.
