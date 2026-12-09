@@ -248,6 +248,26 @@ mark.sign {
 #prefill button:hover { color: var(--ink); }
 #prefill button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 #prefill:not([hidden]) + #text { margin-top: .35rem; }
+/* A typo in the print (app.js, typoOpen): the field under the box, then the line's marks
+   as chips, "Typo: X → Y ×". The pick screen lists a reading's marked words. */
+.typo-field {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .6rem 0 0;
+  padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--warn); border-radius: 10px;
+}
+.typo-field label { color: var(--muted); }
+.typo-field label span { color: var(--ink); font-family: var(--armenian); font-size: 1.2rem; }
+#typo-meant { flex: 1 1 12rem; min-width: 0; font-family: var(--armenian); font-size: 1.2rem; }
+.typo-field .hint, .typo-field .error { flex-basis: 100%; margin: 0; }
+.typo-field .error:empty { display: none; }
+.typos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 0; }
+.typos .chip {
+  display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .3rem .15rem .6rem;
+  border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-family: var(--armenian);
+}
+.typos .chip .x { border: none; background: none; padding: 0 .3rem; color: var(--muted); font-size: 1rem; }
+.typos .chip .x:hover { color: var(--ink); }
+.pick-typos { margin: .6rem 0 0; padding-left: 1.2rem; color: var(--warn); }
+.plants .typo-note { color: var(--warn); }
 .tools-row { justify-content: space-between; align-items: flex-start; margin: .6rem 0 0; }
 #palette { display: flex; flex-wrap: wrap; gap: .35rem; }
 #palette button { font-size: 1.2rem; min-width: 2.5rem; }

@@ -166,6 +166,19 @@
     </div>
     <div id="prefill" hidden>Prefill with:</div>
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
+    <!-- a typo in the print (app.js, typoOpen): the word as printed, and what was meant -->
+    <div id="typo-field" class="typo-field" hidden>
+      <label for="typo-meant">Typo in the print: «<span id="typo-word" lang="hy"></span>», meant:</label>
+      <input id="typo-meant" spellcheck="false" autocomplete="off" lang="hy">
+      <button id="typo-ok" type="button" tabindex="-1">Mark ⏎</button>
+      <button id="typo-cancel" type="button" class="ghost" tabindex="-1">Cancel (Esc)</button>
+      <p class="hint">Faded or poorly printed? Type the letter the context makes clear: no
+        mark needed.</p>
+      <p id="typo-error" class="error"></p>
+    </div>
+    <div id="typos" class="typos" hidden></div>
+    <!-- the pick screen: the words a reading's contributor marked as a typo -->
+    <ul id="pick-typos" class="pick-typos" hidden></ul>
     <div id="hint" class="hint"></div>
     <div id="line-error" class="error"></div>
     <!-- practice: the feedback on the line's latest save (app.js, feedback) -->
@@ -180,6 +193,7 @@
     <div class="buttons tools-row">
       <div id="palette"></div>
       <div class="line-status">
+        <button id="typo" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
         <button id="illegible">Illegible</button>
         <button id="bad-crop" class="danger">Bad crop</button>
         <button id="unlisted">Unlisted character</button>

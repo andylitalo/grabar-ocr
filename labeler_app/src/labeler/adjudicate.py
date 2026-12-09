@@ -45,6 +45,7 @@ from grabar_shared.stats import clopper_pearson_lower
 
 from . import plants
 from . import readings as rd
+from . import typos as ty
 from .claims import machine, own, saved_text, shown_options
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
@@ -252,9 +253,40 @@ def _shown(conn: psycopg.Connection, lease_row: dict) -> dict:
         },
         "boundary": r["boundary"],
         "bbox": r["bbox"],
-        "options": shown_options(lease_row["options"]),
+        "options": [
+            {**o, "typos": t}
+            for o, t in zip(
+                shown_options(lease_row["options"]), _typos(conn, lease_row), strict=True
+            )
+        ],
         "until": lease_row["until"].isoformat(),
     }
+
+
+def _typos(conn: psycopg.Connection, lease_row: dict) -> list[list[dict]]:
+    """For each option of the lease, the typo marks of the change's save that hold on its
+    text (``typos.carry``), as ``{at, end, printed, intended}`` (``typos.span``): the pick
+    screen says a word was marked as a typo in the print (maintainer, 2026-12-08). A
+    report has no marks; a mark on a planted word, which the item reverts, holds on
+    neither option."""
+    opts = lease_row["options"]
+    kind, _, ref = lease_row["item"].partition(":")
+    if kind != "audit":
+        return [[] for _ in opts]
+    s = conn.execute("SELECT raw_text FROM submission WHERE id = %s", (int(ref),)).fetchone()
+    marks = ty.read(s["raw_text"], ty.stored(conn, [int(ref)]).get(int(ref), []))
+    source = tx.normalize(s["raw_text"])
+    out = []
+    for o in opts:
+        held = ty.carry(source, marks, o["text"]) if marks else []
+        out.append(
+            [
+                dict(zip(("at", "end"), ty.span(o["text"], m)))
+                | {"printed": m.printed, "intended": m.intended}
+                for m in held
+            ]
+        )
+    return out
 
 
 def held(conn: psycopg.Connection, me: dict, lease_id: int, for_update: bool = False) -> dict:

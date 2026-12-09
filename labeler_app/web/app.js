@@ -26,6 +26,7 @@
 import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
 import { LINE_MAX } from "./limits.js";
+import { cutLine, outline, viewFor } from "./lines.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -34,17 +35,17 @@ const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
 // collapsed and trimmed, a line-end hyphen after a letter made `֊`, and `-` after a
 // space, punctuation or the line start made `—`.
 const ZERO_WIDTH = /[​‌‍⁠﻿­]/g;
+// The box's words as the server counts them (typos.tokens: str.split, and a word of
+// zero-width characters alone dropped): runs of anything but Python's whitespace.
+const WORD = /[^\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
+const MAX_TYPOS = 8; // the server's cap on a line's marks (typos.MAX_MARKS)
 const LETTER = /[Ա-Ֆա-և]/;
 const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
-// The line image (maintainer, 2026-12-05): the line's bbox and LINE_PAD px of page around
-// it, the pixels outside its polygon white, as dev/line_review/crops.py's line_crop cuts
-// the engines' crops. On a claim's page no line is drawn larger than the scale that fits
-// the page's typical line to the screen's width, so a short line isn't blown up; a wider
-// line, or one over LINE_MAX_HEIGHT CSS px tall, is shrunk to fit. No line is drawn above
-// LINE_MAX_SCALE times the page image's size.
-const LINE_PAD = 6;
+// The line image (maintainer, 2026-12-05), cut as lines.js cuts it: on a claim's page no
+// line is drawn larger than the scale that fits the page's typical line to the screen's
+// width, so a short line isn't blown up; a wider line, or one over LINE_MAX_HEIGHT CSS px
+// tall, is shrunk to fit.
 const LINE_MAX_HEIGHT = 200;
-const LINE_MAX_SCALE = 3;
 // The end-of-page reveal shows each plant's line cut the same way, compact: at most
 // PLANT_LINE_HEIGHT CSS px tall (maintainer, 2026-12-07: the same words can stand on two
 // lines of a page, so the id alone didn't say which line a plant was on).
@@ -91,6 +92,10 @@ const S = {
   item: null,           // the adjudication item shown
   prefill: null,        // the reading put in the box by its prefill button, until the box
                         // is edited: saved unedited, it counts as picking that reading
+  typos: [],            // the line's typo marks, [{word, count, printed, intended}] on the
+                        // box's words (boxWords), kept on them as the box is edited
+  typoText: "",         // the box's text the marks stand on
+  typoAt: null,         // {word, count, printed}: the place the typo field is open on
   done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
                         // plants, loaded after it, land on it and not on a later one
 };
@@ -152,7 +157,7 @@ function settle(item, refusal) {
       JSON.stringify(queue().filter((q) => q.client_id !== item.client_id)));
     const rej = rejected();
     const k = lineKey(item.claim, item.region);
-    if (refusal) rej[k] = { text: item.text, status: item.status, detail: refusal };
+    if (refusal) rej[k] = { text: item.text, status: item.status, typos: item.typos, detail: refusal };
     else delete rej[k];
     localStorage.setItem(rejectedKey(), JSON.stringify(rej));
   });
@@ -179,6 +184,7 @@ async function flush() {
           ? { client_id: item.client_id, key: item.key, seconds: item.seconds }
           : { client_id: item.client_id, text: item.text, status: item.status,
             seconds: item.seconds };
+        if (item.typos && item.typos.length) body.typos = sent(item.typos);
         r = await api(`/api/claims/${item.claim}/lines/${item.region}`, { method: "PUT", body });
       } catch (e) {
         r = null; // offline
@@ -709,6 +715,7 @@ async function enter(pkg, mode = "label") {
   lineButtons(true);
   const practice = mode === "practice";
   $("release").hidden = practice;
+  $("typo").hidden = practice; // practice takes no marks (the server refuses them)
   $("practice-banner").hidden = !practice;
   if (practice) {
     $("practice-at").textContent = `Practice page ${practiceAt(pkg.attempt.page)}`;
@@ -768,14 +775,14 @@ function status(l) {
 }
 
 function latest(l) {
-  // The line's latest save as {text, key}: unsent, else refused, else saved; or null.
+  // The line's latest save as {text, key, typos}: unsent, else refused, else saved; or null.
   if (S.mode === "practice") return l.saved ? { text: l.saved.text, key: l.saved.pick } : null;
   const id = S.pkg.claim.id;
   const pending = queue().filter((q) => q.claim === id && q.region === l.region);
   if (pending.length) return pending[pending.length - 1];
   const rej = rejected()[lineKey(id, l.region)];
   if (rej) return rej;
-  if (l.saved) return { text: l.saved.text, key: l.saved.pick };
+  if (l.saved) return { text: l.saved.text, key: l.saved.pick, typos: l.saved.typos };
   return null;
 }
 
@@ -817,6 +824,11 @@ function go(i) {
   const last = latest(l);
   options(l.options, last && last.key, (o) => pick(o));
   prefillButtons(l.options);
+  $("pick-typos").hidden = true;
+  const marks = last && last.typos && last.typos.length ? last.typos : [];
+  const keyed = marks.length && last.key ? l.options.find((o) => o.key === last.key) : null;
+  if (keyed) prefill(keyed, false); // a reading picked with marks: back in the box, marked
+  typoRestore(marks);
   box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
   $("line-error").textContent = "";
   feedback(l);
@@ -873,13 +885,14 @@ function prefillButtons(opts) {
   prefillMarks();
 }
 
-function prefill(o) {
+function prefill(o, follow = true) {
   // The reading's text as shown replaces the box's, the cursor at its end; its button
-  // stays highlighted until the box is edited.
+  // stays highlighted until the box is edited. The typo marks follow their words.
   const box = $("text");
   box.value = o.text;
   S.prefill = o;
   prefillMarks();
+  if (follow) typoFollow();
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
   hint();
@@ -1015,6 +1028,219 @@ function insert(c) {
   hint();
 }
 
+// --- typos in the print -----------------------------------------------------------------
+// (docs/phase_12_hosted_labeler.md, "Typo in print" and "Typos in the print"; maintainer,
+// 2026-12-08). A true typo is typed as printed and marked: ⌥/Alt+T or the button opens a
+// field on the word at the cursor (or the words selected), prefilled with what another
+// reading has there, else with the word itself. The marks ride with the line's save, on
+// word indices of the box's text, as the server anchors them; a line with none sends none.
+
+function boxWords(raw) {
+  // [{text, start, end}]: the words of `raw` as typos.tokens counts them
+  const out = [];
+  for (const m of raw.matchAll(WORD)) {
+    if (m[0].replace(ZERO_WIDTH, "")) out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+function typoKey(e) {
+  // ⌥/Alt+T, by e.code: ⌥+T types † on a Mac, so e.key isn't "t" there
+  return e.code === "KeyT" && e.altKey && !e.ctrlKey && !e.metaKey;
+}
+
+function counterpart(a, b, first, count) {
+  // b's words where a's words first..first+count-1 stand: between the nearest words the
+  // two share (a longest common subsequence of the words) before and after them.
+  const n = a.length, m = b.length;
+  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  }
+  const match = new Array(n).fill(-1);
+  for (let i = 0, j = 0; i < n && j < m;) {
+    if (a[i] === b[j]) match[i++] = j++;
+    else if (L[i + 1][j] >= L[i][j + 1]) i++;
+    else j++;
+  }
+  let lo = -1, hi = m;
+  for (let i = first - 1; i >= 0; i--) if (match[i] >= 0) { lo = match[i]; break; }
+  for (let i = first + count; i < n; i++) if (match[i] >= 0) { hi = match[i]; break; }
+  return b.slice(lo + 1, hi);
+}
+
+function typoGuess(words, first, count) {
+  // What another reading shown has where the marked words stand, when it differs (the
+  // correctors often fix a typo); null when none does.
+  const printed = words.slice(first, first + count).join(" ");
+  for (const o of shown()) {
+    const there = counterpart(words, o.text.split(" ").filter(Boolean), first, count);
+    if (there.length && there.length <= count + 1 && there.join(" ") !== printed) return there.join(" ");
+  }
+  return null;
+}
+
+function typoOpen() {
+  // The field on the word at the cursor, or the words selected.
+  if (S.mode !== "label") return;
+  const box = $("text");
+  const ws = boxWords(box.value);
+  if (!ws.length) {
+    $("line-error").textContent = line().options.length
+      ? "To mark a typo, prefill the reading (⌥/Alt + its number) or type the line first."
+      : "Type the line as printed first, then mark the typo.";
+    return;
+  }
+  const a = box.selectionStart, b = box.selectionEnd;
+  const hit = ws.map((w, i) => [w, i]).filter(([w]) => (a === b
+    ? w.start <= a && a <= w.end : w.start < b && w.end > a)).map(([, i]) => i);
+  if (!hit.length) {
+    $("line-error").textContent = "Put the cursor in a word, or select the words, to mark a typo.";
+    return;
+  }
+  const first = hit[0], count = hit[hit.length - 1] - first + 1;
+  const words = ws.map((w) => w.text);
+  const printed = words.slice(first, first + count).join(" ");
+  const had = S.typos.find((m) => m.word === first && m.count === count);
+  const guess = had ? had.intended : typoGuess(words, first, count);
+  S.typoAt = { word: first, count, printed, cursor: [a, b] };
+  $("line-error").textContent = "";
+  $("typo-error").textContent = "";
+  $("typo-word").textContent = printed;
+  const field = $("typo-meant");
+  field.value = guess ?? printed;
+  $("typo-field").hidden = false;
+  field.focus();
+  if (guess === null && count === 1) {
+    // the word itself: the letters selected in the box selected here, so typing replaces them
+    const w = ws[first];
+    field.setSelectionRange(Math.max(a, w.start) - w.start, Math.min(b, w.end) - w.start);
+  } else {
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+}
+
+function typoClose() {
+  if (!S.typoAt) return;
+  const [a, b] = S.typoAt.cursor;
+  S.typoAt = null;
+  $("typo-field").hidden = true;
+  const box = $("text");
+  box.focus();
+  box.setSelectionRange(a, b);
+}
+
+function typoConfirm() {
+  const at = S.typoAt;
+  if (!at) return;
+  const intended = $("typo-meant").value.trim().split(/\s+/).filter(Boolean).join(" ");
+  if (serverFold(intended) === serverFold(at.printed)) {
+    $("typo-error").textContent = "That's the word as printed: type what was meant (Esc to cancel).";
+    return;
+  }
+  const bad = [...new Set([...serverFold(intended)].filter((c) => !S.rules.allowed.includes(c)))];
+  if (bad.length) {
+    $("typo-error").textContent = `Not in the allowlist: ${bad.join(" ")}`;
+    return;
+  }
+  const others = S.typos.filter((m) => m.word + m.count <= at.word || at.word + at.count <= m.word);
+  if (others.length >= MAX_TYPOS) {
+    $("typo-error").textContent = `At most ${MAX_TYPOS} typos on a line.`;
+    return;
+  }
+  S.typos = [...others, { word: at.word, count: at.count, printed: at.printed, intended }]
+    .sort((x, y) => x.word - y.word);
+  S.typoText = $("text").value;
+  typoClose();
+  typoChips();
+}
+
+function typoChips() {
+  // The line's marks under the box, "Typo: X → Y ×"; × takes one off.
+  const div = $("typos");
+  div.replaceChildren();
+  for (const m of S.typos) {
+    const x = document.createElement("button");
+    x.type = "button";
+    x.tabIndex = -1;
+    x.className = "x";
+    x.textContent = "×";
+    x.title = "Not a typo: take the mark off";
+    x.onclick = () => {
+      S.typos = S.typos.filter((t) => t !== m);
+      typoChips();
+      $("text").focus();
+    };
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.lang = "hy";
+    chip.append(`Typo: ${m.printed} → ${m.intended || "∅"} `, x);
+    div.appendChild(chip);
+  }
+  div.hidden = !S.typos.length;
+}
+
+function typoFollow() {
+  // The box changed: each mark stays on its words, where they still stand at its place or
+  // stand once elsewhere in the line; otherwise it is dropped (its words were edited).
+  const box = $("text").value;
+  if (box === S.typoText) return;
+  const now = boxWords(box).map((w) => w.text);
+  const kept = [];
+  for (const m of S.typos) {
+    const p = m.printed.split(" ");
+    const at = (i) => p.every((w, k) => now[i + k] === w);
+    const free = (i) => kept.every((k) => k.word + k.count <= i || i + p.length <= k.word);
+    let i = at(m.word) && free(m.word) ? m.word : -1;
+    if (i < 0) {
+      const all = now.map((_, j) => j).filter((j) => at(j) && free(j));
+      if (all.length === 1) [i] = all;
+    }
+    if (i >= 0) kept.push({ ...m, word: i });
+  }
+  S.typos = kept.sort((x, y) => x.word - y.word);
+  S.typoText = box;
+  typoChips();
+}
+
+function typoRestore(marks) {
+  // The line's marks as last saved (the queue, a refused save, the package), each kept
+  // where its words stand in the box (typoFollow).
+  S.typoAt = null;
+  $("typo-field").hidden = true;
+  S.typos = (marks || []).map(({ word, printed, intended }) => ({ word, printed, intended,
+    count: printed.split(" ").length }));
+  S.typoText = null;
+  typoFollow();
+}
+
+const sent = (marks) => marks.map(({ word, printed, intended }) => ({ word, printed, intended }));
+
+function pickTypos(opts) {
+  // The pick screen: the words a reading's contributor marked as a typo in the print,
+  // once each, with the readings that have them.
+  const by = new Map();
+  opts.forEach((o, i) => {
+    for (const t of o.typos || []) {
+      const k = `${t.printed}\n${t.intended}`;
+      if (!by.has(k)) by.set(k, { ...t, readings: [] });
+      by.get(k).readings.push(i + 1);
+    }
+  });
+  const ul = $("pick-typos");
+  ul.replaceChildren();
+  for (const t of by.values()) {
+    const li = document.createElement("li");
+    li.lang = "hy";
+    const which = t.readings.length === opts.length ? "every reading"
+      : `reading ${t.readings.join(" and ")}`;
+    li.textContent = `«${t.printed}» marked as a typo in the print (meant «${t.intended || "∅"}»), `
+      + `in ${which}. Check the page.`;
+    ul.appendChild(li);
+  }
+  ul.hidden = !by.size;
+}
+
 // --- saving (optimistic) ---------------------------------------------------------------
 
 async function pick(o) {
@@ -1022,8 +1248,11 @@ async function pick(o) {
   if (S.mode === "pick") return decide({ key: o.key });
   if (S.mode === "practice") return practiceSave({ key: o.key });
   const l = line();
+  // its typo marks when the reading is the one in the box, prefilled unedited
+  const typos = prefilled() && prefilled().key === o.key ? S.typos : [];
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
+  if (typos.length) item.typos = typos;
   if (S.idx < S.lines.length - 1) go(S.idx + 1);
   else options(l.options, o.key, (x) => pick(x));
   await enqueue(item);
@@ -1054,6 +1283,8 @@ async function submit(status_) {
   const seconds = (Date.now() - S.shownAt) / 1000;
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     text: $("text").value, status: status_, seconds };
+  // marks go only with a line saved done (a status says the line can't be read)
+  if (status_ === "done" && S.typos.length) item.typos = S.typos;
   // The next line shows at once, before anything is awaited, so a second Enter saves
   // that line and not this one again; the save runs in the background.
   if (S.idx < S.lines.length - 1) go(S.idx + 1);
@@ -1178,6 +1409,11 @@ function plantItem(p, full = false) {
     marked(p.shown, p.pos, p.planted),
     div("was", "Before the planted change it read"), marked(p.original, p.pos, p.was),
     div("note", p.note));
+  // marked as a typo in the print, which the page doesn't have (typos.carry drops the mark)
+  if (p.typo_marked) {
+    li.append(div("note typo-note", "You marked this word as a typo in the print, but the "
+      + "page doesn't have it: the change was planted. Check the page before marking a typo."));
+  }
   return li;
 }
 
@@ -1526,6 +1762,8 @@ async function nextItem() {
   $("text").placeholder = "or type the line if neither is right";
   options(it.options, null, (o) => pick(o));
   prefillButtons(it.options);
+  typoRestore([]);
+  pickTypos(it.options);
   $("options").focus();
   S.shownAt = Date.now();
   S.img = null;
@@ -1550,7 +1788,7 @@ async function decide(choice) {
 function lineButtons(on) {
   // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision;
   // nor do a practice page's banner and feedback.
-  for (const id of ["release", "back", "next", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
+  for (const id of ["release", "back", "next", "typo", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
   if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;
 }
 
@@ -1582,28 +1820,6 @@ function layoutLine() {
   S.lineView = viewFor($("line"), focus().bbox, LINE_MAX_HEIGHT, S.typical && S.typical.w);
   textSize((S.typical ? S.typical.h : y2 - y1) * S.lineView.s * TEXT_PER_LINE);
   drawLine();
-}
-
-function viewFor(c, bbox, maxHeight, typicalW = null) {
-  // A line's view on canvas c, as {s, r, ox, oy, w, h} (canvas = (page - o) * s in CSS
-  // px; r the bitmap's pixel ratio; w, h the box and its LINE_PAD in page px): as wide as
-  // the canvas's row, at most maxHeight CSS px tall and LINE_MAX_SCALE times the page
-  // image's size, and with `typicalW` (the page's typical line width) no larger than the
-  // scale that fits that line to the row. Sets the bitmap at the device's pixel ratio,
-  // only when its size changes (setting it clears the canvas): app.css sets the width,
-  // the bitmap's aspect ratio the height. The label screen's line image, and the reveal's.
-  const r = window.devicePixelRatio || 1;
-  const [x1, y1, x2, y2] = bbox;
-  const w = x2 - x1 + 2 * LINE_PAD, h = Math.max(1, y2 - y1) + 2 * LINE_PAD;
-  const cw = c.clientWidth || c.parentElement.clientWidth;
-  const page = typicalW ? cw / (typicalW + 2 * LINE_PAD) : Infinity;
-  const s = Math.min(cw / w, maxHeight / h, LINE_MAX_SCALE, page);
-  const bw = Math.round(cw * r), bh = Math.round(h * s * r);
-  if (c.width !== bw || c.height !== bh) {
-    c.width = bw;
-    c.height = bh;
-  }
-  return { s, r, ox: x1 - LINE_PAD, oy: y1 - LINE_PAD, w, h };
 }
 
 function stepAtMost(px) {
@@ -1647,42 +1863,11 @@ function typical(lines) {
     h: median(lines.map((l) => l.bbox[3] - l.bbox[1])) };
 }
 
-function outline(g, boundary, v) {
-  g.beginPath();
-  boundary.forEach(([x, y], i) => {
-    const px = (x - v.ox) * v.s, py = (y - v.oy) * v.s;
-    if (i) g.lineTo(px, py); else g.moveTo(px, py);
-  });
-  g.closePath();
-}
-
 function drawLine() {
   // The line's box alone, cut from the page image, on white. Drawn when the line is laid
   // out and when the page image arrives; panning the context view leaves it alone.
   const v = S.lineView;
   cutLine($("line"), S.img && v ? focus().boundary : null, v, S.img);
-}
-
-function cutLine(c, boundary, v, img) {
-  // On canvas c, white, then the box and its pad of view v ({s, r, ox, oy, w, h}) cut from
-  // the page image along the line's polygon: the line image, and a reveal's plant lines.
-  const g = c.getContext("2d");
-  g.setTransform(1, 0, 0, 1, 0, 0);
-  g.fillStyle = "#fff";
-  g.fillRect(0, 0, c.width, c.height);
-  if (!img || !v || !boundary) return;
-  g.setTransform(v.r, 0, 0, v.r, 0, 0); // the ratio that sized the bitmap
-  g.save();
-  outline(g, boundary, v);
-  g.clip();
-  g.imageSmoothingQuality = "high";
-  // only the box and its pad, cut from the page image
-  const sx = Math.max(0, v.ox), sy = Math.max(0, v.oy);
-  const sw = Math.min(img.width, v.ox + v.w) - sx, sh = Math.min(img.height, v.oy + v.h) - sy;
-  if (sw > 0 && sh > 0) {
-    g.drawImage(img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
-  }
-  g.restore();
 }
 
 // The context view's opening view fits the whole line to the panel's width, 20 px clear
@@ -1821,11 +2006,12 @@ function wire() {
   $("release").onclick = release;
   // the one box for a label, a practice line and a decision: the server's cap (limits.js)
   $("text").maxLength = LINE_MAX;
-  $("text").addEventListener("input", () => { edited(); applyCharMap(); });
+  $("text").addEventListener("input", () => { edited(); applyCharMap(); typoFollow(); });
   $("options").addEventListener("keydown", (e) => {
     // A number key picks that reading, Alt + a number prefills it (before the pick:
     // e.key is the digit under Alt on Windows); any other key goes to the box.
     if (altPrefill(e)) return;
+    if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }
     const opts = shown();
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
@@ -1838,8 +2024,10 @@ function wire() {
   });
   $("decide").onclick = nextItem;
   $("text").addEventListener("keydown", (e) => {
-    // number keys type digits here; Alt + a number prefills that reading
+    // number keys type digits here; Alt + a number prefills that reading; Alt + T marks
+    // a typo in the print
     if (altPrefill(e)) return;
+    if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
     else if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
@@ -1849,6 +2037,16 @@ function wire() {
   $("back").onclick = () => step(-1);
   $("next").onclick = () => step(1);
   $("illegible").onclick = () => submit("illegible");
+  $("typo").onclick = typoOpen;
+  $("typo-ok").onclick = typoConfirm;
+  $("typo-cancel").onclick = typoClose;
+  $("typo-meant").maxLength = LINE_MAX;
+  $("typo-meant").addEventListener("input", () => { $("typo-error").textContent = ""; });
+  $("typo-meant").addEventListener("keydown", (e) => {
+    // Enter marks the typo, Esc closes the field: neither reaches the line's save
+    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) typoConfirm(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); typoClose(); }
+  });
   $("bad-crop").onclick = () => submit("bad-crop");
   $("unlisted").onclick = () => submit("invalid");
   $("zoom-in").onclick = () => zoom(1.25);

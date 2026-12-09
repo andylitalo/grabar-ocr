@@ -111,6 +111,24 @@
         <tbody></tbody>
       </table>
     </section>
+
+    <section id="typos-section">
+      <h2>Typos marked <span id="typos-count" class="count"></span></h2>
+      <p class="hint">Each place in a line's final text that a contributor marked as a typo in
+        the print, or that has a verdict: not yet judged first. A verdict: a typo (with its
+        class, as <code>corpus/TYPOS.md</code> classes them), not a typo (printed so, rightly),
+        or a misread (the print has what was meant: the line is corrected, on a reviewed line
+        only). A line with a change waiting for a decision waits for it. Any live line can be
+        judged by its id, marked or not.</p>
+      <form id="typo-find" class="inline">
+        <label>Line id <input id="typo-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>
+        <button>Show the line</button>
+        <span id="typo-find-msg" class="hint"></span>
+      </form>
+      <div id="typo-added"></div>
+      <p id="typo-msg" class="lead" aria-live="polite"></p>
+      <ol id="typo-list" class="typo-list"></ol>
+    </section>
   </div>
 </main>
 <script type="module" src="admin.js"></script>

@@ -3,12 +3,14 @@
 // GET /api/admin/stats. A name shows that person alone: their alerts and plants, and their
 // trust with its control, its changes and their practice attempts (GET and POST
 // /api/admin/contributors/{id}/practice and …/trust). The server checks the caller is an admin (403 otherwise) and never
-// sends a gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per
+// sends a gold answer. Below them, the typos marked in the print and the verdicts on them
+// (GET and POST /api/admin/typos; docs/phase_12_hosted_labeler.md, "Typos in the print"). Sign-in is the labeling screen's (auth.js): Firebase keeps it per
 // origin, so a maintainer signed in there is signed in here; locally the dev stub's id.
 
 import { setup } from "./auth.js";
 import { marked } from "./marks.js";
-import { NOTE_MAX } from "./limits.js";
+import { LINE_MAX, NOTE_MAX } from "./limits.js";
+import { cutLine, viewFor } from "./lines.js";
 
 const $ = (id) => document.getElementById(id);
 let AUTH = null;
@@ -155,7 +157,9 @@ function lists() {
   tp.replaceChildren();
   for (const p of plants) {
     const result = p.found === true ? el("td", { class: "ok" }, "found ✓")
-      : p.found === false ? el("td", { class: "bad" }, "slipped by")
+      : p.found === false ? el("td", { class: "bad" }, "slipped by",
+        // kept and marked as a typo in the print: still a miss (claims.typo_on_plant)
+        p.typo_marked ? el("span", { class: "role" }, "marked as a typo") : null)
       : el("td", { class: "muted" }, `not checked (${p.status})`);
     // as the end-of-page reveal shows it: as shown, before the change, what to look for
     const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
@@ -276,6 +280,196 @@ async function setTrust(e) {
   $("trust-msg").textContent = `Set to ${r.data.trust}.`;
 }
 
+// --- typos in the print ----------------------------------------------------------------
+
+const TYPO_LINE_HEIGHT = 64; // the line image's CSS px at most, as the reveal's plants
+const IMAGES = new Map(); // page → a promise of its image (or null), loaded once
+
+function pageImage(pageNo) {
+  // The page image, as the labeling screen loads it: a signed URL in the cloud, the file
+  // locally. The canvas only draws it, never reads its pixels, so it needs no CORS.
+  if (!IMAGES.has(pageNo)) {
+    IMAGES.set(pageNo, (async () => {
+      try {
+        const r = await fetch(`/api/admin/pages/${pageNo}/image`, { headers: await AUTH.headers() });
+        if (!r.ok) return null;
+        const img = new Image();
+        const json = (r.headers.get("content-type") || "").startsWith("application/json");
+        img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
+        await img.decode();
+        return img;
+      } catch (e) {
+        return null;
+      }
+    })());
+  }
+  return IMAGES.get(pageNo);
+}
+
+function lineImage(ln) {
+  // The line cut from its page, as the labeler sees it; taken away when there's no image.
+  const c = el("canvas", { class: "typo-crop" });
+  const wrap = el("div", { class: "typo-line" }, c);
+  if (!ln.bbox || !ln.boundary) {
+    wrap.hidden = true;
+    return wrap;
+  }
+  requestAnimationFrame(async () => { // once laid out: the view takes the row's width
+    cutLine(c, ln.boundary, viewFor(c, ln.bbox, TYPO_LINE_HEIGHT), null);
+    const img = await pageImage(ln.page);
+    if (img) cutLine(c, ln.boundary, viewFor(c, ln.bbox, TYPO_LINE_HEIGHT), img);
+    else wrap.hidden = true;
+  });
+  return wrap;
+}
+
+function wordsAt(text, word, count) {
+  // [at, end): the code points of words word..word+count-1 of a text as read
+  const ws = text.split(" ");
+  const at = ws.slice(0, word).reduce((n, w) => n + w.length + 1, 0);
+  return [at, at + ws.slice(word, word + count).join(" ").length];
+}
+
+function verdictForm(ln, place, onDone) {
+  // The verdict on words place.word.. of the line's final text: what was meant (prefilled
+  // with the most given reading, or the verdict's), the class of a typo, the public note,
+  // and the three verdicts. None while the line waits for a decision.
+  const intended = el("input", { class: "armenian", size: "24", autocomplete: "off", spellcheck: "false",
+    lang: "hy", "aria-label": "what was meant" });
+  intended.maxLength = LINE_MAX;
+  const given = [...(place.intended || [])].sort((a, b) => b.marks.length - a.marks.length);
+  intended.value = place.verdict ? place.verdict.intended : given.length ? given[0].text : place.printed;
+  const cls = el("select", { "aria-label": "class" },
+    el("option", { value: "consequential" }, "consequential"),
+    el("option", { value: "inconsequential" }, "inconsequential"));
+  if (place.verdict && place.verdict.class) cls.value = place.verdict.class;
+  const note = el("input", { size: "40", autocomplete: "off" });
+  note.maxLength = NOTE_MAX;
+  note.value = place.verdict && place.verdict.note ? place.verdict.note : "";
+  const msg = el("span", { class: "hint" });
+  const send = async (verdict) => {
+    const body = { line_id: ln.line_id, text: ln.text, word: place.word, printed: place.printed,
+      intended: intended.value.trim(), verdict, note: note.value.trim() || null };
+    if (verdict === "typo") body.class = cls.value;
+    if (verdict === "misread" && !confirm(`Correct ${ln.line_id}: «${place.printed}» → `
+        + `«${body.intended || "∅"}»? The line's text changes by a decision.`)) return;
+    msg.textContent = "…";
+    const r = await api("/api/admin/typos", { method: "POST", body });
+    if (r.status !== 200) {
+      msg.textContent = detail(r);
+      return;
+    }
+    msg.textContent = "";
+    const name = { typo: `a typo (${body.class})`, "not-typo": "not a typo", misread: "a misread" }[verdict];
+    $("typo-msg").textContent = `Saved: ${ln.line_id}, «${place.printed}» → «${r.data.intended || "∅"}», `
+      + `${name}.` + (r.data.decision ? " The line is corrected: the place has left the list." : "");
+    await onDone();
+  };
+  const button = (label, verdict) => {
+    const b = el("button", { type: "button" }, label);
+    b.addEventListener("click", () => send(verdict));
+    return b;
+  };
+  const form = el("div", { class: "typo-form" },
+    el("label", {}, "Meant ", intended),
+    el("label", {}, "Class of a typo ", cls),
+    el("label", {}, "Public note (published in typos.jsonl) ", note),
+    el("span", { class: "buttons" }, button("Typo", "typo"), button("Not a typo", "not-typo"),
+      button("Misread", "misread")),
+    msg);
+  if (ln.waiting) {
+    for (const x of form.querySelectorAll("input, select, button")) x.disabled = true;
+    msg.textContent = "Waits for a decision on the line's change.";
+  }
+  return form;
+}
+
+function placeHead(ln, extra = []) {
+  return el("div", { class: "typo-head" }, el("span", { class: "id" }, ln.line_id),
+    `${page(ln.page, ln.page_number)}, ${ln.status}`,
+    ln.waiting ? el("span", { class: "bad" }, "waiting for a decision") : null, ...extra);
+}
+
+function typoItem(row) {
+  // One place: the line, its text with the place marked, who marked what, the verdict.
+  const [at, end] = wordsAt(row.text, row.word, row.count);
+  const given = el("ul", { class: "typo-given" });
+  for (const r of row.intended) {
+    const who = r.marks.map((m) => `${m.by} (pass ${m.pass}, ${when(m.at)})`).join(", ");
+    given.append(el("li", {}, el("span", { class: "armenian" }, `${row.printed} → ${r.text || "∅"}`),
+      ` marked by ${who}`));
+  }
+  if (!row.intended.length) given.append(el("li", { class: "muted" }, "Not marked: judged from the line."));
+  const v = row.verdict;
+  const verdict = v ? el("div", { class: "typo-verdict" },
+    `${v.verdict === "typo" ? `Typo (${v.class})` : v.verdict === "not-typo" ? "Not a typo" : "Misread"}`
+    + `, meant «${v.intended || "∅"}», by ${v.by} ${when(v.at)}` + (v.note ? `. Note: ${v.note}` : ""))
+    : null;
+  return el("li", { class: v ? "judged" : "" }, placeHead(row), lineImage(row),
+    marked(row.text, at, row.text.slice(at, end)), given, verdict, verdictForm(row, row, loadTypos));
+}
+
+async function loadTypos() {
+  const r = await api("/api/admin/typos");
+  const ol = $("typo-list");
+  if (r.status !== 200) {
+    $("typos-count").textContent = "";
+    ol.replaceChildren(el("li", { class: "empty" }, `The typos didn't load (${detail(r)}).`));
+    return;
+  }
+  const open = r.data.filter((x) => !x.verdict).length;
+  $("typos-count").textContent = `${r.data.length}: ${open} not yet judged`;
+  const items = r.data.map(typoItem);
+  ol.replaceChildren(...items);
+  if (!items.length) ol.append(el("li", { class: "empty" }, "No typos marked yet."));
+}
+
+async function findLine(e) {
+  // A live line by its id, for a verdict on a place nobody marked: click a word, shift +
+  // click another to take the words between, then give the verdict.
+  e.preventDefault();
+  const id = $("typo-line-id").value.trim();
+  $("typo-find-msg").textContent = "";
+  $("typo-msg").textContent = "";
+  $("typo-added").replaceChildren();
+  if (!id) return;
+  const r = await api(`/api/admin/typos/lines/${encodeURIComponent(id)}`);
+  if (r.status !== 200) {
+    $("typo-find-msg").textContent = detail(r);
+    return;
+  }
+  const ln = r.data;
+  if (!ln.text) {
+    $("typo-find-msg").textContent = `${ln.line_id} has no text to judge (${ln.status}).`;
+    return;
+  }
+  const words = ln.text.split(" ");
+  let sel = [0, 0];
+  const form = el("div");
+  const buttons = words.map((w, i) => {
+    const b = el("button", { type: "button", class: "word armenian" }, w);
+    b.addEventListener("click", (ev) => {
+      sel = ev.shiftKey ? [Math.min(sel[0], i), Math.max(sel[1], i)] : [i, i];
+      show();
+    });
+    return b;
+  });
+  const show = () => {
+    buttons.forEach((b, i) => b.classList.toggle("on", sel[0] <= i && i <= sel[1]));
+    const count = sel[1] - sel[0] + 1;
+    const printed = words.slice(sel[0], sel[1] + 1).join(" ");
+    const had = ln.places.find((p) => p.word === sel[0] && p.count === count);
+    form.replaceChildren(verdictForm(ln, had || { word: sel[0], count, printed, intended: [] },
+      async () => {
+        $("typo-added").replaceChildren();
+        await loadTypos();
+      }));
+  };
+  $("typo-added").replaceChildren(el("div", { class: "typo-card" }, placeHead(ln), lineImage(ln),
+    el("div", { class: "typo-words" }, ...buttons), form));
+  show();
+}
+
 // --- loading ---------------------------------------------------------------------------
 
 async function load(alpha) {
@@ -293,6 +487,7 @@ async function load(alpha) {
   lists();
   await person();
   $("stats").hidden = false;
+  await loadTypos();
 }
 
 async function main() {
@@ -308,6 +503,7 @@ async function main() {
   $("filter-clear").addEventListener("click", () => only(null));
   $("trust-form").addEventListener("submit", setTrust);
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
+  $("typo-find").addEventListener("submit", findLine);
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);
   await load(null);

@@ -785,8 +785,14 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   picked, prefill it (⌥ + its number) first: saved unedited, it is still that reading
   picked. The field says "Faded or poorly printed? Type the letter the context makes
   clear: no mark needed." A line with no typo costs nothing more. What a mark is and where
-  it goes: "Typos in the print". The server side is built; the screen and the admin
-  queue are next (the screen and the admin queue).
+  it goes: "Typos in the print". Built: the server side, then the screen and the admin
+  queue. A mark counts the box's words as the server does (a word of zero-width
+  characters alone is skipped); an edit of the box keeps a mark on its words where they
+  still stand, or stand once in the line, and drops it otherwise. Marks wait in the
+  offline queue with their save, stay with a refused one, and come back from the
+  package; a reading picked with marks comes back prefilled. Practice and the pick screen
+  take no marks; the pick screen lists the words the change's contributor marked, and
+  the readings that have them.
 - **Optimistic submit:** the next line shows at once; the save runs in the background,
   is kept in browser storage and retried until the server confirms. A pill turns green
   only once the server confirms; until then it shows "unsaved". The end-of-page reveal
@@ -1101,7 +1107,13 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   the maintainer's own page is a fix exempt from adjudication's rule that nobody decides
   their own change, and never an audit find. The latest verdict on a place stands,
   carried to the final text as a mark is. The verdict's note is public: it is published
-  in `typos.jsonl`.
+  in `typos.jsonl`, and the admin page labels it so.
+  - The admin page's **Typos marked** shows each place with its line cut from the page,
+    the final text with the place marked, each intended reading with who gave it, and
+    the verdict, with a form for one; any live line by its id
+    (`GET /api/admin/typos/lines/{line_id}`), its words clicked to choose the place. A
+    misread corrects the line, so its place leaves the list (the private list keeps
+    it).
   - The queue shows the marks of each done claim's latest save on the line: a claim in
     progress, released or lapsed adds none (a released or lapsed claim's marks stay in the
     private list).
@@ -1115,8 +1127,8 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   planted change kept and marked as a typo is a miss: the contributor saw something odd
   and didn't check the page, which doesn't have the change. The export reverts the plant,
   which changes the word, so the mark is dropped and never reaches the queue or the list.
-  The reveal and the admin page's plants say so (`typo_marked`), and the screen will add
-  a hint: check the page before marking a typo.
+  The reveal and the admin page's plants say so (`typo_marked`), and the reveal adds a
+  hint: check the page before marking a typo.
 - **Gold** stays private: the save's response, the reveal and the queue never compare a mark
   with a gold answer or say a line is gold. A gold answer typed with the intended form
   before the convention raises the gold-disagreement alert on a save typed as printed;

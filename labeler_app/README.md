@@ -38,7 +38,8 @@ src/labeler/
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
-               pages share; limits.js: the text caps, as the server's
+               pages share; lines.js: a line cut from its page image, both pages;
+               limits.js: the text caps, as the server's
 deploy/        the container (Dockerfile), deploy.py, the alert and image-cleanup policies
 firebase.json  Firebase Hosting: web/, and /api/** rewritten to Cloud Run
 tests/         API and save-race tests on a real Postgres; the deploy's commands
@@ -64,11 +65,13 @@ database. The bundle format is `labeler.bundle`.
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
 | `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`), and `typo_marked` (it slipped by on a word I marked as a typo in the print); 409 before |
-| `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
+| `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none); each option `{key, text, marks, typos}`, `typos` the change's typo marks that hold on its text `[{at, end, printed, intended}]` (code points of `text`; `adjudicate._typos`) |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
-| `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, text, status, word, count, printed, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
+| `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, bbox, boundary, text, status, word, count, printed, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
+| `GET /api/admin/typos/lines/{line_id}` | admins: a live line for a verdict on a place nobody marked (`typo_review.line`): `{region, line_id, page, page_number, bbox, boundary, text, status, waiting, places}`, `places` its rows of the queue; 404 for no live line |
+| `GET /api/admin/pages/{page}/image` | admins: the page image, as the claim's image route sends it, for the line images on the admin page; 404 for no page |
 | `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
 | `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish); any change stops an open practice page; 422 for another value |
@@ -443,13 +446,25 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the reason on its line, red, until the line is saved again. Saves are never dropped:
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
+- **Typo in print** (Phase 12, "Typo in print"; maintainer, 2026-12-08): with the cursor
+  in a word of the box, or words selected, ⌥/Alt+T (by `e.code`) or the "Typo in print"
+  button opens a field under the box, prefilled with what another reading has there when
+  it differs, else with the word, the letters selected in the box selected. Enter marks,
+  Esc cancels; each mark shows as a chip, "Typo: X → Y ×". Marks are on the box's words
+  as `typos.tokens` counts them (a word of zero-width characters alone is skipped); an
+  edit of the box keeps a mark on its words where they still stand, or stand once, and
+  drops it otherwise. They ride with a line saved done, in the queue and a refused save,
+  and come back from the package (a reading picked with marks comes back prefilled). A
+  reading is marked from the box: prefill it (⌥ + its number) first. A line with no mark
+  sends nothing more; practice and the pick screen take no marks;
 - ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
   text in the box stays. Illegible, Bad crop and Unlisted character save the line with
   that status; Can't finish waits for pending saves, then releases the page. A 429 is
   retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
-  92") and image, the planted change and what to look for;
+  92") and image, the planted change and what to look for; on one I marked as a typo in
+  the print, a hint: check the page before marking a typo;
 - home lists every page I finished, in printed page order, with Results (its reveal
   again); one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
   once that pages hold planted errors (closed with ×, Got it or Esc; `labeler.told` in
@@ -458,7 +473,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - there is no link to report a correction on one of the page's other lines (outside the
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
   line if the transcription is not shown". The report route stays on the server;
-- trusted labelers get "Decide changes" (the adjudication queue on the same screen).
+- trusted labelers get "Decide changes" (the adjudication queue on the same screen),
+  which lists the words the change's contributor marked as a typo in the print, and the
+  readings that have them.
 - **Practice** (Phase 12, "Contributors"; maintainer, 2026-12-07): a contributor whose
   `/api/me` has `practice` (trust `practice`; never an admin) gets a practice card on
   home instead of the dashboard and Continue labeling: start, continue or retry
@@ -508,7 +525,14 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   claimed while it is open is released unnamed), and no control on an admin's row; the
   trust changes, who made each and their notes; and
   their practice attempts, each with its lines not right the first time beside their key
-  and its plants (`GET …/{id}/practice`). It signs in through `auth.js` like the
+  and its plants (`GET …/{id}/practice`). Below, **Typos marked** (`GET /api/admin/typos`):
+  each place with its line cut from the page (`GET /api/admin/pages/{page}/image`,
+  `lines.js`), the final text with the place marked, each intended reading and who gave
+  it, and the verdict; a form gives one (what was meant, the class of a typo, a "Public
+  note (published in typos.jsonl)", and Typo, Not a typo or Misread, which asks first).
+  A line with a change waiting for a decision has no form. Any live line can be judged
+  by its id (`GET /api/admin/typos/lines/{line_id}`): click a word, shift + click to take
+  the words up to another. It signs in through `auth.js` like the
   screen: Firebase keeps the sign-in per origin, so sign in on `/` first (locally, the
   dev stub's id); a non-admin is told the page is for admins (403). Home links it for
   admins.
