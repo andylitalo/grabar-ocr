@@ -91,3 +91,31 @@ select {
 .attempt-line .armenian, .attempt-plant .armenian { font-size: 1.1rem; }
 .attempt-line .id, .attempt-plant .id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; }
 td.trust.admin { color: var(--muted); }
+
+/* the typos marked in the print: each place with its line, its text marked, who marked
+   it, the verdict and the form for one; a line looked up by its id, its words to click */
+.typo-list { list-style: none; padding: 0; margin: .8rem 0 0; }
+.typo-list > li, .typo-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: .7rem 1rem; margin: 0 0 .8rem;
+}
+.typo-list > li.judged { opacity: .8; }
+.typo-list > li.empty { color: var(--muted); background: none; border: none; padding: 0; }
+.typo-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: baseline; color: var(--muted); font-size: .85rem; }
+.typo-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--ink); }
+.typo-head .bad { color: var(--danger); font-weight: 600; }
+.typo-line { margin: .5rem 0; max-width: 900px; }
+.typo-crop { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; }
+.typo-given { margin: .3rem 0; padding-left: 1.2rem; color: var(--muted); font-size: .85rem; }
+.typo-given .armenian { color: var(--ink); font-size: 1.1rem; }
+.typo-verdict { color: var(--ok); font-size: .9rem; margin: .3rem 0; }
+.typo-form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .5rem 0 0; }
+.typo-form label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
+.typo-form input { background: var(--bg); }
+.typo-form input.armenian { font-size: 1.1rem; padding: .2rem .5rem; }
+.typo-form .buttons { display: flex; gap: .4rem; }
+.typo-words { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; }
+.typo-words .word { font-size: 1.15rem; padding: .1rem .4rem; }
+.typo-words .word.on { background: var(--warn); color: var(--bg); border-color: var(--warn); }
+#typo-find { margin: .4rem 0 .8rem; }
+#typo-find label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }

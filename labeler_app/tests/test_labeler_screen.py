@@ -3,6 +3,7 @@ maintainer, 2026-12-05): static checks on labeler_app/web, which has no browser 
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -117,12 +118,13 @@ def test_the_line_image_is_cut_like_the_engines_crops() -> None:
     """The line image whitens the page outside the line's polygon and pads its bbox as
     dev/line_review/crops.py's line_crop does, so the labeler sees what the engines read."""
     js = (WEB / "app.js").read_text()
-    pad = int(re.search(r"const LINE_PAD = (\d+);", js)[1])
+    lines = (WEB / "lines.js").read_text()
+    pad = int(re.search(r"export const LINE_PAD = (\d+);", lines)[1])
     crops = (REPO / "dev/line_review/crops.py").read_text()
     assert int(re.search(r"^PAD = (\d+)", crops, re.M)[1]) == pad
     draw_line = js.split("function drawLine()")[1].split("\nfunction ")[0]
     assert "cutLine(" in draw_line and "focus().boundary" in draw_line
-    cut = js.split("function cutLine(")[1].split("\nfunction ")[0]
+    cut = lines.split("export function cutLine(")[1].split("\nexport function ")[0]
     assert "outline(g, boundary, v);" in cut and "g.clip()" in cut
 
 
@@ -378,6 +380,29 @@ def test_each_plant_in_the_reveal_shows_its_place_and_its_line() -> None:
     css = (WEB / "app.css").read_text()
     assert re.search(r"\.plants \.plant-crop \{[^}]*width: 100%; height: auto;", css)
     assert int(re.search(r"const PLANT_LINE_HEIGHT = (\d+);", js)[1]) <= 80  # compact
+
+
+def test_the_screen_and_the_admin_page_share_the_line_cut() -> None:
+    """viewFor, outline and cutLine live once, in lines.js, which the label screen and
+    the admin page's typo queue both import, so the admin sees a line as the labeler
+    does."""
+    lines = (WEB / "lines.js").read_text()
+    for name in ("viewFor", "outline", "cutLine"):
+        assert f"export function {name}(" in lines
+    app = (WEB / "app.js").read_text()
+    admin = (WEB / "admin.js").read_text()
+    assert 'import { cutLine, loadImage, outline, viewFor } from "./lines.js";' in app
+    assert 'import { cutLine, loadImage, viewFor } from "./lines.js";' in admin
+    # and the page image's load: a signed URL in the cloud, the file locally
+    lines_js = (WEB / "lines.js").read_text()
+    assert "export async function loadImage(url, headers)" in lines_js
+    assert "await loadImage(url, await headers(false))" in app
+    assert "await loadImage(`/api/admin/pages/${pageNo}/image`, await AUTH.headers())" in admin
+    for js in (app, admin):
+        assert "new Image()" not in js
+    for js in (app, admin):
+        for name in ("viewFor", "outline", "cutLine", "LINE_PAD = "):
+            assert f"function {name}(" not in js and "const LINE_PAD" not in js
 
 
 def test_the_screen_and_the_admin_page_share_the_marks() -> None:
@@ -652,7 +677,8 @@ def test_the_admin_page_offers_no_trust_control_for_an_admin() -> None:
 
 def test_text_inputs_stop_at_the_servers_caps() -> None:
     """The server refuses longer text with a 422 (labeler.app: LINE_MAX for a line's text,
-    a decision and a report; NOTE_MAX for the trust note). The inputs stop there too, the
+    a decision, a report and a typo's words; NOTE_MAX for the trust note and a typo
+    verdict's note). The inputs stop there too, the
     numbers kept in one module both pages import (web/limits.js), and match the server's
     when it has them."""
     limits = (WEB / "limits.js").read_text()
@@ -666,17 +692,212 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     app = (WEB / "app.js").read_text()
     assert 'import { LINE_MAX } from "./limits.js";' in app
     assert '$("text").maxLength = LINE_MAX;' in _function(app, "wire")
+    assert '$("typo-meant").maxLength = LINE_MAX;' in _function(app, "wire")
     admin = (WEB / "admin.js").read_text()
-    assert 'import { NOTE_MAX } from "./limits.js";' in admin
+    assert 'import { LINE_MAX, NOTE_MAX } from "./limits.js";' in admin
     assert '$("trust-note").maxLength = NOTE_MAX;' in admin
+    form = _function(admin, "verdictForm")
+    assert "intended.maxLength = LINE_MAX;" in form and "note.maxLength = NOTE_MAX;" in form
     # one text box takes every line's text (label, practice, a decision), and no other
-    # text input on the screen takes free text but sign-in's
+    # text input on the screen takes free text but sign-in's and a typo's intended words
     html = (WEB / "index.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', html)
-    assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text"], ids
+    assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text", "typo-meant"], ids
     admin_html = (WEB / "admin.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
-    assert sorted(ids) == ["alpha", "trust-note"], ids
+    assert sorted(ids) == ["alpha", "trust-note", "typo-line-id"], ids
     for src in (app, admin):  # the numbers live in limits.js only
         assert re.search(r"maxLength = \d", src) is None
     assert "maxlength" not in html.lower() and "maxlength" not in admin_html.lower()
+
+
+# ------------------------------------------------------------------ typos in the print
+# (docs/phase_12_hosted_labeler.md, "Typo in print" and "Typos in the print"; maintainer,
+# 2026-12-08)
+
+
+def test_alt_t_or_the_button_opens_the_typo_field_on_the_word() -> None:
+    """⌥/Alt+T (by e.code: ⌥+T types † on a Mac) in the box or the readings, or the "Typo
+    in print" button, last and low-key in the line statuses (maintainer, 2026-12-09: for
+    the rare line whose print clearly has a typo), opens the field under the box with its
+    wording;
+    Enter marks and Esc cancels there, never saving the line."""
+    section = _label_section()
+    status = section.split('class="line-status"')[1].split("</div>")[0]
+    assert status.index('id="unlisted"') < status.index('id="typo"')
+    assert re.findall(r'<button id="([^"]+)"', status)[-1] == "typo"
+    assert '<button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">' in status
+    assert ">Typo in print</button>" in status
+    field = section.split('id="typo-field"')[1].split("</div>")[0]
+    assert "Typo in the print: «" in field and "», meant:" in field
+    assert "Faded or poorly printed? Type the letter the context makes clear: no" in field
+    assert section.index('id="text"') < section.index('id="typo-field"') < section.index('id="typos"')
+    js = (WEB / "app.js").read_text()
+    key = _function(js, "typoKey")
+    assert 'e.code === "KeyT" && e.altKey && !e.ctrlKey && !e.metaKey' in key
+    wire = _function(js, "wire")
+    assert wire.count("if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }") == 2
+    assert '$("typo").onclick = typoOpen;' in wire
+    meant = wire.split('$("typo-meant").addEventListener("keydown"')[1].split("});")[0]
+    assert "typoConfirm()" in meant and "typoClose()" in meant
+    # practice and the pick screen take no marks
+    assert '"typo", "illegible"' in _function(js, "lineButtons")
+    assert '$("typo").hidden = practice;' in js.split("async function enter(")[1].split("\nfunction ")[0]
+    assert 'if (S.mode !== "label") return;' in _function(js, "typoOpen")
+
+
+def test_the_field_is_prefilled_from_another_reading_else_the_word() -> None:
+    """Prefilled with what another reading shown has where the marked words stand, when it
+    differs (the correctors often fix a typo), else with the word itself, the letters
+    selected in the box selected."""
+    js = (WEB / "app.js").read_text()
+    opened = _function(js, "typoOpen")
+    assert "typoGuess(words, first, count)" in opened
+    assert "field.value = guess ?? printed;" in opened
+    assert "field.setSelectionRange(Math.max(a, w.start) - w.start, Math.min(b, w.end) - w.start);" in opened
+    guess = _function(js, "typoGuess")
+    assert "for (const o of shown())" in guess and "counterpart(" in guess
+
+
+def test_the_screens_words_are_the_servers() -> None:
+    """A mark's word index is the server's (typos.tokens): runs between Python's
+    whitespace, a word of zero-width characters alone skipped, with the fold's zero-width
+    characters."""
+    js = (WEB / "app.js").read_text()
+    zw = re.search(r"const ZERO_WIDTH = /\[(.+?)\]/g;", js)[1]
+    shared = (REPO / "grabar_shared/src/grabar_shared/text.py").read_text()
+    assert re.search(r'_ZERO_WIDTH = dict\.fromkeys\(map\(ord, "(.+?)"\)\)', shared)[1] == zw
+    space = re.search(r"const WORD = /\[\^(.+?)\]\+/g;", js)[1]
+    pattern = re.compile(f"[^{space}]+")
+    every = "".join(chr(c) for c in range(0x3001) if chr(c).isspace())
+    assert "".join(pattern.findall(every)) == ""  # no Python space is part of a word
+    probe = f"a{every}b​c"
+    assert pattern.findall(probe) == probe.split()
+    assert 'if (m[0].replace(ZERO_WIDTH, ""))' in _function(js, "boxWords")
+    from labeler import typos as ty
+
+    assert int(re.search(r"const MAX_TYPOS = (\d+);", js)[1]) == ty.MAX_MARKS
+
+
+def test_marks_ride_with_the_save_and_come_back_with_the_line() -> None:
+    """A line's marks go with its save only when it is saved done (typed, or a reading
+    picked from the box unedited), wait in the queue with it, stay with a refused save,
+    and come back from the package; edited, a mark follows its words or is dropped. A
+    line without a mark sends nothing more."""
+    js = (WEB / "app.js").read_text()
+    flush = _function(js, "flush")
+    assert "if (item.typos && item.typos.length) body.typos = sent(item.typos);" in flush
+    assert "typos: item.typos" in _function(js, "settle")
+    assert "typos: l.saved.typos" in _function(js, "latest")
+    sub = _function(js, "submit")
+    assert 'if (status_ === "done" && S.typos.length) item.typos = S.typos;' in sub
+    pick = _function(js, "pick")
+    assert "const boxed = prefilled() && prefilled().key === o.key;" in pick
+    assert "const typos = boxed ? S.typos : [];" in pick
+    go = _function(js, "go")
+    assert "typoRestore(marks);" in go and "prefill(keyed, false)" in go
+    assert "typoEdited();" in _function(js, "prefill")
+    assert "typoEdited();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
+
+
+def test_the_reveal_and_the_admin_plants_say_a_plant_was_marked_as_a_typo() -> None:
+    js = (WEB / "app.js").read_text()
+    item = _function(js, "plantItem")
+    assert "if (p.typo_marked)" in item and "Check the page before marking a typo." in item
+    admin = (WEB / "admin.js").read_text()
+    assert 'p.typo_marked ? el("span", { class: "role" }, "marked as a typo") : null' in admin
+
+
+def test_the_pick_screen_says_which_words_were_marked_as_a_typo() -> None:
+    js = (WEB / "app.js").read_text()
+    assert "pickTypos(it.options);" in js.split("async function nextItem(")[1].split("\nfunction ")[0]
+    assert "marked as a typo in the print" in _function(js, "pickTypos")
+    assert 'id="pick-typos"' in _label_section()
+
+
+def test_the_admin_page_has_the_typo_queue() -> None:
+    """Each place with its line image, its text, who marked it and the verdicts; any live
+    line by its id; the note is public."""
+    html = (WEB / "admin.html").read_text()
+    section = html.split('<section id="typos-section">')[1].split("</section>")[0]
+    assert "Typos marked" in section and 'id="typo-find"' in section
+    admin = (WEB / "admin.js").read_text()
+    form = _function(admin, "verdictForm")
+    assert '"Public note (published in typos.jsonl) "' in form
+    from labeler import typos as ty
+
+    for v in ty.VERDICTS:
+        assert f'"{v}")' in form, v
+    for c in ty.CLASSES:
+        assert f'el("option", {{ value: "{c}" }}, "{c}")' in form, c
+    assert 'api("/api/admin/typos", { method: "POST", body })' in form
+    assert "/api/admin/typos/lines/${encodeURIComponent(id)}" in _function(admin, "findLine")
+    assert "/api/admin/pages/${pageNo}/image" in _function(admin, "pageImage")
+    assert "cutLine(c, ln.boundary, viewFor(c, ln.bbox, TYPO_LINE_HEIGHT), img)" in _function(admin, "lineImage")
+    # loaded once and after each verdict, never by load() (α, a trust change), so a verdict
+    # form being filled in stays
+    assert "loadTypos" not in admin.split("async function load(")[1].split("\nasync function ")[0]
+    assert "if (DATA) await loadTypos();" in admin.split("async function main(")[1]
+    # the place's offsets come from the server (typo_review: at, end)
+    assert "marked(row.text, row.at, row.text.slice(row.at, row.end))" in admin
+    assert "function wordsAt(" not in admin
+
+
+def test_a_stale_typo_mark_never_gets_the_line_refused() -> None:
+    """A mark whose words changed would make the server refuse the whole save: an edit of
+    the box (typed, the palette, a prefill) closes an open field and moves or drops each
+    mark, with a notice; the field checks its words again on Enter; and a save checks every
+    mark first, taking a stale one off and waiting for another Enter."""
+    js = (WEB / "app.js").read_text()
+    edited = _function(js, "typoEdited")
+    assert '$("typo-field").hidden = true;' in edited and "typoFollow();" in edited
+    assert "typoEdited();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
+    assert "typoEdited();" in _function(js, "insert")
+    assert "if (follow) typoEdited();" in _function(js, "prefill")
+    confirm = _function(js, "typoConfirm")
+    assert "toks.slice(at.word, at.word + at.count).join(\" \") !== at.printed" in confirm
+    assert 'typoNotice("The word changed: mark it again.")' in confirm
+    assert 'typoNotice("Typo mark removed: the word changed.")' in _function(js, "typoFollow")
+    stale = _function(js, "typoStale")
+    assert "now.slice(m.word, m.word + m.count).join(\" \") === m.printed" in stale
+    assert 'if (S.mode === "label" && status_ === "done" && typoStale()) return;' in _function(js, "submit")
+    assert "if (boxed && typoStale()) return;" in _function(js, "pick")
+    assert 'id="typo-notice"' in _label_section()
+
+
+def _js_regex(src: str) -> re.Pattern:
+    """A JS regex literal of app.js as Python compiles it (the syntax used is common)."""
+    body = re.fullmatch(r"/(.+)/[dg]*", src.strip().rstrip(","))[1]
+    return re.compile(body)
+
+
+def test_the_field_reads_the_intended_words_as_the_server_does() -> None:
+    """typos.make reads the intended reading in its line with text.normalize: the fold,
+    chapter numerals upper-cased, then the ՚ի rule. The field does the same (serverRead,
+    readIn), so a reading the rules make the printed word (ժա for ԺԱ in a citation, ի for
+    ՚ի) is refused there and not with the save. Its patterns are text.py's: compared here
+    on every ceiling reading and on cases of each rule."""
+    from grabar_shared import text as tx
+
+    js = (WEB / "app.js").read_text()
+    assert re.search(r'const NUMERALS = "(\S+)";', js)[1] == tx.NUMERALS
+    block = js.split("const CHAPTER = [")[1].split("];")[0]
+    chapter = [_js_regex(ln) for ln in block.strip().splitlines()]
+    standalone = _js_regex(re.search(r"const STANDALONE_I = (/.+/g);", js)[1])
+    assert standalone.pattern == tx.STANDALONE_I.pattern
+
+    def spans(patterns: list[re.Pattern], text: str) -> set:
+        return {m.span(1) for p in patterns for m in p.finditer(text)}
+
+    preds = json.loads((REPO / "data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json").read_text())
+    samples = [tx.fold(t) for t in preds["lines"].values()] + [
+        "Զաքար․ ժա․ 11․", "վ․ ԺԴ․ 6", "Սաղ․ իզ․", "Սաղմոս ԻԶ․", "այն․ 3․", "ի․ 3․ ի տէր"
+    ]
+    assert len(samples) > 400
+    for t in samples:
+        assert spans(chapter, t) == spans(list(tx.CHAPTER), t), t
+    serve = _function(js, "serverRead")
+    assert "if (numeral(m[1]))" in serve and 'replace(STANDALONE_I, "$1՚ի")' in serve
+    assert "serverRead(" in _function(js, "readIn")
+    confirm = _function(js, "typoConfirm")
+    assert "meant === readIn(toks, at.word, at.count, at.printed)" in confirm

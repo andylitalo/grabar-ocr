@@ -44,51 +44,117 @@ def _held(conn: psycopg.Connection) -> set[str]:
     return {it["region"] for it in adjudicate.items(conn)}
 
 
+def _geometry(conn: psycopg.Connection, regions: list[str]) -> dict[str, dict]:
+    """Each region's ``bbox`` and ``boundary``, for its line image on the admin page."""
+    return {
+        r["region"]: r
+        for r in conn.execute(
+            "SELECT region, bbox, boundary FROM region WHERE region = ANY(%s)", (regions,)
+        )
+    }
+
+
+def _row(
+    r: dict,
+    final: dict,
+    p: ty.Place,
+    names: dict[int, str],
+    page_number: str | None,
+    geo: dict,
+    held: bool,
+) -> dict:
+    """A place as the queue lists it: region ``r``'s line, its final text, the place's
+    words (``at``, ``end``: their code points in the text, ``typos.span``), each intended
+    reading with who gave it, the verdict, and whether it waits."""
+    readings: dict[str, list[dict]] = {}
+    for m in p.marks:
+        readings.setdefault(m["intended"], []).append(
+            {"by": names[m["contributor"]], "pass": m["pass"], "at": m["at"].isoformat()}
+        )
+    v = p.verdict
+    at, end = ty.span(final["text"], ty.Mark(p.word, p.printed, ""))
+    return {
+        "region": r["region"],
+        "line_id": r["line_id"],
+        "page": r["page"],
+        "page_number": page_number,
+        "bbox": geo["bbox"],
+        "boundary": geo["boundary"],
+        "text": final["text"],
+        "status": final["status"],
+        "word": p.word,
+        "count": p.count,
+        "printed": p.printed,
+        "at": at,
+        "end": end,
+        "intended": [{"text": t, "marks": ms} for t, ms in readings.items()],
+        "verdict": None
+        if v is None
+        else {
+            "verdict": v["verdict"],
+            "class": v["class"],
+            "intended": v["intended"],
+            "note": v["note"],
+            "by": names[v["admin"]],
+            "at": v["at"].isoformat(),
+        },
+        "waiting": held,
+    }
+
+
 def queue(conn: psycopg.Connection) -> list[dict]:
     """Every marked or judged place on the final texts: places with no verdict first,
-    then in page and line order."""
+    then in page and line order. Each row carries its line's ``bbox`` and ``boundary``
+    for the line image (the page image: ``GET /api/admin/pages/{page}/image``)."""
     st = ex.read_state(conn)
     finals = ex.finals_of(st)
     places = ty.placed(conn, st.subs, finals)
     held = _held(conn)
+    geo = _geometry(conn, list(places))
     printed_as = {p["page"]: p["page_number"] for p in st.pages}
     names = {c["id"]: c["first_name"] for c in st.contributors}
-    out = []
-    for r in st.regions:
-        for p in places.get(r["region"], []):
-            readings: dict[str, list[dict]] = {}
-            for m in p.marks:
-                readings.setdefault(m["intended"], []).append(
-                    {"by": names[m["contributor"]], "pass": m["pass"], "at": m["at"].isoformat()}
-                )
-            v = p.verdict
-            out.append(
-                {
-                    "region": r["region"],
-                    "line_id": r["line_id"],
-                    "page": r["page"],
-                    "page_number": printed_as[r["page"]],
-                    "text": finals[r["region"]]["text"],
-                    "status": finals[r["region"]]["status"],
-                    "word": p.word,
-                    "count": p.count,
-                    "printed": p.printed,
-                    "intended": [{"text": t, "marks": ms} for t, ms in readings.items()],
-                    "verdict": None
-                    if v is None
-                    else {
-                        "verdict": v["verdict"],
-                        "class": v["class"],
-                        "intended": v["intended"],
-                        "note": v["note"],
-                        "by": names[v["admin"]],
-                        "at": v["at"].isoformat(),
-                    },
-                    "waiting": r["region"] in held,
-                }
-            )
+    out = [
+        _row(r, finals[r["region"]], p, names, printed_as[r["page"]], geo[r["region"]], reg in held)
+        for r in st.regions
+        if (reg := r["region"]) in places
+        for p in places[reg]
+    ]
     out.sort(key=lambda e: e["verdict"] is not None)  # stable: page and line order kept
     return out
+
+
+def line(conn: psycopg.Connection, line_id: str) -> dict:
+    """A live line as the queue would show it, for a verdict on a place nobody marked
+    (module docstring): its final text and status, its geometry, whether it waits for a
+    decision, and its marked or judged places (``places``, the queue's rows)."""
+    r = conn.execute(
+        "SELECT region FROM region WHERE line_id = %s AND state = 'live'", (line_id,)
+    ).fetchone()
+    if r is None:
+        raise NotFound(f"no live line {line_id}")
+    reg = r["region"]
+    st = ex.read_state(conn)
+    finals = ex.finals_of(st)
+    places = ty.placed(conn, st.subs, finals)
+    region = next(x for x in st.regions if x["region"] == reg)
+    page_number = next(p["page_number"] for p in st.pages if p["page"] == region["page"])
+    geo = _geometry(conn, [reg])[reg]
+    names = {c["id"]: c["first_name"] for c in st.contributors}
+    held = reg in _held(conn)
+    return {
+        "region": reg,
+        "line_id": line_id,
+        "page": region["page"],
+        "page_number": page_number,
+        "bbox": geo["bbox"],
+        "boundary": geo["boundary"],
+        "text": finals[reg]["text"],
+        "status": finals[reg]["status"],
+        "waiting": held,
+        "places": [
+            _row(region, finals[reg], p, names, page_number, geo, held) for p in places.get(reg, [])
+        ],
+    }
 
 
 def judge(

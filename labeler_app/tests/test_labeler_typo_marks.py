@@ -280,3 +280,63 @@ def test_the_practice_route_refuses_typo_marks(client, pool) -> None:
     body = {"client_id": str(uuid.uuid4()), "text": TYPED, "typos": [MARK]}
     r = client.put(f"/api/practice/1/lines/{R1}", json=body, headers=as_("alice"))
     assert r.status_code == 422 and "practice" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ the admin page's reads
+
+
+def test_the_queue_gives_each_line_its_geometry_and_the_page_image(client, pool) -> None:
+    admin(pool)
+    done_520(client)
+    (e,) = queue(client)
+    with pool.connection() as c:
+        r = c.execute("SELECT bbox, boundary FROM region WHERE region = %s", (R1,)).fetchone()
+    assert (e["bbox"], e["boundary"]) == (r["bbox"], r["boundary"])
+    assert e["text"][e["at"] : e["end"]] == e["printed"] == "աւետարանի"
+    assert client.get("/api/admin/pages/520/image", headers=as_("carol")).status_code == 200
+    assert client.get("/api/admin/pages/520/image", headers=as_("bob")).status_code == 403
+    assert client.get("/api/admin/pages/9999/image", headers=as_("carol")).status_code == 404
+
+
+def test_a_line_looked_up_by_id_has_its_final_text_and_places(client, pool) -> None:
+    admin(pool)
+    done_520(client)
+    r = client.get("/api/admin/typos/lines/p520.002", headers=as_("carol"))
+    assert r.status_code == 200, r.text
+    ln = r.json()
+    assert (ln["text"], ln["status"], ln["places"], ln["waiting"]) == (P2, "single", [], False)
+    assert ln["bbox"] and ln["boundary"] and ln["page"] == 520
+    (p,) = client.get("/api/admin/typos/lines/p520.001", headers=as_("carol")).json()["places"]
+    assert p == queue(client)[0]
+    assert client.get("/api/admin/typos/lines/p520.002", headers=as_("bob")).status_code == 403
+    assert client.get("/api/admin/typos/lines/p999.001", headers=as_("carol")).status_code == 404
+
+
+def test_the_pick_screen_shows_the_changes_marks_on_each_reading_they_hold_on(client, pool) -> None:
+    """A decider sees which words the change's contributor marked as a typo in the print,
+    on every reading whose words are still there (``adjudicate._typos``)."""
+    agreed = "Չորս տէր։"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (agreed, R1))
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = CASE WHEN region = %s THEN 0.01 "
+            "ELSE 0.9 END WHERE page = 520",
+            (R1,),
+        )
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    set_config(pool, plant_rate=0.0, plant_rate_single=0.0)
+    cid = claim(client, "alice", 520)["claim"]["id"]
+    marks = [
+        {"word": 0, "printed": "Չորս", "intended": "Չորք"},
+        {"word": 1, "printed": "Տէր։", "intended": "Տեր։"},
+    ]
+    r = put(client, cid, R1, text="Չորս Տէր։", typos=marks)
+    assert r.json()["claim_state"] == "done", r.text
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    by_text = {o["text"]: o["typos"] for o in item["options"]}
+    shared = {"at": 0, "end": 4, "printed": "Չորս", "intended": "Չորք"}
+    assert by_text[agreed] == [shared]  # the changed word isn't there
+    assert by_text["Չորս Տէր։"] == [
+        shared,
+        {"at": 5, "end": 9, "printed": "Տէր։", "intended": "Տեր։"},
+    ]

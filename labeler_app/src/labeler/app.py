@@ -312,6 +312,22 @@ def create_app(
         admin(who)
         return typo_review.queue(c)
 
+    @app.get("/api/admin/typos/lines/{line_id}")
+    def get_typo_line(line_id: str, c: Conn, who: Me) -> dict:
+        """Admins: a live line for a verdict on a place nobody marked
+        (``typo_review.line``): its final text, its geometry and its places."""
+        admin(who)
+        return typo_review.line(c, line_id)
+
+    @app.get("/api/admin/pages/{page}/image")
+    def get_admin_image(page: int, c: Conn, who: Me) -> Response:
+        """Admins: a page's image, as ``/api/claims/{id}/image`` sends it, for the line
+        images on the admin page."""
+        admin(who)
+        if c.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is None:
+            raise NotFound(f"no page {page}")
+        return _image(c, page)
+
     @app.post("/api/admin/typos")
     def post_typo(req: TypoVerdictRequest, c: Conn, who: Me) -> dict:
         """Admins: a verdict on a typo (``typo_review.judge``): typo (with its class),
