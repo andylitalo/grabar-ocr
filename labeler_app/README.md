@@ -70,7 +70,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), and every practice attempt with each line's key, first save, whether it matched, and its plants |
 | `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
-| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, marks {saved, key}, plant}`: the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
+| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, plant}` (`diffs`: every place a done save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last]}]`, an empty span a gap on that side; `practice.differences`): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
 | `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
@@ -442,13 +442,19 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   its readings, prefill buttons, box, palette and context view, a "Practice page 1 of 2"
   banner (and "second try" on a retry), and no Can't finish. A line shown blank has no
   readings. A save waits for the server (no queue; one that may not have arrived is
-  sent again with the same `client_id`), and the line stays with its feedback under the
-  box: right or not, the save and the key with the spans where they differ marked
-  (`marks.js`, `withMarks`), and the line's planted mistake, found or slipped by, with
-  the change and its note. Only a line's first save is judged; a later one is allowed
-  and says it isn't judged. A pill is green when the first save was right, outlined red
-  when not. "Next line" (or Enter on the line left unchanged) goes to the next line
-  without a save; once every line has one, "See the result": "N of M lines right the
+  sent again with the same `client_id`). A first save that is right (it matches the key
+  and no plant slipped by) goes straight on to the next line, or to the result after the
+  last, with "✓ p497.007 right" beside the progress for a moment. Any other save keeps
+  the line, with its feedback under the box: right or not, the save and the key with
+  every difference marked (`marks.js`, `withMarks`: a substitution on both sides, a
+  letter left out as a caret ‸ at its place in the save, a letter the save has extra
+  struck through, with a caret in the key), a line listing them in words ("2
+  differences: word 2, ղ where the key has զ; word 3, ո missing."), and the line's
+  planted mistake, found or slipped by, with the change and its note. Only a line's
+  first save is judged; a later one is allowed and says it isn't judged. A pill is green
+  when the first save was right, outlined red when not. "Next line" (or Enter on the
+  line left unchanged) goes to the next line without a save; once every line has one,
+  "See the result": "N of M lines right the
   first time; planted mistakes found X of Y" (Y: the page's scored plants), the plants as
   the reveal shows them, and the way on: real pages after the last page is passed (Start
   labeling claims one), the next practice page, one retry of a failed page with the

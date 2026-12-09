@@ -16,10 +16,10 @@ twice", and any change stops an active practice attempt (``stopped``). Setting
 shows every keyed line of its page as pass A shows a package line: the line's options
 (``readings.compose``), or an empty box for about ``blank_rate`` of them. Saves are
 answered at once with feedback: whether the line matches the key (both read with
-``grabar_shared.text.normalize``), the key itself with the spans where they differ, and
-the plant on the line, if any, found or slipped by. Only a line's first save is judged
-(``judged``); later saves get feedback but change nothing. Once every line has a first
-save the attempt ends: ``passed`` when every first save matched and every plant was
+``grabar_shared.text.normalize``), the key itself with every place they differ
+(``differences``), and the plant on the line, if any, found or slipped by. Only a
+line's first save is judged (``judged``); later saves get feedback but change nothing.
+Once every line has a first save the attempt ends: ``passed`` when every first save matched and every plant was
 caught, else ``failed``. A failed page is tried again with the plants moved to other
 lines; a page failed twice since ``trust_at`` blocks the contributor (they can do
 nothing until the maintainer sets their trust) and alerts the maintainer (``practice
@@ -40,8 +40,10 @@ first save (maintainer, 2026-12-07), and, as the page's final text, in the expor
 
 from __future__ import annotations
 
+import difflib
 import json
 import random
+import re
 import uuid
 
 import psycopg
@@ -545,14 +547,14 @@ def _finish(conn: psycopg.Connection, me: dict, a: dict) -> dict:
 
 def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
     """A save as the screen gets it, with the feedback: whether it matches the key, the
-    key (read with today's rules) and the spans where the two differ, and the line's
-    plant once scored."""
+    key (read with today's rules), every place a done save differs from it
+    (``differences``), and the line's plant once scored."""
     answer = conn.execute(
         "SELECT answer FROM practice_key WHERE region = %s", (s["region"],)
     ).fetchone()["answer"]
     keyed = tx.normalize(answer)
     saved = claims.saved_text(s)
-    marks = rd.marks([saved, keyed])
+    correct = s["status"] == "done" and saved == keyed
     p = conn.execute(
         "SELECT p.*, r.line_id, %s::text AS status FROM practice_plant p "
         "JOIN region r ON r.region = p.region "
@@ -573,14 +575,40 @@ def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
         "at": s["at"].isoformat(),
         "judged": s["judged"],
         "feedback": {
-            "correct": s["status"] == "done" and saved == keyed,
+            "correct": correct,
             "first_correct": first["correct"],
             "key": keyed,
-            "marks": {"saved": marks[0], "key": marks[1]},
+            "diffs": differences(saved, keyed) if s["status"] == "done" else [],
             "plant": None if p is None else claims.plant_view(p),
         },
         "attempt": summary(a),
     }
+
+
+def differences(saved: str, key: str) -> list[dict]:
+    """Every place ``saved`` differs from ``key``, in order: each changed run of
+    characters as difflib's opcodes give it (the readings' differ, ``readings.marks``),
+    with its span ``[start, end)`` in the save (``saved``) and in the key (``key``), and
+    the key's words it falls in (``words``: first and last, counted from 1). An empty span
+    is a gap: the run is missing from that side, so ``saved`` empty is a letter left out
+    and ``key`` empty a letter the save has extra. The two sides of a run share no
+    character (difflib matches any one they share), so nothing marked is a letter both
+    have. A gap in the key counts in the word it touches, the word before it at a space."""
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(
+        None, saved, key, autojunk=False
+    ).get_opcodes():
+        if tag == "equal":
+            continue
+        words = (_word(key, j1), _word(key, max(j1, j2 - 1)))
+        out.append({"saved": [i1, i2], "key": [j1, j2], "words": list(words)})
+    return out
+
+
+def _word(text: str, i: int) -> int:
+    """The word of ``text`` at index ``i``, counted from 1: the last word starting at or
+    before it (so a space counts with the word before it)."""
+    return max(1, sum(1 for m in re.finditer(r"\S+", text) if m.start() <= i))
 
 
 def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:

@@ -34,11 +34,15 @@ export function marked(text, pos, span) {
 
 export function withMarks(text, spans) {
   // `text` as nodes, each `[start, end)` of `spans` (in order, apart) marked: a reading's
-  // differences from the others, or a practice save's from the key.
+  // differences from the others, or a practice save's from the key. An empty span is a
+  // caret where something was left out, as `marked` shows one; a third item, a class on
+  // the span's marks (`extra`: letters the key doesn't have).
   const out = [];
   let at = 0;
-  for (const [a, b] of spans) {
-    out.push(text.slice(at, a), ...markSpan(text.slice(a, b)));
+  for (const [a, b, cls] of spans) {
+    const marks = markSpan(a === b ? "‸" : text.slice(a, b));
+    if (cls) for (const m of marks) m.classList.add(cls);
+    out.push(text.slice(at, a), ...marks);
     at = b;
   }
   out.push(text.slice(at));

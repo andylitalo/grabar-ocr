@@ -703,12 +703,19 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     continue or retry "practice page k of n". The page opens on the label screen (its
     readings, prefill buttons, box, palette and context view; a line shown blank has no
     readings) with a "Practice page 1 of 2" banner ("second try" on a retry) and no
-    Can't finish. Saves wait for the server: the line stays, with its feedback under the
-    box, right or not, the save and the key with their differing spans marked, and the
-    line's planted mistake, found or slipped by, with the change and its note. A line can
-    be saved again; the screen says that save isn't judged. A pill is green when the
-    first save was right, outlined red when not. "Next line", or Enter on the line left
-    as it is, goes to the next line without a save. At the page's end: "N of M lines
+    Can't finish. Saves wait for the server. A first save judged right (it matches the
+    key, no plant slipped by) goes straight on to the next line, or the page's result
+    after the last, with a tick beside the progress that fades, no click (maintainer,
+    2026-12-08). Any other save keeps the line, with its feedback under the box, right or
+    not, the save and the key with every difference marked (2026-12-08: a substitution on
+    both sides, a letter left out as a caret ‸ at its place, a letter extra struck
+    through, never a letter both have; from `practice.differences`, difflib's opcodes as
+    the readings' marks use), a line listing them in words ("2 differences: word 2, ղ
+    where the key has զ; word 3, ո missing."), and the line's planted mistake, found or
+    slipped by, with the change and its note. A line can be saved again; the screen says
+    that save isn't judged. A pill is green when the first save was right, outlined red
+    when not. "Next line", or Enter on the line left as it is, goes to the next line
+    without a save. At the page's end: "N of M lines
     right the first time; planted mistakes found X of Y", Y being the page's scored
     plants (3, or fewer on a page without places for 3), the plants as the reveal shows
     them, then real pages ("real pages are open to you now"; Start labeling claims a page

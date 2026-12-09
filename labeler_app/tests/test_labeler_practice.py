@@ -363,7 +363,8 @@ def test_only_the_first_save_of_a_line_is_judged(client, pool, practice_page) ->
     wrong = put(client, aid, REGS[4], text="Եւ ասէ զայս։").json()
     assert wrong["judged"] and not wrong["feedback"]["correct"]
     assert wrong["feedback"]["key"] == normalize(KEYS[REGS[4]])  # shown after the save
-    assert wrong["feedback"]["marks"]["key"]  # where the key differs from the save
+    # where the key differs from the save: է where the key has աց, in word 2 (ասէ)
+    assert wrong["feedback"]["diffs"] == [{"saved": [5, 6], "key": [5, 7], "words": [2, 2]}]
     again = put(client, aid, REGS[4], text=KEYS[REGS[4]]).json()
     assert not again["judged"] and again["feedback"]["correct"]
     assert again["feedback"]["first_correct"] is False
@@ -376,6 +377,49 @@ def test_only_the_first_save_of_a_line_is_judged(client, pool, practice_page) ->
     assert contributor(pool, "dora")["trust"] == "practice"
     # an ended attempt takes no more saves
     assert put(client, aid, REGS[0], text=KEYS[REGS[0]]).status_code == 409
+
+
+def _diffs(saved: str, key: str) -> list[tuple[str, str, list[int]]]:
+    """practice.differences as (the save's run, the key's run, words)."""
+    return [
+        (saved[slice(*d["saved"])], key[slice(*d["key"])], d["words"])
+        for d in practice.differences(saved, key)
+    ]
+
+
+def test_differences_name_a_substitution_a_letter_left_out_and_one_extra() -> None:
+    """Every place a save differs from the key, each with its span on both sides; a gap
+    (an empty span) where a run is missing from one side (maintainer, 2026-12-08)."""
+    key = "բազմոց սեղանոյն:"
+    assert practice.differences(key, key) == []
+    # substitution: both sides marked, one letter each
+    assert practice.differences("բաղմոց սեղանոյն:", key) == [
+        {"saved": [2, 3], "key": [2, 3], "words": [1, 1]}
+    ]
+    # a letter left out: a gap in the save at its place, the letter in the key
+    assert practice.differences("բազմոց սեղանյն:", key) == [
+        {"saved": [12, 12], "key": [12, 13], "words": [2, 2]}
+    ]
+    # a letter extra: marked in the save, a gap in the key
+    assert practice.differences("բազմոցա սեղանոյն:", key) == [
+        {"saved": [6, 7], "key": [6, 6], "words": [1, 1]}
+    ]
+    # an extra letter at a word's start counts in that word, at its end in the word before
+    assert _diffs("բազմոց ասեղանոյն:", key) == [("ա", "", [2, 2])]
+    # a space left out: in the word before it
+    assert _diffs("բազմոցսեղանոյն:", key) == [("", " ", [1, 1])]
+
+
+def test_differences_list_both_on_the_line_the_maintainer_hit() -> None:
+    """p497.007: option 2 had a planted dropped ո and ղ where the key has զ. Both
+    show: the ղ/զ on both sides, and a gap where ո was left out, never on the ն beside
+    it (the spans marked before marked the letters either side of a gap)."""
+    key = "րայ բազմոցի սեղանոյն։ Հետեւակ շա-"
+    saved = "րայ բաղմոցի սեղանյն։ Հետեւակ շա-"
+    assert _diffs(saved, key) == [("ղ", "զ", [2, 2]), ("", "ո", [3, 3])]
+    for d in practice.differences(saved, key):
+        a, b = d["saved"]
+        assert a == b or saved[a:b] != key[slice(*d["key"])]  # nothing marked matches
 
 
 def test_a_missed_plant_fails_the_page_and_counts_in_the_alert_window(

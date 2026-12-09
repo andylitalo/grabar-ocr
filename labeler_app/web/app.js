@@ -1231,12 +1231,31 @@ async function practiceSave(body) {
   if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);
   pills();
   if (line() !== l) return;
+  const f = r.data.feedback;
+  if (r.data.judged && f.correct && !(f.plant && f.plant.found === false)) {
+    // right the first time: on to the next line at once, as a review page moves on, with
+    // a tick for a moment and no click (maintainer, 2026-12-08); the feedback waits only
+    // on a line that isn't right
+    flashRight(l);
+    return practiceNext();
+  }
   options(l.options, l.saved.pick, (o) => pick(o));
   $("text").value = textFor(l);
   edited();
   hint();
   feedback(l);
   $("fb-next").focus();
+}
+
+function flashRight(l) {
+  // "✓ p497.007 right" beside the progress for a moment (app.css, .fb-flash), as the
+  // screen moves on from a line right the first time.
+  const flash = $("fb-flash");
+  flash.textContent = `✓ ${l.line_id} right`
+    + (l.saved.feedback.plant ? ", planted mistake found" : "");
+  flash.classList.remove("on");
+  void flash.offsetWidth; // restart the fade when two lines are right in a row
+  flash.classList.add("on");
 }
 
 function feedback(l) {
@@ -1262,16 +1281,45 @@ function feedback(l) {
     t.append(...nodes);
     rows.append(div("fb-row", div("fb-label", label), t));
   };
+  // each difference (practice.differences) marked on both sides: a run left out as a
+  // caret in yours, a run yours has extra struck through and a caret in the key's place
+  const done = s.status === "done";
   if (!f.correct) {
-    row("Yours", ...(s.status === "done" ? withMarks(s.text, f.marks.saved)
+    row("Yours", ...(done
+      ? withMarks(s.text, f.diffs.map((d) => [...d.saved, d.key[0] === d.key[1] ? "extra" : ""]))
       : [`marked ${STATUS_NAMES[s.status] || s.status}`]));
   }
-  row("Key", ...withMarks(f.key, f.correct ? [] : f.marks.key));
+  row("Key", ...withMarks(f.key, f.correct ? [] : f.diffs.map((d) => d.key)));
+  if (!f.correct && done) rows.append(differenceList(s.text, f.key, f.diffs));
   const plant = $("fb-plant");
   plant.innerHTML = "";
   if (f.plant) plant.appendChild(plantItem(f.plant, true));
   plant.hidden = !f.plant;
   $("fb-next").textContent = S.pkg.attempt.state === "active" ? "Next line ⏎" : "See the result ⏎";
+}
+
+function differenceList(saved, key, diffs) {
+  // Every difference in words, under the rows: "2 differences: word 2, ղ where the key
+  // has զ; word 3, ո missing." A run of spaces reads "a space"; a run with letters
+  // shows them without its edge spaces.
+  const out = div("fb-diffs", `${diffs.length} difference${diffs.length === 1 ? "" : "s"}: `);
+  const chars = (t) => {
+    if (!t.trim()) return document.createTextNode("a space");
+    const c = document.createElement("span");
+    c.className = "armenian";
+    c.textContent = t.trim();
+    return c;
+  };
+  diffs.forEach((d, i) => {
+    const [a, b] = d.words;
+    const yours = saved.slice(...d.saved), keyed = key.slice(...d.key);
+    out.append(i ? "; " : "", a === b ? `word ${a}, ` : `words ${a}–${b}, `);
+    if (yours && keyed) out.append(chars(yours), " where the key has ", chars(keyed));
+    else if (keyed) out.append(chars(keyed), " missing");
+    else out.append(chars(yours), " extra");
+  });
+  out.append(".");
+  return out;
 }
 
 function practiceNext() {
