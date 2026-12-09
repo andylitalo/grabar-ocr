@@ -1529,6 +1529,171 @@ the panel's reasons say. At the plan's group sizes (`data/audit/review-2026-cycl
 of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value.
 **Built** (#127).
 
+#### Accuracy by purpose (maintainer, 2026-12-08)
+
+The maintainer asked how good the text is for different uses, not only "every character
+exact": "Determine what are meaningful numbers (i.e., excluding known punctuation errors
+that don't change the meaning, or capitalization errors, or single-character misses in
+words where the correct character would be obvious and so wouldn't cause a confusion of
+meaning)." The exact notion above stays as it is: its numbers, bars, plan, groups, α and
+plant rates don't change. Beside it the panel shows two looser **tiers**, each named for
+what the text is good for. These definitions were fixed here before any typed line or
+review data was sorted into them (decided by the maintainer as proposed, 2026-12-08,
+with the four choices below the definitions).
+
+**The three tiers, nested.** A line right at a tier is right at every looser one, so a
+tier's wrong lines are a subset of the stricter tier's (`grabar_shared.tiers`). All three
+compare texts as stored: folded, with the `՚ի` rule (`grabar_shared.text.normalize`).
+
+1. **Edition** (a faithful edition): every character as printed. A line is wrong if any
+   character differs. This is today's notion, the one the release bars use.
+2. **Search and citation**: every word form, code, numeral and number is right, so a
+   search finds the line and a citation resolves. Differences ignored:
+   - **pause and phrase punctuation**: `․ ։ , ՝ — ( ) « » =`, its kind, presence or
+     absence (a comma read as a dot; a dropped full stop; a dot after a code or a verse
+     number). It is read as a space, so a mark inside a word still splits the word and
+     counts;
+   - **letter case in an ordinary word** (`Եւ`/`եւ` at a line start, `Աւետարան`/
+     `աւետարան`, a heading in capitals), and the ligature `և` against `եւ`, the same word
+     "and" (Unicode's compatibility form of U+0587).
+
+   Everything else counts: a letter, a space (two words joined or one split), the
+   line-end word break `֊` (it decides how the word joins the next line: `Ե֊` for `Եւ`),
+   and the marks `՛ ՜ ՞` (emphasis, exclamation and question change how the line is
+   read), `՚` and `՟`, which belong to the word. **Protected words** are compared exactly,
+   case included: a word with a digit; a tone code (two letters, `[ԱԲԳԴաբգդ][ՁԿՉԶձկչզյ]`,
+   the routing rules' set with their misreads, either case: `ԴԿ` is the day's tone and
+   `դկ` a hymn's, and a wrong tone gives the wrong music, Phase 11 "Routing rules beyond
+   consensus"); a weekday code (`[ԲԳԴԵ][շչ]`, `Կիր`, `Ուր`, `Շբ`, either case); and a
+   letter numeral directly before `․` (`ԺԱ․`, `բ․`, `Է․`; `grabar_shared.text.numeral`:
+   at most one letter per decimal place, the places falling). A protected word in either
+   text makes the pair compare exactly.
+3. **Reading and prayer**: a reader gets the meaning without doubt. As search, and also
+   **one obvious letter slip** in the line is forgiven. A slip is obvious only when all of
+   these hold, and when any is unsure the error counts:
+   - the two texts have the same words at the search tier except one pair, and neither
+     word of the pair is protected;
+   - the right word is an ordinary lower-case word of 5 letters or more (a capital may
+     be a name or a line's capital) with none of `֊ ՛ ՜ ՞ ՚ ՟`;
+   - the wrong word is one letter away (one letter changed, added or dropped), and the
+     change is not at the first letter (the prefixed particles `զ յ ց ը`) nor in the last
+     two (case endings, the plural `ք`, the articles `ս դ ն`), which change the grammar:
+     `զնա` for `զնան` ("him" for "them") counts, and so does `եդեալդ` for `եդեալքդ` (the
+     plural `ք` before the article; maintainer, 2026-12-08: the guard stays);
+   - **the book's own text vouches for it**: over the book's machine text (every live
+     line's prefill; the frozen run's prefills offline), leaving out the line's own
+     prefill, the right word occurs at least 3 times, the wrong word never, and the right
+     word is the only word seen in the book one letter away from the wrong one. With no
+     book text at hand nothing is forgiven, and reading equals search.
+
+   **Its failure modes**, all of them ways a slip is forgiven that shouldn't be: the wrong
+   word is a real Grabar word that this book happens not to use (the book's ~14,000
+   lines are its only dictionary, and a rare inflection can look like a typo); a
+   one-letter stem change that alters meaning inside a word the guards allow; a name
+   printed in lower case. The other way round the rule only fails safe: a systematic
+   misreading that recurs in the machine text, or a right word the machine text always
+   gets wrong, is never forgiven.
+
+**Never forgiven at any tier**: tone codes and weekday codes, letter numerals and digits
+(day numbers, years, chapter and verse), a word joined, split or broken differently, and
+the marks `՛ ՜ ՞`. Proper names can't be told apart reliably, so only a case difference
+is forgiven in a capitalized word, never a letter.
+
+**What each tier publishes.** The same machinery as the exact estimate
+(`export.certainty`), with "wrong" judged at the tier: a find is a confirmed decision whose
+text is wrong at the tier against the machine text; a fix likewise; pass A's changes on
+flagged lines and the rate of right lines changed (gold lines) are judged at the tier.
+- **The rough estimate** (before review): each group's stage-0 rate at the tier, from the
+  typed ceiling lines, times the group's lines. The plan's stage-0 rates stay as they
+  are; a tier's rate is the plan's rate × (the typed lines wrong at the tier ÷ those
+  wrong exactly) in that group, so the edition tier gives the plan's own numbers. The
+  counts per group and tier are in `data/audit/<layout>-<cycle>-tiers.json` (maintainer,
+  2026-12-08), written by `uv run python -m dev.ocr_eval.tiers --bundle DIR --write`,
+  which prints aggregate counts only (never a line's id, group or text). The file ships
+  with the plan in the container; the panel refuses one whose edition counts don't give
+  the plan's stage-0 rates. No bound.
+- **The live point estimate**: per group, as the exact one (consensus: the stage-0 point
+  less the fixes until C1 is complete, then Σ *k*<sub>s</sub> ÷ (*f*·*ĉ*<sub>s</sub>) less
+  the fixes; flagged: pass A's changes × (1 − *ĉ*)/*ĉ* + lines broken + the unreviewed
+  lines at the stage-0 rate), every count and *ĉ* at the tier.
+- **The catch rate at a tier** (maintainer, 2026-12-08) comes from the plants whose own
+  change is wrong at that tier, judged by the same rule against the line with the plant
+  taken out: every plant counts at edition (as now), a missing full stop counts at no
+  other tier, a tone code at every tier, and a confusable or dropped letter at search,
+  and at reading unless the change is an obvious slip. Pooling all plants would assume a
+  dropped `։` is caught as often as a wrong letter; restricting to the tier's own kinds
+  of plant drops that assumption, at the cost of fewer plants and so a lower
+  *c*<sub>L</sub>.
+- **A 95% bound per tier, for the consensus group only, at complete looks only**: the
+  same looks, the same pin (plants scored by the look's completion), the same effective
+  share and the same α per look as the exact bound (0.025 / 6 for *D*, 0.01 / 11 for
+  *c*), with *k*, the fixes and *c*<sub>L</sub> (the lowest over the strata of the
+  tier's plants) at the tier. The flagged group has no bound at any tier until its audit,
+  so no tier has a book bound yet either.
+
+**What is and isn't covered** (maintainer, 2026-12-08: each tier's bounds valid on their
+own, outside the release claim). The α budget (Phase 11, "Looks and α") is spent on the
+exact bounds. A tier's bounds spend the same α again on their own events (its finds and
+its plants' limit), so **each tier's bounds hold at 95% on their own, over all its looks,
+but not jointly with the release bound or with each other**: by the union bound, all
+three tiers' bounds hold together with probability at least 85%. They are not release
+bars and the panel marks them so. Within the 95% claim, the exact bound is also a bound
+for every tier (a tier's wrong lines are among the exact ones), only a looser one. The
+point estimates assume, as the exact ones do, that plants of a tier's kinds are caught as
+often as that tier's real errors; nothing is estimated from a round in progress.
+
+**Where it shows** (maintainer, 2026-12-08): a `tiers` field on `GET /api/admin/accuracy`
+and a table on the admin panel. `certainty.json` is unchanged for now; the tiers go into
+it after R0 (follow-up, owned by the orchestrator's first status PR after R0).
+
+**Validation on the typed ceiling lines** (2026-12-08, after the definitions above were
+committed; `uv run python -m dev.ocr_eval.tiers --bundle runs/labeler_seed/cycle1`, the
+frozen run's seed bundle; aggregate counts only):
+
+| prefill, group after `load` | typed | wrong: edition | search | reading |
+|---|--:|--:|--:|--:|
+| consensus | 166 | 3 | 1 | 1 |
+| flagged | 42 | 4 | 4 | 4 |
+
+| every reading, on all 208 typed lines | edition | search | reading |
+|---|--:|--:|--:|
+| argon (Gemini, the prefill's first corrector) | 6 | 4 | 4 |
+| Opus 5.5 `v4-all` | 9 | 7 | 7 |
+| GPT 6.2 | 11 | 9 | 9 |
+| Tesseract `hye-calfa-n` | 76 | 71 | 68 |
+| Paddle `calfa-tiny` | 48 | 46 | 43 |
+
+- **The edition counts reproduce the plan's stage-0 rates** (3 of 166, 4 of 42), with
+  the labeler's comparison (`text.normalize`) in place of Phase 11's scorer.
+- **Search drops the consensus group's two punctuation errors** (a comma read as a dot,
+  a dropped dot); its one dropped letter stays wrong at every tier (the end-letters
+  guard: the plural `ք` before the article). The flagged group's four errors are all
+  words or codes. So the rough estimate is about 481 wrong lines (96.6% right) as an
+  edition and 345 (97.6%) for search and for reading (`data/audit/review-2026-cycle1-tiers.json`:
+  consensus 1.81% × 1/3, flagged 9.52% × 4/4).
+- **Finding: the reading tier forgives none of the trio's errors on the typed lines.**
+  The correctors' remaining errors are codes, punctuation, word breaks and end letters,
+  not misspellings in the middle of a common word, which is all the slip rule forgives.
+  It forgives 6 of the raw engines' 117 readings wrong at search (Tesseract 3 of 71,
+  Paddle 3 of 46). Checked by eye (not a native reader): each is a non-word one letter
+  off a word the book prints 4 to 104 times (`զ`/`ղ` twice, `ա`/`տ`, `ե`/`և`, `ե`/`հ`,
+  `լ`/`շ`); none looked doubtful. How often the rule forgives a slip that changes
+  meaning can't be pinned down from this: with none of 6 forgiven slips doubtful, the
+  one-sided 95% upper bound on that rate is 1 − 0.05<sup>1/6</sup> ≈ 39%. The
+  definition was not changed after these counts.
+- **Plants at each tier** (one plant drawn on each line's prefill with
+  `labeler.plants.draw`, seed 0; 14,123 plants): tone codes count at every tier (621);
+  a missing full stop at edition only (2,864 of 2,865; the other joined two words);
+  confusables and dropped letters at search (all 10,637) and 85% of them at reading
+  (8,977): the rest are obvious slips. So a tier keeps about 80% of the plants at search
+  and 68% at reading, and its *c*<sub>L</sub> is lower: at the first consensus look's
+  expected plants (69 single, 88 multi, 90% caught) about 0.74 / 0.76 as an edition,
+  0.73 / 0.74 for search and 0.69 / 0.73 for reading.
+
+**Built** (this PR): `grabar_shared.tiers`, `export.Judge` (the exact judge is the
+default, so the release numbers don't move), the panel's `tiers` and its table,
+`dev/ocr_eval/tiers.py` and `data/audit/review-2026-cycle1-tiers.json`.
+
 ### Non-functional
 
 - About 12 people at once; one instance is plenty.

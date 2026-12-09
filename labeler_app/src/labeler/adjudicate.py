@@ -445,6 +445,22 @@ def plant_counts(
     return out
 
 
+def counted_plant_rows(conn: psycopg.Connection, before: datetime | None = None) -> list[dict]:
+    """The plants ``plant_counts`` counts, one row each (``region``, ``stratum``,
+    ``caught``, the option it was scored against, ``shown`` and ``shown_pos``, and its
+    ``original`` and ``planted`` spans): what the catch rate at an accuracy tier needs, to
+    keep only the plants whose change is wrong at the tier (Phase 12, "Accuracy by
+    purpose")."""
+    plants, params = counted_plants(before)
+    return conn.execute(
+        f"""SELECT p.region, p.stratum, p.caught, p.shown, p.shown_pos, p.original, p.planted
+            FROM plant p JOIN claim c ON c.id = p.claim
+            WHERE {plants} AND p.stratum IN ('single', 'multi') AND p.caught IS NOT NULL
+            ORDER BY p.claim, p.region""",
+        params,
+    ).fetchall()
+
+
 def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None = None) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at

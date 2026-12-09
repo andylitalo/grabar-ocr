@@ -75,10 +75,11 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
+from grabar_shared import tiers as tr
 from grabar_shared.text import normalize
 
 from . import plants
-from .adjudicate import catch_rate, items, plant_counts
+from .adjudicate import catch_rate, counted_plant_rows, items, plant_counts
 from .claims import machine as machine_text
 
 
@@ -118,6 +119,65 @@ PRIVATE_FILES = (
     "practice_keys.jsonl",
     "practice.jsonl",
 )
+
+
+# ------------------------------------------------------------------ how "wrong" is judged
+
+
+@dataclass(frozen=True)
+class Judge:
+    """How ``certainty`` judges a text wrong: exactly, as the release and its bars do
+    (``EXACT``, the default), or at an accuracy tier (Phase 12, "Accuracy by purpose";
+    ``grabar_shared.tiers``), for the accuracy panel. At a tier, finds, fixes, pass A's
+    changes and the lines it broke are judged at the tier, and the catch rate counts only
+    the plants whose own change is wrong at the tier (maintainer, 2026-12-08).
+    ``lexicon``: the book's word forms (the reading tier's obvious slip); ``prefills``:
+    each region's machine text, the line's own words left out of the lexicon."""
+
+    tier: str = "edition"
+    lexicon: tr.Lexicon | None = None
+    prefills: dict[str, str | None] = field(default_factory=dict)
+
+    def wrong(self, right: str | None, text: str | None, region: str | None = None) -> bool:
+        """Whether ``text`` is wrong against ``right`` (a missing text against a present
+        one is wrong at every tier)."""
+        if self.tier == "edition" or right is None or text is None:
+            return right != text
+        own = self.prefills.get(region) if region is not None else None
+        return tr.wrong(self.tier, right, text, self.lexicon, own)
+
+    def plants(
+        self, conn: psycopg.Connection, before: datetime | None = None
+    ) -> dict[str, tuple[int, int]]:
+        """Per stratum, (caught, plants) of the counted plants (``plant_counts``) whose
+        change is wrong at the tier: the plant judged against the option it was scored on
+        with its original put back."""
+        if self.tier == "edition":
+            return plant_counts(conn, before=before)
+        out = {s: [0, 0] for s in bound.STRATA}
+        for p in counted_plant_rows(conn, before):
+            shown = p["shown"]
+            if shown is None:  # scored plants carry it; one without isn't judged
+                continue
+            pos = p["shown_pos"]
+            right = shown[:pos] + p["original"] + shown[pos + len(p["planted"]) :]
+            if self.wrong(normalize(right), normalize(shown), p["region"]):
+                out[p["stratum"]][0] += bool(p["caught"])
+                out[p["stratum"]][1] += 1
+        return {s: (k, n) for s, (k, n) in out.items()}
+
+    def catch_rate(self, conn: psycopg.Connection, alpha: float) -> dict[str, dict]:
+        """The catch rate now per stratum, ``{plants, caught, c, c_lower}``, at the tier."""
+        if self.tier == "edition":
+            return catch_rate(conn, alpha)["strata"]
+        return {
+            s: {"plants": n, "caught": k, "c": k / n if n else None,
+                "c_lower": bound.c_lower(k, n, alpha)}
+            for s, (k, n) in self.plants(conn).items()
+        }
+
+
+EXACT = Judge()
 
 
 # ------------------------------------------------------------------ the audit plan
@@ -393,6 +453,7 @@ def certainty(
     *,
     machine: bool = False,
     audit_open: set[str] | None = None,
+    judge: Judge = EXACT,
 ) -> dict:
     """The published estimate (Phase 11, "Published estimate"): counts per status, and
     per group the lines, audited lines, errors found, point estimate and 95% bound, with
@@ -408,7 +469,10 @@ def certainty(
     estimate (no look yet) uses. ``audit_open``: ``open_audit``'s, when the caller has
     it already. ``plan``:
     ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
-    machine text alone: no plant, look or review counts, the stage-0 point estimates."""
+    machine text alone: no plant, look or review counts, the stage-0 point estimates.
+    ``judge``: how a text is judged wrong, exactly (``EXACT``, the release's) or at an
+    accuracy tier (``Judge``: the accuracy panel's tiers, with the tier's stage-0 rates
+    in ``plan``)."""
     alpha = _looks(plan["fixed"])
     if machine:
         cr = {
@@ -416,7 +480,7 @@ def certainty(
             for s in plan["fixed"]["catch_rate"]["strata"]
         }
     else:
-        cr = catch_rate(conn, alpha["c"])["strata"]
+        cr = judge.catch_rate(conn, alpha["c"])
     strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
     c_hat = bound.c_hats(strata)
     live = [r for r in st.regions if r["state"] == "live"]
@@ -431,7 +495,8 @@ def certainty(
     confirmed = {
         reg: ds
         for reg, ds in st.decisions.items()
-        if reg in by_region and any(d["text"] != by_region[reg]["prefill"] for d in ds)
+        if reg in by_region
+        and any(judge.wrong(d["text"], by_region[reg]["prefill"], reg) for d in ds)
     }
     counts = {s: 0 for s in STATUSES}
     for r in live:
@@ -448,6 +513,7 @@ def certainty(
             confirmed,
             open_audit(conn) if audit_open is None else audit_open,
             looks=not machine,
+            judge=judge,
         ),
         "flagged": _flagged(
             [r for r in grouped if r["grp"] == "flagged"],
@@ -455,7 +521,8 @@ def certainty(
             plan,
             c_hat,
             confirmed,
-            _broken_rate(conn, st),
+            _broken_rate(conn, st, judge),
+            judge,
         ),
     }
     n = len(live)
@@ -530,6 +597,7 @@ def _consensus(
     open_audit: set[str],
     *,
     looks: bool = True,
+    judge: Judge = EXACT,
 ) -> dict:
     """The consensus group: at its last complete look (``certainty``), its point estimate
     and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
@@ -577,12 +645,13 @@ def _consensus(
         finds = [
             d
             for d in confirmed.get(r["region"], [])
-            if d["item"].startswith("audit:") and not d["fix"] and d["text"] != r["prefill"]
+            if d["item"].startswith("audit:") and not d["fix"]
+            and judge.wrong(d["text"], r["prefill"], r["region"])
         ]
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
     at = look_completed(st, done_due)
-    strata = plant_counts(conn, before=at)
+    strata = judge.plants(conn, before=at)
     c_hat = bound.c_hats(strata)
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     # planted lines count toward c, not the audit: the effective share is the look's share
@@ -652,6 +721,7 @@ def _flagged(
     c_hat: dict,
     confirmed: dict,
     broken_rate: float | None,
+    judge: Judge = EXACT,
 ) -> dict:
     """Before its audit (not built yet), the flagged group has a point estimate only:
     pass A's changes × (1 − ĉ)/ĉ per stratum, plus the lines it broke (the rate at which
@@ -665,7 +735,7 @@ def _flagged(
         if a is None:
             continue
         reviewed += 1
-        if a["status"] == "done" and a["text"] != r["prefill"]:
+        if a["status"] == "done" and judge.wrong(a["text"], r["prefill"], r["region"]):
             changed[_stratum((st.package.get(r["region"]) or {}).get("options"))] += 1
     out = {
         "lines": len(lines),
@@ -699,7 +769,7 @@ def _flagged(
     return out
 
 
-def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
+def _broken_rate(conn: psycopg.Connection, st: State, judge: Judge = EXACT) -> float | None:
     """Of the gold lines whose prefill was right and that pass A saved done, the share
     whose save differs from the answer: pass A's rate of breaking a right line."""
     gold = {  # read as saves are: today's fold and the ``՚ի`` rule
@@ -709,13 +779,13 @@ def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
     right = broken = 0
     for r in st.regions:
         ans = gold.get(r["region"])
-        if r["state"] != "live" or ans is None or r["prefill"] != ans:
+        if r["state"] != "live" or ans is None or judge.wrong(ans, r["prefill"], r["region"]):
             continue
         a = latest(st.subs.get(r["region"], []), "A")
         if a is None or a["status"] != "done":
             continue
         right += 1
-        broken += a["text"] != ans
+        broken += judge.wrong(ans, a["text"], r["region"])
     return broken / right if right else None
 
 
