@@ -30,7 +30,7 @@ from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice, 
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
-from .errors import Forbidden, LabelerError, NotFound
+from .errors import Forbidden, Invalid, LabelerError, NotFound
 from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
@@ -367,6 +367,8 @@ def create_app(
     def put_practice_line(
         attempt_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
     ) -> dict:
+        if req.typos:
+            raise Invalid("typo marks aren't taken on practice pages")
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return practice.save(

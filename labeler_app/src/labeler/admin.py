@@ -238,7 +238,7 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                  FROM plant p
                  JOIN claim c ON c.id = p.claim
                  JOIN region r ON r.region = p.region
-                 JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
+                 LEFT JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
                  LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
                       AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
                  WHERE p.scored_at IS NOT NULL

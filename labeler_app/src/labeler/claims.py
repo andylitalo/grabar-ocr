@@ -775,7 +775,7 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     line's image cut from the page as the label screen does: the same words can stand on
     two lines of a page (maintainer, 2026-12-07). A plant that slipped by on a word the
     contributor marked as a typo in the print says so (``typo_marked``; maintainer,
-    2026-12-08, T5a: the mark isn't a catch, and the hint says to check the page before
+    2026-12-08: the mark isn't a catch, and the hint says to check the page before
     marking a typo). Gold answers are never revealed. Any
     done claim of mine, a page locked by a release or past pass B too: the reveal only
     reads."""
@@ -798,7 +798,7 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
                   (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live')
                      AS of
            FROM plant p JOIN region r USING (region)
-           JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
+           LEFT JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
                 AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
            WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord""",

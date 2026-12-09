@@ -1,7 +1,7 @@
-"""Typo marks on the server (maintainer, 2026-12-08, TYPO-MARK): a save carries its marks,
-the maintainer's queue shows them on each line's final text, a verdict puts a typo on the
-public list (or corrects a misread line), and a planted change marked as a typo is still
-a miss, with the reveal saying so."""
+"""Typo marks on the server (maintainer, 2026-12-08; Phase 12, "Typos in the print"): a
+save carries its marks, the maintainer's queue shows them on each line's final text, a
+verdict puts a typo on the public list (or corrects a misread line), and a planted change
+marked as a typo is still a miss, with the reveal saying so."""
 
 from __future__ import annotations
 
@@ -250,3 +250,33 @@ def test_a_planted_change_marked_as_a_typo_is_a_miss_and_the_reveal_says_so(
     assert queue(client) == []  # the export reverts the plant, so the mark doesn't hold
     _, out, _ = run(pool, planned)
     assert typo_rows(out)[1] == []
+
+
+# ------------------------------------------------------------------ review fixes
+
+
+def test_a_misread_that_leaves_the_line_empty_is_refused(client, pool) -> None:
+    admin(pool)
+    done_520(client)
+    r = judge(client, verdict="misread", word=0, printed=TYPED, intended="")
+    assert r.status_code == 422 and "empty" in r.json()["detail"]
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM decision").fetchone()["n"] == 0
+
+
+def test_a_released_claims_marks_dont_reach_the_queue(client, pool, planned: Path) -> None:
+    admin(pool)
+    cid = claim(client, "alice", 520)["claim"]["id"]
+    put(client, cid, R1, text=TYPED, typos=[MARK])
+    assert client.post(f"/api/claims/{cid}/release", headers=as_("alice")).status_code == 200
+    done_520(client, who="bob", typos=())  # the same text, unmarked
+    assert queue(client) == []
+    _, _, private = run(pool, planned)
+    recs = [json.loads(ln) for ln in (private / "typo_marks.jsonl").read_text().splitlines()[1:]]
+    assert [(r["record"], r["printed"]) for r in recs] == [("mark", "աւետարանի")]
+
+
+def test_the_practice_route_refuses_typo_marks(client, pool) -> None:
+    body = {"client_id": str(uuid.uuid4()), "text": TYPED, "typos": [MARK]}
+    r = client.put(f"/api/practice/1/lines/{R1}", json=body, headers=as_("alice"))
+    assert r.status_code == 422 and "practice" in r.json()["detail"]

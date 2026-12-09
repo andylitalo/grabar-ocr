@@ -371,8 +371,8 @@ CREATE TABLE IF NOT EXISTS practice_plant (
 );
 
 -- ------------------------------------------------------------------ typos in the print
--- (docs/phase_12_hosted_labeler.md, "Typos in the print"; maintainer, 2026-12-08,
--- TYPO-MARK.) A true typo is typed as printed and marked. Additive: new tables only.
+-- (docs/phase_12_hosted_labeler.md, "Typos in the print"; maintainer, 2026-12-08.)
+-- A true typo is typed as printed and marked. Additive: new tables only.
 
 -- A save's typo marks (labeler.typos), written in the save's transaction and never
 -- changed, like the save: a later save of the line supersedes them with its own. Words
@@ -383,7 +383,7 @@ CREATE TABLE IF NOT EXISTS practice_plant (
 -- when come from the submission.
 CREATE TABLE IF NOT EXISTS typo_mark (
     submission    bigint NOT NULL REFERENCES submission,
-    n             smallint NOT NULL,        -- the mark's place in the save's, word order
+    n             smallint NOT NULL,        -- the mark's place among the save's, in word order
     kind          text NOT NULL DEFAULT 'typo' CHECK (kind IN ('typo')),
     word          integer NOT NULL CHECK (word >= 0),
     count         integer NOT NULL CHECK (count >= 1),
@@ -411,7 +411,7 @@ CREATE TABLE IF NOT EXISTS typo_verdict (
     class     text CHECK (class IN ('consequential', 'inconsequential')),
     note      text,
     admin     bigint NOT NULL REFERENCES contributor,
-    decision  bigint REFERENCES decision,
+    decision  bigint REFERENCES decision,  -- a misread's correction: item typo:<uuid>
     at        timestamptz NOT NULL DEFAULT now(),
     CHECK ((verdict = 'typo') = (class IS NOT NULL)),
     CHECK ((verdict = 'misread') = (decision IS NOT NULL))

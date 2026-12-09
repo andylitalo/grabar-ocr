@@ -1,4 +1,4 @@
-"""Typo marks (docs/phase_12_hosted_labeler.md; maintainer, 2026-12-08, TYPO-MARK T1–T7).
+"""Typo marks (docs/phase_12_hosted_labeler.md, "Typos in the print"; maintainer, 2026-12-08).
 
 A true typo in the print is typed as printed (``ճոնաւորութիւն``, where ``ճգնաւորութիւն``
 is meant), and the contributor marks it: the word, as printed, and what was meant. A
@@ -24,7 +24,7 @@ save (pass B), a decision, or the same save with a missed plant reverted. A mark
 there when its words lie in a stretch of words the two texts share (difflib over the
 words, as ``plants`` aligns characters); otherwise it is dropped. So a mark on a planted
 word, whose plant the export reverts, never reaches the final text (maintainer,
-2026-12-08, T5a: marking a planted change as a typo is a miss, not a catch).
+2026-12-08: marking a planted change as a typo is a miss, not a catch).
 
 **The database side** (below ``span``): a save's marks are stored with it
 (``typo_mark``, written by ``claims.save`` in the save's transaction), and the
@@ -46,9 +46,9 @@ import psycopg
 
 from grabar_shared import text as tx
 
-KINDS = ("typo",)  # T6a: typo only; the kind column leaves room for more
+KINDS = ("typo",)  # typo only; the kind column leaves room for more
 MAX_MARKS = 8  # a line's marks at most
-# The maintainer's verdicts (T3a): a typo in the print, of one of TYPOS.md's two classes;
+# The maintainer's verdicts: a typo in the print, of one of TYPOS.md's two classes;
 # not a typo (the print has it, rightly); or misread (the print has the intended
 # reading: the line is corrected by a decision).
 VERDICTS = ("typo", "not-typo", "misread")
@@ -217,11 +217,15 @@ def stored(conn: psycopg.Connection, submissions: Iterable[int]) -> dict[int, li
 
 def read(raw_text: str, rows: Iterable[Mapping]) -> list[Mark]:
     """Stored marks (``typo_mark`` rows) on a save's raw text, read with today's rules
-    (``reread``); a mark today's rules read as no typo (its intended reading now the
-    printed one) is left out."""
+    (``reread``). A mark that no longer reads (a rule changed under it) or that today's
+    rules read as no typo (its intended reading now the printed one) is left out; the
+    private list keeps it, with its intended reading as typed."""
     out = []
     for r in rows:
-        m = reread(raw_text, r["word"], r["count"], r["intended_raw"])
+        try:
+            m = reread(raw_text, r["word"], r["count"], r["intended_raw"])
+        except MarkError:
+            continue
         if m.intended != m.printed:
             out.append(m)
     return out
@@ -258,12 +262,14 @@ def placed(
     """Each line's places with a mark or a verdict on its final text (module docstring),
     in word order. ``subs``: the export's submissions by region (``export.State.subs``,
     each with ``given``, its raw text as saved, and ``public_id``); ``finals``: each live
-    line's ``{text, status}`` (``export.finals_of``). A line marked illegible, bad crop or
-    unlisted has none."""
+    line's ``{text, status}`` (``export.finals_of``). Marks come from each done claim's
+    latest save on the line: a released or lapsed claim's saves, which the final text
+    doesn't take, add none. A line marked illegible, bad crop or unlisted has none."""
     latest: dict[str, dict[int, dict]] = {}
     for reg, ss in subs.items():
         for s in ss:  # by id: each claim's latest save wins
-            latest.setdefault(reg, {})[s["claim"]] = s
+            if s["claim_state"] == "done":
+                latest.setdefault(reg, {})[s["claim"]] = s
     rows = stored(conn, [s["id"] for by in latest.values() for s in by.values()])
     out: dict[str, dict[tuple[int, int], Place]] = {}
 
@@ -336,8 +342,9 @@ def private_rows(
     iso: Callable[[datetime], str],
 ) -> list[dict]:
     """The private list (``typo_marks.jsonl``): every mark on a save of a claim not in
-    progress (superseded saves' too), read with today's rules, then every verdict; times
-    written by ``iso``."""
+    progress (superseded saves' and released or lapsed claims' too), read with today's
+    rules, with its intended reading as typed, then every verdict; times written by
+    ``iso``. A mark that no longer reads keeps its stored words."""
     rows = []
     for r in conn.execute(
         """SELECT m.*, s.region, s.raw_text, s.claim, s.pass, s.contributor, s.at
@@ -345,7 +352,10 @@ def private_rows(
            JOIN claim c ON c.id = s.claim WHERE c.state <> 'active'
            ORDER BY s.id, m.n"""
     ):
-        m = reread(r["raw_text"], r["word"], r["count"], r["intended_raw"])
+        try:
+            m = reread(r["raw_text"], r["word"], r["count"], r["intended_raw"])
+        except MarkError:
+            m = Mark(r["word"], r["printed"], r["intended"])
         rows.append(
             {
                 "record": "mark",

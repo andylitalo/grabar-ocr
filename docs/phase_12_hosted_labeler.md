@@ -775,7 +775,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   which refuses longer text with a 422); the numbers are kept in `web/limits.js`.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
   `invalid` instead of submitting).
-- **Typo in print** (maintainer, 2026-12-08, TYPO-MARK T1a): with the cursor in a word, or
+- **Typo in print** (maintainer, 2026-12-08): with the cursor in a word, or
   letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
   beside Illegible opens a small field under the box, "Typo in the print: «word», meant:",
   prefilled with the word from another option shown when it differs there (the
@@ -786,7 +786,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   picked. The field says "Faded or poorly printed? Type the letter the context makes
   clear: no mark needed." A line with no typo costs nothing more. What a mark is and where
   it goes: "Typos in the print". The server side is built; the screen and the admin
-  queue are next (TYPO-MARK PR 2).
+  queue are next (the screen and the admin queue).
 - **Optimistic submit:** the next line shows at once; the save runs in the background,
   is kept in browser storage and retried until the server confirms. A pill turns green
   only once the server confirms; until then it shows "unsaved". The end-of-page reveal
@@ -1034,7 +1034,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     2026-12-08).
   - **Nothing on the book side for now** (maintainer, 2026-12-08): the book's text is
     right under the convention, so there is no public list of poorly printed letters.
-- **A true typo is typed as printed, and marked** (maintainer, 2026-12-08, TYPO-MARK): the
+- **A true typo is typed as printed, and marked** (maintainer, 2026-12-08): the
   contributor marks it on the line as they save it ("Typo in print", above), and the
   typos the maintainer confirms are listed with the export ("Typos in the print").
   - **Known limit: a standalone ի printed without its `՚`.** The `՚ի` rule puts the `՚`
@@ -1068,10 +1068,10 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
 ### Typos in the print (maintainer, 2026-12-08)
 
 A true typo in the print is typed as printed ("Text rules") and marked as the line is
-saved ("The labeling screen", "Typo in print"). Decided (TYPO-MARK T1–T7, maintainer,
+saved ("The labeling screen", "Typo in print"). Decided (maintainer,
 2026-12-08):
 
-- **A mark is stored with its save** (T2a; `typo_mark`, `labeler.typos`): words `word` to
+- **A mark is stored with its save** (`typo_mark`, `labeler.typos`): words `word` to
   `word + count − 1` of the line were printed where `intended` was meant (empty: the
   words shouldn't be there). Who, which claim and pass, and when come from the save; at
   most 8 on a line, and only on a line saved done. A later save of the line supersedes
@@ -1088,7 +1088,7 @@ saved ("The labeling screen", "Typo in print"). Decided (TYPO-MARK T1–T7, main
     disagree: texts that differ go to adjudication as any do, and the mark follows the
     text; when only one marked a word they both typed, the mark stands; different
     intended readings both go to the maintainer.
-- **The maintainer confirms** (T3a; `typo_verdict`, `labeler.typo_review`,
+- **The maintainer confirms** (`typo_verdict`, `labeler.typo_review`,
   `GET`/`POST /api/admin/typos`): the queue lists each marked place on the final texts,
   unjudged first, with each intended reading and who gave it. A line with a change
   awaiting a decision waits until it is decided. The verdicts: `typo`, with its class as
@@ -1097,15 +1097,21 @@ saved ("The labeling screen", "Typo in print"). Decided (TYPO-MARK T1–T7, main
   the line by a decision (a fix, never an audit find), on a reviewed line only, since on
   any other a decision would count an audit line as audited without its review. The
   maintainer may judge any live line, marked or not (the typos `corpus/TYPOS.md` already
-  lists, a line outside a package), and lines they reviewed themselves. The latest
-  verdict on a place stands, carried to the final text as a mark is.
-- **The output** (T4a; "Seed and export"): the export writes the confirmed typos that stand
+  lists, a line outside a package), and lines they reviewed themselves: a `misread` on
+  the maintainer's own page is a fix exempt from adjudication's rule that nobody decides
+  their own change, and never an audit find. The latest verdict on a place stands,
+  carried to the final text as a mark is. The verdict's note is public: it is published
+  in `typos.jsonl`.
+  - The queue shows the marks of each done claim's latest save on the line: a claim in
+    progress, released or lapsed adds none (a released or lapsed claim's marks stay in the
+    private list).
+- **The output** ("Seed and export"): the export writes the confirmed typos that stand
   in the final texts to the public `typos.jsonl`, with their offsets in the final text,
   and every mark and verdict to the private `typo_marks.jsonl`. `corpus/typos.jsonl` and a
   per-line field come with step 11's corpus build ("Order of work"); `corpus/TYPOS.md`
   stays hand-written, with the reasoning behind each typo, and p.641's ԺԴ, which is
   outside the labeler.
-- **Plants** (T5a): a mark never changes how a plant is scored (on the text alone). A
+- **Plants**: a mark never changes how a plant is scored (on the text alone). A
   planted change kept and marked as a typo is a miss: the contributor saw something odd
   and didn't check the page, which doesn't have the change. The export reverts the plant,
   which changes the word, so the mark is dropped and never reaches the queue or the list.
@@ -1115,10 +1121,8 @@ saved ("The labeling screen", "Typo in print"). Decided (TYPO-MARK T1–T7, main
   with a gold answer or say a line is gold. A gold answer typed with the intended form
   before the convention raises the gold-disagreement alert on a save typed as printed;
   the maintainer fixes the answer (`load-gold`).
-- **Typo only** (T6a): poorly printed letters are typed as intended and need no mark
+- **Typo only**: poorly printed letters are typed as intended and need no mark
   ("Text rules"); the stored `kind` leaves room for more.
-- **Practice:** no marks on practice saves for now; typos in the practice keys and their
-  feedback could follow.
 
 ### Audit: gold lines and plants
 

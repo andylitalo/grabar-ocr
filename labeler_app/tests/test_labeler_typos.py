@@ -1,9 +1,11 @@
-"""Typo marks' text logic (``labeler.typos``; maintainer, 2026-12-08, TYPO-MARK): a mark is
+"""Typo marks' text logic (``labeler.typos``; maintainer, 2026-12-08): a mark is
 anchored by word on its save's raw text, its intended reading is folded in its line, it
 carries to a final text only where the words are unchanged, and its offsets there are
 the published text's."""
 
 from __future__ import annotations
+
+import random
 
 import pytest
 from labeler import typos
@@ -153,7 +155,7 @@ def test_a_mark_on_a_changed_word_is_dropped() -> None:
 
 def test_a_mark_on_a_reverted_plant_is_dropped() -> None:
     # a ղ planted for զ, kept and marked a typo; the export reverts the plant, so the
-    # mark doesn't reach the final text (T5a)
+    # mark doesn't reach the final text: a miss, not a catch
     saved = "Եւ ղօրութիւն սրբոց"
     planted = typos.make(saved, 1, "ղօրութիւն", "զօրութիւն")
     assert typos.carry(saved, [planted], "Եւ զօրութիւն սրբոց") == []
@@ -194,3 +196,53 @@ def test_the_offsets_of_several_words() -> None:
 def test_offsets_of_a_mark_not_in_the_text_are_refused() -> None:
     with pytest.raises(MarkError):
         typos.span("Եւ սրբոց", MARK)
+
+
+def test_no_rule_adds_or_drops_a_word() -> None:
+    # the invariant marks rest on: the fold (its char map, dashes and hyphens, spaces,
+    # zero-width characters), a chapter numeral's case and the ՚ի rule never split or
+    # join a word, so word n of the raw text is word n as read
+    rng = random.Random(20261209)
+    pieces = [
+        "ի",
+        "Ի",
+        "ժդ",
+        "ԺԱ",
+        "Սաղ",
+        "վ",
+        "6",
+        "11",
+        "աւետարանի",
+        "զի",
+        "բձ",
+        ".",
+        ":",
+        "'",
+        "’",
+        "-",
+        "–",
+        "―",
+        "‐",
+        ",",
+        "՝",
+        "։",
+        "«",
+        "»",
+        " ",
+        "  ",
+        "\u00a0",
+        "\u200b",
+        "\u00ad",
+        "\t",
+    ]
+    for _ in range(5000):
+        raw = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 12)))
+        assert len(typos.tokens(raw)) == len(typos.words(tx.normalize(raw))), repr(raw)
+
+
+def test_a_stored_mark_that_no_longer_reads_is_left_out() -> None:
+    rows = [
+        {"word": 3, "count": 2, "intended_raw": "x"},
+        {"word": 1, "count": 1, "intended_raw": "ճգնաւորութիւն"},
+    ]
+    assert typos.read(LINE, rows) == [Mark(1, "ճոնաւորութիւն", "ճգնաւորութիւն")]

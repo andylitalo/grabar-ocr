@@ -1,5 +1,5 @@
 """The maintainer's typo queue (docs/phase_12_hosted_labeler.md, "Typos in the print";
-maintainer, 2026-12-08, TYPO-MARK T3a). Every function runs inside the caller's
+maintainer, 2026-12-08). Every function runs inside the caller's
 transaction; the routes check the caller is an admin.
 
 The queue lists each place of a line's final text, as the export computes it, where a
@@ -12,11 +12,13 @@ A verdict (``judge``) is ``typo`` (with its class, as ``corpus/TYPOS.md`` classe
 it goes on the public list), ``not-typo`` (printed so, rightly), or ``misread`` (the print
 has the intended reading). A ``misread`` corrects the line: a decision with the intended
 words in place of the printed ones (item ``typo:<client id>``, a fix, never an audit
-find), so the line is ``resolved``. It is taken only on a reviewed line (``single``,
-``verified`` or ``resolved``): on any other, a decision would count an audit line as
-audited without its review. The maintainer may give a verdict on any live line, marked or
-not (the typos ``corpus/TYPOS.md`` already lists, or one outside a package), and on a
-line they reviewed themselves.
+find), so the line is ``resolved``; on the maintainer's own page too, a fix exempt from
+adjudication's rule that nobody decides their own change. It is taken only on a reviewed
+line (``single``, ``verified`` or ``resolved``): on any other, a decision would count an
+audit line as audited without its review, and never when it would leave the line empty
+(422). The maintainer may give a verdict on any live line, marked or not (the typos
+``corpus/TYPOS.md`` already lists, or one outside a package), and on a line they
+reviewed themselves. The verdict's note is public: it is published in ``typos.jsonl``.
 
 Gold answers are never read here, and the queue never says whether a line is gold.
 """
@@ -139,9 +141,10 @@ def judge(
         toks = ty.tokens(text)
         raw = " ".join(toks[: m.word] + intended.split() + toks[m.word + m.count :])
         new = tx.normalize(raw)
+        if not new:
+            raise Invalid("the correction leaves the line empty: mark it in the line instead")
         pkg = st.package.get(r["region"])
-        n = len(pkg["options"] or []) if pkg else None
-        stratum = None if n is None else "none" if n == 0 else "single" if n == 1 else "multi"
+        stratum = ex._stratum(pkg["options"]) if pkg else None  # as adjudication records it
         client_id = uuid.uuid4()
         decision = conn.execute(
             "INSERT INTO decision (client_id, item, region, contributor, pick, choice, text, "
