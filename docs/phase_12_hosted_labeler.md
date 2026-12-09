@@ -1661,7 +1661,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-08)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-09)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -1675,7 +1675,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 08). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 09). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -1694,13 +1694,26 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   - practice: the key tools (#114), the server and trust (P1a, #116), the screen and the
     trust control (P1b, #119);
   - text caps of 400 for a line and 2,000 for a note (maintainer, 2026-12-08), and the
-    deploy's smoke check of the JS modules (#120).
+    deploy's smoke check of the JS modules (#120);
+  - plants stay uniform over the types a line allows, with no weights, and *c* pooled
+    (#126); alert emails say who missed what, by first name and id, and the accuracy
+    panel shows a rough estimate when the live point is missing (#127);
+  - practice: a right line moves on without a click and the feedback shows every
+    difference (#128); poorly printed letters are recorded in the keys and the feedback
+    explains the convention (#129, "Practice pages");
+  - typo marks: a true typo in the print is typed as printed and marked, with the
+    maintainer's typo queue and the typo lists in the export (#131); the screen, the pick
+    screen and the admin page's queue (#132), the button kept low-key for the rare clear
+    typo (maintainer, 2026-12-09).
 
-  The live revision is `labeler-00016-wjj`, at `607348d`. A Cloud SQL `init-db` added
-  the practice schema on 2026-12-07, after a backup.
-- **Next:** R0 ("Order of work", step 6): the maintainer labels real pages, types the
-  practice keys, then `load-practice`; then R1's design. Step 3, the moves, is still not
-  done.
+  The practice keys for p497 and p610 are typed, verified and loaded (`load-practice`,
+  136 keys, 2026-12-08; the poorly printed letters added 2026-12-09), and the maintainer
+  has tried the practice flow with a test account. The live revision is
+  `labeler-00021-j5g`, at `c38c85e`. Cloud SQL `init-db` runs, each after a backup, added
+  the practice schema (2026-12-07), the practice keys' poorly printed letters and the
+  typo tables (2026-12-09).
+- **Next:** R0 ("Order of work", step 6): the maintainer labels real pages; then R1's
+  design. Step 3, the moves, is still not done.
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
     report's current option do, after the maintainer's R0 count ("Scored by edit
@@ -1711,6 +1724,8 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
     (#127): finished pages and whether each can be corrected are in
     `GET /api/progress` (`finished`) only.
   - `load-practice` can't remove a practice page. Owner: a labeler cleanup task.
+  - The corpus's public typo list (`corpus/typos.jsonl`), from the export's `typos.jsonl`.
+    Owner: the `corpus/` build from the export ("Order of work", step 11).
   - Home's list of finished pages (`GET /api/progress`, `finished`) is unbounded. Owner:
     a labeler cleanup task.
 - **Order of work:** steps 1, 2, 4 and 5 are done: Phase 9's gate and "After the gate"
@@ -2017,15 +2032,17 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    and check the keys (#114, "Practice pages"), the admin page (#112, "Contributors") and
    its accuracy panel (#124, "Accuracy panel"); the screen and plant fixes from the first
    sessions are listed under "Where this stands". The practice schema is in the live
-   database (`init-db`, 2026-12-07, after a backup). Left:
-   - the maintainer types the practice keys in the local `/transcribe`;
-   - a Claude Code session verifies each key line against its crop (allowed to read
+   database (`init-db`, 2026-12-07, after a backup). Done since:
+   - the maintainer typed the practice keys in the local `/transcribe`; a Claude Code
+     session verified each key line against its crop (allowed to read
      `transcriptions/practice/` and nothing else in the private repo; maintainer,
-     2026-12-07), and the maintainer settles each line not marked `agree`;
-   - `labeler.cli load-practice`;
-   - a trial of the practice flow with a test account;
-   - the maintainer's count of R0 plants that difflib stored as caught and edit distance
-     calls a miss ("Scored by edit distance").
+     2026-12-07), and the maintainer settled each line not marked `agree`, 2026-12-08;
+   - `labeler.cli load-practice` (2 pages, 136 keys), 2026-12-08, and a trial of the
+     practice flow with a test account;
+   - the count of R0 plants that difflib stored as caught and edit distance calls a miss
+     ("Scored by edit distance"): none of the 11 scored by 2026-12-09.
+
+   Left: the maintainer labels real pages.
 7. **R1:** recalibration and the trusted queue.
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate, after R0, R1 and
