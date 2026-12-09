@@ -637,11 +637,7 @@ def test_the_maintainer_pauses_and_trains(
     cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]
     alice = contributor(pool, "alice")["id"]
     report = client.get(f"/api/admin/contributors/{alice}/practice", headers=as_("andy")).json()
-    assert report["claim"] == {
-        "id": cid,
-        "page": 520,
-        "page_number": "516",
-    }  # what a pause releases
+    assert report["claim"] == {"id": cid, "page": 520, "page_number": "516"}  # what a pause releases
     r = client.post(
         f"/api/admin/contributors/{alice}/trust", headers=as_("alice"), json={"trust": "paused"}
     )
@@ -731,6 +727,21 @@ def test_the_machine_draft_keeps_practice_lines_as_machine_text(
 
 
 # ------------------------------------------------------------------ the schema, applied over work
+
+
+def test_the_worn_column_reaches_a_practice_key_table_holding_keys(pool, practice_page) -> None:
+    """``practice_key.worn`` arrived after the table (maintainer, 2026-12-08): applying the
+    schema to a table with keys and no ``worn`` adds it as ``[]`` on every row and changes
+    nothing else."""
+    cols = "region, page, answer, raw, source, verified, loaded_at"
+    with pool.connection() as c:
+        c.execute("ALTER TABLE practice_key DROP COLUMN worn")
+        before = c.execute(f"SELECT {cols} FROM practice_key ORDER BY region").fetchall()
+        db.apply_schema(c)
+        after = c.execute(f"SELECT {cols}, worn FROM practice_key ORDER BY region").fetchall()
+    assert len(before) == len(LINES)
+    assert [{k: v for k, v in r.items() if k != "worn"} for r in after] == before
+    assert [r["worn"] for r in after] == [[]] * len(LINES)
 
 
 def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:

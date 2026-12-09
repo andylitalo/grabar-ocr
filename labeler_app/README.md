@@ -447,7 +447,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   readings. A save waits for the server (no queue; one that may not have arrived is
   sent again with the same `client_id`). A first save that is right (it matches the key
   and no plant slipped by) goes straight on to the next line, or to the result after the
-  last, with "✓ p497.007 right" beside the progress for a moment. Any other save keeps
+  last, with "✓ p530.007 right" beside the progress for a moment. Any other save keeps
   the line, with its feedback under the box: right or not, the save and the key with
   every difference marked (`marks.js`, `withMarks`: a substitution on both sides, a
   letter left out as a caret ‸ at its place in the save, a letter the save has extra

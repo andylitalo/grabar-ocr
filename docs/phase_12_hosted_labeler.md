@@ -1007,7 +1007,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   Such a letter is not a misprint: it doesn't look like a typo, only like a faded letter.
   Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն,
   type the ո, even though ճգնաւորութիւն is obviously meant. Misprints are listed in
-  `corpus/TYPOS.md`; how the labeler records one is a later design.
+  `corpus/TYPOS.md`.
   - **The practice keys** keep the intended letter, and each such letter is recorded in
     `practice/worn_<N>.jsonl` in the private transcriptions (`grabar_shared.practice`:
     the line, the letter's offset in the key as shown, the intended letter and the one it
@@ -1021,8 +1021,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     pass/fail; the practice intro on home states the convention before page 1 (maintainer,
     2026-12-08).
   - **Nothing on the book side for now** (maintainer, 2026-12-08): the book's text is
-    right under the convention, so there is no public list of poorly printed letters;
-    gold lines get no per-letter feedback and need none.
+    right under the convention, so there is no public list of poorly printed letters.
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review

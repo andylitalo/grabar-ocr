@@ -202,9 +202,10 @@ where the key is right.
   they never make a key wrong. A standalone ի is stored as `՚ի` (the ՚ի rule).
 - A poorly printed letter (faded, poorly inked, or blurred by the scan, so that on its
   own it looks like another letter) is keyed as the letter the context makes clear: mark
-  the line `agree` and tell the maintainer, who records it with `practice worn`. Only a
-  clear misprint is keyed as printed (ճոնաւորութիւն keeps its ո, though ճգնաւորութիւն
-  is meant): `key-wrong` if the key corrected one.
+  the line `agree` and tell the maintainer, who records it with `practice worn`. Type a
+  letter as printed only when the print clearly has a typo: for ճոնաւորութիւն, type the
+  ո, even though ճգնաւորութիւն is obviously meant. Mark `key-wrong` if the key corrected
+  one.
 - Open `context/<id>.png` (the page around the line) when the crop alone doesn't settle
   a letter.
 - Record each verdict with the command under the line (it names the key version you
@@ -363,7 +364,7 @@ def readiness(page: int) -> dict:
     format errors, each named by its file; with any, nothing else is checked),
     ``unverified`` (line id -> why it isn't ready: ``not typed``, ``no verdict``,
     ``stale``, ``key-wrong`` or ``unsure``; ``grabar_shared.practice.unverified``),
-    ``worn`` (the poorly printed letters recorded) and ``misfit`` (``[(line id, why)]``,
+    ``n_worn`` (how many poorly printed letters are recorded) and ``misfit`` (``[(line id, why)]``,
     the records that don't fit the key: ``grabar_shared.practice.worn_problems``)."""
     lines = page_lines(page)
     key, _ = key_texts(page, lines)
@@ -373,11 +374,11 @@ def readiness(page: int) -> dict:
         + [f"{worn_path(page).name}: {e}" for e in worn_errors]
     if errors:
         return {"page": page, "lines": len(lines), "errors": errors, "unverified": {},
-                "worn": 0, "misfit": []}
+                "n_worn": 0, "misfit": []}
     ids = {ln["region"]: ln["id"] for ln in lines}
     left = pv.unverified(list(ids), key, records)
     return {"page": page, "lines": len(lines), "errors": [],
-            "unverified": {ids[r]: why for r, why in left.items()}, "worn": len(worn),
+            "unverified": {ids[r]: why for r, why in left.items()}, "n_worn": len(worn),
             "misfit": [(ids.get(r, r), why) for r, why in pv.worn_problems(key, worn)]}
 
 
@@ -459,14 +460,14 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--out", type=Path, default=None,
                    help="where to write the sheets (default: a new scratch directory)")
     v = sub.add_parser("verdict", help="record one line's verdict")
-    v.add_argument("line", help="line id (p497.003) or region")
+    v.add_argument("line", help="line id (p530.003) or region")
     v.add_argument("verdict", choices=pv.VERDICTS)
     v.add_argument("--key", required=True, help="the key version the sheet showed")
     v.add_argument("--note", default="", help="required for key-wrong and unsure")
     val = sub.add_parser("validate", help="check the verify files; is each key ready?")
     val.add_argument("pages", type=int, nargs="*", default=list(tr.PRACTICE_PAGES))
     w = sub.add_parser("worn", help="record a poorly printed letter the key keeps as intended")
-    w.add_argument("line", help="line id (p497.007) or region")
+    w.add_argument("line", help="line id (p530.003) or region")
     w.add_argument("--word", type=int, required=True, help="the word, from 1 (-1: the last)")
     w.add_argument("--letter", type=int, required=True,
                    help="the letter in the word, from 1 (-1: the last)")
@@ -525,7 +526,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  {lid}: {why}")
             elif not r["misfit"]:
                 print(f"p{page}: ready: all {r['lines']} lines typed and marked agree; "
-                      f"{_letters(r['worn'])} recorded")
+                      f"{_letters(r['n_worn'])} recorded")
         return status
     except (PracticeError, FileNotFoundError) as e:  # FileNotFoundError: no private checkout
         print(f"error: {e}", file=sys.stderr)

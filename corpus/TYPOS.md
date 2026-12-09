@@ -19,9 +19,9 @@ Errata are grouped into two classes:
 
 A misprint is distinct from a *poorly printed letter*: a letter faded, poorly inked or
 blurred in the scan, so that on its own it looks like another letter, where the word makes
-the intended letter clear. Such a letter is typed as intended and is not listed here. A
-letter is typed as printed only when the print clearly has a typo: ճոնաւորութիւն keeps its
-ո, even though ճգնաւորութիւն is obviously meant (maintainer, 2026-12-08;
+the intended letter clear. Such a letter is typed as intended and is not listed here.
+Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն, type
+the ո, even though ճգնաւորութիւն is obviously meant (maintainer, 2026-12-08;
 `docs/phase_12_hosted_labeler.md`, "Text rules").
 
 A misprint is also distinct from a *versification-convention* difference (the same

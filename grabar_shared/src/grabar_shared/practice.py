@@ -8,8 +8,8 @@ the same functions. Stdlib only.
 **The file,** ``<private>/transcriptions/practice/verify_<N>.jsonl``: a header line, then
 one verdict per line, appended in the order they were made::
 
-    {"format": "practice-verify", "version": 1, "page": 497}
-    {"region": "p497/1744a78f7105cf16", "key_sha256": "…", "verdict": "agree", "note": "", "at": "2026-12-08T10:02:11+00:00"}
+    {"format": "practice-verify", "version": 1, "page": 530}
+    {"region": "p530/0000000000000000", "key_sha256": "…", "verdict": "agree", "note": "", "at": "2026-12-08T10:02:11+00:00"}
 
 - ``region``: the key line's region (``p<N>/<16 hex>``) on the header's page;
 - ``key_sha256``: the version of the key the verdict was made on, ``key_version`` of the
@@ -29,8 +29,8 @@ practice feedback can explain the convention to a contributor who typed the look
 A header line, then one record per letter, at most one per place, sorted by region and
 offset::
 
-    {"format": "practice-worn", "version": 1, "page": 497}
-    {"region": "p497/1744a78f7105cf16", "key_sha256": "…", "at": 5, "intended": "զ", "looks_like": "ղ", "note": "", "at_time": "2026-12-08T10:02:11+00:00"}
+    {"format": "practice-worn", "version": 1, "page": 530}
+    {"region": "p530/0000000000000000", "key_sha256": "…", "at": 5, "intended": "զ", "looks_like": "ղ", "note": "", "at_time": "2026-12-08T10:02:11+00:00"}
 
 - ``region``, ``key_sha256``: as in the verify file; a record on an earlier text of the
   line is stale;
@@ -201,7 +201,7 @@ def worn_record_errors(rec: object, page: int) -> list[str]:
     if "at" in rec and not (type(at) is int and at >= 0):
         errors.append(f"at {at!r} is not an offset (an integer from 0)")
     for f in ("intended", "looks_like"):
-        if f in rec and rec[f] not in tx.LETTERS:
+        if f in rec and not (isinstance(rec[f], str) and rec[f] in tx.LETTERS):
             errors.append(f"{f} {rec[f]!r} is not one Armenian letter")
     if rec.get("intended") is not None and rec.get("intended") == rec.get("looks_like"):
         errors.append("looks_like is the intended letter")
