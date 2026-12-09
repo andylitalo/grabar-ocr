@@ -17,9 +17,16 @@ Errata are grouped into two classes:
   explanation) that no lookup depends on, with no effect on any reading or citation.
   Recorded for transcription fidelity only; nothing downstream depends on them.
 
-This is distinct from a *versification-convention* difference (the same pericope numbered on
-a different scale), which is not an error; those are handled by the consuming engine's
-`source_corrections` registry, not here.
+A misprint is distinct from a *poorly printed letter*: a letter faded, poorly inked or
+blurred in the scan, so that on its own it looks like another letter, where the word makes
+the intended letter clear. Such a letter is typed as intended and is not listed here.
+Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն, type
+the ո, even though ճգնաւորութիւն is obviously meant (maintainer, 2026-12-08;
+`docs/phase_12_hosted_labeler.md`, "Text rules").
+
+A misprint is also distinct from a *versification-convention* difference (the same
+pericope numbered on a different scale), which is not an error; those are handled by the
+consuming engine's `source_corrections` registry, not here.
 
 ---
 

@@ -19,7 +19,11 @@ answered at once with feedback: whether the line matches the key (both read with
 ``grabar_shared.text.normalize``), the key itself with every place they differ
 (``differences``), and the plant on the line, if any, found or slipped by. Only a
 line's first save is judged (``judged``); later saves get feedback but change nothing.
-Once every line has a first save the attempt ends: ``passed`` when every first save matched and every plant was
+A difference at one of the key's poorly printed letters (``practice_key.worn``), where
+the save has the letter the print looks like, carries it (``worn``), so the screen can
+explain the convention: type the letter the context makes clear (maintainer,
+2026-12-08). Such a line still differs from the key. Once every line has a first save
+the attempt ends: ``passed`` when every first save matched and every plant was
 caught, else ``failed``. A failed page is tried again with the plants moved to other
 lines; a page failed twice since ``trust_at`` blocks the contributor (they can do
 nothing until the maintainer sets their trust) and alerts the maintainer (``practice
@@ -548,11 +552,12 @@ def _finish(conn: psycopg.Connection, me: dict, a: dict) -> dict:
 def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
     """A save as the screen gets it, with the feedback: whether it matches the key, the
     key (read with today's rules), every place a done save differs from it
-    (``differences``), and the line's plant once scored."""
-    answer = conn.execute(
-        "SELECT answer FROM practice_key WHERE region = %s", (s["region"],)
-    ).fetchone()["answer"]
-    keyed = tx.normalize(answer)
+    (``differences``, each with its poorly printed letter: ``worn``), and the line's plant
+    once scored."""
+    k = conn.execute(
+        "SELECT answer, worn FROM practice_key WHERE region = %s", (s["region"],)
+    ).fetchone()
+    keyed = tx.normalize(k["answer"])
     saved = claims.saved_text(s)
     correct = s["status"] == "done" and saved == keyed
     p = conn.execute(
@@ -578,7 +583,9 @@ def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
             "correct": correct,
             "first_correct": first["correct"],
             "key": keyed,
-            "diffs": differences(saved, keyed) if s["status"] == "done" else [],
+            "diffs": worn(differences(saved, keyed), saved, keyed, k["worn"])
+            if s["status"] == "done"
+            else [],
             "plant": None if p is None else claims.plant_view(p),
         },
         "attempt": summary(a),
@@ -602,6 +609,27 @@ def differences(saved: str, key: str) -> list[dict]:
             continue
         words = (_word(key, j1), _word(key, max(j1, j2 - 1)))
         out.append({"saved": [i1, i2], "key": [j1, j2], "words": list(words)})
+    return out
+
+
+def worn(diffs: list[dict], saved: str, key: str, places: list[dict]) -> list[dict]:
+    """``diffs`` (``differences(saved, key)``), each with ``worn``: the key's poorly
+    printed letter ``{intended, looks_like}`` the run is, or None. A run is one when it
+    is that one letter in the key, at its offset ``at``, and the save has the look-alike
+    in its place; a place whose letter today's rules have moved (the key no longer has
+    ``intended`` at ``at``) is skipped."""
+    by_at = {p["at"]: p for p in places}
+    out = []
+    for d in diffs:
+        (i1, i2), (j1, j2) = d["saved"], d["key"]
+        p = by_at.get(j1) if j2 == j1 + 1 and i2 == i1 + 1 else None
+        hit = p is not None and key[j1] == p["intended"] and saved[i1] == p["looks_like"]
+        out.append(
+            {
+                **d,
+                "worn": {"intended": p["intended"], "looks_like": p["looks_like"]} if hit else None,
+            }
+        )
     return out
 
 

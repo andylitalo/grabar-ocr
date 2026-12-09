@@ -93,7 +93,7 @@ section_heads.py     lists the marked Vol I season headings beside corpus/STRUCT
 lines.py             find a line by verified id or baseline key
 crops.py             line and context crops
 transcribe.py        transcriptions per task, the test-set sample
-practice.py          the practice keys: the review sheet, Claude's verdicts, `validate`
+practice.py          the practice keys: the review sheet, Claude's verdicts, poorly printed letters, `validate`
 migrate.py           after re-verifying (`repair`): picks follow reshaped, split or merged lines; their typed text goes to `stale/`
 app.py               FastAPI endpoints
 static/              canvas UI
@@ -152,7 +152,20 @@ lines) (`docs/phase_12_hosted_labeler.md`, "Practice pages"):
    key line retyped since is refused, and its earlier verdict goes stale.
 4. **Fix and repeat:** retype the lines marked `key-wrong` (or `unsure`), rerun `check`,
    and verify those lines again.
-5. `uv run python -m dev.line_review.practice validate` checks the verify files and says
-   whether each key is ready: every line typed (`done`) and marked `agree` at its current
-   version. Exit 0 when both pages are ready, 1 when one isn't, 2 on a format error. The
-   labeler's `load-practice` makes the same check (`grabar_shared.practice.unverified`).
+5. **Poorly printed letters:** a key keeps the letter the context makes clear where the
+   print is faded or poorly inked and looks like another letter (Phase 12, "Text
+   rules"). Record each one:
+   `uv run python -m dev.line_review.practice worn <line id> --word W --letter L --looks X`
+   (word and letter counted from 1 in the key line as the labeler shows it, or from the
+   end when negative, `-1` the last; a word's letters are its Armenian letters, so `՚`
+   and punctuation don't count; `--note` optional; `--drop` instead of `--looks` removes
+   the record at that place). It prints the word with the letter bracketed, and writes
+   `transcriptions/practice/worn_<N>.jsonl` (format: `grabar_shared/practice.py`),
+   pinned to the key's current version. The practice feedback explains the convention
+   where a contributor typed the look-alike there. The sheet lists each line's records.
+6. `uv run python -m dev.line_review.practice validate` checks the verify and worn files
+   and says whether each key is ready: every line typed (`done`) and marked `agree` at its
+   current version, and every poorly printed letter still fitting the key. Exit 0 when
+   both pages are ready, 1 when one isn't, 2 on a format error. The labeler's
+   `load-practice` makes the same checks (`grabar_shared.practice.unverified`,
+   `worn_problems`).

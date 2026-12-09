@@ -525,7 +525,7 @@ def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -
     """Maintainer, 2026-12-08: a letter left out shows as a caret at its place, never as
     a mark on a letter both lines have; a letter the save has extra is struck through;
     and a line under the rows lists every difference in words ("2 differences: word 2,
-    ղ where the key has զ; word 3, ո missing."), a run's edge spaces trimmed. The spans come from the server
+    ե where the key has է; word 3, ո missing."), a run's edge spaces trimmed. The spans come from the server
     (practice.differences, tested in test_labeler_practice.py); there is no JS test
     harness, so the rendering is checked here as source."""
     marks = (WEB / "marks.js").read_text()
@@ -541,6 +541,25 @@ def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -
         assert t in words, t
     css = (WEB / "app.css").read_text()
     assert "mark.extra { text-decoration: line-through;" in css
+
+
+def test_the_practice_explains_a_poorly_printed_letter() -> None:
+    """Maintainer, 2026-12-08: a key keeps the letter the context makes clear where the
+    print looks like another. The practice intro says so before page 1, and a save with
+    the look-alike there gets a note under the differences (practice.worn's ``worn``),
+    after the save only, naming the key's word and letter as the key above does."""
+    js = (WEB / "app.js").read_text()
+    assert "+ CONVENTION;" in _function(js, "practiceHome")
+    for t in ("type the letter the word clearly needs", "ճոնաւորութիւն, type the ո",
+              "ճգնաւորութիւն is obviously meant"):
+        assert t in js, t
+    fb = _function(js, "feedback")
+    assert "...wornNotes(f.key, f.diffs)" in fb
+    assert fb.index("if (!f.correct && done)") < fb.index("wornNotes(")
+    notes = _function(js, "wornNotes")
+    assert "diffs.filter((d) => d.worn)" in notes
+    for t in ("d.worn.looks_like", "d.worn.intended", "words[w - 1]", "TYPO_RULE"):
+        assert t in notes, t
 
 
 def test_a_practice_line_shown_blank_shows_no_reading() -> None:

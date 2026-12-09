@@ -42,9 +42,16 @@ def put(client, aid: int, reg: str, who: str = "dora", **body):
     return client.put(f"/api/practice/{aid}/lines/{reg}", headers=as_(who), json=body)
 
 
-def key_files(root: Path, *, verdicts: dict | None = None, records: dict | None = None) -> Path:
+def key_files(
+    root: Path,
+    *,
+    verdicts: dict | None = None,
+    records: dict | None = None,
+    worn: list[dict] | None = None,
+) -> Path:
     """The private transcriptions with practice/page_530.json and its verify file
-    (``grabar_shared.practice``), every line ``agree`` unless ``verdicts`` says otherwise."""
+    (``grabar_shared.practice``), every line ``agree`` unless ``verdicts`` says otherwise,
+    and with ``worn`` a worn file of those records."""
     folder = root / "priv" / "transcriptions" / "practice"
     folder.mkdir(parents=True, exist_ok=True)
     recs = {
@@ -67,7 +74,27 @@ def key_files(root: Path, *, verdicts: dict | None = None, records: dict | None 
     (folder / f"verify_{PAGE}.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
     )
+    if worn is not None:
+        (folder / f"worn_{PAGE}.jsonl").write_text(
+            "".join(
+                json.dumps(r, ensure_ascii=False) + "\n"
+                for r in [shared_practice.worn_header(PAGE), *worn]
+            )
+        )
     return folder.parent
+
+
+def worn_rec(reg: str, at: int, intended: str, looks_like: str, text: str | None = None) -> dict:
+    """A worn record on ``reg``'s key (or ``text``) at offset ``at``."""
+    return {
+        "region": reg,
+        "key_sha256": shared_practice.key_version(text or KEYS[reg]),
+        "at": at,
+        "intended": intended,
+        "looks_like": looks_like,
+        "note": "",
+        "at_time": "2026-12-08T00:00:00+00:00",
+    }
 
 
 @pytest.fixture
@@ -219,6 +246,88 @@ def test_loading_again_updates_the_keys_and_the_order(pool, practice_page, seede
     assert order == [531, PAGE] and n == len(LINES)  # p531 has no lines: no keys
 
 
+def test_load_practice_checks_and_loads_the_poorly_printed_letters(
+    pool, practice_page, seeded
+) -> None:
+    """worn_530.jsonl (maintainer, 2026-12-08): each record must fit its key line, at
+    today's text; the places load with the key. No file is no places."""
+    with pool.connection() as c:
+        assert {r["worn"] for r in c.execute("SELECT worn::text FROM practice_key")} == {"[]"}
+    cases = [
+        (
+            [worn_rec(REGS[4], 8, "զ", "ղ", text="Եւ ասէ զայս։")],
+            "p530.005: worn letter at 8: stale",
+        ),
+        ([worn_rec(REGS[4], 9, "զ", "ղ")], "p530.005: worn letter at 9: the key has ա there"),
+        ([{"region": REGS[4]}], "worn_530.jsonl: line 2: missing key_sha256"),
+    ]
+    for n, (worn, why) in enumerate(cases):
+        root = key_files(seeded / f"worn{n}", worn=worn)
+        with pool.connection() as c, pytest.raises(SeedError, match=re.escape(why)):
+            cli.load_practice(c, root, [PAGE])
+    root = key_files(
+        seeded / "worn", worn=[worn_rec(REGS[4], 8, "զ", "ղ"), worn_rec(REGS[2], 0, "Զ", "Ջ")]
+    )
+    with pool.connection() as c:
+        assert cli.load_practice(c, root, [PAGE]) == {"pages": 1, "keys": len(LINES)}
+        rows = {r["region"]: r["worn"] for r in c.execute("SELECT region, worn FROM practice_key")}
+    assert rows[REGS[4]] == [{"at": 8, "intended": "զ", "looks_like": "ղ"}]
+    assert rows[REGS[2]] == [{"at": 0, "intended": "Զ", "looks_like": "Ջ"}]
+    assert rows[REGS[0]] == []
+
+
+def test_the_feedback_marks_a_look_alike_typed_at_a_poorly_printed_letter(
+    client, pool, practice_page, seeded
+) -> None:
+    """The key keeps the intended letter (զ in զայս); a save with the look-alike (ղ)
+    there gets the difference marked ``worn``, and the line still counts as wrong
+    (maintainer, 2026-12-08). Another letter there, or the look-alike elsewhere, isn't."""
+    root = key_files(seeded / "worn", worn=[worn_rec(REGS[4], 8, "զ", "ղ")])
+    with pool.connection() as c:
+        cli.load_practice(c, root, [PAGE])
+    aid = start(client)["attempt"]["id"]
+    got = put(client, aid, REGS[4], text="Եւ ասաց ղայս։").json()["feedback"]
+    assert not got["correct"]
+    assert got["diffs"] == [
+        {
+            "saved": [8, 9],
+            "key": [8, 9],
+            "words": [3, 3],
+            "worn": {"intended": "զ", "looks_like": "ղ"},
+        }
+    ]
+    again = put(client, aid, REGS[4], text="Եւ ասաց դայս։").json()["feedback"]
+    assert [d["worn"] for d in again["diffs"]] == [None]
+    pkg = client.get(f"/api/practice/{aid}", headers=as_("dora")).json()
+    line = next(x for x in pkg["lines"] if x["region"] == REGS[4])
+    assert line["saved"]["feedback"]["diffs"][0]["worn"] is None  # the latest save's
+    for reg in REGS[:4]:
+        put(client, aid, reg, text=KEYS[reg])
+    assert (
+        client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()["attempt"]["state"]
+        == "failed"
+    )
+
+
+def test_worn_marks_only_the_look_alike_at_its_place() -> None:
+    key = "Տէր մեր սրբոյն:"  # made up: մ at 4 is printed so it looks like ն
+    places = [{"at": 4, "intended": "մ", "looks_like": "ն"}]
+
+    def marks(saved: str, places: list[dict] = places) -> list:
+        return [
+            d["worn"] for d in practice.worn(practice.differences(saved, key), saved, key, places)
+        ]
+
+    hit = {"intended": "մ", "looks_like": "ն"}
+    assert marks("Տէր ներ սրբոյն:") == [hit]
+    assert marks("Տէր դեր սրբոյն:") == [None]  # another letter: a plain difference
+    assert marks("Տէր մեր սրբյն:") == [None]  # a difference elsewhere
+    assert marks("Տէր ներ սրբյն:") == [hit, None]
+    assert marks("Տէր եր սրբոյն:") == [None]  # the letter left out
+    # a place today's rules have moved (the key no longer has its letter there) is skipped
+    assert marks("Տէր ներ սրբոյն:", [{"at": 4, "intended": "դ", "looks_like": "ն"}]) == [None]
+
+
 # ------------------------------------------------------------------ the queue and the gate
 
 
@@ -364,7 +473,9 @@ def test_only_the_first_save_of_a_line_is_judged(client, pool, practice_page) ->
     assert wrong["judged"] and not wrong["feedback"]["correct"]
     assert wrong["feedback"]["key"] == normalize(KEYS[REGS[4]])  # shown after the save
     # where the key differs from the save: է where the key has աց, in word 2 (ասէ)
-    assert wrong["feedback"]["diffs"] == [{"saved": [5, 6], "key": [5, 7], "words": [2, 2]}]
+    assert wrong["feedback"]["diffs"] == [
+        {"saved": [5, 6], "key": [5, 7], "words": [2, 2], "worn": None}
+    ]
     again = put(client, aid, REGS[4], text=KEYS[REGS[4]]).json()
     assert not again["judged"] and again["feedback"]["correct"]
     assert again["feedback"]["first_correct"] is False
@@ -390,33 +501,33 @@ def _diffs(saved: str, key: str) -> list[tuple[str, str, list[int]]]:
 def test_differences_name_a_substitution_a_letter_left_out_and_one_extra() -> None:
     """Every place a save differs from the key, each with its span on both sides; a gap
     (an empty span) where a run is missing from one side (maintainer, 2026-12-08)."""
-    key = "բազմոց սեղանոյն:"
+    key = "Տէր մեր սրբոյն:"
     assert practice.differences(key, key) == []
     # substitution: both sides marked, one letter each
-    assert practice.differences("բաղմոց սեղանոյն:", key) == [
-        {"saved": [2, 3], "key": [2, 3], "words": [1, 1]}
+    assert practice.differences("Տէր ներ սրբոյն:", key) == [
+        {"saved": [4, 5], "key": [4, 5], "words": [2, 2]}
     ]
     # a letter left out: a gap in the save at its place, the letter in the key
-    assert practice.differences("բազմոց սեղանյն:", key) == [
-        {"saved": [12, 12], "key": [12, 13], "words": [2, 2]}
+    assert practice.differences("Տէր մեր սրբյն:", key) == [
+        {"saved": [11, 11], "key": [11, 12], "words": [3, 3]}
     ]
     # a letter extra: marked in the save, a gap in the key
-    assert practice.differences("բազմոցա սեղանոյն:", key) == [
-        {"saved": [6, 7], "key": [6, 6], "words": [1, 1]}
+    assert practice.differences("Տէրա մեր սրբոյն:", key) == [
+        {"saved": [3, 4], "key": [3, 3], "words": [1, 1]}
     ]
     # an extra letter at a word's start counts in that word, at its end in the word before
-    assert _diffs("բազմոց ասեղանոյն:", key) == [("ա", "", [2, 2])]
+    assert _diffs("Տէր ամեր սրբոյն:", key) == [("ա", "", [2, 2])]
     # a space left out: in the word before it
-    assert _diffs("բազմոցսեղանոյն:", key) == [("", " ", [1, 1])]
+    assert _diffs("Տէրմեր սրբոյն:", key) == [("", " ", [1, 1])]
 
 
-def test_differences_list_both_on_the_line_the_maintainer_hit() -> None:
-    """p497.007: option 2 had a planted dropped ո and ղ where the key has զ. Both
-    show: the ղ/զ on both sides, and a gap where ո was left out, never on the ն beside
-    it (the spans marked before marked the letters either side of a gap)."""
-    key = "րայ բազմոցի սեղանոյն։ Հետեւակ շա-"
-    saved = "րայ բաղմոցի սեղանյն։ Հետեւակ շա-"
-    assert _diffs(saved, key) == [("ղ", "զ", [2, 2]), ("", "ո", [3, 3])]
+def test_differences_list_a_substitution_and_a_dropped_letter() -> None:
+    """A made-up line with a substitution in word 2 and a letter left out of word 3.
+    Both show: the ե/է on both sides, and a gap where ո was left out, never on a letter
+    beside it (the spans marked before marked the letters either side of a gap)."""
+    key = "ամէն տէր սրբոյն։ երգ"
+    saved = "ամէն տեր սրբյն։ երգ"
+    assert _diffs(saved, key) == [("ե", "է", [2, 2]), ("", "ո", [3, 3])]
     for d in practice.differences(saved, key):
         a, b = d["saved"]
         assert a == b or saved[a:b] != key[slice(*d["key"])]  # nothing marked matches
@@ -616,6 +727,21 @@ def test_the_machine_draft_keeps_practice_lines_as_machine_text(
 
 
 # ------------------------------------------------------------------ the schema, applied over work
+
+
+def test_the_worn_column_reaches_a_practice_key_table_holding_keys(pool, practice_page) -> None:
+    """``practice_key.worn`` arrived after the table (maintainer, 2026-12-08): applying the
+    schema to a table with keys and no ``worn`` adds it as ``[]`` on every row and changes
+    nothing else."""
+    cols = "region, page, answer, raw, source, verified, loaded_at"
+    with pool.connection() as c:
+        c.execute("ALTER TABLE practice_key DROP COLUMN worn")
+        before = c.execute(f"SELECT {cols} FROM practice_key ORDER BY region").fetchall()
+        db.apply_schema(c)
+        after = c.execute(f"SELECT {cols}, worn FROM practice_key ORDER BY region").fetchall()
+    assert len(before) == len(LINES)
+    assert [{k: v for k, v in r.items() if k != "worn"} for r in after] == before
+    assert [r["worn"] for r in after] == [[]] * len(LINES)
 
 
 def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:

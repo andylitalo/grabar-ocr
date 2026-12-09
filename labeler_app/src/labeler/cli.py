@@ -621,13 +621,15 @@ def load_practice(
     """Load the practice pages ``pages``, in that order, with their answer keys
     (Phase 12, "Practice pages"; maintainer, 2026-12-07). The keys are
     ``<transcriptions>/practice/page_<N>.json`` (the ``/transcribe`` records ``{region:
-    {text, status, prefill, typed_as, …}}``), and their verdicts ``verify_<N>.jsonl``,
-    read and checked with ``grabar_shared.practice`` (``parse``, ``unverified``), as the
-    layout tools check them. A page is refused, and nothing is loaded, unless every live
-    line of it has a key typed blank (``prefill`` null, no ``choice``), saved ``done``,
-    with no character outside the allowlist, and marked ``agree`` at the key's current
-    text (``unverified`` gets the page's live regions and the keys' raw texts); a verify
-    file with any format error is refused whole. A page with an active
+    {text, status, prefill, typed_as, …}}``), their verdicts ``verify_<N>.jsonl`` and
+    their poorly printed letters ``worn_<N>.jsonl`` (optional), read and checked with
+    ``grabar_shared.practice`` (``parse``, ``unverified``, ``parse_worn``,
+    ``worn_problems``), as the layout tools check them. A page is refused, and nothing is
+    loaded, unless every live line of it has a key typed blank (``prefill`` null, no
+    ``choice``), saved ``done``, with no character outside the allowlist, and marked
+    ``agree`` at the key's current text (``unverified`` gets the page's live regions and
+    the keys' raw texts), and every poorly printed letter fits its key line; a verify or
+    worn file with any format error is refused whole. A page with an active
     claim (being labeled in a pass) is refused too. Loading again updates the keys and
     the order. Counts: pages, keys."""
     if transcriptions.resolve().is_relative_to(repo.resolve()):
@@ -668,6 +670,15 @@ def load_practice(
         if errors:
             problems.append(f"p{page}: {verify.name}: {'; '.join(errors[:3])}")
             continue
+        worn_file = folder / f"worn_{page}.jsonl"
+        worn, errors = (
+            shared_practice.parse_worn(worn_file.read_text(encoding="utf-8"), page)
+            if worn_file.exists()
+            else ([], [])
+        )
+        if errors:
+            problems.append(f"p{page}: {worn_file.name}: {'; '.join(errors[:3])}")
+            continue
         records = json.loads(path.read_text(encoding="utf-8"))
         lines = conn.execute(
             "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
@@ -681,6 +692,12 @@ def load_practice(
         }
         stale = shared_practice.unverified([r["region"] for r in lines], typed, verdicts)
         latest = shared_practice.current(verdicts)
+        live = {r["region"]: r["line_id"] for r in lines}
+        problems += [
+            f"{live.get(reg, reg)}: {why}"
+            for reg, why in shared_practice.worn_problems(typed, worn)
+        ]
+        places = shared_practice.worn_places(worn)
         for r in lines:
             rec, why = records.get(r["region"]), None
             if rec is None:
@@ -706,6 +723,7 @@ def load_practice(
                         rec["text"],
                         f"{PRACTICE_TASK}/{path.name}",
                         json.dumps(latest[r["region"]]),
+                        json.dumps(places.get(r["region"], []), ensure_ascii=False),
                     )
                 )
     if problems:
@@ -719,10 +737,11 @@ def load_practice(
         )
     for k in keys:
         conn.execute(
-            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
-            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (region) DO UPDATE SET "
+            "INSERT INTO practice_key (region, page, answer, raw, source, verified, worn) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (region) DO UPDATE SET "
             "page = EXCLUDED.page, answer = EXCLUDED.answer, raw = EXCLUDED.raw, "
-            "source = EXCLUDED.source, verified = EXCLUDED.verified, loaded_at = now()",
+            "source = EXCLUDED.source, verified = EXCLUDED.verified, worn = EXCLUDED.worn, "
+            "loaded_at = now()",
             k,
         )
     return {"pages": len(pages), "keys": len(keys)}

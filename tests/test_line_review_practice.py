@@ -8,6 +8,7 @@ renders and the bundle at temp dirs: none reads or writes grabar-ocr-private."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from dev.line_review import practice as pr
 from dev.line_review import transcribe as tr
 
 PAGE = 497
+W_PAGE = 530  # not a practice page
 
 
 def vline(lid: str, y: int, h: int = 40, initial: str | None = None) -> dict:
@@ -29,43 +31,55 @@ def vline(lid: str, y: int, h: int = 40, initial: str | None = None) -> dict:
             "bbox": [100.0, float(y), 900.0, float(y + h)], "initial": initial}
 
 
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    """A practice page of 4 lines (a display line, a drop cap, two body lines) in a temp
-    layout, a white render of it, a seed bundle page, and an empty private checkout.
-    Returns ``{line id: region}``."""
+def _world(tmp_path, monkeypatch, page: int) -> dict:
+    """Page ``page`` as a practice page of 4 lines (a display line, a drop cap, two body
+    lines) in a temp layout, a white render of it, a seed bundle page, and an empty
+    private checkout. Returns ``{line id: region}``."""
     lay = tmp_path / "layout"
     lay.mkdir()
-    lines = [vline("p497.001", 100, h=80), vline("p497.002", 200, initial="Հ"),
-             vline("p497.003", 260), vline("p497.004", 320)]
-    (lay / f"page_{PAGE}.json").write_text(json.dumps({"page": PAGE, "lines": lines}))
+    lines = [vline(f"p{page}.001", 100, h=80), vline(f"p{page}.002", 200, initial="Հ"),
+             vline(f"p{page}.003", 260), vline(f"p{page}.004", 320)]
+    (lay / f"page_{page}.json").write_text(json.dumps({"page": page, "lines": lines}))
     monkeypatch.setattr(layout, "LAYOUT_DIR", lay)
     monkeypatch.setattr(tr, "TRANSCRIPTIONS_DIR", tmp_path / "private" / "transcriptions")
     (tmp_path / "private").mkdir()
-    monkeypatch.setattr(tr, "PRACTICE_PAGES", (PAGE,))
+    monkeypatch.setattr(tr, "PRACTICE_PAGES", (page,))
     monkeypatch.setattr(storage, "RENDER_DIR", tmp_path / "renders")
-    (tmp_path / "renders" / f"page_{PAGE}").mkdir(parents=True)
-    Image.new("L", (1000, 500), 255).save(storage.render_path(PAGE))
+    (tmp_path / "renders" / f"page_{page}").mkdir(parents=True)
+    Image.new("L", (1000, 500), 255).save(storage.render_path(page))
     ids = {ln["id"]: ln["region"] for ln in lines}
     readings = {
-        "p497.001": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "ԿԱՆՈՆ"),
-        "p497.002": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "Հոգւոյն"),
-        "p497.003": {**dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "օր ՚ի Զատկէն։"),
+        f"p{page}.001": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "ԿԱՆՈՆ"),
+        f"p{page}.002": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "Հոգւոյն"),
+        f"p{page}.003": {**dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "օր ՚ի Զատկէն։"),
                      "gpt": "օր ՚ի Զատկէն", "tess-calfa-n": "օր ի Զատկէն։"},
-        "p497.004": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "րական դձ. տէրն"),
+        f"p{page}.004": dict.fromkeys(pr.CORRECTORS + pr.ENGINES, "րական դձ. տէրն"),
     }
     bundle = tmp_path / "bundle"
     bundle.mkdir()
-    rows = [{"format": "labeler-seed", "version": 3, "page": PAGE}]
+    rows = [{"format": "labeler-seed", "version": 3, "page": page}]
     for lid, r in readings.items():
         row = {"region": ids[lid], "line_id": lid, "readings": r, "group": "consensus"}
-        if lid == "p497.002":
+        if lid == f"p{page}.002":
             row["capital"] = {"pos": 0, "letters": {"typed": "Հ", "draft": "Հ"}}
         rows.append(row)
-    (bundle / f"page_{PAGE}.jsonl").write_text(
+    (bundle / f"page_{page}.jsonl").write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     ids["bundle"] = bundle
     return ids
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """``_world`` on p497."""
+    return _world(tmp_path, monkeypatch, PAGE)
+
+
+@pytest.fixture
+def wworld(tmp_path, monkeypatch):
+    """``_world`` on p530, not a practice page: the poorly printed letters' tests run on
+    it, so no public test pairs a practice line with worn letters."""
+    return _world(tmp_path, monkeypatch, W_PAGE)
 
 
 def type_key(texts: dict[str, str]) -> None:
@@ -75,6 +89,9 @@ def type_key(texts: dict[str, str]) -> None:
 
 KEY = {"p497.001": "ԿԱՆՈՆ", "p497.002": "Հոգւոյն", "p497.003": "օր 'ի Զատկէն:",
        "p497.004": "րոկան դձ. տէրն"}  # .004: a slip the OCR doesn't share
+
+
+KEY_W = {k.replace("p497", "p530"): v for k, v in KEY.items()}
 
 
 def short(text: str) -> str:
@@ -298,3 +315,92 @@ def test_check_writes_to_a_new_scratch_dir_and_never_inside_the_repo(world, tmp_
     inside = tr.REPO_ROOT / "runs" / "practice"
     assert pr.main(["check", "--bundle", str(world["bundle"]), "--out", str(inside)]) == 2
     assert "inside this repo" in capsys.readouterr().err and not inside.exists()
+
+
+# --- poorly printed letters ----------------------------------------------------------------
+
+
+def test_a_poorly_printed_letter_is_recorded_at_its_word_and_letter(wworld, capsys):
+    type_key(KEY_W)
+    # p530.003 is shown "օր ՚ի Զատկէն։": the ՚ի rule's ՚ counts, so Զ is at 6
+    rec, marked = pr.record_worn("p530.003", 3, 1, "Ջ", " faint ")
+    assert marked == "[Զ]ատկէն։"
+    assert {k: rec[k] for k in ("region", "at", "intended", "looks_like", "note")} == {
+        "region": wworld["p530.003"], "at": 6, "intended": "Զ", "looks_like": "Ջ",
+        "note": "faint"}
+    assert rec["key_sha256"] == pv.key_version(KEY_W["p530.003"])
+    assert pr.main(["worn", "p530.002", "--word", "1", "--letter", "2", "--looks", "ա"]) == 0
+    assert capsys.readouterr().out.startswith("p530.002: word 1 Հ[ո]գւոյն: ո looks like ա -> ")
+    # negative counts from the end, and the same place again replaces its record
+    assert pr.main(["worn", "p530.003", "--word", "-1", "--letter", "-6", "--looks", "Ճ"]) == 0
+    assert "p530.003: word -1 [Զ]ատկէն։: Զ looks like Ճ" in capsys.readouterr().out
+    # a word's letters are its Armenian letters: not the full stop, not ՚
+    assert pr.record_worn("p530.003", -1, -1, "ղ")[1] == "Զատկէ[ն]։"
+    assert pr.record_worn("p530.003", 2, 1, "ծ")[1] == "՚[ի]"
+    lines = pr.worn_path(W_PAGE).read_text().splitlines()
+    assert json.loads(lines[0]) == {"format": "practice-worn", "version": 1, "page": W_PAGE}
+    records, errors = pr.read_worn(W_PAGE)
+    assert errors == [] and records == sorted(records, key=lambda r: (r["region"], r["at"]))
+    assert {(r["region"], r["at"], r["looks_like"]) for r in records} == {
+        (wworld["p530.002"], 1, "ա"), (wworld["p530.003"], 4, "ծ"),
+        (wworld["p530.003"], 6, "Ճ"), (wworld["p530.003"], 11, "ղ")}
+    assert pr.main(["worn", "p530.003", "--word", "3", "--letter", "1", "--drop"]) == 0
+    assert sorted(r["at"] for r in pr.read_worn(W_PAGE)[0]) == [1, 4, 11]
+
+
+@pytest.mark.parametrize(
+    "line, word, letter, looks, error",
+    [
+        ("p530.004", 4, 1, "ա", "no word 4: the key line has 3 words"),
+        ("p530.004", -4, 1, "ա", "no word -4: the key line has 3 words"),
+        ("p530.004", 0, 1, "ա", "no word 0"),
+        ("p530.004", 1, -6, "ա", "no letter -6 in word 1 (րոկան): it has 5"),
+        ("p530.004", 1, 6, "ա", "no letter 6 in word 1 (րոկան): it has 5"),
+        ("p530.004", 2, 3, "ա", "no letter 3 in word 2 (դձ․): it has 2"),
+        ("p530.004", 1, 2, "ո", "looks_like is the intended letter"),
+        ("p530.004", 1, 2, "o", "looks_like 'o' is not one Armenian letter"),
+        ("p530.009", 1, 1, "ա", "not a line of layout"),
+    ],
+)
+def test_a_poorly_printed_letter_is_refused(wworld, line, word, letter, looks, error):
+    type_key(KEY_W)
+    with pytest.raises(pr.PracticeError, match=re.escape(error)):
+        pr.record_worn(line, word, letter, looks)
+    assert not pr.worn_path(W_PAGE).exists()
+
+
+def test_worn_needs_looks_or_drop_and_drop_needs_a_record(wworld, capsys):
+    type_key(KEY_W)
+    with pytest.raises(SystemExit):
+        pr.main(["worn", "p530.004", "--word", "1", "--letter", "1"])
+    with pytest.raises(SystemExit):
+        pr.main(["worn", "p530.004", "--word", "1", "--letter", "1", "--looks", "ա", "--drop"])
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "1", "--drop"]) == 2
+    assert "no poorly printed letter recorded at [ր]ոկան" in capsys.readouterr().err
+
+
+def test_validate_and_the_sheet_check_the_poorly_printed_letters(wworld, tmp_path, capsys):
+    type_key(KEY_W)
+    for lid, text in KEY_W.items():
+        pr.record_verdict(lid, "agree", short(text))
+    pr.record_worn("p530.004", 1, 2, "ա")
+    assert pr.main(["validate"]) == 0
+    assert capsys.readouterr().out == (
+        "p530: ready: all 4 lines typed and marked agree; 1 poorly printed letter recorded\n")
+    md = pr.sheet(W_PAGE, wworld["bundle"], tmp_path / "s").read_text()
+    assert "- poorly printed: `ո` at 1 looks like `ա` (current)" in md
+    assert "- poorly printed letters recorded: 1" in md
+    type_key({"p530.004": "րական դձ. տէրն"})  # retyped: the record is stale
+    pr.record_verdict("p530.004", "agree", short("րական դձ. տէրն"))
+    assert pr.main(["validate"]) == 1
+    assert capsys.readouterr().out == (
+        "p530: not ready: 1 poorly printed letter doesn't fit the key\n"
+        "  p530.004: worn letter at 1: stale\n")
+    md = pr.sheet(W_PAGE, wworld["bundle"], tmp_path / "s2").read_text()
+    assert "(worn letter at 1: stale)" in md
+    with pr.worn_path(W_PAGE).open("a") as f:
+        f.write('{"at": 1}\n')
+    assert pr.main(["validate"]) == 2
+    assert "worn_530.jsonl: line 3: missing region" in capsys.readouterr().out
+    with pytest.raises(pr.PracticeError, match="format errors"):
+        pr.record_worn("p530.004", 1, 2, "ա")
