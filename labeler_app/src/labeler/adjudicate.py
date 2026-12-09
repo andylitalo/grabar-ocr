@@ -4,8 +4,10 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 
 **Items are derived**, never stored: a query over the latest saves finds them each time.
 - ``audit:<submission>``: an audit line whose latest done pass-A save (on a done claim)
-  differs from the machine text. A missed plant on the line is reverted first; the line
-  is an item only if more changed, and then it is marked a fix, not an audit find.
+  differs from the machine text. A missed plant on the line is reverted first, as the
+  export reverts it (``plants.unplant``: the plant judged again on the save as given,
+  whatever its stored ``caught``); the line is an item only if more changed. A planted
+  line's change is marked a fix, not an audit find.
 - ``report:<report>``: a correction reported on a line outside a package, against the
   line's current text (its latest done save, a missed plant reverted as the export
   reverts it). It never counts toward the audit; once confirmed it is a fix.
@@ -91,8 +93,8 @@ def items(conn: psycopg.Connection) -> list[dict]:
     # before a verse (``ի․ 3․``), which today's fold reads as the chapter Ի where the
     # stored ``՚ի`` stays. Such a save changed nothing, and stays no item.
     rows = conn.execute("""SELECT s.id, s.region, s.raw_text, s.contributor, r.page,
-                  r.prefill,
-                  p.type, p.original, p.planted, p.shown, p.shown_pos, p.caught,
+                  r.prefill, s.pick, cl.options, p.type AS plant_type,
+                  p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos,
                   CASE jsonb_array_length(cl.options) WHEN 0 THEN 'none'
                        WHEN 1 THEN 'single' ELSE 'multi' END AS stratum
            FROM claim c
@@ -107,14 +109,12 @@ def items(conn: psycopg.Connection) -> list[dict]:
              AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = cl.region)
            ORDER BY s.id""").fetchall()
     for r in rows:
-        # the save as given, folded with today's fold, as the plant was scored
-        text, fix = tx.fold(r["raw_text"]), False
-        if r["caught"] is False:  # a missed plant: put it back, then see what's left
-            plant = plants.Plant(r["type"], r["shown_pos"], r["original"], r["planted"])
-            text, fix = plants.revert(r["shown"], plant, text), True
-        elif r["type"] is not None:
-            fix = True  # a planted line counts toward c, not toward the audit
-        text = tx.normalize(text)  # read with today's rules, as a save is stored
+        # a missed plant put back, judged on the save as given with today's rule, as the
+        # export judges it: also when its stored ``caught`` says otherwise, or is NULL (a
+        # line marked illegible when the page was first done, fixed later with the plant
+        # kept). The stored prefill: the text the plant's places were drawn on
+        text = tx.normalize(plants.unplant(r, r["prefill"])[0])  # read with today's rules
+        fix = r["plant_type"] is not None  # a planted line counts toward c, not the audit
         prefill = machine(r["prefill"])
         if prefill is None or text == prefill:
             continue

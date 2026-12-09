@@ -1215,19 +1215,21 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     miss keeps *c* from being overstated. This replaces difflib's span alignment, whose
     greedy matching scored a restore as a miss whenever the contributor also edited
     beside the plant. A plant is scored once, when its claim is first done, and keeps its
-    stored result (`claims.score_plants`): the catch rate, the plant-miss alerts, the
-    reveal and adjudication's choice of which saves to revert read the stored `caught`.
+    stored result (`claims.score_plants`): the catch rate, the plant-miss alerts and the
+    reveal read the stored `caught`.
     **The revert keeps judging with today's rule** (decided 2026-12-07, under the
     maintainer's 2026-12-06 decision to score by edit distance): `plants.revert` calls
     `caught` again. The export re-judges every plant: `plants.unplant` calls `revert`
     whatever is stored. A report's `current` option in adjudication, the line's latest
     done save, is reverted the same way (`adjudicate._current` calls `plants.unplant`).
-    Adjudication's audit items re-judge only plants stored as misses
-    (`adjudicate.items` calls `revert` only when `caught` is false). So a plant that
-    difflib stored as caught but edit distance calls a miss is reverted in the export
-    but left in by an audit item. The maintainer counts how many R0 plants this affects
-    on the live DB; after that count, audit items revert through `plants.unplant` too, as
-    the export does (maintainer, 2026-12-08; "Where this stands", queued follow-ups).
+    Adjudication's audit items once re-judged only plants stored as misses, so a plant
+    that difflib stored as caught but edit distance calls a miss, or one on a line marked
+    illegible when its page was first done (stored `caught` NULL) and fixed later with
+    the plant kept, was reverted in the export but left in an audit item's change, and
+    published once an admin confirmed it. A read-only count on the live DB after R0
+    (2026-12-09): stored `caught` and today's edit-distance `caught` agree on all 11
+    scored plants, so none was affected. Audit items now revert through
+    `plants.unplant` too, as the export does (`adjudicate.items`; maintainer, 2026-12-08).
     The audit plan (`dev/ocr_eval/audit_plan.py`) simulates *c* as a rate and assumes
     nothing about how a plant is scored, so it is unchanged. A
     simulation on the cycle-1 seed (`runs/labeler_seed/cycle1`, one place per type per
@@ -1717,7 +1719,8 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
     report's current option do, after the maintainer's R0 count ("Scored by edit
-    distance"; maintainer, 2026-12-08). Owner: a labeler follow-up task after R0's count.
+    distance"; maintainer, 2026-12-08). **Done** (#134): the R0 count found 0 of 11
+    scored plants affected.
   - The contributor accuracy panel ("Accuracy panel", PR 2). Owner: the accuracy panel's
     PR 2.
   - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. **Done**

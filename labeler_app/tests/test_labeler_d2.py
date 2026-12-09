@@ -524,6 +524,60 @@ def test_a_missed_plant_on_an_audit_line_is_put_back_first(client, pool) -> None
     assert it["fix"] and it["options"] == [(AGREED, "machine"), (AGREED + " Ամէն", "change")]
 
 
+def _planted_audit_line(client, pool) -> tuple[int, str]:
+    """p520's R1 an audit line with a plant, alone in its package; the claim id and the
+    option shown (the plant in it)."""
+    set_config(pool, plant_rate=1.0, plant_rate_single=1.0)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE region = %s", (AGREED, R1))
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = CASE WHEN region = %s THEN 0.01 "
+            "ELSE 0.9 END WHERE page = 520",
+            (R1,),
+        )
+    pkg = claim(client, "alice", 520)
+    (opt,) = line(pkg, R1)["options"]
+    assert opt["text"] != AGREED  # the plant is in the option shown
+    return pkg["claim"]["id"], opt["text"]
+
+
+def test_a_plant_kept_after_a_line_first_marked_illegible_is_put_back(client, pool) -> None:
+    """A line marked illegible when its page was first done keeps its plant unscored
+    (``caught`` NULL); fixed later with the plant kept, the audit item's change has the
+    plant put back, as the export puts it back."""
+    cid, shown = _planted_audit_line(client, pool)
+    r = put(client, cid, R1, text="x", status="illegible")
+    assert r.json()["claim_state"] == "done"
+    with pool.connection() as c:
+        assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is None
+        assert adjudicate.items(c) == []  # an illegible save is no item
+    # the done page corrected: the plant kept, another change made
+    assert put(client, cid, R1, text=shown + " Ամէն").status_code == 200
+    with pool.connection() as c:
+        assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is None  # kept
+        (it,) = adjudicate.items(c)
+    assert it["fix"] and it["options"] == [(AGREED, "machine"), (AGREED + " Ամէն", "change")]
+
+
+def test_a_plant_stored_as_caught_that_todays_rule_calls_a_miss_is_put_back(
+    client, pool
+) -> None:
+    """A plant whose stored ``caught`` is true (scored by an older rule) but which the
+    save kept is put back in the audit item's change: the plant is judged again, as the
+    export judges it."""
+    cid, shown = _planted_audit_line(client, pool)
+    put(client, cid, R1, text=shown + " Ամէն")
+    with pool.connection() as c:
+        assert c.execute("SELECT caught FROM plant").fetchone()["caught"] is False
+        c.execute("UPDATE plant SET caught = true")  # as an older rule might have stored it
+        (it,) = adjudicate.items(c)
+    assert it["fix"] and it["options"] == [(AGREED, "machine"), (AGREED + " Ամէն", "change")]
+    # a plant kept and nothing else changed is no item, whatever is stored
+    assert put(client, cid, R1, text=shown).status_code == 200
+    with pool.connection() as c:
+        assert adjudicate.items(c) == []
+
+
 def test_a_change_on_a_capital_is_marked(pool) -> None:
     cap = {"pos": 0, "letters": {"a": "Չ", "b": "Զ"}}
     assert adjudicate.capital_change(cap, "Չորս", "Զորս")
