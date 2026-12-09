@@ -385,7 +385,8 @@ def _shown(s: dict, prefill: str | None) -> tuple[str, int] | None:
 
 def unplant(s: dict, prefill: str | None) -> tuple[str, str]:
     """A submission's ``text`` and ``raw_text`` with a missed plant reverted, for the
-    export (``export._read``) and a report's current text (``adjudicate._current``).
+    export (``export._read``), a report's current text (``adjudicate._current``) and an
+    audit item's change (``adjudicate.items``).
     ``s`` is the submission joined with its plant (``plant_type``, ``original``,
     ``planted``, ``plant_at``, ``shown``, ``shown_pos``) and its package line
     (``options``, ``pick``). The plant is judged on the save as given (folded with

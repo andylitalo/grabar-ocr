@@ -156,7 +156,8 @@ plants alert the maintainer, again on each new miss while that holds.
 
 **Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
 line whose done pass-A save differs from the machine text (a missed plant put back
-first; a planted line's change is a fix, not an audit find), and a report against the
+first, as the export reverts it; a planted line's change is a fix, not an audit find),
+and a report against the
 line's current text (its latest done save, a missed plant reverted as the export
 reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
 UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
