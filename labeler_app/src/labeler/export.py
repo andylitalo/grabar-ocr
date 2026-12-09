@@ -78,6 +78,7 @@ from grabar_shared import bound
 from grabar_shared.text import normalize
 
 from . import plants
+from . import typos
 from .adjudicate import catch_rate, items, plant_counts
 from .claims import machine as machine_text
 
@@ -89,6 +90,8 @@ class ExportError(Exception):
 FORMAT = "grabar-ocr corrections"
 VERSION = 1
 CERTAINTY_FORMAT = "grabar-ocr certainty"
+TYPOS_FORMAT = "grabar-ocr typos"
+TYPOS_FILE = "typos.jsonl"
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 PLAN_FORMAT = "grabar-ocr audit plan"
 PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
@@ -107,6 +110,13 @@ FINAL_NOTE = (
     "single (one pass), invalid (marked illegible, bad crop or unlisted, until resolved), "
     "machine (the prefill, not reviewed or a change not yet confirmed)."
 )
+TYPOS_NOTE = (
+    "Typos in the print that the maintainer confirmed: the line's final text keeps them "
+    "as printed (at to end, code points from 0) where intended was meant (empty: the "
+    "words shouldn't be there). class: consequential (changes a reading or a citation) "
+    "or inconsequential (orthographic, or in the calendar apparatus), as corpus/TYPOS.md "
+    "classes them."
+)
 PRIVATE_FILES = (
     "release.json",
     "plants.jsonl",
@@ -117,6 +127,7 @@ PRIVATE_FILES = (
     "contributors.json",
     "practice_keys.jsonl",
     "practice.jsonl",
+    "typo_marks.jsonl",
 )
 
 
@@ -243,12 +254,14 @@ def read_state(conn: psycopg.Connection) -> State:
     # a retired region's plant is found again in its prefill as stored: the text its
     # places were drawn on (``claims._add_line``), not the one read with today's rules
     prefill = {r["region"]: r["prefill"] for r in stored}
+    # each save keeps ``given``, its raw text as saved, before a missed plant is reverted
+    # in ``raw_text``: its typo marks are anchored on it (``labeler.typos``)
     subs: dict[str, list[dict]] = defaultdict(list)
     for s in conn.execute(
-        """SELECT s.id, s.claim, s.region, s.pass, s.raw_text, s.status, s.at,
-                  s.seconds, s.pick, s.contributor, k.public_id, c.state AS claim_state,
-                  cl.options, cl.kind, p.type AS plant_type, p.original, p.planted,
-                  p.at AS plant_at, p.shown, p.shown_pos
+        """SELECT s.id, s.claim, s.region, s.pass, s.raw_text, s.raw_text AS given,
+                  s.status, s.at, s.seconds, s.pick, s.contributor, k.public_id,
+                  c.state AS claim_state, cl.options, cl.kind, p.type AS plant_type,
+                  p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos
            FROM submission s
            JOIN claim c ON c.id = s.claim
            JOIN contributor k ON k.id = s.contributor
@@ -734,7 +747,10 @@ def _refuse_others(out: Path) -> None:
     others = [
         f.name
         for f in out.iterdir()
-        if not (f.name == "certainty.json" or (f.name.startswith("page_") and f.suffix == ".jsonl"))
+        if not (
+            f.name in ("certainty.json", TYPOS_FILE)
+            or (f.name.startswith("page_") and f.suffix == ".jsonl")
+        )
     ]
     if others:
         raise ExportError(f"{out} holds files that aren't an export's: {sorted(others)[:5]}")
@@ -906,6 +922,13 @@ def export(
                 header["dev"] = True
             rows = [_record(r, st, finals, final_release) for r in by_page[p["page"]]]
             _write_jsonl(staged / f"page_{p['page']}.jsonl", header, rows)
+        typo_head = {"format": TYPOS_FORMAT, "version": 1, "release": rel, "note": TYPOS_NOTE}
+        if dev:
+            typo_head["dev"] = True
+        # the machine draft publishes machine text only: no typo list
+        places = {} if machine else typos.placed(conn, st.subs, finals)
+        typo_rows = typos.public_rows(places, st.regions, finals)
+        _write_jsonl(staged / TYPOS_FILE, typo_head, typo_rows)
         cert["release"] = rel
         (staged / "certainty.json").write_text(
             json.dumps(cert, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
@@ -1094,6 +1117,11 @@ def _private(
         private / "practice.jsonl",
         {**head, "what": "practice attempts, for internal analysis only"},
         _practice_rows(conn, line_id, public),
+    )
+    _write_jsonl(
+        private / "typo_marks.jsonl",
+        {**head, "what": "typo marks on saves, and the maintainer's verdicts"},
+        typos.private_rows(conn, line_id, public, _iso),
     )
     if not credit_names:  # the machine draft names nobody
         (private / "contributors.json").unlink(missing_ok=True)

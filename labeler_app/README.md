@@ -30,6 +30,9 @@ src/labeler/
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
   practice.py  practice pages and trust: the gate on real work, attempts, feedback, the
                practice plants, passing, the retry and the block; the admin's report
+  typos.py     typo marks: made from a save, anchored by word, carried to the final
+               text; the public and private typo lists
+  typo_review.py  the maintainer's typo queue and verdicts
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
                add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
@@ -57,14 +60,16 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
-| `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves |
-| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`: 200, 409 (reload), 422 (unlisted character, an unknown key), 429 (rate limit) |
+| `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves (each with its `typos`) |
+| `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
-| `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, and where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`); 409 before |
+| `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`), and `typo_marked` (it slipped by on a word I marked as a typo in the print); 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none) |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
+| `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, text, status, word, count, printed, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
+| `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
 | `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish); any change stops an open practice page; 422 for another value |
 | `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), and every practice attempt with each line's key, first save, whether it matched, and its plants |
@@ -73,7 +78,7 @@ database. The bundle format is `labeler.bundle`.
 | `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, plant}` (`diffs`: every place a done save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last], worn}]`, an empty span a gap on that side; `practice.differences`; `worn` is `{intended, looks_like}` where the save has the look-alike at one of the key's poorly printed letters, else null: `practice.worn`): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
-| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`, and `typo_marked`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
 | `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `machine {lines, point}` (the machine draft's book estimate: the machine text before review at the stage-0 rates, as its `certainty.json` has it), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
 | `POST /api/claims/{id}/release` | Can't Finish |
 | `GET /api/claims/{id}/image` | the page image: in the cloud `{url, expires}`, a V4 signed URL for its object in `LABELER_IMAGES_BUCKET`, the same for half an hour and valid an hour from then (`images.py`); locally the file from `LABELER_IMAGES_DIR` |
@@ -159,6 +164,17 @@ line's stratum (`single`, `multi`, or `none` for a line shown an empty box), and
 it touches a drop cap's letter (`capital`). An audit change
 counts whether the line was shown blank or with options. A report identical to an open
 one on the same line is refused (409).
+
+**Typos in the print** (Phase 12, "Typos in the print"; maintainer, 2026-12-08;
+`typos.py`, `typo_review.py`). A true typo is typed as printed, and a save may mark it:
+words `word`.. of the line and what was meant, stored with the save (`typo_mark`) and
+superseded with it. A mark is anchored by word on the save's raw text, never by
+character: the fold and the `՚ի` rule move characters but never split or join a word.
+The intended reading is folded in its line. A mark counts on a line's final text, as the
+export computes it, while its words stand there unchanged (difflib over the words), so a
+mark on a planted change is dropped when the export reverts the plant: marking a plant
+as a typo is a miss, and the reveal says so (`typo_marked`). The maintainer's verdicts
+(`typo_verdict`) put a typo on the public list or correct a misread line.
 
 A line's kind, blank draw, readings' sources and plant never leave the server, and gold
 answers are never shown. A done save on a gold line that differs from the answer alerts
@@ -346,10 +362,15 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     changed times the lines reviewed) until its audit is built; and `practice`, the
     practice pages and their count of lines, which are resolved by their key and left
     out of every group (the machine draft keeps them in their groups);
+  - `OUT/typos.jsonl`: a header, then each typo in the print the maintainer confirmed
+    that stands in a line's final text, in page and line order, `{region, line_id, page,
+    at, end, printed, intended, class, note}` (`at`, `end`: code points of the final
+    text, from 0). The machine draft lists none;
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
     `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
-    release), `gold.jsonl`, `alerts.jsonl` and `contributors.json` (public id → credit
-    name, null for those not credited). It never writes the audit seed;
+    release), `gold.jsonl`, `alerts.jsonl`, `typo_marks.jsonl` (every typo mark on a save
+    of a claim not in progress, released and lapsed claims' too, then every verdict) and `contributors.json` (public id →
+    credit name, null for those not credited). It never writes the audit seed;
   - with `--credits FILE` (outside this repo), the credits list: the names of those who
     opted in and a count of the anonymous ones, among the contributors in the export.
 

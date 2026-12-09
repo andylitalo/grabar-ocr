@@ -37,6 +37,7 @@ from grabar_shared import text as tx
 
 from . import plants
 from . import readings as rd
+from . import typos as ty
 from .config import LEASE
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
@@ -371,7 +372,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
                   cl.region IS NOT NULL AS in_package, cl.options,
-                  s.client_id, s.raw_text, s.status, s.at, s.pick,
+                  s.id AS sub_id, s.client_id, s.raw_text, s.status, s.at, s.pick,
                   pl.at AS plant_at, pl.original AS plant_original, pl.planted
            FROM region r
            LEFT JOIN claim_line cl ON cl.claim = %(c)s AND cl.region = r.region
@@ -382,6 +383,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
            ORDER BY r.ord""",
         {"c": claim_id, "page": c["page"]},
     ).fetchall()
+    marks = ty.views(conn, {r["sub_id"]: r["raw_text"] for r in rows if r["sub_id"] is not None})
     lines = []
     for r in rows:
         line = {
@@ -403,6 +405,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
                     "status": r["status"],
                     "pick": r["pick"],
                     "at": r["at"].isoformat(),
+                    "typos": marks[r["sub_id"]],
                 }
             )
         else:
@@ -560,9 +563,12 @@ def save(
     key: str | None = None,
     seconds: float | None = None,
     lease: timedelta = LEASE,
+    typos: list[dict] | None = None,
 ) -> dict:
     """Save one line of a claim (module docstring: the save race): an option picked
     (``key``, saved ``done`` with its text as shown) or ``text`` typed in the box.
+    ``typos``: the line's typo marks (``[{word, printed, intended}]``, ``labeler.typos``),
+    stored with the save; only on a ``done`` line, and each must name the line's words.
     ``text`` is stored folded with the ``՚ի`` rule (``grabar_shared.text.normalize``;
     maintainer, 2026-12-06) and kept raw beside it, exactly as sent; a ``done`` line with
     a character outside the allowlist is refused (422, naming it). A retry with
@@ -574,13 +580,14 @@ def save(
         raise Invalid("send either key (an option picked) or text (typed)")
     if key is not None and status != "done":
         raise Invalid("a picked option is saved as done")
+    typos = typos or []
     try:
         client_id = str(uuid.UUID(client_id))
     except ValueError:
         raise Invalid("client_id must be a UUID") from None
     first = _by_client_id(conn, client_id)
     if first is not None:
-        return _retry(first, me, claim_id, region)
+        return _retry(conn, first, me, claim_id, region)
     r = conn.execute("SELECT state FROM region WHERE region = %s FOR SHARE", (region,)).fetchone()
     if r is None:
         raise NotFound(f"no region {region}")
@@ -613,6 +620,12 @@ def save(
             raise Invalid(f"no option {key!r} on this line")
         if tx.unlisted(tx.fold(text)):  # a trio reading with an unlisted character
             status = "invalid"
+    if typos and status != "done":
+        raise Invalid("a typo is marked only on a line saved as done")
+    try:
+        marks = ty.make_all(text, typos)
+    except ty.MarkError as e:
+        raise Invalid(f"typo: {e}") from None
     folded = tx.normalize(text)
     if status == "done" and not folded:
         raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")
@@ -642,7 +655,8 @@ def save(
         ),
     ).fetchone()
     if row is None:  # the same client_id committed meanwhile
-        return _retry(_by_client_id(conn, client_id), me, claim_id, region)
+        return _retry(conn, _by_client_id(conn, client_id), me, claim_id, region)
+    ty.store(conn, row["id"], marks, typos)
     if status == "done":
         _check_gold(conn, me, c, region, folded)
     if c["state"] == "active":
@@ -661,7 +675,7 @@ def save(
         ).fetchone()
         if c["state"] == "done":
             score_plants(conn, claim_id)
-    return _record(row, c["state"])
+    return _record(conn, row, c["state"])
 
 
 def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
@@ -759,7 +773,10 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     where its line is (``place``: ``{n, of}``, its place among the page's live lines in
     reading order) with the line's ``bbox`` and ``boundary``, so the screen shows the
     line's image cut from the page as the label screen does: the same words can stand on
-    two lines of a page (maintainer, 2026-12-07). Gold answers are never revealed. Any
+    two lines of a page (maintainer, 2026-12-07). A plant that slipped by on a word the
+    contributor marked as a typo in the print says so (``typo_marked``; maintainer,
+    2026-12-08: the mark isn't a catch, and the hint says to check the page before
+    marking a typo). Gold answers are never revealed. Any
     done claim of mine, a page locked by a release or past pass B too: the reveal only
     reads."""
     c = own(conn, me, claim_id)
@@ -774,13 +791,15 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     ).fetchone()
     found = []
     for p in conn.execute(
-        """SELECT p.*, r.line_id, r.bbox, r.boundary, s.status,
+        """SELECT p.*, r.line_id, r.bbox, r.boundary, r.prefill, s.status, s.id AS sub_id,
+                  s.raw_text, s.pick, cl.options,
                   (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live'
                      AND q.ord <= r.ord) AS n,
                   (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live')
                      AS of
            FROM plant p JOIN region r USING (region)
-           LEFT JOIN LATERAL (SELECT status FROM submission s WHERE s.claim = p.claim
+           LEFT JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
+           LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
                 AND s.region = p.region ORDER BY s.id DESC LIMIT 1) s ON true
            WHERE p.claim = %s AND p.scored_at IS NOT NULL ORDER BY r.ord""",
         (claim_id,),
@@ -791,9 +810,25 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
                 "place": {"n": p["n"], "of": p["of"]},
                 "bbox": p["bbox"],
                 "boundary": p["boundary"],
+                "typo_marked": p["caught"] is False and typo_on_plant(conn, p),
             }
         )
     return {"claim": summary(c), "lines": t["lines"], "seconds": t["seconds"], "plants": found}
+
+
+def typo_on_plant(conn: psycopg.Connection, p: dict) -> bool:
+    """Whether the save that kept plant ``p`` marked its word as a typo: a mark the
+    plant's revert drops (``typos.carry``), since the revert changes only the plant's
+    word. ``p``: a plant row with its line's latest save (``sub_id``, ``raw_text``,
+    ``pick``), the claim line's ``options`` and the region's stored ``prefill``."""
+    rows = ty.stored(conn, [p["sub_id"]]).get(p["sub_id"])
+    if not rows:
+        return False
+    saved = tx.normalize(p["raw_text"])
+    marks = ty.read(p["raw_text"], rows)
+    s = {**p, "plant_type": p["type"], "plant_at": p["at"]}
+    unplanted = tx.normalize(plants.unplant(s, p["prefill"])[0])
+    return len(ty.carry(saved, marks, unplanted)) < len(marks)
 
 
 def plant_view(p: dict) -> dict:
@@ -948,13 +983,13 @@ def _by_client_id(conn: psycopg.Connection, client_id: str) -> dict | None:
     ).fetchone()
 
 
-def _retry(first: dict, me: dict, claim_id: int, region: str) -> dict:
+def _retry(conn: psycopg.Connection, first: dict, me: dict, claim_id: int, region: str) -> dict:
     if first["contributor"] != me["id"] or first["claim"] != claim_id or first["region"] != region:
         raise Conflict("client_id already used for another line")
-    return _record(first, first["claim_state"])
+    return _record(conn, first, first["claim_state"])
 
 
-def _record(s: dict, claim_state: str) -> dict:
+def _record(conn: psycopg.Connection, s: dict, claim_state: str) -> dict:
     return {
         "client_id": str(s["client_id"]),
         "region": s["region"],
@@ -965,6 +1000,7 @@ def _record(s: dict, claim_state: str) -> dict:
         "seconds": s["seconds"],
         "needs_review": s["needs_review"],
         "claim_state": claim_state,
+        "typos": ty.views(conn, {s["id"]: s["raw_text"]})[s["id"]],
     }
 
 

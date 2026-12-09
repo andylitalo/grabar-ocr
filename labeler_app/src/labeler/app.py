@@ -24,12 +24,13 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice
+from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice, typo_review
+from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
-from .errors import Forbidden, LabelerError, NotFound
+from .errors import Forbidden, Invalid, LabelerError, NotFound
 from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
@@ -48,12 +49,22 @@ class ClaimRequest(BaseModel):
     page: int | None = None
 
 
+class TypoMark(BaseModel):
+    """A typo in the print, marked on the line (``labeler.typos``): words ``word``..
+    (from 0) are ``printed`` (as the box has them), where ``intended`` was meant."""
+
+    word: int = Field(ge=0)
+    printed: Line
+    intended: Line
+
+
 class SaveRequest(BaseModel):
     client_id: str
     text: Line | None = None  # typed in the box; or
     key: str | None = None  # an option picked
     status: str = "done"
     seconds: float | None = Field(None, ge=0, allow_inf_nan=False)
+    typos: list[TypoMark] = Field(default_factory=list, max_length=ty.MAX_MARKS)
 
 
 class PickRequest(BaseModel):
@@ -66,6 +77,22 @@ class PickRequest(BaseModel):
 class ReportRequest(BaseModel):
     region: str
     text: Line
+
+
+class TypoVerdictRequest(BaseModel):
+    """The maintainer's verdict on a typo (``typo_review.judge``): words ``word``..
+    (``printed``) of line ``line_id``, whose final text the queue showed as ``text``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    line_id: str
+    text: Line
+    word: int = Field(ge=0)
+    printed: Line
+    intended: Line
+    verdict: str
+    typo_class: str | None = Field(None, alias="class")
+    note: Annotated[str, Field(max_length=NOTE_MAX)] | None = None
 
 
 class TrustRequest(BaseModel):
@@ -198,6 +225,7 @@ def create_app(
             status=req.status,
             seconds=req.seconds,
             lease=settings.lease,
+            typos=[m.model_dump() for m in req.typos],
         )
 
     @app.post("/api/claims/{claim_id}/reports")
@@ -277,6 +305,31 @@ def create_app(
             accuracy_cache["view"] = (time.monotonic(), view)
             return view
 
+    @app.get("/api/admin/typos")
+    def get_typos(c: Conn, who: Me) -> list[dict]:
+        """Admins: the typo queue (``typo_review.queue``): each place of a final text
+        marked as a typo or judged, unjudged first. Never a gold answer."""
+        admin(who)
+        return typo_review.queue(c)
+
+    @app.post("/api/admin/typos")
+    def post_typo(req: TypoVerdictRequest, c: Conn, who: Me) -> dict:
+        """Admins: a verdict on a typo (``typo_review.judge``): typo (with its class),
+        not-typo, or misread (corrects the line by a decision)."""
+        admin(who)
+        return typo_review.judge(
+            c,
+            who,
+            line_id=req.line_id,
+            text=req.text,
+            word=req.word,
+            printed=req.printed,
+            intended=req.intended,
+            verdict=req.verdict,
+            typo_class=req.typo_class,
+            note=req.note,
+        )
+
     @app.post("/api/admin/contributors/{contributor}/trust")
     def post_trust(contributor: int, req: TrustRequest, c: Conn, who: Me) -> dict:
         """Admins: set a contributor's trust (``practice.set_trust``): practice, trained
@@ -314,6 +367,8 @@ def create_app(
     def put_practice_line(
         attempt_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
     ) -> dict:
+        if req.typos:
+            raise Invalid("typo marks aren't taken on practice pages")
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return practice.save(
