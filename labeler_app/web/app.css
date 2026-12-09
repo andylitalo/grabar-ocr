@@ -298,6 +298,14 @@ mark.sign {
 .feedback .plants { margin: .9rem 0 0; }
 .feedback .hint { margin: .8rem 0 0; }
 .fb-next-row { margin: .9rem 0 0; text-align: right; }
+/* letters a practice save has that the key doesn't: struck through */
+mark.extra { text-decoration: line-through; text-decoration-thickness: .08em; }
+.fb-diffs { margin-top: .6rem; line-height: 1.5; }
+.fb-diffs .armenian { font-size: 1.15em; font-weight: 600; }
+/* a line right the first time: a tick beside the progress that fades, no click */
+.fb-flash { color: var(--ok); font-size: .9rem; font-weight: 600; opacity: 0; }
+.fb-flash.on { animation: fb-flash 2s ease-out forwards; }
+@keyframes fb-flash { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 /* phones: iOS zooms into any field under 16px on focus, and stays zoomed; the box's id
    rules outrank `input`, so it is held at 16px too, empty or typed */
 @media (hover: none) and (pointer: coarse) {

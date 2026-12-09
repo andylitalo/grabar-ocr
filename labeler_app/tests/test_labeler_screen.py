@@ -213,7 +213,7 @@ def test_a_changed_accent_leaves_the_letter_under_it_visible() -> None:
     mark_span = marks.split("export function markSpan(")[1].split("\nexport function ")[0]
     assert 'createElement("mark")' in mark_span and '"sign"' in mark_span
     assert "...markSpan(" in marks.split("export function marked(")[1]
-    assert "...markSpan(" in marks.split("export function withMarks(")[1]
+    assert "markSpan(" in marks.split("export function withMarks(")[1]
     # every mark on both pages comes from marks.js: the readings and the practice feedback
     # through withMarks, the reveal through marked
     for page in ("app.js", "admin.js"):
@@ -478,13 +478,38 @@ def test_practice_saves_wait_for_the_server_and_are_never_queued() -> None:
     assert "await api(`/api/practice/${a.id}/lines/${l.region}`" in save
     assert "S.unsent.sig === sig ? S.unsent.client_id" in save
     assert save.index("await api(") < save.index("l.saved = r.data;") < save.index("feedback(l);")
-    assert "go(" not in save  # the line stays, with its feedback
+    assert "go(" not in save  # the line stays, with its feedback, unless it was right
+
+
+def test_a_practice_line_right_the_first_time_moves_on_without_a_click() -> None:
+    """Maintainer, 2026-12-08: a save judged right (it matches the key, no plant missed)
+    goes straight to the next line, or the page's result after the last, with a tick
+    that fades; only a line that isn't right shows its feedback and waits for "Next
+    line"."""
+    js = (WEB / "app.js").read_text()
+    save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
+    right = "if (r.data.judged && f.correct && !(f.plant && f.plant.found === false)) {"
+    assert right in save
+    branch = save.split(right)[1].split("}")[0]
+    assert "flashRight(l);" in branch and "return practiceNext();" in branch
+    # only on the line still shown, and before the feedback is drawn
+    assert save.index("if (line() !== l) return;") < save.index(right) < save.index("feedback(l);")
+    # practiceNext goes on to the result once the page has ended
+    assert "practiceResult(S.pkg.attempt.id)" in _function(js, "practiceNext")
+    flash = _function(js, "flashRight")
+    assert '$("fb-flash")' in flash and 'classList.add("on")' in flash
+    bar = _label_section().split('<div class="bar">')[1].split("</div>")[0]
+    assert 'id="fb-flash"' in bar and 'aria-live="polite"' in bar
+    css = (WEB / "app.css").read_text()
+    assert ".fb-flash.on { animation:" in css and "@keyframes fb-flash" in css
 
 
 def test_practice_feedback_marks_the_key_and_says_only_the_first_save_counts() -> None:
     js = (WEB / "app.js").read_text()
     fb = _function(js, "feedback")
-    assert "withMarks(f.key," in fb and "withMarks(s.text, f.marks.saved)" in fb
+    assert "withMarks(f.key, f.correct ? [] : f.diffs.map((d) => d.key))" in fb
+    assert 'withMarks(s.text, f.diffs.map((d) => [...d.saved, d.key[0] === d.key[1] ? "extra" : ""]))' in fb
+    assert "differenceList(s.text, f.key, f.diffs)" in fb
     assert "plantItem(f.plant, true)" in fb  # the planted change and its note
     assert "s.judged" in fb and "not judged" in fb
     section = _label_section()
@@ -494,6 +519,27 @@ def test_practice_feedback_marks_the_key_and_says_only_the_first_save_counts() -
     # a plant's change and note: always in the feedback, only when slipped in the reveal
     item = _function(js, "plantItem")
     assert "if (!full && p.found !== false)" in item and "p.note" in item
+
+
+def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -> None:
+    """Maintainer, 2026-12-08: a letter left out shows as a caret at its place, never as
+    a mark on a letter both lines have; a letter the save has extra is struck through;
+    and a line under the rows lists every difference in words ("2 differences: word 1,
+    ղ where the key has զ; word 2, ո missing."). The spans come from the server
+    (practice.differences, tested in test_labeler_practice.py); there is no JS test
+    harness, so the rendering is checked here as source."""
+    marks = (WEB / "marks.js").read_text()
+    with_marks = marks.split("export function withMarks(")[1]
+    assert "for (const [a, b, cls] of spans)" in with_marks
+    assert 'markSpan(a === b ? "‸" : text.slice(a, b))' in with_marks
+    assert "if (cls) for (const m of marks) m.classList.add(cls);" in with_marks
+    js = (WEB / "app.js").read_text()
+    words = _function(js, "differenceList")
+    for t in ('" where the key has "', '" missing"', '" extra"', '"a space"',
+              "`word ${a}, `", "`words ${a}–${b}, `", "${diffs.length} difference"):
+        assert t in words, t
+    css = (WEB / "app.css").read_text()
+    assert "mark.extra { text-decoration: line-through;" in css
 
 
 def test_a_practice_line_shown_blank_shows_no_reading() -> None:
