@@ -96,8 +96,9 @@ def test_a_line_missing_from_the_key_is_not_typed_whatever_its_verdict() -> None
 W1, W2 = "p530/" + "a" * 16, "p530/" + "b" * 16  # not a practice page
 
 
-def worn(region: str = W1, text: str = "բազմոց", at: int = 2, intended: str = "զ",
-         looks_like: str = "ղ", **kw) -> dict:
+def worn(region: str = W1, text: str = "Տէր մեր", at: int = 4, intended: str = "մ",
+         looks_like: str = "ն", **kw) -> dict:
+    """A made-up record: in "Տէր մեր", մ (offset 4) looks like ն."""
     return {"region": region, "key_sha256": pv.key_version(text), "at": at,
             "intended": intended, "looks_like": looks_like, "note": "",
             "at_time": "2026-12-08T10:00:00+00:00", **kw}
@@ -108,11 +109,11 @@ def worn_file(*records: object, page: int = 530) -> str:
 
 
 def test_a_good_worn_file_parses() -> None:
-    records, errors = pv.parse_worn(worn_file(worn(), worn(W2, "գիրք", 0, "գ", "դ")), 530)
+    records, errors = pv.parse_worn(worn_file(worn(), worn(W2, "Աստուած", 0, "Ա", "Ս")), 530)
     assert errors == [] and [r["region"] for r in records] == [W1, W2]
     assert pv.worn_places(records) == {
-        W1: [{"at": 2, "intended": "զ", "looks_like": "ղ"}],
-        W2: [{"at": 0, "intended": "գ", "looks_like": "դ"}]}
+        W1: [{"at": 4, "intended": "մ", "looks_like": "ն"}],
+        W2: [{"at": 0, "intended": "Ա", "looks_like": "Ս"}]}
 
 
 @pytest.mark.parametrize(
@@ -125,9 +126,9 @@ def test_a_good_worn_file_parses() -> None:
         (worn(at=True), "is not an offset"),
         (worn(at="2"), "is not an offset"),
         (worn(intended="z"), "intended 'z' is not one Armenian letter"),
-        (worn(looks_like="ղղ"), "looks_like 'ղղ' is not one Armenian letter"),
-        (worn(looks_like="զ"), "looks_like is the intended letter"),
-        (worn(intended=["զ"]), "intended ['զ'] is not one Armenian letter"),
+        (worn(looks_like="նն"), "looks_like 'նն' is not one Armenian letter"),
+        (worn(looks_like="մ"), "looks_like is the intended letter"),
+        (worn(intended=["մ"]), "intended ['մ'] is not one Armenian letter"),
         (worn(looks_like={"a": 1}), "looks_like {'a': 1} is not one Armenian letter"),
         (worn(intended=None), "intended None is not one Armenian letter"),
         ({**worn(), "note": 1}, "note is not a string"),
@@ -143,20 +144,20 @@ def test_worn_format_errors_name_their_line(bad: object, error: str) -> None:
 def test_a_worn_file_has_its_own_header_and_one_record_a_place() -> None:
     assert "header" in pv.parse_worn(file(worn()), 530)[1][0]  # a verify header
     assert pv.parse_worn(worn_file(worn(), worn(note="again")), 530)[1] == [
-        f"two records at {W1} offset 2"]
-    assert pv.parse_worn(worn_file(worn(), worn(at=4, intended="մ")), 530)[1] == []
+        f"two records at {W1} offset 4"]
+    assert pv.parse_worn(worn_file(worn(), worn(at=5, intended="ե")), 530)[1] == []
 
 
 def test_worn_problems_check_the_key_under_todays_rules() -> None:
-    assert pv.worn_problems({W1: "բազմոց"}, [worn()]) == []
-    assert pv.worn_problems({}, [worn()]) == [(W1, "worn letter at 2: not typed")]
-    assert pv.worn_problems({W1: "բազմոցի"}, [worn()]) == [(W1, "worn letter at 2: stale")]
-    assert pv.worn_problems({W1: "բազմոց"}, [worn(at=3, intended="զ")]) == [
-        (W1, "worn letter at 3: the key has մ there, not զ")]
-    assert pv.worn_problems({W1: "բազմոց"}, [worn(at=9)]) == [
-        (W1, "worn letter at 9: the key has nothing there, not զ")]
+    assert pv.worn_problems({W1: "Տէր մեր"}, [worn()]) == []
+    assert pv.worn_problems({}, [worn()]) == [(W1, "worn letter at 4: not typed")]
+    assert pv.worn_problems({W1: "Տէր մերոյ"}, [worn()]) == [(W1, "worn letter at 4: stale")]
+    assert pv.worn_problems({W1: "Տէր մեր"}, [worn(at=5)]) == [
+        (W1, "worn letter at 5: the key has ե there, not մ")]
+    assert pv.worn_problems({W1: "Տէր մեր"}, [worn(at=9)]) == [
+        (W1, "worn letter at 9: the key has nothing there, not մ")]
     # the offset counts in the key as shown: the ՚ի rule puts ՚ before a standalone ի
-    key = "ի բազմոց"
-    assert pv.worn_problems({W1: key}, [worn(text=key, at=5)]) == []  # ՚ի բազմոց: զ at 5
-    assert pv.worn_problems({W1: key}, [worn(text=key, at=4)]) == [  # its offset as typed
-        (W1, "worn letter at 4: the key has ա there, not զ")]
+    key = "ի մեր"
+    assert pv.worn_problems({W1: key}, [worn(text=key, at=4, intended="ե")]) == []  # ՚ի մեր
+    assert pv.worn_problems({W1: key}, [worn(text=key, at=3, intended="ե")]) == [  # as typed
+        (W1, "worn letter at 3: the key has մ there, not ե")]

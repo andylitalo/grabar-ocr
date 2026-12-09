@@ -525,7 +525,7 @@ def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -
     """Maintainer, 2026-12-08: a letter left out shows as a caret at its place, never as
     a mark on a letter both lines have; a letter the save has extra is struck through;
     and a line under the rows lists every difference in words ("2 differences: word 2,
-    ղ where the key has զ; word 3, ո missing."), a run's edge spaces trimmed. The spans come from the server
+    ե where the key has է; word 3, ո missing."), a run's edge spaces trimmed. The spans come from the server
     (practice.differences, tested in test_labeler_practice.py); there is no JS test
     harness, so the rendering is checked here as source."""
     marks = (WEB / "marks.js").read_text()

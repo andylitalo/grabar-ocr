@@ -1255,7 +1255,7 @@ async function practiceSave(body) {
 }
 
 function flashRight(l) {
-  // "✓ p497.007 right" beside the progress for a moment (app.css, .fb-flash), as the
+  // "✓ p530.007 right" beside the progress for a moment (app.css, .fb-flash), as the
   // screen moves on from a line right the first time.
   const flash = $("fb-flash");
   flash.textContent = `✓ ${l.line_id} right`
@@ -1306,8 +1306,8 @@ function feedback(l) {
 }
 
 function differenceList(saved, key, diffs) {
-  // Every difference in words, under the rows: "2 differences: word 2, ղ where the key
-  // has զ; word 3, ո missing." A run of spaces reads "a space"; a run with letters
+  // Every difference in words, under the rows: "2 differences: word 2, ե where the key
+  // has է; word 3, ո missing." A run of spaces reads "a space"; a run with letters
   // shows them without its edge spaces.
   const out = div("fb-diffs", `${diffs.length} difference${diffs.length === 1 ? "" : "s"}: `);
   const chars = (t) => {

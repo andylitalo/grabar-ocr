@@ -310,22 +310,22 @@ def test_the_feedback_marks_a_look_alike_typed_at_a_poorly_printed_letter(
 
 
 def test_worn_marks_only_the_look_alike_at_its_place() -> None:
-    key = "բազմոց սեղանոյն:"
-    places = [{"at": 2, "intended": "զ", "looks_like": "ղ"}]
+    key = "Տէր մեր սրբոյն:"  # made up: մ at 4 is printed so it looks like ն
+    places = [{"at": 4, "intended": "մ", "looks_like": "ն"}]
 
     def marks(saved: str, places: list[dict] = places) -> list:
         return [
             d["worn"] for d in practice.worn(practice.differences(saved, key), saved, key, places)
         ]
 
-    hit = {"intended": "զ", "looks_like": "ղ"}
-    assert marks("բաղմոց սեղանոյն:") == [hit]
-    assert marks("բադմոց սեղանոյն:") == [None]  # another letter: a plain difference
-    assert marks("բազմոց սեղանյն:") == [None]  # a difference elsewhere
-    assert marks("բաղմոց սեղանյն:") == [hit, None]
-    assert marks("բամոց սեղանոյն:") == [None]  # the letter left out
-    # a place today's rules have moved (the key no longer has զ there) is skipped
-    assert marks("բաղմոց սեղանոյն:", [{"at": 2, "intended": "դ", "looks_like": "ղ"}]) == [None]
+    hit = {"intended": "մ", "looks_like": "ն"}
+    assert marks("Տէր ներ սրբոյն:") == [hit]
+    assert marks("Տէր դեր սրբոյն:") == [None]  # another letter: a plain difference
+    assert marks("Տէր մեր սրբյն:") == [None]  # a difference elsewhere
+    assert marks("Տէր ներ սրբյն:") == [hit, None]
+    assert marks("Տէր եր սրբոյն:") == [None]  # the letter left out
+    # a place today's rules have moved (the key no longer has its letter there) is skipped
+    assert marks("Տէր ներ սրբոյն:", [{"at": 4, "intended": "դ", "looks_like": "ն"}]) == [None]
 
 
 # ------------------------------------------------------------------ the queue and the gate
@@ -501,33 +501,33 @@ def _diffs(saved: str, key: str) -> list[tuple[str, str, list[int]]]:
 def test_differences_name_a_substitution_a_letter_left_out_and_one_extra() -> None:
     """Every place a save differs from the key, each with its span on both sides; a gap
     (an empty span) where a run is missing from one side (maintainer, 2026-12-08)."""
-    key = "բազմոց սեղանոյն:"
+    key = "Տէր մեր սրբոյն:"
     assert practice.differences(key, key) == []
     # substitution: both sides marked, one letter each
-    assert practice.differences("բաղմոց սեղանոյն:", key) == [
-        {"saved": [2, 3], "key": [2, 3], "words": [1, 1]}
+    assert practice.differences("Տէր ներ սրբոյն:", key) == [
+        {"saved": [4, 5], "key": [4, 5], "words": [2, 2]}
     ]
     # a letter left out: a gap in the save at its place, the letter in the key
-    assert practice.differences("բազմոց սեղանյն:", key) == [
-        {"saved": [12, 12], "key": [12, 13], "words": [2, 2]}
+    assert practice.differences("Տէր մեր սրբյն:", key) == [
+        {"saved": [11, 11], "key": [11, 12], "words": [3, 3]}
     ]
     # a letter extra: marked in the save, a gap in the key
-    assert practice.differences("բազմոցա սեղանոյն:", key) == [
-        {"saved": [6, 7], "key": [6, 6], "words": [1, 1]}
+    assert practice.differences("Տէրա մեր սրբոյն:", key) == [
+        {"saved": [3, 4], "key": [3, 3], "words": [1, 1]}
     ]
     # an extra letter at a word's start counts in that word, at its end in the word before
-    assert _diffs("բազմոց ասեղանոյն:", key) == [("ա", "", [2, 2])]
+    assert _diffs("Տէր ամեր սրբոյն:", key) == [("ա", "", [2, 2])]
     # a space left out: in the word before it
-    assert _diffs("բազմոցսեղանոյն:", key) == [("", " ", [1, 1])]
+    assert _diffs("Տէրմեր սրբոյն:", key) == [("", " ", [1, 1])]
 
 
-def test_differences_list_both_on_the_line_the_maintainer_hit() -> None:
-    """p497.007: option 2 had a planted dropped ո and ղ where the key has զ. Both
-    show: the ղ/զ on both sides, and a gap where ո was left out, never on the ն beside
-    it (the spans marked before marked the letters either side of a gap)."""
-    key = "րայ բազմոցի սեղանոյն։ Հետեւակ շա-"
-    saved = "րայ բաղմոցի սեղանյն։ Հետեւակ շա-"
-    assert _diffs(saved, key) == [("ղ", "զ", [2, 2]), ("", "ո", [3, 3])]
+def test_differences_list_a_substitution_and_a_dropped_letter() -> None:
+    """A made-up line with a substitution in word 2 and a letter left out of word 3.
+    Both show: the ե/է on both sides, and a gap where ո was left out, never on a letter
+    beside it (the spans marked before marked the letters either side of a gap)."""
+    key = "ամէն տէր սրբոյն։ երգ"
+    saved = "ամէն տեր սրբյն։ երգ"
+    assert _diffs(saved, key) == [("ե", "է", [2, 2]), ("", "ո", [3, 3])]
     for d in practice.differences(saved, key):
         a, b = d["saved"]
         assert a == b or saved[a:b] != key[slice(*d["key"])]  # nothing marked matches
