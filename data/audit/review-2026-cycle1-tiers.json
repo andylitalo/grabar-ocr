@@ -1,0 +1,42 @@
+{
+  "format": "grabar-ocr accuracy tiers",
+  "version": 1,
+  "layout": "review-2026",
+  "cycle": "cycle1",
+  "doc": "docs/phase_12_hosted_labeler.md, \"Accuracy by purpose\"",
+  "decided": "maintainer, 2026-12-08",
+  "tiers": [
+    "edition",
+    "search",
+    "reading"
+  ],
+  "classifier": "grabar_shared.tiers",
+  "plan_stage0": {
+    "consensus": 0.0181,
+    "flagged": 0.0952
+  },
+  "freeze": {
+    "freeze": "data/ocr_outputs/freezes/review-2026-cycle1.json",
+    "freeze_sha256": "36dd62ebee2ed24954a75d04df07c448ac77970a4738ad612b238e5804a2671f"
+  },
+  "lexicon_lines": 14127,
+  "stage0": {
+    "consensus": {
+      "typed": 166,
+      "wrong": {
+        "edition": 3,
+        "search": 1,
+        "reading": 1
+      }
+    },
+    "flagged": {
+      "typed": 42,
+      "wrong": {
+        "edition": 4,
+        "search": 4,
+        "reading": 4
+      }
+    }
+  },
+  "reading": "stage0: per group after load, the typed ceiling lines (the sample's random picks) and those whose prefill is wrong at each tier. A tier's stage-0 rate is the plan's rate x wrong[tier] / wrong[edition], so the edition tier gives the plan's. The reading tier's book is the frozen run's prefills (14127 lines), each line's own left out. Written by: uv run python -m dev.ocr_eval.tiers --bundle DIR --write"
+}
