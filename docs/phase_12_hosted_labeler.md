@@ -788,7 +788,10 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   it goes: "Typos in the print". Built: the server side, then the screen and the admin
   queue. A mark counts the box's words as the server does (a word of zero-width
   characters alone is skipped); an edit of the box keeps a mark on its words where they
-  still stand, or stand once in the line, and drops it otherwise. Marks wait in the
+  still stand, or stand once in the line, and drops it otherwise with a notice, and a
+  save checks the marks again first, so a stale mark never gets the line refused. The
+  field reads the intended reading in its line as the server does (chapter numerals'
+  case and the `՚ի` rule too) and refuses one the rules read as the printed word. Marks wait in the
   offline queue with their save, stay with a refused one, and come back from the
   package; a reading picked with marks comes back prefilled. Practice and the pick screen
   take no marks; the pick screen lists the words the change's contributor marked, and

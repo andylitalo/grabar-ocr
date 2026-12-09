@@ -69,7 +69,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
-| `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, bbox, boundary, text, status, word, count, printed, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
+| `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, bbox, boundary, text, status, word, count, printed, at, end, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
 | `GET /api/admin/typos/lines/{line_id}` | admins: a live line for a verdict on a place nobody marked (`typo_review.line`): `{region, line_id, page, page_number, bbox, boundary, text, status, waiting, places}`, `places` its rows of the queue; 404 for no live line |
 | `GET /api/admin/pages/{page}/image` | admins: the page image, as the claim's image route sends it, for the line images on the admin page; 404 for no page |
 | `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
@@ -453,7 +453,10 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   Esc cancels; each mark shows as a chip, "Typo: X → Y ×". Marks are on the box's words
   as `typos.tokens` counts them (a word of zero-width characters alone is skipped); an
   edit of the box keeps a mark on its words where they still stand, or stand once, and
-  drops it otherwise. They ride with a line saved done, in the queue and a refused save,
+  drops it otherwise, with a notice; a save checks them again first, so a stale mark
+  never gets the line refused. The intended reading is read in its line as the server
+  reads it (the fold, chapter numerals' case and the `՚ի` rule), so one the rules read as
+  the printed word is refused in the field. They ride with a line saved done, in the queue and a refused save,
   and come back from the package (a reading picked with marks comes back prefilled). A
   reading is marked from the box: prefill it (⌥ + its number) first. A line with no mark
   sends nothing more; practice and the pick screen take no marks;
@@ -530,7 +533,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   `lines.js`), the final text with the place marked, each intended reading and who gave
   it, and the verdict; a form gives one (what was meant, the class of a typo, a "Public
   note (published in typos.jsonl)", and Typo, Not a typo or Misread, which asks first).
-  A line with a change waiting for a decision has no form. Any live line can be judged
+  A line with a change waiting for a decision has its form disabled. Any live line can be judged
   by its id (`GET /api/admin/typos/lines/{line_id}`): click a word, shift + click to take
   the words up to another. It signs in through `auth.js` like the
   screen: Firebase keeps the sign-in per origin, so sign in on `/` first (locally, the

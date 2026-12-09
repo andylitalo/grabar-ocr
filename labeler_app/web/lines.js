@@ -1,6 +1,6 @@
-// A line cut from its page image, shared by the labeling screen (app.js: the line image,
-// the end-of-page reveal's plants, the context view's outline) and the admin page
-// (admin.js: the typo queue's lines). A module file served from the site, as the CSP asks
+// A line cut from its page image, and the page image loaded, shared by the labeling screen
+// (app.js: the line image, the end-of-page reveal's plants, the context view's outline)
+// and the admin page (admin.js: the typo queue's lines). A module file served from the site, as the CSP asks
 // (no inline script).
 //
 // The line image (maintainer, 2026-12-05): the line's bbox and LINE_PAD px of page around
@@ -60,4 +60,20 @@ export function cutLine(c, boundary, v, img) {
     g.drawImage(img, sx, sy, sw, sh, (sx - v.ox) * v.s, (sy - v.oy) * v.s, sw * v.s, sh * v.s);
   }
   g.restore();
+}
+
+export async function loadImage(url, headers) {
+  // A page image from its route, sent with `headers` (the ID token, or the dev stub's):
+  // in the cloud the server answers with a signed URL for the bucket's object ({url,
+  // expires}), stable for half an hour so the browser's cache can reuse it, and the image
+  // loads from there without the token; locally it sends the file. null when the route
+  // refuses; throws when the network or the decoding fails. The canvas only draws the
+  // image, never reads its pixels, so it needs no CORS.
+  const r = await fetch(url, { headers });
+  if (!r.ok) return null;
+  const img = new Image();
+  const json = (r.headers.get("content-type") || "").startsWith("application/json");
+  img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
+  await img.decode();
+  return img;
 }

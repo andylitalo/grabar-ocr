@@ -266,6 +266,8 @@ mark.sign {
 }
 .typos .chip .x { border: none; background: none; padding: 0 .3rem; color: var(--muted); font-size: 1rem; }
 .typos .chip .x:hover { color: var(--ink); }
+.typo-notice { color: var(--warn); font-size: .85rem; margin: .3rem 0 0; }
+.typo-notice:empty { display: none; }
 .pick-typos { margin: .6rem 0 0; padding-left: 1.2rem; color: var(--warn); }
 .plants .typo-note { color: var(--warn); }
 .tools-row { justify-content: space-between; align-items: flex-start; margin: .6rem 0 0; }

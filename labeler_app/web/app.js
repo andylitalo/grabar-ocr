@@ -26,7 +26,7 @@
 import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
 import { LINE_MAX } from "./limits.js";
-import { cutLine, outline, viewFor } from "./lines.js";
+import { cutLine, loadImage, outline, viewFor } from "./lines.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -39,6 +39,18 @@ const ZERO_WIDTH = /[​‌‍⁠﻿­]/g;
 // zero-width characters alone dropped): runs of anything but Python's whitespace.
 const WORD = /[^\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/g;
 const MAX_TYPOS = 8; // the server's cap on a line's marks (typos.MAX_MARKS)
+// The rest of the server's reading (grabar_shared.text.normalize, after its fold): chapter
+// numerals in a citation upper-cased (CHAPTER, `numeral`), then ՚ before a standalone ի
+// (STANDALONE_I). A typo's intended reading is read in its line as the server reads it
+// (typos.make), so one the rules read as the printed word is refused here, not with the
+// save. The patterns are text.py's, written out (a test compares them).
+const NUMERALS = "ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌ"; // Ա (1) .. Ռ (1000), nine to a place
+const CHAPTER = [
+  /(?<![Ա-Ֆա-և՚-՟])([Ա-Ռա-ռ]{1,4})(?=․ *[0-9]{1,3}․)/dg,
+  /(?<![Ա-Ֆա-և՚-՟])վ․ *(?<![Ա-Ֆա-և՚-՟])([Ա-Ռա-ռ]{1,4})(?=․ *[0-9]{1,3})/dg,
+  /(?<![Ա-Ֆա-և՚-՟])Սաղ(?:մոս)?(?:․ *| +)(?<![Ա-Ֆա-և՚-՟])([Ա-Ռա-ռ]{1,4})(?=․)/dg,
+];
+const STANDALONE_I = /(^|\s)ի(?=\s|$|[։.․,՝])/g;
 const LETTER = /[Ա-Ֆա-և]/;
 const PUNCTUATION = "՚՛՜՝՞՟։֊․—«»(),=";
 // The line image (maintainer, 2026-12-05), cut as lines.js cuts it: on a claim's page no
@@ -95,7 +107,8 @@ const S = {
   typos: [],            // the line's typo marks, [{word, count, printed, intended}] on the
                         // box's words (boxWords), kept on them as the box is edited
   typoText: "",         // the box's text the marks stand on
-  typoAt: null,         // {word, count, printed}: the place the typo field is open on
+  typoAt: null,         // {word, count, printed, cursor}: the place the typo field is open
+                        // on, and the box's selection [start, end] to give back on closing
   done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
                         // plants, loaded after it, land on it and not on a later one
 };
@@ -738,19 +751,10 @@ async function enter(pkg, mode = "label") {
 
 async function loadImageFrom(url,
   failed = "The page image didn't load; the lines can still be typed.") {
-  // Loaded once per claim; the line views are cut from it in the canvas. Without it the
-  // line can still be typed. In the cloud the server answers with a signed URL for the
-  // bucket's object ({url, expires}), stable for half an hour so the browser's cache can
-  // reuse it; the image loads from there without the ID token. Locally it sends the file.
-  // The canvas only draws the image, never reads its pixels, so it needs no CORS.
+  // Loaded once per claim (lines.js, loadImage); the line views are cut from it in the
+  // canvas. Without it the line can still be typed.
   try {
-    const r = await fetch(url, { headers: await headers(false) });
-    if (!r.ok) return null;
-    const img = new Image();
-    const json = (r.headers.get("content-type") || "").startsWith("application/json");
-    img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
-    await img.decode();
-    return img;
+    return await loadImage(url, await headers(false));
   } catch (e) {
     if (failed) banner(failed); // the label screen's; the reveal passes none
     return null;
@@ -892,7 +896,7 @@ function prefill(o, follow = true) {
   box.value = o.text;
   S.prefill = o;
   prefillMarks();
-  if (follow) typoFollow();
+  if (follow) typoEdited();
   box.focus();
   box.setSelectionRange(box.value.length, box.value.length);
   hint();
@@ -1005,6 +1009,28 @@ function serverFold(raw) {
   return out.join("");
 }
 
+function numeral(word) {
+  // text.numeral: at most one letter per decimal place, the places falling
+  const places = [...word].map((c) => NUMERALS.indexOf(c.toUpperCase()));
+  return places.every((p) => p >= 0)
+    && places.every((p, i) => i === 0 || Math.floor(places[i - 1] / 9) > Math.floor(p / 9));
+}
+
+function serverRead(raw) {
+  // `raw` as the server stores it (text.normalize): folded, chapter numerals upper-cased,
+  // and the ՚ի rule.
+  let text = serverFold(raw);
+  const spans = new Set();
+  for (const re of CHAPTER) {
+    for (const m of text.matchAll(re)) if (numeral(m[1])) spans.add(m.indices[1].join(","));
+  }
+  for (const span of spans) {
+    const [a, b] = span.split(",").map(Number);
+    text = text.slice(0, a) + text.slice(a, b).toUpperCase() + text.slice(b);
+  }
+  return text.replace(STANDALONE_I, "$1՚ի");
+}
+
 function unlistedNow() {
   // What the server would refuse: characters outside the allowlist after its fold (so a
   // mid-word `-` is listed, a line-end one isn't).
@@ -1025,6 +1051,7 @@ function insert(c) {
   box.setSelectionRange(a + c.length, a + c.length);
   box.focus();
   edited();
+  typoEdited();
   hint();
 }
 
@@ -1133,12 +1160,21 @@ function typoClose() {
 function typoConfirm() {
   const at = S.typoAt;
   if (!at) return;
-  const intended = $("typo-meant").value.trim().split(/\s+/).filter(Boolean).join(" ");
-  if (serverFold(intended) === serverFold(at.printed)) {
-    $("typo-error").textContent = "That's the word as printed: type what was meant (Esc to cancel).";
+  const toks = boxWords($("text").value).map((w) => w.text);
+  if (toks.slice(at.word, at.word + at.count).join(" ") !== at.printed) {
+    // the box changed under the field (typoEdited closes it; this guards the rest)
+    typoClose();
+    typoNotice("The word changed: mark it again.");
     return;
   }
-  const bad = [...new Set([...serverFold(intended)].filter((c) => !S.rules.allowed.includes(c)))];
+  const intended = $("typo-meant").value.trim().split(/\s+/).filter(Boolean).join(" ");
+  const meant = readIn(toks, at.word, at.count, intended);
+  if (meant === null || meant === readIn(toks, at.word, at.count, at.printed)) {
+    $("typo-error").textContent = "The text rules read that as the word printed: type what was "
+      + "meant (Esc to cancel).";
+    return;
+  }
+  const bad = [...new Set([...meant].filter((c) => !S.rules.allowed.includes(c)))];
   if (bad.length) {
     $("typo-error").textContent = `Not in the allowlist: ${bad.join(" ")}`;
     return;
@@ -1153,6 +1189,43 @@ function typoConfirm() {
   S.typoText = $("text").value;
   typoClose();
   typoChips();
+}
+
+function readIn(toks, word, count, words) {
+  // `words` in place of toks[word..word+count-1], the line read as the server reads it
+  // (serverRead), and those words taken back: typos._in_line. null if the reading split or
+  // joined a word (the server refuses that mark).
+  const add = words ? words.split(" ") : [];
+  const read = serverRead([...toks.slice(0, word), ...add, ...toks.slice(word + count)].join(" "));
+  const out = read ? read.split(" ") : [];
+  if (out.length !== toks.length - count + add.length) return null;
+  return out.slice(word, word + add.length).join(" ");
+}
+
+function typoNotice(text) {
+  $("typo-notice").textContent = text;
+}
+
+function typoEdited() {
+  // The box was edited (typed, the palette, a prefill): an open field closes, since its
+  // words may have changed, and the marks follow their words.
+  if (S.typoAt) {
+    S.typoAt = null;
+    $("typo-field").hidden = true;
+  }
+  typoFollow();
+}
+
+function typoStale() {
+  // Before a save: a mark whose words aren't the box's at its place is taken off, with a
+  // notice, and the save waits for another Enter. The server would refuse the whole line.
+  const now = boxWords($("text").value).map((w) => w.text);
+  const kept = S.typos.filter((m) => now.slice(m.word, m.word + m.count).join(" ") === m.printed);
+  if (kept.length === S.typos.length) return false;
+  S.typos = kept;
+  typoChips();
+  typoNotice("Typo mark removed: the word changed. Mark it again, or save the line.");
+  return true;
 }
 
 function typoChips() {
@@ -1198,6 +1271,7 @@ function typoFollow() {
     }
     if (i >= 0) kept.push({ ...m, word: i });
   }
+  if (kept.length < S.typos.length) typoNotice("Typo mark removed: the word changed.");
   S.typos = kept.sort((x, y) => x.word - y.word);
   S.typoText = box;
   typoChips();
@@ -1208,6 +1282,7 @@ function typoRestore(marks) {
   // where its words stand in the box (typoFollow).
   S.typoAt = null;
   $("typo-field").hidden = true;
+  typoNotice("");
   S.typos = (marks || []).map(({ word, printed, intended }) => ({ word, printed, intended,
     count: printed.split(" ").length }));
   S.typoText = null;
@@ -1249,7 +1324,9 @@ async function pick(o) {
   if (S.mode === "practice") return practiceSave({ key: o.key });
   const l = line();
   // its typo marks when the reading is the one in the box, prefilled unedited
-  const typos = prefilled() && prefilled().key === o.key ? S.typos : [];
+  const boxed = prefilled() && prefilled().key === o.key;
+  if (boxed && typoStale()) return;
+  const typos = boxed ? S.typos : [];
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
   if (typos.length) item.typos = typos;
@@ -1262,7 +1339,8 @@ async function pick(o) {
 
 async function submit(status_) {
   // A prefilled reading saved unedited is that reading picked, as its number key would
-  // (`key`); edited, it is typed text.
+  // (`key`); edited, it is typed text. A stale typo mark stops the save once (typoStale).
+  if (S.mode === "label" && status_ === "done" && typoStale()) return;
   if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
   if (S.mode === "practice" && status_ === "done" && line().saved
@@ -2006,7 +2084,7 @@ function wire() {
   $("release").onclick = release;
   // the one box for a label, a practice line and a decision: the server's cap (limits.js)
   $("text").maxLength = LINE_MAX;
-  $("text").addEventListener("input", () => { edited(); applyCharMap(); typoFollow(); });
+  $("text").addEventListener("input", () => { edited(); applyCharMap(); typoEdited(); });
   $("options").addEventListener("keydown", (e) => {
     // A number key picks that reading, Alt + a number prefills it (before the pick:
     // e.key is the digit under Alt on Windows); any other key goes to the box.

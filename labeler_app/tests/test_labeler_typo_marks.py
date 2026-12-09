@@ -292,6 +292,7 @@ def test_the_queue_gives_each_line_its_geometry_and_the_page_image(client, pool)
     with pool.connection() as c:
         r = c.execute("SELECT bbox, boundary FROM region WHERE region = %s", (R1,)).fetchone()
     assert (e["bbox"], e["boundary"]) == (r["bbox"], r["boundary"])
+    assert e["text"][e["at"] : e["end"]] == e["printed"] == "աւետարանի"
     assert client.get("/api/admin/pages/520/image", headers=as_("carol")).status_code == 200
     assert client.get("/api/admin/pages/520/image", headers=as_("bob")).status_code == 403
     assert client.get("/api/admin/pages/9999/image", headers=as_("carol")).status_code == 404

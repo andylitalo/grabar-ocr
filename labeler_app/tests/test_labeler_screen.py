@@ -3,6 +3,7 @@ maintainer, 2026-12-05): static checks on labeler_app/web, which has no browser 
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -390,8 +391,15 @@ def test_the_screen_and_the_admin_page_share_the_line_cut() -> None:
         assert f"export function {name}(" in lines
     app = (WEB / "app.js").read_text()
     admin = (WEB / "admin.js").read_text()
-    assert 'import { cutLine, outline, viewFor } from "./lines.js";' in app
-    assert 'import { cutLine, viewFor } from "./lines.js";' in admin
+    assert 'import { cutLine, loadImage, outline, viewFor } from "./lines.js";' in app
+    assert 'import { cutLine, loadImage, viewFor } from "./lines.js";' in admin
+    # and the page image's load: a signed URL in the cloud, the file locally
+    lines_js = (WEB / "lines.js").read_text()
+    assert "export async function loadImage(url, headers)" in lines_js
+    assert "await loadImage(url, await headers(false))" in app
+    assert "await loadImage(`/api/admin/pages/${pageNo}/image`, await AUTH.headers())" in admin
+    for js in (app, admin):
+        assert "new Image()" not in js
     for js in (app, admin):
         for name in ("viewFor", "outline", "cutLine", "LINE_PAD = "):
             assert f"function {name}(" not in js and "const LINE_PAD" not in js
@@ -780,11 +788,12 @@ def test_marks_ride_with_the_save_and_come_back_with_the_line() -> None:
     sub = _function(js, "submit")
     assert 'if (status_ === "done" && S.typos.length) item.typos = S.typos;' in sub
     pick = _function(js, "pick")
-    assert "prefilled() && prefilled().key === o.key ? S.typos : []" in pick
+    assert "const boxed = prefilled() && prefilled().key === o.key;" in pick
+    assert "const typos = boxed ? S.typos : [];" in pick
     go = _function(js, "go")
     assert "typoRestore(marks);" in go and "prefill(keyed, false)" in go
-    assert "typoFollow();" in _function(js, "prefill")
-    assert "typoFollow();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
+    assert "typoEdited();" in _function(js, "prefill")
+    assert "typoEdited();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
 
 
 def test_the_reveal_and_the_admin_plants_say_a_plant_was_marked_as_a_typo() -> None:
@@ -821,4 +830,70 @@ def test_the_admin_page_has_the_typo_queue() -> None:
     assert "/api/admin/typos/lines/${encodeURIComponent(id)}" in _function(admin, "findLine")
     assert "/api/admin/pages/${pageNo}/image" in _function(admin, "pageImage")
     assert "cutLine(c, ln.boundary, viewFor(c, ln.bbox, TYPO_LINE_HEIGHT), img)" in _function(admin, "lineImage")
-    assert "await loadTypos();" in admin.split("async function load(")[1].split("\nasync function ")[0]
+    # loaded once and after each verdict, never by load() (α, a trust change), so a verdict
+    # form being filled in stays
+    assert "loadTypos" not in admin.split("async function load(")[1].split("\nasync function ")[0]
+    assert "if (DATA) await loadTypos();" in admin.split("async function main(")[1]
+    # the place's offsets come from the server (typo_review: at, end)
+    assert "marked(row.text, row.at, row.text.slice(row.at, row.end))" in admin
+    assert "function wordsAt(" not in admin
+
+
+def test_a_stale_typo_mark_never_gets_the_line_refused() -> None:
+    """A mark whose words changed would make the server refuse the whole save: an edit of
+    the box (typed, the palette, a prefill) closes an open field and moves or drops each
+    mark, with a notice; the field checks its words again on Enter; and a save checks every
+    mark first, taking a stale one off and waiting for another Enter."""
+    js = (WEB / "app.js").read_text()
+    edited = _function(js, "typoEdited")
+    assert '$("typo-field").hidden = true;' in edited and "typoFollow();" in edited
+    assert "typoEdited();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
+    assert "typoEdited();" in _function(js, "insert")
+    assert "if (follow) typoEdited();" in _function(js, "prefill")
+    confirm = _function(js, "typoConfirm")
+    assert "toks.slice(at.word, at.word + at.count).join(\" \") !== at.printed" in confirm
+    assert 'typoNotice("The word changed: mark it again.")' in confirm
+    assert 'typoNotice("Typo mark removed: the word changed.")' in _function(js, "typoFollow")
+    stale = _function(js, "typoStale")
+    assert "now.slice(m.word, m.word + m.count).join(\" \") === m.printed" in stale
+    assert 'if (S.mode === "label" && status_ === "done" && typoStale()) return;' in _function(js, "submit")
+    assert "if (boxed && typoStale()) return;" in _function(js, "pick")
+    assert 'id="typo-notice"' in _label_section()
+
+
+def _js_regex(src: str) -> re.Pattern:
+    """A JS regex literal of app.js as Python compiles it (the syntax used is common)."""
+    body = re.fullmatch(r"/(.+)/[dg]*", src.strip().rstrip(","))[1]
+    return re.compile(body)
+
+
+def test_the_field_reads_the_intended_words_as_the_server_does() -> None:
+    """typos.make reads the intended reading in its line with text.normalize: the fold,
+    chapter numerals upper-cased, then the ՚ի rule. The field does the same (serverRead,
+    readIn), so a reading the rules make the printed word (ժա for ԺԱ in a citation, ի for
+    ՚ի) is refused there and not with the save. Its patterns are text.py's: compared here
+    on every ceiling reading and on cases of each rule."""
+    from grabar_shared import text as tx
+
+    js = (WEB / "app.js").read_text()
+    assert re.search(r'const NUMERALS = "(\S+)";', js)[1] == tx.NUMERALS
+    block = js.split("const CHAPTER = [")[1].split("];")[0]
+    chapter = [_js_regex(ln) for ln in block.strip().splitlines()]
+    standalone = _js_regex(re.search(r"const STANDALONE_I = (/.+/g);", js)[1])
+    assert standalone.pattern == tx.STANDALONE_I.pattern
+
+    def spans(patterns: list[re.Pattern], text: str) -> set:
+        return {m.span(1) for p in patterns for m in p.finditer(text)}
+
+    preds = json.loads((REPO / "data/ocr_predictions/ceiling/corr-gemini-4-v4+rules.json").read_text())
+    samples = [tx.fold(t) for t in preds["lines"].values()] + [
+        "Զաքար․ ժա․ 11․", "վ․ ԺԴ․ 6", "Սաղ․ իզ․", "Սաղմոս ԻԶ․", "այն․ 3․", "ի․ 3․ ի տէր"
+    ]
+    assert len(samples) > 400
+    for t in samples:
+        assert spans(chapter, t) == spans(list(tx.CHAPTER), t), t
+    serve = _function(js, "serverRead")
+    assert "if (numeral(m[1]))" in serve and 'replace(STANDALONE_I, "$1՚ի")' in serve
+    assert "serverRead(" in _function(js, "readIn")
+    confirm = _function(js, "typoConfirm")
+    assert "meant === readIn(toks, at.word, at.count, at.printed)" in confirm

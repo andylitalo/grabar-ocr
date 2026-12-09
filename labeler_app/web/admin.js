@@ -1,16 +1,17 @@
-// The admin page (docs/phase_12_hosted_labeler.md, "Contributors"; maintainer, 2026-12-07):
-// the catch rate, each contributor's numbers, every alert and every scored plant, from
-// GET /api/admin/stats. A name shows that person alone: their alerts and plants, and their
-// trust with its control, its changes and their practice attempts (GET and POST
-// /api/admin/contributors/{id}/practice and …/trust). The server checks the caller is an admin (403 otherwise) and never
-// sends a gold answer. Below them, the typos marked in the print and the verdicts on them
-// (GET and POST /api/admin/typos; docs/phase_12_hosted_labeler.md, "Typos in the print"). Sign-in is the labeling screen's (auth.js): Firebase keeps it per
-// origin, so a maintainer signed in there is signed in here; locally the dev stub's id.
+// The admin page (docs/phase_12_hosted_labeler.md, "Contributors"; maintainer,
+// 2026-12-07): the catch rate, each contributor's numbers, every alert and every scored
+// plant, from GET /api/admin/stats. A name shows that person alone: their alerts and
+// plants, and their trust with its control, its changes and their practice attempts (GET
+// and POST /api/admin/contributors/{id}/practice and …/trust). Below them, the typos
+// marked in the print and the verdicts on them (GET and POST /api/admin/typos; "Typos in
+// the print"). The server checks the caller is an admin (403 otherwise) and never sends a
+// gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
+// so a maintainer signed in there is signed in here; locally the dev stub's id.
 
 import { setup } from "./auth.js";
 import { marked } from "./marks.js";
 import { LINE_MAX, NOTE_MAX } from "./limits.js";
-import { cutLine, viewFor } from "./lines.js";
+import { cutLine, loadImage, viewFor } from "./lines.js";
 
 const $ = (id) => document.getElementById(id);
 let AUTH = null;
@@ -286,18 +287,11 @@ const TYPO_LINE_HEIGHT = 64; // the line image's CSS px at most, as the reveal's
 const IMAGES = new Map(); // page → a promise of its image (or null), loaded once
 
 function pageImage(pageNo) {
-  // The page image, as the labeling screen loads it: a signed URL in the cloud, the file
-  // locally. The canvas only draws it, never reads its pixels, so it needs no CORS.
+  // The page image (lines.js, loadImage), or null; once per page.
   if (!IMAGES.has(pageNo)) {
     IMAGES.set(pageNo, (async () => {
       try {
-        const r = await fetch(`/api/admin/pages/${pageNo}/image`, { headers: await AUTH.headers() });
-        if (!r.ok) return null;
-        const img = new Image();
-        const json = (r.headers.get("content-type") || "").startsWith("application/json");
-        img.src = json ? (await r.json()).url : URL.createObjectURL(await r.blob());
-        await img.decode();
-        return img;
+        return await loadImage(`/api/admin/pages/${pageNo}/image`, await AUTH.headers());
       } catch (e) {
         return null;
       }
@@ -321,13 +315,6 @@ function lineImage(ln) {
     else wrap.hidden = true;
   });
   return wrap;
-}
-
-function wordsAt(text, word, count) {
-  // [at, end): the code points of words word..word+count-1 of a text as read
-  const ws = text.split(" ");
-  const at = ws.slice(0, word).reduce((n, w) => n + w.length + 1, 0);
-  return [at, at + ws.slice(word, word + count).join(" ").length];
 }
 
 function verdictForm(ln, place, onDone) {
@@ -392,7 +379,6 @@ function placeHead(ln, extra = []) {
 
 function typoItem(row) {
   // One place: the line, its text with the place marked, who marked what, the verdict.
-  const [at, end] = wordsAt(row.text, row.word, row.count);
   const given = el("ul", { class: "typo-given" });
   for (const r of row.intended) {
     const who = r.marks.map((m) => `${m.by} (pass ${m.pass}, ${when(m.at)})`).join(", ");
@@ -406,7 +392,7 @@ function typoItem(row) {
     + `, meant «${v.intended || "∅"}», by ${v.by} ${when(v.at)}` + (v.note ? `. Note: ${v.note}` : ""))
     : null;
   return el("li", { class: v ? "judged" : "" }, placeHead(row), lineImage(row),
-    marked(row.text, at, row.text.slice(at, end)), given, verdict, verdictForm(row, row, loadTypos));
+    marked(row.text, row.at, row.text.slice(row.at, row.end)), given, verdict, verdictForm(row, row, loadTypos));
 }
 
 async function loadTypos() {
@@ -487,7 +473,6 @@ async function load(alpha) {
   lists();
   await person();
   $("stats").hidden = false;
-  await loadTypos();
 }
 
 async function main() {
@@ -507,6 +492,9 @@ async function main() {
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);
   await load(null);
+  // once, and again after each verdict: never on load(), whose α and trust changes would
+  // drop a verdict form being filled in
+  if (DATA) await loadTypos();
 }
 
 main();

@@ -64,13 +64,15 @@ def _row(
     held: bool,
 ) -> dict:
     """A place as the queue lists it: region ``r``'s line, its final text, the place's
-    words, each intended reading with who gave it, the verdict, and whether it waits."""
+    words (``at``, ``end``: their code points in the text, ``typos.span``), each intended
+    reading with who gave it, the verdict, and whether it waits."""
     readings: dict[str, list[dict]] = {}
     for m in p.marks:
         readings.setdefault(m["intended"], []).append(
             {"by": names[m["contributor"]], "pass": m["pass"], "at": m["at"].isoformat()}
         )
     v = p.verdict
+    at, end = ty.span(final["text"], ty.Mark(p.word, p.printed, ""))
     return {
         "region": r["region"],
         "line_id": r["line_id"],
@@ -83,6 +85,8 @@ def _row(
         "word": p.word,
         "count": p.count,
         "printed": p.printed,
+        "at": at,
+        "end": end,
         "intended": [{"text": t, "marks": ms} for t, ms in readings.items()],
         "verdict": None
         if v is None
