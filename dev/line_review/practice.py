@@ -7,6 +7,8 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
     uv run python -m dev.line_review.practice check [PAGE ...] [--bundle DIR] [--out DIR]
     uv run python -m dev.line_review.practice verdict LINE VERDICT --key SHA [--note TEXT]
     uv run python -m dev.line_review.practice validate [PAGE ...]
+    uv run python -m dev.line_review.practice worn LINE --word W --letter L --looks X [--note TEXT]
+    uv run python -m dev.line_review.practice worn LINE --word W --letter L --drop
 
 - ``check`` writes a review sheet per page (``review_<N>.md``, with each line's crop and
   the page around it): the key, the three correctors' and the two engines' readings from
@@ -24,13 +26,24 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
 - ``validate`` checks each page's verify file and says whether the key is ready to load:
   every line of the page typed (status ``done``) and marked ``agree`` at its current
   version (``grabar_shared.practice.unverified``, which the labeler's ``load-practice``
-  uses too). Exit 0 when every page is ready, 1 when one isn't, 2 on a format error.
+  uses too), and every poorly printed letter recorded still fits the key
+  (``worn_problems``). Exit 0 when every page is ready, 1 when one isn't, 2 on a format
+  error.
+- ``worn`` records a poorly printed letter (maintainer, 2026-12-08; Phase 12, "Text
+  rules"): the key keeps the letter the context makes clear, and the print there looks
+  like ``--looks``. The place is word ``W``, letter ``L`` of the key line as the labeler
+  shows it (``text.normalize``; words and letters counted from 1, as the practice
+  feedback counts words). It writes ``<private>/transcriptions/practice/worn_<N>.jsonl``
+  (format: ``grabar_shared.practice``) under the task's lock, pinned to the key's current
+  version; ``--drop`` removes the record at that place. The practice feedback explains
+  the convention where a contributor typed the look-alike there.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -96,6 +109,18 @@ def read_bundle(page: int, bundle_dir: Path) -> dict[str, dict]:
 
 def verify_path(page: int) -> Path:
     return tr.transcriptions_dir() / tr.PRACTICE / f"verify_{page}.jsonl"
+
+
+def worn_path(page: int) -> Path:
+    return tr.transcriptions_dir() / tr.PRACTICE / f"worn_{page}.jsonl"
+
+
+def read_worn(page: int) -> tuple[list[dict], list[str]]:
+    """``(records, errors)`` of the page's worn file; no file is no records, no errors."""
+    path = worn_path(page)
+    if not path.exists():
+        return [], []
+    return pv.parse_worn(path.read_text(encoding="utf-8"), page)
 
 
 def read_verify(page: int) -> tuple[list[dict], list[str]]:
@@ -174,6 +199,11 @@ where the key is right.
 - Literal, as printed: keep pativ abbreviations with ՟, punctuation as printed. The fold
   makes look-alikes the same (`.` and `․`, `:` and `։`, `-` and `֊` at a line end), so
   they never make a key wrong. A standalone ի is stored as `՚ի` (the ՚ի rule).
+- A poorly printed letter (faded, poorly inked, or blurred by the scan, so that on its
+  own it looks like another letter) is keyed as the letter the context makes clear: mark
+  the line `agree` and tell the maintainer, who records it with `practice worn`. Only a
+  clear misprint is keyed as printed (ճոնաւորութիւն keeps its ո, though ճգնաւորութիւն
+  is meant): `key-wrong` if the key corrected one.
 - Open `context/<id>.png` (the page around the line) when the crop alone doesn't settle
   a letter.
 - Record each verdict with the command under the line (it names the key version you
@@ -206,6 +236,7 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
     bundle = read_bundle(page, bundle_dir)
     records, errors = read_verify(page)
     latest = pv.current(records)
+    worn, worn_errors = read_worn(page)
     image = Image.open(storage.render_path(page))
     gray = image.convert("L")
     (out / "crops").mkdir(parents=True, exist_ok=True)
@@ -248,6 +279,10 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
             readers = ", ".join(f"{k} {v or '(none)'}" for k, v in cap["letters"].items())
             body.append(f"- capital: key {cap['key'] or '(none)'}; {readers}: "
                         + ("agree" if cap["agree"] else "**differ**"))
+        for w in (w for w in worn if w["region"] == region):
+            state = "; ".join(why for _, why in pv.worn_problems(key, [w])) or "current"
+            body.append(f"- poorly printed: {_code(c['stored'][w['at']:w['at'] + 1])} at "
+                        f"{w['at']} looks like {_code(w['looks_like'])} ({state})")
         body += [f"- verdict: {_verdict_cell(latest.get(region), c['version'])}",
                  f"- record: `uv run python -m dev.line_review.practice verdict {lid} "
                  f"agree --key {short}`", ""]
@@ -267,7 +302,10 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
             f"- the key is the three correctors' reading after the fold on {consensus} "
             f"of {len(key)} typed lines",
             f"- marked for attention ({len(attention)}): {', '.join(attention) or 'none'}",
-            f"- verified (typed, and agree at the current key): {verified}"]
+            f"- verified (typed, and agree at the current key): {verified}",
+            "- poorly printed letters recorded: "
+            + (f"unknown: **the worn file has format errors** ({worn_path(page)}): "
+               + "; ".join(worn_errors) if worn_errors else str(len(worn)))]
     path = out / f"review_{page}.md"
     path.write_text("\n".join(head + ["", "## Lines", ""] + body), encoding="utf-8")
     return path
@@ -320,22 +358,91 @@ def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> d
 
 
 def readiness(page: int) -> dict:
-    """Whether the page's key can be loaded: ``errors`` (the verify file's format errors;
-    with any, nothing else is checked) and ``unverified`` (line id -> why it isn't
-    ready: ``not typed``, ``no verdict``, ``stale``, ``key-wrong`` or ``unsure``;
-    ``grabar_shared.practice.unverified``)."""
+    """Whether the page's key can be loaded: ``errors`` (the verify and worn files'
+    format errors, each named by its file; with any, nothing else is checked),
+    ``unverified`` (line id -> why it isn't ready: ``not typed``, ``no verdict``,
+    ``stale``, ``key-wrong`` or ``unsure``; ``grabar_shared.practice.unverified``),
+    ``worn`` (the poorly printed letters recorded) and ``misfit`` (``[(line id, why)]``,
+    the records that don't fit the key: ``grabar_shared.practice.worn_problems``)."""
     lines = page_lines(page)
     key, _ = key_texts(page, lines)
     records, errors = read_verify(page)
+    worn, worn_errors = read_worn(page)
+    errors = [f"{verify_path(page).name}: {e}" for e in errors] \
+        + [f"{worn_path(page).name}: {e}" for e in worn_errors]
     if errors:
-        return {"page": page, "lines": len(lines), "errors": errors, "unverified": {}}
+        return {"page": page, "lines": len(lines), "errors": errors, "unverified": {},
+                "worn": 0, "misfit": []}
     ids = {ln["region"]: ln["id"] for ln in lines}
     left = pv.unverified(list(ids), key, records)
     return {"page": page, "lines": len(lines), "errors": [],
-            "unverified": {ids[r]: why for r, why in left.items()}}
+            "unverified": {ids[r]: why for r, why in left.items()}, "worn": len(worn),
+            "misfit": [(ids.get(r, r), why) for r, why in pv.worn_problems(key, worn)]}
+
+
+def _place(shown: str, word: int, letter: int) -> int:
+    """The offset of letter ``letter`` of word ``word`` (both from 1) in ``shown``."""
+    words = list(re.finditer(r"\S+", shown))
+    if not 1 <= word <= len(words):
+        raise PracticeError(f"no word {word}: the key line has {len(words)} words")
+    m = words[word - 1]
+    if not 1 <= letter <= len(m.group()):
+        raise PracticeError(f"no letter {letter} in word {word}: it has {len(m.group())}")
+    return m.start() + letter - 1
+
+
+def record_worn(line: str, word: int, letter: int, looks: str | None = None, note: str = "",
+                drop: bool = False) -> tuple[dict, str]:
+    """Record a poorly printed letter, or with ``drop`` remove the record at that place:
+    word ``word``, letter ``letter`` (from 1) of the key line as shown, which the print
+    makes look like ``looks``. Rewrites the page's worn file (made with its header if
+    absent), sorted, under the practice task's lock. Refuses a line not typed, a place
+    that isn't a letter, ``looks`` the key's own letter, and a worn file with format
+    errors. Returns the record (the removed one with ``drop``) and the word with the
+    letter bracketed."""
+    region = layout.region_of(line)
+    if region is None or layout.id_of(region) is None:
+        raise PracticeError(f"{line} is not a line of layout {layout.LAYOUT_ID}")
+    page = layout.page_of(region)
+    with tr.locked(tr.PRACTICE):
+        key = tr.load_page(page, tr.PRACTICE).get(region)
+        if key is None or key["status"] != "done":
+            raise PracticeError(f"{line} has no typed key (status "
+                                f"{key['status'] if key else 'none'})")
+        shown = tx.normalize(key["text"])
+        at = _place(shown, word, letter)
+        start = at - letter + 1
+        end = start + len(shown[start:].split(" ", 1)[0])
+        marked = f"{shown[start:at]}[{shown[at]}]{shown[at + 1:end]}"
+        path = worn_path(page)
+        records, errors = read_worn(page)
+        if errors:
+            raise PracticeError(f"{path} has format errors, fix them first: {'; '.join(errors)}")
+        old = next((r for r in records if (r["region"], r["at"]) == (region, at)), None)
+        records = [r for r in records if r is not old]
+        if drop:
+            if old is None:
+                raise PracticeError(f"{line}: no poorly printed letter recorded at {marked}")
+            rec = old
+        else:
+            if shown[at] not in tx.LETTERS:
+                raise PracticeError(f"{line}: {marked}: {shown[at]!r} is not a letter")
+            rec = {"region": region, "key_sha256": pv.key_version(key["text"]), "at": at,
+                   "intended": shown[at], "looks_like": looks or "", "note": note.strip(),
+                   "at_time": _now()}
+            if errs := pv.worn_record_errors(rec, page):
+                raise PracticeError(f"{line}: {marked}: {'; '.join(errs)}")
+            records.append(rec)
+        records.sort(key=lambda r: (r["region"], r["at"]))
+        storage.write_atomic(path, jsonfmt.jsonl([pv.worn_header(page), *records]))
+    return rec, marked
 
 
 # --- command line ---------------------------------------------------------------------
+
+
+def _letters(n: int) -> str:
+    return f"{n} poorly printed letter{'' if n == 1 else 's'}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -355,7 +462,16 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--note", default="", help="required for key-wrong and unsure")
     val = sub.add_parser("validate", help="check the verify files; is each key ready?")
     val.add_argument("pages", type=int, nargs="*", default=list(tr.PRACTICE_PAGES))
+    w = sub.add_parser("worn", help="record a poorly printed letter the key keeps as intended")
+    w.add_argument("line", help="line id (p497.007) or region")
+    w.add_argument("--word", type=int, required=True, help="the word, from 1")
+    w.add_argument("--letter", type=int, required=True, help="the letter in the word, from 1")
+    w.add_argument("--looks", help="the letter the print looks like")
+    w.add_argument("--note", default="")
+    w.add_argument("--drop", action="store_true", help="remove the record at that place")
     args = ap.parse_args(argv)
+    if args.cmd == "worn" and (args.looks is None) != args.drop:
+        ap.error("worn needs --looks to record, or --drop to remove (not both)")
 
     try:
         if args.cmd == "check":
@@ -370,16 +486,30 @@ def main(argv: list[str] | None = None) -> int:
             rec = record_verdict(args.line, args.verdict, args.key, args.note)
             print(f"{args.line}: {rec['verdict']} -> {verify_path(layout.page_of(rec['region']))}")
             return 0
+        if args.cmd == "worn":
+            rec, marked = record_worn(args.line, args.word, args.letter, args.looks, args.note,
+                                      args.drop)
+            what = "removed" if args.drop else f"{rec['intended']} looks like {rec['looks_like']}"
+            print(f"{args.line}: word {args.word} {marked}: {what} "
+                  f"-> {worn_path(layout.page_of(rec['region']))}")
+            return 0
         status = 0
         for page in args.pages:
             r = readiness(page)
             if r["errors"]:
                 status = 2
-                print(f"p{page}: format errors in {verify_path(page)}:")
+                print(f"p{page}: format errors in {verify_path(page).parent}:")
                 print("\n".join(f"  {e}" for e in r["errors"]))
                 continue
             left = r["unverified"]
             untyped = sum(why == "not typed" for why in left.values())
+            if r["misfit"]:
+                status = max(status, 1)
+                n = len(r["misfit"])
+                print(f"p{page}: not ready: {_letters(n)} "
+                      f"{'doesn' if n == 1 else 'don'}'t fit the key")
+                for lid, why in r["misfit"]:
+                    print(f"  {lid}: {why}")
             if untyped == r["lines"]:
                 status = max(status, 1)
                 print(f"p{page}: not ready: none of its {r['lines']} lines typed")
@@ -389,8 +519,9 @@ def main(argv: list[str] | None = None) -> int:
                       f"{len(left) - untyped} typed lines not verified")
                 for lid, why in left.items():
                     print(f"  {lid}: {why}")
-            else:
-                print(f"p{page}: ready: all {r['lines']} lines typed and marked agree")
+            elif not r["misfit"]:
+                print(f"p{page}: ready: all {r['lines']} lines typed and marked agree; "
+                      f"{_letters(r['worn'])} recorded")
         return status
     except (PracticeError, FileNotFoundError) as e:  # FileNotFoundError: no private checkout
         print(f"error: {e}", file=sys.stderr)

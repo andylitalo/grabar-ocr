@@ -8,6 +8,7 @@ renders and the bundle at temp dirs: none reads or writes grabar-ocr-private."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -298,3 +299,83 @@ def test_check_writes_to_a_new_scratch_dir_and_never_inside_the_repo(world, tmp_
     inside = tr.REPO_ROOT / "runs" / "practice"
     assert pr.main(["check", "--bundle", str(world["bundle"]), "--out", str(inside)]) == 2
     assert "inside this repo" in capsys.readouterr().err and not inside.exists()
+
+
+# --- poorly printed letters ----------------------------------------------------------------
+
+
+def test_a_poorly_printed_letter_is_recorded_at_its_word_and_letter(world, capsys):
+    type_key(KEY)
+    # p497.003 is shown "օր ՚ի Զատկէն։": the ՚ի rule's ՚ counts, so Զ is at 6
+    rec, marked = pr.record_worn("p497.003", 3, 1, "Ջ", " faint ")
+    assert marked == "[Զ]ատկէն։"
+    assert {k: rec[k] for k in ("region", "at", "intended", "looks_like", "note")} == {
+        "region": world["p497.003"], "at": 6, "intended": "Զ", "looks_like": "Ջ",
+        "note": "faint"}
+    assert rec["key_sha256"] == pv.key_version(KEY["p497.003"])
+    assert pr.main(["worn", "p497.002", "--word", "1", "--letter", "2", "--looks", "ա"]) == 0
+    assert capsys.readouterr().out.startswith("p497.002: word 1 Հ[ո]գւոյն: ո looks like ա -> ")
+    pr.record_worn("p497.003", 3, 1, "Ճ")  # the same place again: replaced, not added
+    lines = pr.worn_path(PAGE).read_text().splitlines()
+    assert json.loads(lines[0]) == {"format": "practice-worn", "version": 1, "page": PAGE}
+    records, errors = pr.read_worn(PAGE)
+    assert errors == [] and len(records) == 2
+    assert [r["region"] for r in records] == sorted([world["p497.002"], world["p497.003"]])
+    assert next(r for r in records if r["at"] == 6)["looks_like"] == "Ճ"
+    assert pr.main(["worn", "p497.003", "--word", "3", "--letter", "1", "--drop"]) == 0
+    assert [r["at"] for r in pr.read_worn(PAGE)[0]] == [1]
+
+
+@pytest.mark.parametrize(
+    "line, word, letter, looks, error",
+    [
+        ("p497.004", 4, 1, "ա", "no word 4: the key line has 3 words"),
+        ("p497.004", 1, 6, "ա", "no letter 6 in word 1: it has 5"),
+        ("p497.004", 2, 3, "ա", "'․' is not a letter"),
+        ("p497.004", 1, 2, "ո", "looks_like is the intended letter"),
+        ("p497.004", 1, 2, "o", "looks_like 'o' is not one Armenian letter"),
+        ("p497.009", 1, 1, "ա", "not a line of layout"),
+    ],
+)
+def test_a_poorly_printed_letter_is_refused(world, line, word, letter, looks, error):
+    type_key(KEY)
+    with pytest.raises(pr.PracticeError, match=re.escape(error)):
+        pr.record_worn(line, word, letter, looks)
+    assert not pr.worn_path(PAGE).exists()
+
+
+def test_worn_needs_looks_or_drop_and_drop_needs_a_record(world, capsys):
+    type_key(KEY)
+    with pytest.raises(SystemExit):
+        pr.main(["worn", "p497.004", "--word", "1", "--letter", "1"])
+    with pytest.raises(SystemExit):
+        pr.main(["worn", "p497.004", "--word", "1", "--letter", "1", "--looks", "ա", "--drop"])
+    assert pr.main(["worn", "p497.004", "--word", "1", "--letter", "1", "--drop"]) == 2
+    assert "no poorly printed letter recorded at [ր]ոկան" in capsys.readouterr().err
+
+
+def test_validate_and_the_sheet_check_the_poorly_printed_letters(world, tmp_path, capsys):
+    type_key(KEY)
+    for lid, text in KEY.items():
+        pr.record_verdict(lid, "agree", short(text))
+    pr.record_worn("p497.004", 1, 2, "ա")
+    assert pr.main(["validate"]) == 0
+    assert capsys.readouterr().out == (
+        "p497: ready: all 4 lines typed and marked agree; 1 poorly printed letter recorded\n")
+    md = pr.sheet(PAGE, world["bundle"], tmp_path / "s").read_text()
+    assert "- poorly printed: `ո` at 1 looks like `ա` (current)" in md
+    assert "- poorly printed letters recorded: 1" in md
+    type_key({"p497.004": "րական դձ. տէրն"})  # retyped: the record is stale
+    pr.record_verdict("p497.004", "agree", short("րական դձ. տէրն"))
+    assert pr.main(["validate"]) == 1
+    assert capsys.readouterr().out == (
+        "p497: not ready: 1 poorly printed letter doesn't fit the key\n"
+        "  p497.004: worn letter at 1: stale\n")
+    md = pr.sheet(PAGE, world["bundle"], tmp_path / "s2").read_text()
+    assert "(worn letter at 1: stale)" in md
+    with pr.worn_path(PAGE).open("a") as f:
+        f.write('{"at": 1}\n')
+    assert pr.main(["validate"]) == 2
+    assert "worn_497.jsonl: line 3: missing region" in capsys.readouterr().out
+    with pytest.raises(pr.PracticeError, match="format errors"):
+        pr.record_worn("p497.004", 1, 2, "ա")

@@ -70,7 +70,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), and every practice attempt with each line's key, first save, whether it matched, and its plants |
 | `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
-| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, plant}` (`diffs`: every place a done save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last]}]`, an empty span a gap on that side; `practice.differences`): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
+| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, plant}` (`diffs`: every place a done save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last], worn}]`, an empty span a gap on that side; `practice.differences`; `worn` is `{intended, looks_like}` where the save has the look-alike at one of the key's poorly printed letters, else null: `practice.worn`): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
 | `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares) and alert count; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum. Plant answers are shown; a gold answer never is |
@@ -291,13 +291,16 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   that is the maintainer's step (`$D db -- load runs/labeler_seed/cycle1 --seed …`).
 - **`load-practice TRANSCRIPTIONS --pages 497,610`** loads the practice pages, in that
   order, with their keys: `TRANSCRIPTIONS/practice/page_<N>.json` (the `/transcribe`
-  records, typed blank) and their verdicts `verify_<N>.jsonl`, checked with
-  `grabar_shared.practice` (`parse`, `unverified`) as the layout tools check them. It
-  refuses, loading nothing, a page with a live line whose key is missing, not `done`, not
-  typed blank, empty, or with a character outside the allowlist, or not marked `agree` at
-  the key's current text (no verdict, stale, `key-wrong` or `unsure`); a verify file with
-  a format error; a page with an active claim; and a folder inside this repo. Loading
-  again updates the keys and the order.
+  records, typed blank), their verdicts `verify_<N>.jsonl` and their poorly printed
+  letters `worn_<N>.jsonl` (optional; into `practice_key.worn`), checked with
+  `grabar_shared.practice` (`parse`, `unverified`, `parse_worn`, `worn_problems`) as the
+  layout tools check them. It refuses, loading nothing, a page with a live line whose key
+  is missing, not `done`, not typed blank, empty, or with a character outside the
+  allowlist, or not marked `agree` at the key's current text (no verdict, stale,
+  `key-wrong` or `unsure`); a poorly printed letter that doesn't fit its key line (stale,
+  or the key has another letter at its offset); a verify or worn file with a format
+  error; a page with an active claim; and a folder inside this repo. Loading again
+  updates the keys and the order.
 - **`trust UID practice|trained|paused [--note …]`** sets a contributor's trust, as the
   admin route does. A new contributor starts in `practice`; the contributors there when
   the column arrived were made `trained`.

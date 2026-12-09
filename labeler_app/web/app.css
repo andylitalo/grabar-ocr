@@ -302,6 +302,8 @@ mark.sign {
 mark.extra { text-decoration: line-through; text-decoration-thickness: .08em; }
 .fb-diffs { margin-top: .6rem; line-height: 1.5; }
 .fb-diffs .armenian { font-size: 1.15em; font-weight: 600; }
+.fb-worn { margin-top: .4rem; line-height: 1.5; }
+.fb-worn .armenian { font-size: 1.15em; font-weight: 600; }
 /* a line right the first time: a tick beside the progress that fades, no click */
 .fb-flash { color: var(--ok); font-size: .9rem; font-weight: 600; opacity: 0; }
 .fb-flash.on { animation: fb-flash 2s ease-out forwards; }

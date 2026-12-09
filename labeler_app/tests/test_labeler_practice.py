@@ -42,9 +42,16 @@ def put(client, aid: int, reg: str, who: str = "dora", **body):
     return client.put(f"/api/practice/{aid}/lines/{reg}", headers=as_(who), json=body)
 
 
-def key_files(root: Path, *, verdicts: dict | None = None, records: dict | None = None) -> Path:
+def key_files(
+    root: Path,
+    *,
+    verdicts: dict | None = None,
+    records: dict | None = None,
+    worn: list[dict] | None = None,
+) -> Path:
     """The private transcriptions with practice/page_530.json and its verify file
-    (``grabar_shared.practice``), every line ``agree`` unless ``verdicts`` says otherwise."""
+    (``grabar_shared.practice``), every line ``agree`` unless ``verdicts`` says otherwise,
+    and with ``worn`` a worn file of those records."""
     folder = root / "priv" / "transcriptions" / "practice"
     folder.mkdir(parents=True, exist_ok=True)
     recs = {
@@ -67,7 +74,27 @@ def key_files(root: Path, *, verdicts: dict | None = None, records: dict | None 
     (folder / f"verify_{PAGE}.jsonl").write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n"
     )
+    if worn is not None:
+        (folder / f"worn_{PAGE}.jsonl").write_text(
+            "".join(
+                json.dumps(r, ensure_ascii=False) + "\n"
+                for r in [shared_practice.worn_header(PAGE), *worn]
+            )
+        )
     return folder.parent
+
+
+def worn_rec(reg: str, at: int, intended: str, looks_like: str, text: str | None = None) -> dict:
+    """A worn record on ``reg``'s key (or ``text``) at offset ``at``."""
+    return {
+        "region": reg,
+        "key_sha256": shared_practice.key_version(text or KEYS[reg]),
+        "at": at,
+        "intended": intended,
+        "looks_like": looks_like,
+        "note": "",
+        "at_time": "2026-12-08T00:00:00+00:00",
+    }
 
 
 @pytest.fixture
@@ -219,6 +246,88 @@ def test_loading_again_updates_the_keys_and_the_order(pool, practice_page, seede
     assert order == [531, PAGE] and n == len(LINES)  # p531 has no lines: no keys
 
 
+def test_load_practice_checks_and_loads_the_poorly_printed_letters(
+    pool, practice_page, seeded
+) -> None:
+    """worn_530.jsonl (maintainer, 2026-12-08): each record must fit its key line, at
+    today's text; the places load with the key. No file is no places."""
+    with pool.connection() as c:
+        assert {r["worn"] for r in c.execute("SELECT worn::text FROM practice_key")} == {"[]"}
+    cases = [
+        (
+            [worn_rec(REGS[4], 8, "զ", "ղ", text="Եւ ասէ զայս։")],
+            "p530.005: worn letter at 8: stale",
+        ),
+        ([worn_rec(REGS[4], 9, "զ", "ղ")], "p530.005: worn letter at 9: the key has ա there"),
+        ([{"region": REGS[4]}], "worn_530.jsonl: line 2: missing key_sha256"),
+    ]
+    for n, (worn, why) in enumerate(cases):
+        root = key_files(seeded / f"worn{n}", worn=worn)
+        with pool.connection() as c, pytest.raises(SeedError, match=re.escape(why)):
+            cli.load_practice(c, root, [PAGE])
+    root = key_files(
+        seeded / "worn", worn=[worn_rec(REGS[4], 8, "զ", "ղ"), worn_rec(REGS[2], 0, "Զ", "Ջ")]
+    )
+    with pool.connection() as c:
+        assert cli.load_practice(c, root, [PAGE]) == {"pages": 1, "keys": len(LINES)}
+        rows = {r["region"]: r["worn"] for r in c.execute("SELECT region, worn FROM practice_key")}
+    assert rows[REGS[4]] == [{"at": 8, "intended": "զ", "looks_like": "ղ"}]
+    assert rows[REGS[2]] == [{"at": 0, "intended": "Զ", "looks_like": "Ջ"}]
+    assert rows[REGS[0]] == []
+
+
+def test_the_feedback_marks_a_look_alike_typed_at_a_poorly_printed_letter(
+    client, pool, practice_page, seeded
+) -> None:
+    """The key keeps the intended letter (զ in զայս); a save with the look-alike (ղ)
+    there gets the difference marked ``worn``, and the line still counts as wrong
+    (maintainer, 2026-12-08). Another letter there, or the look-alike elsewhere, isn't."""
+    root = key_files(seeded / "worn", worn=[worn_rec(REGS[4], 8, "զ", "ղ")])
+    with pool.connection() as c:
+        cli.load_practice(c, root, [PAGE])
+    aid = start(client)["attempt"]["id"]
+    got = put(client, aid, REGS[4], text="Եւ ասաց ղայս։").json()["feedback"]
+    assert not got["correct"]
+    assert got["diffs"] == [
+        {
+            "saved": [8, 9],
+            "key": [8, 9],
+            "words": [3, 3],
+            "worn": {"intended": "զ", "looks_like": "ղ"},
+        }
+    ]
+    again = put(client, aid, REGS[4], text="Եւ ասաց դայս։").json()["feedback"]
+    assert [d["worn"] for d in again["diffs"]] == [None]
+    pkg = client.get(f"/api/practice/{aid}", headers=as_("dora")).json()
+    line = next(x for x in pkg["lines"] if x["region"] == REGS[4])
+    assert line["saved"]["feedback"]["diffs"][0]["worn"] is None  # the latest save's
+    for reg in REGS[:4]:
+        put(client, aid, reg, text=KEYS[reg])
+    assert (
+        client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()["attempt"]["state"]
+        == "failed"
+    )
+
+
+def test_worn_marks_only_the_look_alike_at_its_place() -> None:
+    key = "բազմոց սեղանոյն:"
+    places = [{"at": 2, "intended": "զ", "looks_like": "ղ"}]
+
+    def marks(saved: str, places: list[dict] = places) -> list:
+        return [
+            d["worn"] for d in practice.worn(practice.differences(saved, key), saved, key, places)
+        ]
+
+    hit = {"intended": "զ", "looks_like": "ղ"}
+    assert marks("բաղմոց սեղանոյն:") == [hit]
+    assert marks("բադմոց սեղանոյն:") == [None]  # another letter: a plain difference
+    assert marks("բազմոց սեղանյն:") == [None]  # a difference elsewhere
+    assert marks("բաղմոց սեղանյն:") == [hit, None]
+    assert marks("բամոց սեղանոյն:") == [None]  # the letter left out
+    # a place today's rules have moved (the key no longer has զ there) is skipped
+    assert marks("բաղմոց սեղանոյն:", [{"at": 2, "intended": "դ", "looks_like": "ղ"}]) == [None]
+
+
 # ------------------------------------------------------------------ the queue and the gate
 
 
@@ -364,7 +473,9 @@ def test_only_the_first_save_of_a_line_is_judged(client, pool, practice_page) ->
     assert wrong["judged"] and not wrong["feedback"]["correct"]
     assert wrong["feedback"]["key"] == normalize(KEYS[REGS[4]])  # shown after the save
     # where the key differs from the save: է where the key has աց, in word 2 (ասէ)
-    assert wrong["feedback"]["diffs"] == [{"saved": [5, 6], "key": [5, 7], "words": [2, 2]}]
+    assert wrong["feedback"]["diffs"] == [
+        {"saved": [5, 6], "key": [5, 7], "words": [2, 2], "worn": None}
+    ]
     again = put(client, aid, REGS[4], text=KEYS[REGS[4]]).json()
     assert not again["judged"] and again["feedback"]["correct"]
     assert again["feedback"]["first_correct"] is False
@@ -526,7 +637,11 @@ def test_the_maintainer_pauses_and_trains(
     cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]["id"]
     alice = contributor(pool, "alice")["id"]
     report = client.get(f"/api/admin/contributors/{alice}/practice", headers=as_("andy")).json()
-    assert report["claim"] == {"id": cid, "page": 520, "page_number": "516"}  # what a pause releases
+    assert report["claim"] == {
+        "id": cid,
+        "page": 520,
+        "page_number": "516",
+    }  # what a pause releases
     r = client.post(
         f"/api/admin/contributors/{alice}/trust", headers=as_("alice"), json={"trust": "paused"}
     )

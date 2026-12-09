@@ -543,6 +543,25 @@ def test_the_practice_feedback_shows_every_difference_with_gaps_and_in_words() -
     assert "mark.extra { text-decoration: line-through;" in css
 
 
+def test_the_practice_explains_a_poorly_printed_letter() -> None:
+    """Maintainer, 2026-12-08: a key keeps the letter the context makes clear where the
+    print looks like another. The practice intro says so before page 1, and a save with
+    the look-alike there gets a note under the differences (practice.worn's ``worn``),
+    after the save only, naming the key's word and letter as the key above does."""
+    js = (WEB / "app.js").read_text()
+    assert "+ CONVENTION;" in _function(js, "practiceHome")
+    for t in ("type the letter the word clearly needs", "ճոնաւորութիւն, type the ո",
+              "ճգնաւորութիւն is obviously meant"):
+        assert t in js, t
+    fb = _function(js, "feedback")
+    assert "...wornNotes(f.key, f.diffs)" in fb
+    assert fb.index("if (!f.correct && done)") < fb.index("wornNotes(")
+    notes = _function(js, "wornNotes")
+    assert "diffs.filter((d) => d.worn)" in notes
+    for t in ("d.worn.looks_like", "d.worn.intended", "words[w - 1]", "TYPO_RULE"):
+        assert t in notes, t
+
+
 def test_a_practice_line_shown_blank_shows_no_reading() -> None:
     """A line shown blank comes with no options; nothing else on the screen shows a
     package line's machine text or its key before its first save."""
