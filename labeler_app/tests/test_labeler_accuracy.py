@@ -121,7 +121,7 @@ def test_the_payload_has_exactly_these_fields(client, panel, pool) -> None:
     _look_page(client, pool)
     got = _get(panel)
     assert set(got) == {"as_of", "lines", "plan", "certainty", "machine", "categories",
-                        "missing", "projection"}
+                        "missing", "projection", "tiers"}  # tiers: test_labeler_accuracy_tiers
     assert set(got["plan"]) == {"path", "sha256", "stage0"}
     assert set(got["machine"]) == {"lines", "point"}
     cert = got["certainty"]

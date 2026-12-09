@@ -30,6 +30,14 @@ once it has ``MIN_PLANTS`` plants, else ``projection.CATCH``. The team's work is
 split evenly among the active contributors (trained or admin, a done claim in the last
 ``ACTIVE_DAYS`` days); only their count is returned.
 
+**Accuracy by purpose** (``tiers``; Phase 12, "Accuracy by purpose"; maintainer,
+2026-12-08): the same estimate at the three tiers of ``grabar_shared.tiers`` (edition,
+the exact one above; search and citation; reading and prayer), each by
+``export.certainty`` with an ``export.Judge`` at the tier, and the rough estimate at the
+tier from the stage-0 counts beside the plan (``<layout>-<cycle>-tiers.json``,
+``dev/ocr_eval/tiers.py``). A tier's bound holds at 95% on its own, not jointly with the
+release bound: it is no release bar.
+
 **Aggregates only, for admins.** Nothing per line and nothing per contributor: counts, the
 catch rate, the estimate. *u* is only read, as the export reads it; this module never draws
 one. The route checks the role.
@@ -43,6 +51,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
+from grabar_shared import tiers as tr
 from grabar_shared import projection as pj
 
 from . import export as ex
@@ -79,6 +88,7 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
         "categories": categories(st, finals),
         "missing": [],
         "projection": None,
+        "tiers": None,
     }
     plan, raw, problem = _plan(conn, plans)
     if problem:
@@ -92,6 +102,11 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
     out["missing"] += _missing(st, cert, plan, audit_open)
     out["projection"] = _projection(conn, st, cert, plan, raw, as_of)
     out["missing"] += out["projection"].pop("missing")
+    counts, problem = _tier_counts(plans, plan)
+    if problem:
+        out["missing"].append(problem)
+    else:
+        out["tiers"] = tiers(conn, st, finals, plan, counts, cert, out["machine"], audit_open)
     return out
 
 
@@ -155,6 +170,96 @@ def _kind(r: dict, st: ex.State, status: str) -> str:
     if any(s["claim_state"] == "done" for s in st.subs.get(r["region"], [])):
         return "waiting"
     return f"{r['grp']}_machine"
+
+
+# ------------------------------------------------------------------ accuracy by purpose
+
+TIER_FORMAT = "grabar-ocr accuracy tiers"
+
+
+def _tier_counts(plans: Path, plan: dict) -> tuple[dict | None, str | None]:
+    """The stage-0 counts per group and tier beside the plan
+    (``<layout>-<cycle>-tiers.json``, ``dev/ocr_eval/tiers.py``), or why there are none:
+    no file, another layout or cycle, or edition counts that don't give the plan's
+    stage-0 rates."""
+    fixed = plan["fixed"]
+    path = plans / f"{fixed['layout']}-{fixed['cycle']}-tiers.json"
+    why = "accuracy by purpose: "
+    if not path.is_file():
+        return None, why + f"no stage-0 tier counts {path.name} beside the plan"
+    try:
+        f = json.loads(path.read_bytes())
+        head = (f["format"], f["version"], f["layout"], f["cycle"], f["tiers"])
+        ok = head == (TIER_FORMAT, 1, fixed["layout"], fixed["cycle"], list(tr.TIERS))
+        for g in pj.GROUPS:
+            c, w = f["stage0"][g], f["stage0"][g]["wrong"]
+            want = (plan["stage0"].get(g) or {}).get("wrong_rate")
+            ok = ok and want is not None and round(w["edition"] / c["typed"], 4) == want
+            ok = ok and c["typed"] >= w["edition"] >= w["search"] >= w["reading"] >= 0
+    except (ValueError, KeyError, TypeError, ZeroDivisionError) as e:
+        return None, why + f"{path.name} can't be read: {e!r}"
+    if not ok:
+        return None, why + f"{path.name} doesn't give the plan's stage-0 rates"
+    return f["stage0"], None
+
+
+def _tier_plan(plan: dict, counts: dict, tier: str) -> dict:
+    """``plan`` with each group's stage-0 rate at ``tier``: the plan's rate × (the typed
+    lines wrong at the tier ÷ those wrong exactly), so the edition tier's is the plan's."""
+    stage0 = {}
+    for g in pj.GROUPS:
+        w = counts[g]["wrong"]
+        rate = plan["stage0"][g]["wrong_rate"]
+        stage0[g] = {"wrong_rate": rate * w[tier] / w["edition"] if w["edition"] else 0.0}
+    return {**plan, "stage0": stage0}
+
+
+def tiers(
+    conn: psycopg.Connection,
+    st: ex.State,
+    finals: dict[str, dict],
+    plan: dict,
+    counts: dict,
+    cert: dict,
+    machine: dict,
+    audit_open: set[str],
+) -> list[dict]:
+    """Each tier (``grabar_shared.tiers.TIERS``): the book's lines, the rough point (the
+    machine draft's at the tier's stage-0 rates), the live point and bound, each group's
+    point, bound and fixes found, and the catch rate's plants and catches at the tier.
+    The edition row is ``cert`` and ``machine`` as they are; the others are
+    ``export.certainty`` with an ``export.Judge`` at the tier, the book's word forms from
+    every live line's machine text. Only the edition tier is a release bar."""
+    prefills = {r["region"]: r["prefill"] for r in st.regions if r["state"] == "live"}
+    lexicon = tr.Lexicon(prefills.values())
+    m = ex.machine_state(st)
+    m_finals = ex.finals_of(m)
+    out = []
+    for tier in tr.TIERS:
+        if tier == "edition":
+            c, rough = cert, machine["point"]
+        else:
+            judge = ex.Judge(tier, lexicon, prefills)
+            tplan = _tier_plan(plan, counts, tier)
+            c = ex.certainty(conn, st, finals, tplan, audit_open=audit_open, judge=judge)
+            rough = ex.certainty(
+                conn, m, m_finals, tplan, machine=True, audit_open=audit_open, judge=judge
+            )["book"]["point"]
+        out.append({
+            "tier": tier,
+            "release_bar": tier == "edition",
+            "lines": c["book"]["lines"],
+            "rough": rough,
+            "point": c["book"]["point"],
+            "bound": c["book"]["bound"],
+            "groups": {
+                g: {"point": v["point"], "bound": v["bound"], "found": v["found"]}
+                for g, v in c["groups"].items()
+            },
+            "catch": {s: {"plants": v["plants"], "caught": v["caught"]}
+                      for s, v in c["catch_rate"].items()},
+        })
+    return out
 
 
 # ------------------------------------------------------------------ what is missing

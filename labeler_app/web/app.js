@@ -466,6 +466,13 @@ const ACC_KINDS = [
   ["practice", "Practice pages: the answer key"],
 ];
 const STEP_NAMES = { now: "already passed" };
+// The accuracy tiers (grabar_shared.tiers.TIERS): what each is good for, and what may differ.
+const TIER_NAMES = {
+  edition: ["A faithful edition", "every character as printed"],
+  search: ["Search and citation",
+    "every word, code and number; punctuation and the case of a word may differ"],
+  reading: ["Reading and prayer", "as search, and one obvious letter slip in a word forgiven"],
+};
 
 async function accuracyPanel() {
   // Admins: GET /api/admin/accuracy (maintainer, 2026-12-08): the book's estimate as the
@@ -589,6 +596,42 @@ async function accuracyPanel() {
       groups.append(tr);
     }
   }
+
+  // accuracy by purpose (grabar_shared.tiers; maintainer, 2026-12-08): the same estimate
+  // at each tier; only the edition is a release bar, and the other bounds hold on their own
+  const tierRows = $("acc-tiers");
+  tierRows.innerHTML = "";
+  for (const t of d.tiers || []) {
+    const [name, what] = TIER_NAMES[t.tier] || [t.tier, ""];
+    const live = t.point != null;
+    const wrongN = live ? t.point : t.rough;
+    const mark = live ? "" : "≈";
+    const right = wrongN == null ? "–"
+      : `${mark}${pct(1 - wrongN / t.lines)}${live ? "" : " (rough)"}`;
+    const cb = t.groups.consensus.bound;
+    const tr = document.createElement("tr");
+    const first = document.createElement("td");
+    const strong = document.createElement("strong");
+    strong.textContent = name;
+    const small = document.createElement("div");
+    small.className = "hint";
+    small.textContent = what + (t.release_bar ? " (the release bars)" : "");
+    first.append(strong, small);
+    tr.append(first);
+    for (const v of [right, wrongN == null ? "–" : `${mark}${num(Math.round(wrongN))}`,
+      cb == null ? "–" : num(cb)]) {
+      const td = document.createElement("td");
+      td.className = "num";
+      td.textContent = v;
+      tr.append(td);
+    }
+    tierRows.append(tr);
+  }
+  $("acc-tiers-note").textContent = d.tiers
+    ? "Only the faithful edition is a release bar. The search and reading bounds each hold "
+      + "at 95% on their own, not together with the release bound, and their catch rate "
+      + "counts only the planted mistakes that matter for that purpose."
+    : "";
 
   // the team's lines to each release bar: bound ≤ 1%, 0.5%, 0.1% of the book's lines
   const bars = $("acc-bars");

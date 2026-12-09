@@ -1646,6 +1646,54 @@ often as that tier's real errors; nothing is estimated from a round in progress.
 and a table on the admin panel. `certainty.json` is unchanged for now; the tiers go into
 it after R0 (follow-up, owned by the orchestrator's first status PR after R0).
 
+**Validation on the typed ceiling lines** (2026-12-08, after the definitions above were
+committed; `uv run python -m dev.ocr_eval.tiers --bundle runs/labeler_seed/cycle1`, the
+frozen run's seed bundle; aggregate counts only):
+
+| prefill, group after `load` | typed | wrong: edition | search | reading |
+|---|--:|--:|--:|--:|
+| consensus | 166 | 3 | 1 | 1 |
+| flagged | 42 | 4 | 4 | 4 |
+
+| every reading, on all 208 typed lines | edition | search | reading |
+|---|--:|--:|--:|
+| argon (Gemini, the prefill's first corrector) | 6 | 4 | 4 |
+| Opus 5.5 `v4-all` | 9 | 7 | 7 |
+| GPT 6.2 | 11 | 9 | 9 |
+| Tesseract `hye-calfa-n` | 76 | 71 | 68 |
+| Paddle `calfa-tiny` | 48 | 46 | 43 |
+
+- **The edition counts reproduce the plan's stage-0 rates** (3 of 166, 4 of 42), with
+  the labeler's comparison (`text.normalize`) in place of Phase 11's scorer.
+- **Search drops the consensus group's two punctuation errors** (a comma read as a dot,
+  a dropped dot); its one dropped letter stays wrong at every tier (the end-letters
+  guard: the plural `ք` before the article). The flagged group's four errors are all
+  words or codes. So the rough estimate is about 481 wrong lines (96.6% right) as an
+  edition and 345 (97.6%) for search and for reading (`data/audit/review-2026-cycle1-tiers.json`:
+  consensus 1.81% × 1/3, flagged 9.52% × 4/4).
+- **Finding: the reading tier forgives none of the trio's errors on the typed lines.**
+  The correctors' remaining errors are codes, punctuation, word breaks and end letters,
+  not misspellings in the middle of a common word, which is all the slip rule forgives.
+  It forgives 6 of the raw engines' 117 readings wrong at search (Tesseract 3 of 71,
+  Paddle 3 of 46). Checked by eye (not a native reader): each is a non-word one letter
+  off a word the book prints 4 to 104 times (`զ`/`ղ` twice, `ա`/`տ`, `ե`/`և`, `ե`/`հ`,
+  `լ`/`շ`); none looked doubtful. How often the rule forgives a slip that changes
+  meaning can't be pinned down from this: with none of 6 forgiven slips doubtful, the
+  one-sided 95% upper bound on that rate is 1 − 0.05<sup>1/6</sup> ≈ 39%. The
+  definition was not changed after these counts.
+- **Plants at each tier** (one plant drawn on each line's prefill with
+  `labeler.plants.draw`, seed 0; 14,123 plants): tone codes count at every tier (621);
+  a missing full stop at edition only (2,864 of 2,865; the other joined two words);
+  confusables and dropped letters at search (all 10,637) and 85% of them at reading
+  (8,977): the rest are obvious slips. So a tier keeps about 80% of the plants at search
+  and 68% at reading, and its *c*<sub>L</sub> is lower: at the first consensus look's
+  expected plants (69 single, 88 multi, 90% caught) about 0.74 / 0.76 as an edition,
+  0.73 / 0.74 for search and 0.69 / 0.73 for reading.
+
+**Built** (this PR): `grabar_shared.tiers`, `export.Judge` (the exact judge is the
+default, so the release numbers don't move), the panel's `tiers` and its table,
+`dev/ocr_eval/tiers.py` and `data/audit/review-2026-cycle1-tiers.json`.
+
 ### Non-functional
 
 - About 12 people at once; one instance is plenty.
