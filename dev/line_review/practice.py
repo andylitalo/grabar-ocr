@@ -33,7 +33,8 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
   rules"): the key keeps the letter the context makes clear, and the print there looks
   like ``--looks``. The place is word ``W``, letter ``L`` of the key line as the labeler
   shows it (``text.normalize``; words and letters counted from 1, as the practice
-  feedback counts words). It writes ``<private>/transcriptions/practice/worn_<N>.jsonl``
+  feedback counts words, or from the end when negative: ``-1`` is the last; a word's
+  letters are its Armenian letters, so ``՚`` and punctuation don't count). It writes ``<private>/transcriptions/practice/worn_<N>.jsonl``
   (format: ``grabar_shared.practice``) under the task's lock, pinned to the key's current
   version; ``--drop`` removes the record at that place. The practice feedback explains
   the convention where a contributor typed the look-alike there.
@@ -380,21 +381,27 @@ def readiness(page: int) -> dict:
             "misfit": [(ids.get(r, r), why) for r, why in pv.worn_problems(key, worn)]}
 
 
-def _place(shown: str, word: int, letter: int) -> int:
-    """The offset of letter ``letter`` of word ``word`` (both from 1) in ``shown``."""
+def _place(shown: str, word: int, letter: int) -> tuple[int, int, int]:
+    """``(at, start, end)``: the offset of letter ``letter`` of word ``word`` in ``shown``,
+    and the word's span. Words are runs of non-space; a word's letters are its Armenian
+    letters (``text.LETTERS``: not ``՚``, ``«`` or ``։``). Both count from 1, or from the
+    end when negative (-1: the last)."""
     words = list(re.finditer(r"\S+", shown))
-    if not 1 <= word <= len(words):
+    if word == 0 or abs(word) > len(words):
         raise PracticeError(f"no word {word}: the key line has {len(words)} words")
-    m = words[word - 1]
-    if not 1 <= letter <= len(m.group()):
-        raise PracticeError(f"no letter {letter} in word {word}: it has {len(m.group())}")
-    return m.start() + letter - 1
+    m = words[word - 1 if word > 0 else word]
+    letters = [m.start() + i for i, c in enumerate(m.group()) if c in tx.LETTERS]
+    if letter == 0 or abs(letter) > len(letters):
+        raise PracticeError(f"no letter {letter} in word {word} ({m.group()}): "
+                            f"it has {len(letters)}")
+    return letters[letter - 1 if letter > 0 else letter], m.start(), m.end()
 
 
 def record_worn(line: str, word: int, letter: int, looks: str | None = None, note: str = "",
                 drop: bool = False) -> tuple[dict, str]:
     """Record a poorly printed letter, or with ``drop`` remove the record at that place:
-    word ``word``, letter ``letter`` (from 1) of the key line as shown, which the print
+    word ``word``, letter ``letter`` (from 1, or from the end when negative) of the key
+    line as shown, which the print
     makes look like ``looks``. Rewrites the page's worn file (made with its header if
     absent), sorted, under the practice task's lock. Refuses a line not typed, a place
     that isn't a letter, ``looks`` the key's own letter, and a worn file with format
@@ -410,9 +417,7 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
             raise PracticeError(f"{line} has no typed key (status "
                                 f"{key['status'] if key else 'none'})")
         shown = tx.normalize(key["text"])
-        at = _place(shown, word, letter)
-        start = at - letter + 1
-        end = start + len(shown[start:].split(" ", 1)[0])
+        at, start, end = _place(shown, word, letter)
         marked = f"{shown[start:at]}[{shown[at]}]{shown[at + 1:end]}"
         path = worn_path(page)
         records, errors = read_worn(page)
@@ -425,8 +430,6 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
                 raise PracticeError(f"{line}: no poorly printed letter recorded at {marked}")
             rec = old
         else:
-            if shown[at] not in tx.LETTERS:
-                raise PracticeError(f"{line}: {marked}: {shown[at]!r} is not a letter")
             rec = {"region": region, "key_sha256": pv.key_version(key["text"]), "at": at,
                    "intended": shown[at], "looks_like": looks or "", "note": note.strip(),
                    "at_time": _now()}
@@ -464,8 +467,9 @@ def main(argv: list[str] | None = None) -> int:
     val.add_argument("pages", type=int, nargs="*", default=list(tr.PRACTICE_PAGES))
     w = sub.add_parser("worn", help="record a poorly printed letter the key keeps as intended")
     w.add_argument("line", help="line id (p497.007) or region")
-    w.add_argument("--word", type=int, required=True, help="the word, from 1")
-    w.add_argument("--letter", type=int, required=True, help="the letter in the word, from 1")
+    w.add_argument("--word", type=int, required=True, help="the word, from 1 (-1: the last)")
+    w.add_argument("--letter", type=int, required=True,
+                   help="the letter in the word, from 1 (-1: the last)")
     w.add_argument("--looks", help="the letter the print looks like")
     w.add_argument("--note", default="")
     w.add_argument("--drop", action="store_true", help="remove the record at that place")

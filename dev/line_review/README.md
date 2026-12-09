@@ -156,9 +156,10 @@ lines) (`docs/phase_12_hosted_labeler.md`, "Practice pages"):
    print is faded or poorly inked and looks like another letter (Phase 12, "Text
    rules"). Record each one:
    `uv run python -m dev.line_review.practice worn <line id> --word W --letter L --looks X`
-   (word and letter counted from 1 in the key line as the labeler shows it; `--note`
-   optional; `--drop` instead of `--looks` removes the record at that place). It prints
-   the word with the letter bracketed, and writes
+   (word and letter counted from 1 in the key line as the labeler shows it, or from the
+   end when negative, `-1` the last; a word's letters are its Armenian letters, so `՚`
+   and punctuation don't count; `--note` optional; `--drop` instead of `--looks` removes
+   the record at that place). It prints the word with the letter bracketed, and writes
    `transcriptions/practice/worn_<N>.jsonl` (format: `grabar_shared/practice.py`),
    pinned to the key's current version. The practice feedback explains the convention
    where a contributor typed the look-alike there. The sheet lists each line's records.

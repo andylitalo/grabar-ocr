@@ -315,23 +315,32 @@ def test_a_poorly_printed_letter_is_recorded_at_its_word_and_letter(world, capsy
     assert rec["key_sha256"] == pv.key_version(KEY["p497.003"])
     assert pr.main(["worn", "p497.002", "--word", "1", "--letter", "2", "--looks", "ա"]) == 0
     assert capsys.readouterr().out.startswith("p497.002: word 1 Հ[ո]գւոյն: ո looks like ա -> ")
-    pr.record_worn("p497.003", 3, 1, "Ճ")  # the same place again: replaced, not added
+    # negative counts from the end, and the same place again replaces its record
+    assert pr.main(["worn", "p497.003", "--word", "-1", "--letter", "-6", "--looks", "Ճ"]) == 0
+    assert "p497.003: word -1 [Զ]ատկէն։: Զ looks like Ճ" in capsys.readouterr().out
+    # a word's letters are its Armenian letters: not the full stop, not ՚
+    assert pr.record_worn("p497.003", -1, -1, "ղ")[1] == "Զատկէ[ն]։"
+    assert pr.record_worn("p497.003", 2, 1, "ծ")[1] == "՚[ի]"
     lines = pr.worn_path(PAGE).read_text().splitlines()
     assert json.loads(lines[0]) == {"format": "practice-worn", "version": 1, "page": PAGE}
     records, errors = pr.read_worn(PAGE)
-    assert errors == [] and len(records) == 2
-    assert [r["region"] for r in records] == sorted([world["p497.002"], world["p497.003"]])
-    assert next(r for r in records if r["at"] == 6)["looks_like"] == "Ճ"
+    assert errors == [] and records == sorted(records, key=lambda r: (r["region"], r["at"]))
+    assert {(r["region"], r["at"], r["looks_like"]) for r in records} == {
+        (world["p497.002"], 1, "ա"), (world["p497.003"], 4, "ծ"),
+        (world["p497.003"], 6, "Ճ"), (world["p497.003"], 11, "ղ")}
     assert pr.main(["worn", "p497.003", "--word", "3", "--letter", "1", "--drop"]) == 0
-    assert [r["at"] for r in pr.read_worn(PAGE)[0]] == [1]
+    assert sorted(r["at"] for r in pr.read_worn(PAGE)[0]) == [1, 4, 11]
 
 
 @pytest.mark.parametrize(
     "line, word, letter, looks, error",
     [
         ("p497.004", 4, 1, "ա", "no word 4: the key line has 3 words"),
-        ("p497.004", 1, 6, "ա", "no letter 6 in word 1: it has 5"),
-        ("p497.004", 2, 3, "ա", "'․' is not a letter"),
+        ("p497.004", -4, 1, "ա", "no word -4: the key line has 3 words"),
+        ("p497.004", 0, 1, "ա", "no word 0"),
+        ("p497.004", 1, -6, "ա", "no letter -6 in word 1 (րոկան): it has 5"),
+        ("p497.004", 1, 6, "ա", "no letter 6 in word 1 (րոկան): it has 5"),
+        ("p497.004", 2, 3, "ա", "no letter 3 in word 2 (դձ․): it has 2"),
         ("p497.004", 1, 2, "ո", "looks_like is the intended letter"),
         ("p497.004", 1, 2, "o", "looks_like 'o' is not one Armenian letter"),
         ("p497.009", 1, 1, "ա", "not a line of layout"),
