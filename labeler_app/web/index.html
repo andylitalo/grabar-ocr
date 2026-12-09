@@ -194,10 +194,12 @@
     <div class="buttons tools-row">
       <div id="palette"></div>
       <div class="line-status">
-        <button id="typo" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
         <button id="illegible">Illegible</button>
         <button id="bad-crop" class="danger">Bad crop</button>
         <button id="unlisted">Unlisted character</button>
+        <!-- last and low-key: for the rare line whose print clearly has a typo, not a faded
+             letter or the scan (maintainer, 2026-12-09) -->
+        <button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
       </div>
     </div>
     <div class="buttons save-row">

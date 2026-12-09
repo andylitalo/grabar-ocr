@@ -718,11 +718,15 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
 
 def test_alt_t_or_the_button_opens_the_typo_field_on_the_word() -> None:
     """⌥/Alt+T (by e.code: ⌥+T types † on a Mac) in the box or the readings, or the "Typo
-    in print" button beside Illegible, opens the field under the box with its wording;
+    in print" button, last and low-key in the line statuses (maintainer, 2026-12-09: for
+    the rare line whose print clearly has a typo), opens the field under the box with its
+    wording;
     Enter marks and Esc cancels there, never saving the line."""
     section = _label_section()
     status = section.split('class="line-status"')[1].split("</div>")[0]
-    assert status.index('id="typo"') < status.index('id="illegible"')
+    assert status.index('id="unlisted"') < status.index('id="typo"')
+    assert re.findall(r'<button id="([^"]+)"', status)[-1] == "typo"
+    assert '<button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">' in status
     assert ">Typo in print</button>" in status
     field = section.split('id="typo-field"')[1].split("</div>")[0]
     assert "Typo in the print: «" in field and "», meant:" in field

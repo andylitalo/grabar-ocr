@@ -777,7 +777,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   `invalid` instead of submitting).
 - **Typo in print** (maintainer, 2026-12-08): with the cursor in a word, or
   letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
-  beside Illegible opens a small field under the box, "Typo in the print: «word», meant:",
+  (last in the line statuses, after Unlisted character, and low-key: it is for the rare
+  line whose print clearly has a typo, not poor print or the scan; maintainer,
+  2026-12-09) opens a small field under the box, "Typo in the print: «word», meant:",
   prefilled with the word from another option shown when it differs there (the
   correctors often fix typos), else with the word itself, the selected letters selected
   so typing replaces them. Enter confirms and Esc cancels; the mark shows under the box

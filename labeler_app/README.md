@@ -448,7 +448,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   share the queue under a Web Lock, and each redraws on the other's changes;
 - **Typo in print** (Phase 12, "Typo in print"; maintainer, 2026-12-08): with the cursor
   in a word of the box, or words selected, ⌥/Alt+T (by `e.code`) or the "Typo in print"
-  button opens a field under the box, prefilled with what another reading has there when
+  button (last in the line statuses, low-key: for the rare line whose print clearly has a
+  typo; maintainer, 2026-12-09) opens a field under the box, prefilled with what another reading has there when
   it differs, else with the word, the letters selected in the box selected. Enter marks,
   Esc cancels; each mark shows as a chip, "Typo: X → Y ×". Marks are on the box's words
   as `typos.tokens` counts them (a word of zero-width characters alone is skipped); an
