@@ -1001,6 +1001,27 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
     original back. So no plant goes there: `plants.draw_shared` drops a place whose
     planted option `grabar_shared.text.fold` changes, and requires an exact restore,
     folded, to score as a catch (#108; "Audit: gold lines and plants").
+- **A poorly printed letter is typed as intended** (maintainer, 2026-12-08). Where a
+  letter is faded, poorly inked or blurred by the scan, so that on its own it looks like
+  another letter, and the word makes the intended letter clear, type the intended letter.
+  Such a letter is not a misprint: it doesn't look like a typo, only like a faded letter.
+  Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն,
+  type the ո, even though ճգնաւորութիւն is obviously meant. Misprints are listed in
+  `corpus/TYPOS.md`.
+  - **The practice keys** keep the intended letter, and each such letter is recorded in
+    `practice/worn_<N>.jsonl` in the private transcriptions (`grabar_shared.practice`:
+    the line, the letter's offset in the key as shown, the intended letter and the one it
+    looks like), written by `dev/line_review/practice.py worn LINE --word W --letter L
+    --looks X`, checked by `practice validate` and `load-practice` (each record must fit
+    the key's current text), and loaded into `practice_key.worn`. The file is private:
+    it names answer letters.
+  - **The practice feedback** adds a note at each difference where the save has the
+    look-alike at a recorded place (`practice.worn`): the key's word and letter, and the
+    convention. The line still differs from the key, so it counts as not right for
+    pass/fail; the practice intro on home states the convention before page 1 (maintainer,
+    2026-12-08).
+  - **Nothing on the book side for now** (maintainer, 2026-12-08): the book's text is
+    right under the convention, so there is no public list of poorly printed letters.
 - **The check:** a line with a character outside the allowlist can't be submitted. The
   error names the character; the escape hatch is **Unlisted character**.
 - **Pativ (`՟`)** is allowed. A line containing one also goes to the maintainer's review
@@ -1790,8 +1811,11 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
   every key line with its crop and records a verdict per line in `verify_<N>.jsonl`
   (`grabar_shared.practice`). The maintainer settles each line not marked `agree` on the
   scan. About 136 lines for the two pages, typed blank: an estimate of 2–3 hours, not
-  measured. `labeler.cli load-practice` loads a page only when every live line has a key
-  typed blank and marked `agree` at the key's current text, and no claim on the page is
+  measured. A key keeps the intended letter where the print is poorly printed, and the
+  maintainer records each such letter in `worn_<N>.jsonl` (`practice worn`; "Text
+  rules", maintainer, 2026-12-08). `labeler.cli load-practice` loads a page only when
+  every live line has a key typed blank and marked `agree` at the key's current text,
+  every poorly printed letter recorded fits its key line, and no claim on the page is
   active.
 - **Out of the queue and the bound** (maintainer, 2026-12-07): a practice page is never
   served for review, and its keyed lines leave the bound's groups: their final text is

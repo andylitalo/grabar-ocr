@@ -298,6 +298,13 @@ function home(me) {
   }
 }
 
+// The convention for a poorly printed letter (maintainer, 2026-12-08; Phase 12, "Text
+// rules"): the practice intro says it before page 1, and each worn note repeats its end.
+const TYPO_RULE = "Type a letter as printed only when the print clearly has a typo: for "
+  + "ճոնաւորութիւն, type the ո, even though ճգնաւորութիւն is obviously meant.";
+const CONVENTION = "Where a letter is faded or poorly printed and looks like another letter, "
+  + "type the letter the word clearly needs. " + TYPO_RULE;
+
 function practiceHome(me) {
   // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
   // on: start, continue or retry a practice page. Blocked after a page failed twice, or
@@ -332,7 +339,7 @@ function practiceHome(me) {
         + "line you save, you'll see whether it matches the answer key, with the "
         + "differences marked, and any planted mistake on it. To pass a page, every line's "
         + "first save must match the key and every planted mistake must be found. A page "
-        + "not passed can be tried once more.";
+        + "not passed can be tried once more. " + CONVENTION;
       go.textContent = `Start practice page ${at}`;
     }
   }
@@ -1248,7 +1255,7 @@ async function practiceSave(body) {
 }
 
 function flashRight(l) {
-  // "✓ p497.007 right" beside the progress for a moment (app.css, .fb-flash), as the
+  // "✓ p530.007 right" beside the progress for a moment (app.css, .fb-flash), as the
   // screen moves on from a line right the first time.
   const flash = $("fb-flash");
   flash.textContent = `✓ ${l.line_id} right`
@@ -1290,7 +1297,7 @@ function feedback(l) {
       : [`marked ${STATUS_NAMES[s.status] || s.status}`]));
   }
   row("Key", ...withMarks(f.key, f.correct ? [] : f.diffs.map((d) => d.key)));
-  if (!f.correct && done) rows.append(differenceList(s.text, f.key, f.diffs));
+  if (!f.correct && done) rows.append(differenceList(s.text, f.key, f.diffs), ...wornNotes(f.key, f.diffs));
   const plant = $("fb-plant");
   plant.innerHTML = "";
   if (f.plant) plant.appendChild(plantItem(f.plant, true));
@@ -1299,8 +1306,8 @@ function feedback(l) {
 }
 
 function differenceList(saved, key, diffs) {
-  // Every difference in words, under the rows: "2 differences: word 2, ղ where the key
-  // has զ; word 3, ո missing." A run of spaces reads "a space"; a run with letters
+  // Every difference in words, under the rows: "2 differences: word 2, ե where the key
+  // has է; word 3, ո missing." A run of spaces reads "a space"; a run with letters
   // shows them without its edge spaces.
   const out = div("fb-diffs", `${diffs.length} difference${diffs.length === 1 ? "" : "s"}: `);
   const chars = (t) => {
@@ -1320,6 +1327,29 @@ function differenceList(saved, key, diffs) {
   });
   out.append(".");
   return out;
+}
+
+function wornNotes(key, diffs) {
+  // One note per difference at a poorly printed letter where the save has its look-alike
+  // (practice.worn: d.worn), after the save only: the key's word and letter, as the key
+  // above already shows them. The line still differs from the key.
+  // the key's words without the punctuation at their edges (word 3 of "… զայս։" is զայս)
+  const edges = /^[^\u0531-\u0587\u055A-\u055F]+|[^\u0531-\u0587\u055A-\u055F]+$/g;
+  const words = (key.match(/\S+/g) || []).map((w) => w.replace(edges, ""));
+  const arm = (t) => {
+    const c = document.createElement("span");
+    c.className = "armenian";
+    c.textContent = t;
+    return c;
+  };
+  return diffs.filter((d) => d.worn).map((d) => {
+    const w = d.words[0];
+    const out = div("fb-worn", `Poorly printed letter (word ${w}): on the page this letter looks like `);
+    out.append(arm(d.worn.looks_like), ", because of faded ink, the printing or the scan, but the "
+      + "word is clearly ", arm(words[w - 1] || ""), ", so type ", arm(d.worn.intended), ". ",
+      TYPO_RULE);
+    return out;
+  });
 }
 
 function practiceNext() {

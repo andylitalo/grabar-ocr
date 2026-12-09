@@ -295,6 +295,12 @@ CREATE TABLE IF NOT EXISTS practice_key (
     verified   jsonb NOT NULL,
     loaded_at  timestamptz NOT NULL DEFAULT now()
 );
+-- The key line's poorly printed letters (maintainer, 2026-12-08: the key keeps the letter
+-- the context makes clear where the print looks like another letter): `[{at, intended,
+-- looks_like}]`, `at` an offset in the key as shown (grabar_shared.text.normalize), from
+-- practice/worn_<N>.jsonl (grabar_shared.practice). The feedback explains the convention
+-- where a save has the look-alike there. Private, as the key.
+ALTER TABLE practice_key ADD COLUMN IF NOT EXISTS worn jsonb NOT NULL DEFAULT '[]';
 
 -- One try at one practice page (maintainer, 2026-12-07: a page failed once is tried
 -- again with the plants moved; a page failed twice blocks). `n`: the page's tries since
