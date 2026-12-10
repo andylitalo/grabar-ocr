@@ -8,6 +8,7 @@
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
     python -m labeler.cli refold runs/labeler_seed/cycle1 [--apply --log ../grabar-ocr-private/labeler/refold-DATE.jsonl]
     python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages 497,610
+    python -m labeler.cli remove-practice PAGE
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
     python -m labeler.cli trust UID practice|trained|paused [--note …]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
@@ -28,6 +29,9 @@ out every line whose answer was published beside its id ("Seed and export").
 
 ``load-practice`` loads the practice pages, in the order given, with their answer keys
 from ``practice/`` in the private transcriptions (``load_practice``).
+
+``remove-practice`` takes a practice page no one has tried out of the practice pages,
+with its keys (``labeler.practice.remove``); a page anyone has tried is refused.
 
 ``trust`` sets a contributor's trust (``labeler.practice.set_trust``), recorded with the
 note; a new contributor starts in ``practice``.
@@ -815,6 +819,10 @@ def main(argv: list[str] | None = None) -> None:
     lp.add_argument(
         "--pages", required=True, help="the practice pages, comma-separated, in order (497,610)"
     )
+    rp = sub.add_parser(
+        "remove-practice", help="take a practice page no one has tried out, with its keys"
+    )
+    rp.add_argument("page", type=int)
     tr_ = sub.add_parser("trust", help="set a contributor's trust")
     tr_.add_argument("uid")
     tr_.add_argument("trust", choices=practice.TRUSTS)
@@ -897,6 +905,8 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "load-practice":
             pages = [int(p) for p in args.pages.split(",") if p.strip()]
             print(json.dumps(load_practice(conn, args.transcriptions, pages)))
+        elif args.cmd == "remove-practice":
+            print(json.dumps(practice.remove(conn, args.page)))
         elif args.cmd == "trust":
             who = practice.by_uid(conn, args.uid)
             row = practice.set_trust(conn, who["id"], args.trust, "cli", note=args.note)

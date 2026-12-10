@@ -310,7 +310,7 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     still editable opens from its name, a page past pass B or released is shown closed,
     its reveal only."""
     js = (WEB / "app.js").read_text()
-    assert "finishedPages(r.data.finished);" in _function(js, "dashboard")
+    assert "finishedPages(r.data.finished, mine.pages_done);" in _function(js, "dashboard")
     rows = _function(js, "finishedPages")
     assert "results.onclick = () => finished(e.id);" in rows
     assert "if (e.editable)" in rows and "page.onclick = () => openClaim(e.id);" in rows
@@ -330,6 +330,11 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert "loadImageFrom(`/api/claims/${claimId}/image`, null)" in image
     html = (WEB / "index.html").read_text()
     assert 'id="finished-pages"' in html and 'id="editable"' not in html
+    # the server lists my latest pages only (claims.FINISHED_SHOWN); a line says how many
+    # earlier ones aren't listed, from every page I finished (mine.pages_done)
+    assert 'id="finished-more"' in html
+    assert "const more = Math.max(0, total - rows.length);" in rows
+    assert '$("finished-more").hidden = !more;' in rows
 
 
 def test_the_arrows_and_back_next_do_nothing_at_either_end() -> None:

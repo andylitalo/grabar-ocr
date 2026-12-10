@@ -19,6 +19,7 @@ from labeler_fixtures import as_, region
 
 from labeler import adjudicate, admin, claims, cli, db, practice
 from labeler.bundle import SeedError
+from labeler.errors import Conflict, NotFound
 
 PAGE = 530
 # (prefill, the trio's readings or None for the prefill alone, the key)
@@ -680,6 +681,118 @@ def test_a_trust_change_stops_an_open_practice_page(client, pool, practice_page)
         practice.set_trust(c, contributor(pool, "dora")["id"], "trained", "cli")
         state = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid,)).fetchone()
     assert state["state"] == "stopped"
+
+
+# ------------------------------------------------------------------ a retired line, and removal
+
+
+def test_a_line_retired_mid_attempt_drops_out_and_the_attempt_still_ends(
+    client, pool, practice_page
+) -> None:
+    """A bad-crop fix retiring a practice line while an attempt is open: the line (and a
+    plant on it) no longer counts, a save on it is refused, and the attempt ends once
+    every remaining line has a first save, here on the next POST /api/practice."""
+    aid = start(client)["attempt"]["id"]
+    gone, succ = REGS[-1], region(PAGE, 99)  # its successor: live, with no key
+    for reg in REGS[:-1]:
+        assert put(client, aid, reg, text=KEYS[reg]).json()["attempt"]["state"] == "active"
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
+            "prefill_raw, prefill, grp, readings) SELECT %s, page, line_id || 'b', ord, "
+            "boundary, bbox, prefill_engine, prefill_raw, prefill, grp, '{}' FROM region "
+            "WHERE region = %s",
+            (succ, gone),
+        )
+        claims.retire_region(c, gone, succ)
+    r = put(client, aid, gone, text=KEYS[gone])
+    assert r.status_code == 409 and "replaced" in r.json()["detail"]
+    pkg = start(client)  # the screen's reopen ends it: nothing is left to save
+    assert pkg["attempt"] == {"id": aid, "page": PAGE, "try": 1, "state": "passed"}
+    assert [x["region"] for x in pkg["lines"] if x["in_package"]] == REGS[:-1]
+    assert contributor(pool, "dora")["trust"] == "trained"
+    result = client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()
+    assert result["right"] == result["lines"] == len(LINES) - 1
+    assert all(p["line_id"] != f"p{PAGE}.{len(LINES):03d}" for p in result["plants"])
+
+
+def test_a_line_retired_before_its_save_ends_the_attempt_on_the_last_save(
+    client, pool, practice_page
+) -> None:
+    aid = start(client)["attempt"]["id"]
+    with pool.connection() as c:
+        claims.retire_region(c, REGS[0])
+    answers = [put(client, aid, reg, text=KEYS[reg]).json() for reg in REGS[1:]]
+    assert [a["attempt"]["state"] for a in answers] == ["active"] * 3 + ["passed"]
+
+
+def _second_practice_page(pool) -> None:
+    """p522 (one line) loaded after PAGE as a second practice page, keyed."""
+    with pool.connection() as c:
+        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 1)")
+        c.execute(
+            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
+            "VALUES (%s, 522, 'Գ', 'Գ', 'practice/page_522.json', '{}')",
+            (region(522, 1),),
+        )
+
+
+def test_removing_an_untried_practice_page_returns_it_to_the_review(
+    client, pool, practice_page, pg_url, monkeypatch, capsys
+) -> None:
+    def states() -> dict[int, str]:
+        return {p["page"]: p["state"] for p in client.get("/api/pages", headers=as_("alice")).json()}
+
+    assert states()[PAGE] == "practice"
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    cli.main(["remove-practice", str(PAGE)])
+    assert json.loads(capsys.readouterr().out) == {"page": PAGE, "keys": len(LINES), "trained": []}
+    assert states()[PAGE] == "free"
+    with pool.connection() as c:
+        assert practice.pages(c) == []
+        assert c.execute("SELECT count(*) AS n FROM practice_key").fetchone()["n"] == 0
+    # no practice pages left: dora waits, as before any were loaded
+    assert client.get("/api/me", headers=as_("dora")).json()["practice"]["state"] == "none"
+    with pool.connection() as c, pytest.raises(NotFound):
+        practice.remove(c, PAGE)  # not a practice page any more
+
+
+def test_a_practice_page_anyone_has_tried_is_not_removed(client, pool, practice_page) -> None:
+    aid = start(client)["attempt"]["id"]
+    with pool.connection() as c:
+        c.execute("UPDATE practice_attempt SET state = 'stopped' WHERE id = %s", (aid,))
+    with pool.connection() as c, pytest.raises(Conflict, match="1 attempt.*history"):
+        practice.remove(c, PAGE)
+    with pool.connection() as c:
+        assert practice.pages(c) == [PAGE]
+        assert c.execute("SELECT count(*) AS n FROM practice_key").fetchone()["n"] == len(LINES)
+        assert c.execute("SELECT count(*) AS n FROM practice_save").fetchone()["n"] == 0
+
+
+def test_removing_the_last_page_left_trains_whoever_passed_the_rest(
+    client, pool, practice_page
+) -> None:
+    """dora passed PAGE and has p522 still to do; carol, in practice, has tried nothing.
+    Removing p522 leaves dora with every page passed: she is trained, never stuck on a
+    "passed" she can't leave. carol still has PAGE to do."""
+    _second_practice_page(pool)
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET trust = 'practice' WHERE uid = 'carol'")
+    aid = start(client)["attempt"]["id"]
+    assert all_right(client, aid)[-1]["attempt"]["state"] == "passed"
+    me = client.get("/api/me", headers=as_("dora")).json()
+    assert me["trust"] == "practice" and me["practice"]["next"] == 522
+    with pool.connection() as c:
+        out = practice.remove(c, 522)
+    dora = contributor(pool, "dora")
+    assert out == {"page": 522, "keys": 1, "trained": [dora["id"]]}
+    assert dora["trust"] == "trained"
+    assert contributor(pool, "carol")["trust"] == "practice"
+    with pool.connection() as c:
+        change = c.execute("SELECT * FROM trust_change ORDER BY id DESC LIMIT 1").fetchone()
+    assert (change["trust"], change["source"]) == ("trained", "practice")
+    assert "522 removed" in change["note"]
+    assert client.post("/api/claims", json={}, headers=as_("dora")).status_code == 200
 
 
 # ------------------------------------------------------------------ the export and the bound

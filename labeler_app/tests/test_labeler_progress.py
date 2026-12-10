@@ -136,3 +136,19 @@ def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None
         r = client.get(f"/api/claims/{e['id']}/reveal", headers=as_("alice"))
         assert r.status_code == 200, r.text
     assert _progress(client, "bob")["finished"] == []
+
+
+def test_home_lists_my_latest_finished_pages_only(client, monkeypatch) -> None:
+    """The list is capped (claims.FINISHED_SHOWN): the latest first; ``mine.pages_done``
+    still counts every page I finished, so home says how many aren't listed."""
+    from labeler import claims
+
+    monkeypatch.setattr(claims, "FINISHED_SHOWN", 1)
+    a = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()["claim"]["id"]
+    _put(client, a, region(522, 1), "alice", text="Գ")
+    b = client.post("/api/claims", json={"page": 521}, headers=as_("alice")).json()["claim"]["id"]
+    _put(client, b, region(521, 1), "alice", text="Ա")
+    _put(client, b, region(521, 2), "alice", text="Բ")
+    p = _progress(client, "alice")
+    assert p["finished"] == [{"id": b, "page": 521, "page_number": "517", "editable": True}]
+    assert p["mine"]["pages_done"] == 2

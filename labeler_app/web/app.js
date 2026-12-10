@@ -438,7 +438,7 @@ async function dashboard() {
   $("book-note").textContent = `${book.pages} of ${book.total} pages in the book have lines to label`;
   $("book-bar").max = Math.max(1, book.pages);
   $("book-bar").value = book.pages_done;
-  finishedPages(r.data.finished);
+  finishedPages(r.data.finished, mine.pages_done);
   const waiting = decide && decide.count;
   $("decide-card").hidden = !waiting;
   if (waiting) {
@@ -447,14 +447,22 @@ async function dashboard() {
   }
 }
 
-function finishedPages(rows) {
-  // Every page I finished, each with Results, its end-of-page reveal again (maintainer,
-  // 2026-12-07). A page I can still correct opens from its name; one past pass B or
-  // released only shows its reveal. In printed page order (maintainer, 2026-12-08): by
-  // the printed number, then the PDF page; one with no printed number goes last.
+function finishedPages(rows, total) {
+  // The pages I finished most recently (the server's latest 50, claims.FINISHED_SHOWN),
+  // each with Results, its end-of-page reveal again (maintainer, 2026-12-07); `total` is
+  // every page I finished (mine.pages_done), so a line says how many earlier ones aren't
+  // listed. A page I can still correct opens from its name; one past pass B or released
+  // only shows its reveal. In printed page order (maintainer, 2026-12-08): by the printed
+  // number, then the PDF page; one with no printed number goes last.
   const ul = $("finished-pages");
   ul.innerHTML = "";
   $("finished-wrap").hidden = !rows.length;
+  const more = Math.max(0, total - rows.length);
+  $("finished-more").hidden = !more;
+  $("finished-more").textContent = more
+    ? `Your latest ${rows.length} finished pages; ${more.toLocaleString()} earlier `
+      + `${more === 1 ? "page isn't" : "pages aren't"} listed.`
+    : "";
   const printed = (e) => {
     const n = parseInt(e.page_number, 10);
     return Number.isNaN(n) ? Infinity : n;

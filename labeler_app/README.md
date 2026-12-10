@@ -34,7 +34,7 @@ src/labeler/
                text; the public and private typo lists
   typo_review.py  the maintainer's typo queue and verdicts
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
-               add-contributor, trust, export
+               remove-practice, add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
@@ -57,7 +57,7 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
 | `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, and a notice if my lapsed page was taken over. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
-| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others), and `finished` (`[{id, page, page_number, editable}]`: every done claim of mine, the latest first; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
+| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}]}`, the items I may decide not leased to someone else and the first three; null for others), and `finished` (`[{id, page, page_number, editable}]`: my latest 50 done claims, the latest first, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
 | `GET /api/claims/current` | my active claim |
@@ -207,7 +207,10 @@ window, never in *c*. Practice work stays out of the public export; the private 
 has it (`practice.jsonl`) and the keys (`practice_keys.jsonl`). A practice page is never
 served for review, and its keyed lines are in no group of the bound: their final text is
 the key, `resolved` (`certainty.json`'s `practice` counts them). The machine draft keeps
-their machine text, in their groups.
+their machine text, in their groups. A line counts in an attempt only while its region is
+live and keyed: one a bad-crop fix retires mid-attempt drops out (its saves and plant
+kept, no longer judged, and a save on it refused, 409), and the attempt ends once every
+remaining line has a first save, on that save or on the next `POST /api/practice`.
 
 ## Run locally
 
@@ -322,6 +325,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   or the key has another letter at its offset); a verify or worn file with a format
   error; a page with an active claim; and a folder inside this repo. Loading again
   updates the keys and the order.
+- **`remove-practice PAGE`** takes a practice page out of the practice pages, with its
+  keys (`practice.remove`): its lines are ordinary lines again, served for review and in
+  their groups. It refuses a page anyone has tried (an attempt in any state), so no
+  practice history is discarded. Anyone in practice who has then passed every remaining
+  page becomes `trained` (`source` `practice`, noted), as passing the last page does.
 - **`trust UID practice|trained|paused [--note …]`** sets a contributor's trust, as the
   admin route does. A new contributor starts in `practice`; the contributors there when
   the column arrived were made `trained`.
@@ -471,8 +479,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
   92") and image, the planted change and what to look for; on one I marked as a typo in
   the print, a hint: check the page before marking a typo;
-- home lists every page I finished, in printed page order, with Results (its reveal
-  again); one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
+- home lists the 50 pages I finished most recently, in printed page order, with Results
+  (its reveal again), and says how many earlier ones aren't listed; one I can still
+  correct opens from its name. Before my first labeling on a device, a pop-up tells me
   once that pages hold planted errors (closed with ×, Got it or Esc; `labeler.told` in
   `localStorage`). While it shows, the page behind it is `inert`, so Tab can't reach the
   readings;
