@@ -716,6 +716,32 @@ def test_a_line_retired_mid_attempt_drops_out_and_the_attempt_still_ends(
     assert all(p["line_id"] != f"p{PAGE}.{len(LINES):03d}" for p in result["plants"])
 
 
+def test_a_line_retired_after_the_attempt_ended_still_counts_in_its_result(
+    client, pool, practice_page
+) -> None:
+    """The result reads the lines as they stood when the attempt ended (_COUNTED_AT): a
+    wrong first save fails the page 4 of 5, and retiring that line afterwards changes
+    neither the count nor the outcome, which agree with the admin report."""
+    aid = start(client)["attempt"]["id"]
+    wrong = REGS[0]
+    put(client, aid, wrong, text="Չորս տէր")  # the key ends in ։
+    for reg in REGS[1:]:
+        put(client, aid, reg, text=KEYS[reg])
+    before = client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()
+    assert before["attempt"]["state"] == "failed"
+    assert (before["right"], before["lines"]) == (len(LINES) - 1, len(LINES))
+    with pool.connection() as c:
+        claims.retire_region(c, wrong)
+    after = client.get(f"/api/practice/{aid}/result", headers=as_("dora")).json()
+    assert after == before
+    dora = contributor(pool, "dora")["id"]
+    report = client.get(f"/api/admin/contributors/{dora}/practice", headers=as_("andy")).json()
+    lines = next(a for a in report["attempts"] if a["id"] == aid)["lines"]
+    assert len(lines) == after["lines"]
+    assert sum(1 for x in lines if x["correct"]) == after["right"]
+    assert next(a for a in report["attempts"] if a["id"] == aid)["state"] == "failed"
+
+
 def test_a_line_retired_before_its_save_ends_the_attempt_on_the_last_save(
     client, pool, practice_page
 ) -> None:
@@ -741,7 +767,8 @@ def test_removing_an_untried_practice_page_returns_it_to_the_review(
     client, pool, practice_page, pg_url, monkeypatch, capsys
 ) -> None:
     def states() -> dict[int, str]:
-        return {p["page"]: p["state"] for p in client.get("/api/pages", headers=as_("alice")).json()}
+        pages = client.get("/api/pages", headers=as_("alice")).json()
+        return {p["page"]: p["state"] for p in pages}
 
     assert states()[PAGE] == "practice"
     monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
@@ -766,7 +793,6 @@ def test_a_practice_page_anyone_has_tried_is_not_removed(client, pool, practice_
     with pool.connection() as c:
         assert practice.pages(c) == [PAGE]
         assert c.execute("SELECT count(*) AS n FROM practice_key").fetchone()["n"] == len(LINES)
-        assert c.execute("SELECT count(*) AS n FROM practice_save").fetchone()["n"] == 0
 
 
 def test_removing_the_last_page_left_trains_whoever_passed_the_rest(

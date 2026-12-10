@@ -335,6 +335,10 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert 'id="finished-more"' in html
     assert "const more = Math.max(0, total - rows.length);" in rows
     assert '$("finished-more").hidden = !more;' in rows
+    # a practice page that ended on POST /api/practice (its last line retired) is offered
+    # again after a reload, as after its last save
+    go = _function(js, "practiceGo")
+    assert 'if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(),' in go
 
 
 def test_the_arrows_and_back_next_do_nothing_at_either_end() -> None:

@@ -71,10 +71,15 @@ PLANTS = 3  # per practice attempt ("Contributors": ~3 each)
 TRIES = 2  # a page failed this many times since trust_at blocks the contributor
 _RNG = random.SystemRandom()
 # An attempt's lines that count (module docstring): live and keyed. ``{t}``: the alias of
-# a table with ``region``.
+# a table with ``region``. ``_COUNTED_AT``: as they stood at ``{at}`` (an attempt's
+# ``ended_at``): live then, so a line retired after the attempt ended still counts in it.
 _COUNTED = (
     "EXISTS (SELECT 1 FROM region cr JOIN practice_key ck ON ck.region = cr.region "
     "WHERE cr.region = {t}.region AND cr.state = 'live')"
+)
+_COUNTED_AT = (
+    "EXISTS (SELECT 1 FROM region cr JOIN practice_key ck ON ck.region = cr.region "
+    "WHERE cr.region = {t}.region AND (cr.state = 'live' OR cr.retired_at > {at}))"
 )
 
 
@@ -209,7 +214,7 @@ def remove(conn: psycopg.Connection, page: int) -> dict:
     if (
         conn.execute("SELECT 1 FROM practice_page WHERE page = %s FOR UPDATE", (page,)).fetchone()
         is None
-    ):  # locked: a start on it waits, then finds the page gone
+    ):  # locked: a start on it waits, then is refused (start: "the practice pages changed")
         raise NotFound(f"page {page} is not a practice page")
     tried = conn.execute(
         "SELECT count(*) AS n, count(DISTINCT contributor) AS people "
@@ -273,6 +278,8 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own start from another tab, at the same time
         raise Conflict("you already have a practice page open: reload") from None
+    except psycopg.errors.ForeignKeyViolation:  # the page removed (remove) as it started
+        raise Conflict("the practice pages changed: reload") from None
     _build(conn, new, rng or _RNG)
     return new
 
@@ -500,14 +507,11 @@ def save(
     ).fetchone()
     if pl is None:
         raise NotFound(f"{region} is not a line of this practice page")
-    if (
-        conn.execute(
-            "SELECT 1 FROM region r JOIN practice_key k USING (region) "
-            "WHERE r.region = %s AND r.state = 'live'",
-            (region,),
-        ).fetchone()
-        is None
-    ):  # retired by a bad-crop fix since the attempt began (_COUNTED)
+    counted = conn.execute(
+        "SELECT " + _COUNTED.format(t="x") + " AS ok FROM (SELECT %s::text AS region) x",
+        (region,),
+    ).fetchone()["ok"]
+    if not counted:  # retired by a bad-crop fix since the attempt began
         raise Conflict(f"{region} has been replaced on this page: reload")
     if key is not None:
         text = next((o["text"] for o in pl["options"] if o["key"] == key), None)
@@ -712,17 +716,19 @@ def _word(text: str, i: int) -> int:
 
 
 def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
-    """The end of a practice page, once its attempt has ended: its lines that count
-    (``_COUNTED``) right on the first save, their plants found or slipped by, and where
-    the contributor stands now (``status``; None once trained)."""
+    """The end of a practice page, once its attempt has ended: its lines that counted
+    when it ended (``_COUNTED_AT``, as ``_finish`` judged it) right on the first save,
+    their plants found or slipped by, and where the contributor stands now (``status``;
+    None once trained)."""
     a = own(conn, me, attempt_id)
     if a["state"] == "active":
         raise Conflict("the practice page isn't done yet")
     t = conn.execute(
         f"""SELECT count(*) AS lines, count(*) FILTER (WHERE correct) AS n_right,
                   coalesce(sum(seconds), 0) AS seconds
-           FROM practice_save s WHERE attempt = %s AND judged AND {_COUNTED.format(t="s")}""",
-        (attempt_id,),
+           FROM practice_save s WHERE attempt = %(a)s AND judged
+             AND {_COUNTED_AT.format(t="s", at="%(ended)s")}""",
+        {"a": attempt_id, "ended": a["ended_at"]},
     ).fetchone()
     found = [
         claims.plant_view(p)
@@ -731,9 +737,10 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
                JOIN region r ON r.region = p.region
                LEFT JOIN practice_save s ON s.attempt = p.attempt AND s.region = p.region
                     AND s.judged
-               WHERE p.attempt = %s AND p.scored_at IS NOT NULL AND {_COUNTED.format(t="p")}
+               WHERE p.attempt = %(a)s AND p.scored_at IS NOT NULL
+                 AND {_COUNTED_AT.format(t="p", at="%(ended)s")}
                ORDER BY r.ord""",
-            (attempt_id,),
+            {"a": attempt_id, "ended": a["ended_at"]},
         )
     ]
     me = conn.execute("SELECT * FROM contributor WHERE id = %s", (me["id"],)).fetchone()

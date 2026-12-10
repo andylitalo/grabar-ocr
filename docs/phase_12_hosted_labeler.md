@@ -1763,13 +1763,15 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
     `GET /api/progress` (`finished`) only.
   - `load-practice` can't remove a practice page. **Done** (#138): `remove-practice PAGE`
     takes out a page no one has tried, with its keys, and trains anyone in practice who
-    has then passed every remaining page. A page with any attempt is refused, because
-    removing it would discard practice history or need a schema change: open, for the
-    maintainer. A practice line retired mid-attempt no longer holds the attempt open.
+    has then passed every remaining page. A page with any attempt is refused: removing it
+    would discard practice history or need a schema change, so the refusal stays
+    (orchestrator, 2026-12-10). A practice line retired mid-attempt no longer holds the
+    attempt open.
   - The corpus's public typo list (`corpus/typos.jsonl`), from the export's `typos.jsonl`.
     Owner: the `corpus/` build from the export ("Order of work", step 11).
   - Home's list of finished pages (`GET /api/progress`, `finished`) is unbounded.
-    **Done** (#138): the latest 50, and home says how many earlier ones aren't listed.
+    **Done** (#138): every page still correctable and the latest 50 others; home says how
+    many earlier ones aren't listed.
 - **Order of work:** steps 1, 2, 4 and 5 are done: Phase 9's gate and "After the gate"
   (#30, #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
