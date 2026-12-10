@@ -136,3 +136,41 @@ def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None
         r = client.get(f"/api/claims/{e['id']}/reveal", headers=as_("alice"))
         assert r.status_code == 200, r.text
     assert _progress(client, "bob")["finished"] == []
+
+
+def test_home_lists_every_correctable_page_and_the_latest_closed_ones(
+    client, pool, monkeypatch
+) -> None:
+    """The closed pages are capped (claims.FINISHED_SHOWN), the latest first; a page I can
+    still correct is always listed, however old, so it stays reachable from home.
+    ``mine.pages_done`` still counts every page I finished, so home says how many aren't
+    listed."""
+    from labeler import claims
+
+    monkeypatch.setattr(claims, "FINISHED_SHOWN", 1)
+    old = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()
+    old = old["claim"]["id"]
+    _put(client, old, region(522, 1), "alice", text="Գ")
+    mid = client.post("/api/claims", json={"page": 521}, headers=as_("alice")).json()
+    mid = mid["claim"]["id"]
+    _put(client, mid, region(521, 1), "alice", text="Ա")
+    _put(client, mid, region(521, 2), "alice", text="Բ")
+    new = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
+    new = new["claim"]["id"]
+    _put(client, new, R1, "alice", text="Սկիզբն")
+    _put(client, new, R2, "alice", text="Ս. Ղուկ.")
+    _put(client, new, R3, "alice", text="", status="illegible")
+    with pool.connection() as c:  # p521 and p520 closed: pass B on one, a release on the other
+        c.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "SELECT 521, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
+        )
+        c.execute("INSERT INTO release (name, kind, pages) VALUES ('r-test', 'release', '{520}')")
+    p = _progress(client, "alice")
+    assert [(e["id"], e["page"], e["editable"]) for e in p["finished"]] == [
+        (new, 520, False),  # the latest closed page
+        (old, 522, True),  # the oldest, still correctable
+    ]
+    assert p["mine"]["pages_done"] == 3  # one page (p521) isn't listed
+    monkeypatch.setattr(claims, "FINISHED_SHOWN", 0)
+    assert [e["id"] for e in _progress(client, "alice")["finished"]] == [old]

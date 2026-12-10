@@ -400,6 +400,9 @@ async function practiceGo() {
     out.textContent = detail(r);
     return;
   }
+  // a page that ended on this call (its last line retired by a bad-crop fix): home offers
+  // its result again after a reload, as after its last save
+  if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${r.data.attempt.id}`);
   await enter(r.data, "practice");
 }
 
@@ -438,7 +441,7 @@ async function dashboard() {
   $("book-note").textContent = `${book.pages} of ${book.total} pages in the book have lines to label`;
   $("book-bar").max = Math.max(1, book.pages);
   $("book-bar").value = book.pages_done;
-  finishedPages(r.data.finished);
+  finishedPages(r.data.finished, mine.pages_done);
   const waiting = decide && decide.count;
   $("decide-card").hidden = !waiting;
   if (waiting) {
@@ -447,14 +450,22 @@ async function dashboard() {
   }
 }
 
-function finishedPages(rows) {
-  // Every page I finished, each with Results, its end-of-page reveal again (maintainer,
-  // 2026-12-07). A page I can still correct opens from its name; one past pass B or
-  // released only shows its reveal. In printed page order (maintainer, 2026-12-08): by
-  // the printed number, then the PDF page; one with no printed number goes last.
+function finishedPages(rows, total) {
+  // The pages I finished that the server lists (every one I can still correct, and the
+  // latest 50 of the others: claims.FINISHED_SHOWN), each with Results, its end-of-page
+  // reveal again (maintainer, 2026-12-07); `total` is every page I finished
+  // (mine.pages_done), so a line says how many earlier ones aren't listed. A page I can still correct opens from its name; one past pass B or released
+  // only shows its reveal. In printed page order (maintainer, 2026-12-08): by the printed
+  // number, then the PDF page; one with no printed number goes last.
   const ul = $("finished-pages");
   ul.innerHTML = "";
   $("finished-wrap").hidden = !rows.length;
+  const more = Math.max(0, total - rows.length);
+  $("finished-more").hidden = !more;
+  $("finished-more").textContent = more
+    ? `${more.toLocaleString()} earlier finished ${more === 1 ? "page isn't" : "pages aren't"} `
+      + "listed."
+    : "";
   const printed = (e) => {
     const n = parseInt(e.page_number, 10);
     return Number.isNaN(n) ? Infinity : n;
@@ -1670,7 +1681,8 @@ async function practiceSave(body) {
   }
   S.unsent = null;
   if (r.status === 409) {
-    // the page ended or was stopped (a trust change): home says where things stand
+    // the page ended, was stopped (a trust change), or the line was replaced (a bad-crop
+    // fix): home says where things stand
     await goHome();
     $("home-error").textContent = `Not saved: ${detail(r)}`;
     return;

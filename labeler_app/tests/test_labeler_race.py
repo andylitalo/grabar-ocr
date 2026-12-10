@@ -163,3 +163,38 @@ def test_a_save_waits_for_a_lapse_and_is_refused(pool, seeded) -> None:
     t.join(5)
     assert isinstance(out.get("error"), Conflict)
     assert "lapsed" in str(out["error"])
+
+
+def test_a_practice_start_waits_for_a_removal_and_is_refused(pool, seeded) -> None:
+    """``practice.remove`` locks the practice page first: a start on it at the same moment
+    waits on the lock, then is refused, 409, rather than failing on the gone page."""
+    from labeler import practice
+
+    with pool.connection() as c:
+        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 0)")
+        c.execute(
+            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
+            "VALUES (%s, 522, 'Գ', 'Գ', 'practice/page_522.json', '{}')",
+            (region(522, 1),),
+        )
+        c.execute("UPDATE contributor SET trust = 'practice' WHERE uid = 'alice'")
+    me = _me(pool, "alice")
+    out: dict = {}
+
+    def run() -> None:
+        try:
+            with pool.connection() as c:
+                out["attempt"] = practice.start(c, me)
+        except Exception as e:  # noqa: BLE001 (the test inspects it)
+            out["error"] = e
+
+    with pool.connection() as c:  # the removal holds the page's lock ...
+        practice.remove(c, 522)
+        t = threading.Thread(target=run)
+        t.start()
+        assert _blocked(t)  # ... so the start waits on it
+    t.join(5)  # the removal commits; the start finds the page gone
+    assert isinstance(out.get("error"), Conflict), out
+    assert "practice pages changed" in str(out["error"])
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM practice_attempt").fetchone()["n"] == 0

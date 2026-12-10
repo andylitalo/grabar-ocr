@@ -880,16 +880,22 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
     return [summary(r) for r in rows]
 
 
+FINISHED_SHOWN = 50  # home lists my latest closed finished pages, up to this many
+
+
 def progress(conn: psycopg.Connection, me: dict) -> dict:
     """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may see, and
     nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and the lines I have
     saved; ``current``: my page in progress, its package lines saved out of all of them, or None;
     ``book``: pages whose pass A is done, out of the pages that have a package (only those are ever
     served; never a practice page), and every loaded page (``total``), so the tile shows how far
-    through the book the work reaches (maintainer, 2026-12-06); ``finished``: every done claim of
-    mine, the latest first, as ``{id, page, page_number, editable}``, so home's Results can show
-    any finished page's reveal again; ``editable`` as ``editable()`` has it (a pass-A page before
-    pass B and any release), the others read-only (maintainer, 2026-12-07)."""
+    through the book the work reaches (maintainer, 2026-12-06); ``finished``: my done claims,
+    the latest first, as ``{id, page, page_number, editable}``, so home's Results can show a
+    finished page's reveal again: every one I can still correct (``editable``, as
+    ``editable()`` has it: a pass-A page before pass B and any release), so it stays reachable,
+    and my latest ``FINISHED_SHOWN`` of the others, read-only (maintainer, 2026-12-07;
+    orchestrator, 2026-12-10). ``mine.pages_done`` counts them all, so the screen says how
+    many aren't listed."""
     claim, _ = current(conn, me)
     mine = conn.execute(
         """SELECT (SELECT count(*) FROM claim WHERE contributor = %(me)s AND state = 'done')
@@ -920,7 +926,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                   (SELECT count(*) FROM page) AS total""",
         {"a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
-    open_ = {c["id"] for c in editable(conn, me)}
+    open_ = [c["id"] for c in editable(conn, me)]
     finished = [
         {
             "id": r["id"],
@@ -930,9 +936,13 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
         }
         for r in conn.execute(
             """SELECT c.id, c.page, p.page_number FROM claim c JOIN page p USING (page)
-               WHERE c.contributor = %s AND c.state = 'done'
+               WHERE c.contributor = %(me)s AND c.state = 'done'
+                 AND (c.id = ANY(%(open)s::bigint[]) OR c.id IN (
+                      SELECT id FROM claim WHERE contributor = %(me)s AND state = 'done'
+                        AND NOT id = ANY(%(open)s::bigint[])
+                      ORDER BY ended_at DESC, id DESC LIMIT %(n)s))
                ORDER BY c.ended_at DESC, c.id DESC""",
-            (me["id"],),
+            {"me": me["id"], "open": open_, "n": FINISHED_SHOWN},
         )
     ]
     return {"mine": dict(mine), "current": now, "book": dict(book), "finished": finished}

@@ -24,10 +24,13 @@ the save has the letter the print looks like, carries it (``worn``), so the scre
 explain the convention: type the letter the context makes clear (maintainer,
 2026-12-08). Such a line still differs from the key. Once every line has a first save
 the attempt ends: ``passed`` when every first save matched and every plant was
-caught, else ``failed``. A failed page is tried again with the plants moved to other
-lines; a page failed twice since ``trust_at`` blocks the contributor (they can do
-nothing until the maintainer sets their trust) and alerts the maintainer (``practice
-failed twice``). Passing the last page sets ``trained``.
+caught, else ``failed``. A line counts only while its region is live and keyed
+(``_COUNTED``): a line a bad-crop fix retires during an attempt drops out of it, its
+saves and plant kept but no longer judged, so the attempt still ends (``start`` ends one
+whose every remaining line has a first save). A failed page is tried again with the
+plants moved to other lines; a page failed twice since ``trust_at`` blocks the
+contributor (they can do nothing until the maintainer sets their trust) and alerts the
+maintainer (``practice failed twice``). Passing the last page sets ``trained``.
 
 **Plants** (``PLANTS`` per attempt, not the rate): drawn on distinct types where the
 page allows (the types the contributor's latest attempt on another page didn't use come
@@ -37,6 +40,11 @@ lines that carried no plant in the contributor's earlier tries of the page when 
 A plant is scored on its line's first save; a miss counts in the plant-miss alert's
 window (``claims.recent_plants``), never in *c* (``adjudicate.catch_rate`` counts only
 plants drawn at the rate).
+
+**Removal** (``remove``, ``labeler.cli remove-practice``): a practice page no
+contributor has tried leaves the practice pages with its keys, back to an ordinary page;
+anyone in practice who has now passed every remaining page becomes ``trained``. A page
+with any attempt is refused, so no one's practice history is discarded.
 
 **Private.** A line's key leaves the server only in the feedback on that line, after its
 first save (maintainer, 2026-12-07), and, as the page's final text, in the export.
@@ -62,6 +70,17 @@ SOURCES = ("cli", "admin", "practice")
 PLANTS = 3  # per practice attempt ("Contributors": ~3 each)
 TRIES = 2  # a page failed this many times since trust_at blocks the contributor
 _RNG = random.SystemRandom()
+# An attempt's lines that count (module docstring): live and keyed. ``{t}``: the alias of
+# a table with ``region``. ``_COUNTED_AT``: as they stood at ``{at}`` (an attempt's
+# ``ended_at``): live then, so a line retired after the attempt ended still counts in it.
+_COUNTED = (
+    "EXISTS (SELECT 1 FROM region cr JOIN practice_key ck ON ck.region = cr.region "
+    "WHERE cr.region = {t}.region AND cr.state = 'live')"
+)
+_COUNTED_AT = (
+    "EXISTS (SELECT 1 FROM region cr JOIN practice_key ck ON ck.region = cr.region "
+    "WHERE cr.region = {t}.region AND (cr.state = 'live' OR cr.retired_at > {at}))"
+)
 
 
 # ------------------------------------------------------------------ trust
@@ -184,6 +203,48 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
     return {"state": state, "attempt": active, "next": nxt, "pages": out, "tries": TRIES}
 
 
+def remove(conn: psycopg.Connection, page: int) -> dict:
+    """Take practice page ``page`` out of the practice pages, with its keys (module
+    docstring): its lines become ordinary lines again, served for review and in their
+    groups. Refused when the page isn't a practice page, or when anyone has tried it
+    (any attempt, in any state), so no practice history is discarded. Then everyone in
+    practice who has passed every remaining page becomes ``trained`` (``source``
+    ``practice``), as passing the last page does. Counts: ``keys`` removed, and the
+    contributors made ``trained`` (``trained``: their ids)."""
+    if (
+        conn.execute("SELECT 1 FROM practice_page WHERE page = %s FOR UPDATE", (page,)).fetchone()
+        is None
+    ):  # locked: a start on it waits, then is refused (start: "the practice pages changed")
+        raise NotFound(f"page {page} is not a practice page")
+    tried = conn.execute(
+        "SELECT count(*) AS n, count(DISTINCT contributor) AS people "
+        "FROM practice_attempt WHERE page = %s",
+        (page,),
+    ).fetchone()
+    if tried["n"]:
+        raise Conflict(
+            f"practice page {page} has {tried['n']} attempt(s) by {tried['people']} "
+            "contributor(s): removing it would discard their practice history"
+        )
+    keys = conn.execute("DELETE FROM practice_key WHERE page = %s", (page,)).rowcount
+    conn.execute("DELETE FROM practice_page WHERE page = %s", (page,))
+    trained = []
+    for who in conn.execute(
+        "SELECT * FROM contributor WHERE trust = 'practice' AND role <> 'admin' ORDER BY id"
+    ).fetchall():
+        st = status(conn, who)
+        if st is not None and st["state"] == "passed":
+            set_trust(
+                conn,
+                who["id"],
+                "trained",
+                "practice",
+                note=f"practice page {page} removed: every other practice page passed",
+            )
+            trained.append(who["id"])
+    return {"page": page, "keys": keys, "trained": trained}
+
+
 # ------------------------------------------------------------------ an attempt
 
 
@@ -194,10 +255,12 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
         raise Forbidden("practice is for contributors in practice")
     st = status(conn, me)
     if st["state"] == "active":
-        return conn.execute(
+        a = conn.execute(
             "UPDATE practice_attempt SET last_active_at = now() WHERE id = %s RETURNING *",
             (st["attempt"],),
         ).fetchone()
+        # a bad-crop fix may have retired its last unsaved line: then it ends here
+        return _finish(conn, me, a)
     if st["state"] == "none":
         raise NotFound("no practice pages yet: the maintainer will let you know")
     if st["state"] == "blocked":
@@ -215,6 +278,8 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own start from another tab, at the same time
         raise Conflict("you already have a practice page open: reload") from None
+    except psycopg.errors.ForeignKeyViolation:  # the page removed (remove) as it started
+        raise Conflict("the practice pages changed: reload") from None
     _build(conn, new, rng or _RNG)
     return new
 
@@ -442,6 +507,12 @@ def save(
     ).fetchone()
     if pl is None:
         raise NotFound(f"{region} is not a line of this practice page")
+    counted = conn.execute(
+        "SELECT " + _COUNTED.format(t="x") + " AS ok FROM (SELECT %s::text AS region) x",
+        (region,),
+    ).fetchone()["ok"]
+    if not counted:  # retired by a bad-crop fix since the attempt began
+        raise Conflict(f"{region} has been replaced on this page: reload")
     if key is not None:
         text = next((o["text"] for o in pl["options"] if o["key"] == key), None)
         if text is None:
@@ -512,21 +583,26 @@ def _score(conn: psycopg.Connection, a: dict, s: dict, options: list[dict]) -> N
 
 
 def _finish(conn: psycopg.Connection, me: dict, a: dict) -> dict:
-    """End the attempt once every line has a first save: passed or failed (module
-    docstring). Passing the last page makes the contributor ``trained``; a page failed
-    ``TRIES`` times alerts the maintainer."""
+    """End an active attempt once every line that counts (``_COUNTED``) has a first
+    save: passed or failed (module docstring). Passing the last page makes the
+    contributor ``trained``; a page failed ``TRIES`` times alerts the maintainer."""
+    if a["state"] != "active":
+        return a
     left = conn.execute(
-        "SELECT count(*) AS n FROM practice_line pl WHERE pl.attempt = %s AND NOT EXISTS "
-        "(SELECT 1 FROM practice_save s WHERE s.attempt = pl.attempt AND s.region = pl.region)",
+        "SELECT count(*) AS n FROM practice_line pl WHERE pl.attempt = %s AND "
+        + _COUNTED.format(t="pl")
+        + " AND NOT EXISTS (SELECT 1 FROM practice_save s WHERE s.attempt = pl.attempt "
+        "AND s.region = pl.region)",
         (a["id"],),
     ).fetchone()["n"]
     if left:
         return a
     t = conn.execute(
-        """SELECT count(*) FILTER (WHERE NOT s.correct) AS wrong,
+        f"""SELECT count(*) FILTER (WHERE NOT s.correct) AS wrong,
                   (SELECT count(*) FROM practice_plant p WHERE p.attempt = %(a)s
-                     AND p.caught IS NOT TRUE) AS missed
-           FROM practice_save s WHERE s.attempt = %(a)s AND s.judged""",
+                     AND p.caught IS NOT TRUE AND {_COUNTED.format(t="p")}) AS missed
+           FROM practice_save s WHERE s.attempt = %(a)s AND s.judged
+             AND {_COUNTED.format(t="s")}""",
         {"a": a["id"]},
     ).fetchone()
     passed = t["wrong"] == 0 and t["missed"] == 0
@@ -640,27 +716,31 @@ def _word(text: str, i: int) -> int:
 
 
 def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
-    """The end of a practice page, once its attempt has ended: its lines right on the
-    first save, its plants found or slipped by, and where the contributor stands now
-    (``status``; None once trained)."""
+    """The end of a practice page, once its attempt has ended: its lines that counted
+    when it ended (``_COUNTED_AT``, as ``_finish`` judged it) right on the first save,
+    their plants found or slipped by, and where the contributor stands now (``status``;
+    None once trained)."""
     a = own(conn, me, attempt_id)
     if a["state"] == "active":
         raise Conflict("the practice page isn't done yet")
     t = conn.execute(
-        """SELECT count(*) AS lines, count(*) FILTER (WHERE correct) AS n_right,
+        f"""SELECT count(*) AS lines, count(*) FILTER (WHERE correct) AS n_right,
                   coalesce(sum(seconds), 0) AS seconds
-           FROM practice_save WHERE attempt = %s AND judged""",
-        (attempt_id,),
+           FROM practice_save s WHERE attempt = %(a)s AND judged
+             AND {_COUNTED_AT.format(t="s", at="%(ended)s")}""",
+        {"a": attempt_id, "ended": a["ended_at"]},
     ).fetchone()
     found = [
         claims.plant_view(p)
         for p in conn.execute(
-            """SELECT p.*, r.line_id, s.status FROM practice_plant p
+            f"""SELECT p.*, r.line_id, s.status FROM practice_plant p
                JOIN region r ON r.region = p.region
                LEFT JOIN practice_save s ON s.attempt = p.attempt AND s.region = p.region
                     AND s.judged
-               WHERE p.attempt = %s AND p.scored_at IS NOT NULL ORDER BY r.ord""",
-            (attempt_id,),
+               WHERE p.attempt = %(a)s AND p.scored_at IS NOT NULL
+                 AND {_COUNTED_AT.format(t="p", at="%(ended)s")}
+               ORDER BY r.ord""",
+            {"a": attempt_id, "ended": a["ended_at"]},
         )
     ]
     me = conn.execute("SELECT * FROM contributor WHERE id = %s", (me["id"],)).fetchone()
