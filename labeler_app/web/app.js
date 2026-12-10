@@ -768,9 +768,20 @@ async function teamAccuracy() {
     tbody.append(tr);
   });
 
-  // the team's lines to each release bar (the book's 95% bound ≤ 1%, 0.5%, 0.1% wrong)
+  // the team's lines to each release bar (the book's 95% bound ≤ 1%, 0.5%, 0.1% wrong),
+  // as held at the latest look
   const bars = $("team-bars");
   bars.innerHTML = "";
+  if (!d.bars) {
+    // held from a look, like the estimate: none before the audit's first complete round
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 2;
+    td.className = "hint";
+    td.textContent = "from the audit's first complete round";
+    tr.append(td);
+    bars.append(tr);
+  }
   for (const b of d.bars || []) {
     const right = (100 - parseFloat(b.bar)).toFixed(1).replace(/\.0$/, "");
     const lines = b.lines == null ? "not in this cycle" : b.lines === 0 ? "reached" : num(b.lines);

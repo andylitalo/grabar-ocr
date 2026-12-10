@@ -365,12 +365,12 @@ TEAM_SLICES = {
 }
 ROUND_TO = 100  # the team's lines to each bar, rounded up to this (Phase 12, "Accuracy
 # panel", "Built (PR 2)")
+HELD_KEY = "team_view_look"  # the ``config`` row the contributors' figures are held in
 
 
 def look_key(view: dict) -> tuple | None:
     """The looks ``view``'s estimate stands on: each group's complete look, ``(group,
-    share, at)``; None without an estimate. The contributors' figures are held until it
-    changes (``at_look``)."""
+    share, at)``; None without an estimate."""
     cert = view["certainty"]
     if cert is None:
         return None
@@ -381,19 +381,36 @@ def look_key(view: dict) -> tuple | None:
     return tuple(key)
 
 
-def at_look(view: dict) -> dict:
-    """The contributors' figures that move only at a look (DC1, DC9; Phase 12, "Accuracy
-    panel"), from the admin panel's ``view`` taken when the look was first seen:
+def later(key: tuple | list | None, held: tuple | list | None) -> bool:
+    """Whether the looks in ``key`` are later than those ``held`` (``look_key``'s, as
+    stored): no group's share lower and one higher; any look is later than none. A round
+    that falls incomplete again is never later."""
+    if key is None:
+        return False
+    new = {g: share for g, share, _ in key}
+    if held is None:
+        return any(v is not None for v in new.values())
+    old = {g: share for g, share, _ in held}
+    pairs = [(-1 if new.get(g) is None else new[g], -1 if old.get(g) is None else old[g])
+             for g in set(new) | set(old)]
+    return all(n >= o for n, o in pairs) and any(n > o for n, o in pairs)
 
-    - ``estimate``: before any complete look, or while the book's point is missing at
-      one, the rough one (``basis`` ``"rough"``: the machine draft's, the stage-0 rates on
-      the machine text; no bound, no look); at a look, the book's point and bound and the
-      look they stand on (``"look"``).
+
+def at_look(view: dict) -> dict:
+    """The contributors' figures held from one look to the next (DC1, DC9; Phase 12,
+    "Accuracy panel", P1–P3), from the admin panel's ``view``:
+
+    - ``estimate``: while the book's point is missing (before any complete look, or at
+      one), the rough one (``basis`` ``"rough"``: the machine draft's, the stage-0 rates
+      on the machine text; no bound, no look); at a look, the book's point and bound and
+      the look they stand on (``"look"``).
     - ``catch_rate``: the plants caught of those scored by the latest look's completion,
-      over all strata; None before any look."""
+      over all strata; None before any look.
+    - ``bars``: the team's lines to each release bar, rounded up to ``ROUND_TO``; None
+      before any look (left out: a projection is only held from a look)."""
     cert = view["certainty"]
     if cert is None:
-        return {"estimate": None, "catch_rate": None}
+        return {"estimate": None, "catch_rate": None, "bars": None}
     looks = [g["look"] for g in cert["groups"].values() if g["look"]]
     last = max(looks, key=lambda lk: lk.get("at") or "", default=None)
     book, rough = cert["book"], view["machine"]
@@ -407,26 +424,62 @@ def at_look(view: dict) -> dict:
     catch = None
     if last is not None and last.get("plants"):
         catch = {k: sum(v[k] for v in last["plants"].values()) for k in ("plants", "caught")}
-    return {"estimate": estimate, "catch_rate": catch}
-
-
-def team_view(view: dict, held: dict) -> dict:
-    """What a contributor sees (``GET /api/accuracy``; DC1, DC8 as changed): the book's
-    lines in three kinds (machine text, reviewed by people, practice keys) and the team's
-    lines to each release bar, rounded up to ``ROUND_TO``, from ``view`` (the admin
-    panel's, reused for its TTL); the estimate and the catch rate as ``held`` at the last
-    look (``at_look``). Aggregates only: no contributor is named or counted, and the
-    projection's even split among the active contributors is left out (DC7)."""
-    n = {c["key"]: c["lines"] for c in view["categories"]}
     proj = view["projection"]
+    bars = None
+    if last is not None and proj is not None:
+        bars = [
+            {"bar": b["bar"],
+             "lines": None if b["lines"] is None else -(-b["lines"] // ROUND_TO) * ROUND_TO}
+            for b in proj["bars"]
+        ]
+    return {"estimate": estimate, "catch_rate": catch, "bars": bars}
+
+
+def held(conn: psycopg.Connection, view: dict) -> dict:
+    """The contributors' figures as held for the latest look (maintainer, 2026-12-10,
+    P1): ``at_look`` of the first ``view`` any instance saw at that look, stored in
+    ``config`` (``HELD_KEY``: the look's key and its figures), so every instance and
+    every cold start serves the same. The first writer wins; the row is replaced only at
+    a later look (``later``), never when a round falls incomplete again. Before the first
+    look nothing is stored: the rough estimate, which doesn't move, with no catch rate
+    and no bars. ``conn``: a transaction that may write (the request's)."""
+    def stored() -> dict | None:
+        row = conn.execute("SELECT value FROM config WHERE key = %s", (HELD_KEY,)).fetchone()
+        return None if row is None else row["value"]
+
+    row = stored()
+    key = look_key(view)
+    if later(key, None if row is None else row["look"]):
+        new = json.dumps({"look": key, **at_look(view)})
+        if row is None:
+            conn.execute(
+                "INSERT INTO config (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                (HELD_KEY, new),
+            )
+        else:  # only if nobody replaced it since it was read
+            conn.execute(
+                "UPDATE config SET value = %s WHERE key = %s AND value = %s::jsonb",
+                (new, HELD_KEY, json.dumps(row)),
+            )
+        row = stored()  # this request's, or the first writer's
+    if row is None:
+        return at_look(view)  # before any look: the rough estimate only
+    return {k: row[k] for k in ("estimate", "catch_rate", "bars")}
+
+
+def team_view(view: dict, figures: dict) -> dict:
+    """What a contributor sees (``GET /api/accuracy``; DC1, DC8 as changed): the book's
+    lines in three kinds (machine text, reviewed by people, practice keys) from ``view``
+    (the admin panel's, reused for its TTL); the estimate, the catch rate and the team's
+    lines to each bar as ``held`` at the latest look (``held``). Aggregates only: no
+    contributor is named or counted, and the projection's even split among the active
+    contributors is left out (DC7)."""
+    n = {c["key"]: c["lines"] for c in view["categories"]}
     return {
         "as_of": view["as_of"],
         "lines": view["lines"],
         "slices": {k: sum(n.get(c, 0) for c in kinds) for k, kinds in TEAM_SLICES.items()},
-        **held,
-        "bars": None if proj is None else [
-            {"bar": b["bar"],
-             "lines": None if b["lines"] is None else -(-b["lines"] // ROUND_TO) * ROUND_TO}
-            for b in proj["bars"]
-        ],
+        "estimate": figures["estimate"],
+        "catch_rate": figures["catch_rate"],
+        "bars": figures["bars"],
     }

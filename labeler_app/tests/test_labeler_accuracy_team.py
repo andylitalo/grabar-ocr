@@ -67,7 +67,7 @@ def test_before_any_look_the_estimate_is_the_rough_one(team) -> None:
     assert got["estimate"] == {"basis": "rough", "point": admin["machine"]["point"],
                                "bound": None, "look": None}
     assert got["estimate"]["point"] == 0.6  # 6 flagged lines × 10%
-    assert got["catch_rate"] is None
+    assert got["catch_rate"] is None and got["bars"] is None
     assert got["lines"] == 6 and sum(got["slices"].values()) == 6
     assert got["slices"] == {"machine": 6, "reviewed": 0, "practice": 0}
 
@@ -152,24 +152,116 @@ def test_the_payload_has_exactly_these_fields_and_names_nobody(client, team, poo
         assert name not in body.lower()
 
 
-def test_the_team_view_sums_the_kinds_and_rounds_the_bars_up() -> None:
-    view = {
-        "as_of": "2026-12-09T00:00:00Z",
+def _view(share: float | None, point: float = 5.0, lines: int = 101) -> dict:
+    """An admin view with the consensus group's look at ``share`` (None: no look)."""
+    look = None if share is None else {
+        "share": share, "at": f"2026-12-0{int(share * 10)}T00:00:00Z",
+        "plants": {"single": {"plants": 4, "caught": 3}, "multi": {"plants": 1, "caught": 1}}}
+    return {
+        "as_of": "2026-12-10T00:00:00Z",
         "lines": 20,
         "categories": [{"key": k, "group": None, "lines": i + 1}
                        for i, k in enumerate(accuracy.KINDS)],
+        "machine": {"lines": 20, "point": 3.0},
+        "certainty": {"book": {"point": point, "bound": 9, "bar": None},
+                      "groups": {"consensus": {"look": look}, "flagged": {"look": None}}},
         "projection": {"bars": [{"bar": "1.0%", "at_step": "now", "lines": 0},
-                                {"bar": "0.5%", "at_step": "C2", "lines": 101},
+                                {"bar": "0.5%", "at_step": "C2", "lines": lines},
                                 {"bar": "0.1%", "at_step": None, "lines": None}],
                        "active": 3},
     }
-    got = accuracy.team_view(view, {"estimate": None, "catch_rate": None})
+
+
+def test_the_team_view_sums_the_kinds_and_rounds_the_bars_up() -> None:
+    held = accuracy.at_look(_view(0.1))
+    got = accuracy.team_view(_view(0.1), held)
     assert got["slices"] == {"machine": 1 + 2, "reviewed": 3 + 4 + 5 + 6, "practice": 7}
     assert got["bars"] == [{"bar": "1.0%", "lines": 0}, {"bar": "0.5%", "lines": 200},
                            {"bar": "0.1%", "lines": None}]
-    view["projection"]["bars"][1]["lines"] = 100
-    assert accuracy.team_view(view, {})["bars"][1]["lines"] == 100
-    assert accuracy.team_view({**view, "projection": None}, {})["bars"] is None
+    assert accuracy.at_look(_view(0.1, lines=100))["bars"][1]["lines"] == 100
+    assert accuracy.at_look({**_view(0.1), "projection": None})["bars"] is None
+    # before any look the bars are left out, and the estimate is the rough one
+    before = accuracy.at_look(_view(None))
+    assert before["bars"] is None and before["estimate"]["basis"] == "rough"
+
+
+def _stored(pool) -> dict | None:
+    with pool.connection() as c:
+        row = c.execute("SELECT value FROM config WHERE key = %s",
+                        (accuracy.HELD_KEY,)).fetchone()
+    return None if row is None else row["value"]
+
+
+def _held(pool, view: dict) -> dict:
+    with pool.connection() as c:
+        return accuracy.held(c, view)
+
+
+def test_the_held_figures_are_stored_per_look_first_writer_wins(pool) -> None:
+    """P1 (maintainer, 2026-12-10): nothing stored before the first look; the first view
+    seen at a look is stored and served; another at the same look, or at an earlier one
+    (a round fallen incomplete again), or with none, doesn't replace it; a later look
+    does."""
+    assert _held(pool, _view(None))["estimate"]["basis"] == "rough"
+    assert _stored(pool) is None
+    first = _held(pool, _view(0.1, point=5.0))
+    assert first["estimate"]["point"] == 5.0 and first["bars"][1]["lines"] == 200
+    assert _stored(pool)["look"] == [["consensus", 0.1, "2026-12-01T00:00:00Z"],
+                                     ["flagged", None, None]]
+    assert _held(pool, _view(0.1, point=7.0, lines=900)) == first  # same look
+    later = _held(pool, _view(0.2, point=4.0))
+    assert later["estimate"]["point"] == 4.0
+    assert _held(pool, _view(0.1, point=7.0)) == later  # the round before: kept
+    assert _held(pool, _view(None)) == later  # no look complete again: kept, not rough
+    assert _stored(pool)["estimate"] == later["estimate"]
+
+
+def test_later_looks() -> None:
+    key = (("consensus", 0.2, "t"), ("flagged", None, None))
+    assert accuracy.later(key, None)
+    assert accuracy.later(key, [["consensus", 0.1, "t"], ["flagged", None, None]])
+    assert not accuracy.later(key, [["consensus", 0.2, "u"], ["flagged", None, None]])
+    assert not accuracy.later(key, [["consensus", 0.35, "t"], ["flagged", None, None]])
+    assert not accuracy.later((("consensus", None, None), ("flagged", None, None)), None)
+    assert not accuracy.later(None, None)
+
+
+def test_every_instance_serves_the_same_held_figures(
+    client, team, pool, seeded: Path, tmp_path: Path
+) -> None:
+    """Another instance, or this one after a cold start, serves the figures the first
+    one stored, though a decision has moved the live numbers since."""
+    _look_page(client, pool, texts=("Սկիզբն աւետայ", P2, "Ա"))
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    _decide_the_change(client)
+    first = _get(team)
+    assert first["estimate"]["basis"] == "look" and first["bars"] is not None
+    before = _admin(team)
+    with pool.connection() as c:  # a report fixes another line: the live point moves
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, "
+            "raw_text, fix, at) SELECT gen_random_uuid(), 'report:1', %s, id, 'typed', 'x', "
+            "'x', true, now() + interval '2 minutes' FROM contributor WHERE uid = 'carol'",
+            (region(521, 1),),
+        )
+    fresh = _app(pool, seeded, tmp_path / "plans")  # another instance: nothing in memory
+    assert _admin(fresh)["certainty"]["book"]["point"] != before["certainty"]["book"]["point"]
+    got = _get(fresh)
+    for k in ("estimate", "catch_rate", "bars"):
+        assert got[k] == first[k], k
+
+
+def test_a_round_that_falls_incomplete_again_keeps_the_snapshot(client, team, pool) -> None:
+    _look_page(client, pool)
+    first = _get(team)
+    assert first["estimate"]["basis"] == "look"
+    with pool.connection() as c:  # p521's lines fall due: round 1 is incomplete again
+        c.execute("UPDATE region SET u_audit = 0.05 WHERE page = 521")
+    assert _admin(team)["certainty"]["groups"]["consensus"]["look"] is None
+    got = _get(team)
+    for k in ("estimate", "catch_rate", "bars"):
+        assert got[k] == first[k], k
 
 
 def test_with_no_plan_there_is_no_estimate(pool, seeded: Path, tmp_path, monkeypatch) -> None:
@@ -207,12 +299,12 @@ def test_the_rough_estimate_is_marked_rough_and_has_no_bound() -> None:
 def test_at_a_look_with_no_point_the_estimate_is_the_rough_one_on_no_look() -> None:
     look = {"share": 0.1, "at": None, "plants": {"single": {"plants": 2, "caught": 1},
                                                   "multi": {"plants": 1, "caught": 1}}}
-    view = {"machine": {"lines": 6, "point": 0.6},
+    view = {"machine": {"lines": 6, "point": 0.6}, "projection": None,
             "certainty": {"book": {"point": None, "bound": None, "bar": None},
                           "groups": {"consensus": {"look": look}, "flagged": {"look": None}}}}
     held = accuracy.at_look(view)
     assert held["estimate"] == {"basis": "rough", "point": 0.6, "bound": None, "look": None}
-    assert held["catch_rate"] == {"plants": 3, "caught": 2}
+    assert held["catch_rate"] == {"plants": 3, "caught": 2} and held["bars"] is None
     assert accuracy.look_key(view) == (("consensus", 0.1, None), ("flagged", None, None))
 
 
