@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import practice as pv
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 from dev.line_review import app as app_mod
 from dev.line_review import layout, storage
@@ -404,3 +404,85 @@ def test_validate_and_the_sheet_check_the_poorly_printed_letters(wworld, tmp_pat
     assert "worn_530.jsonl: line 3: missing region" in capsys.readouterr().out
     with pytest.raises(pr.PracticeError, match="format errors"):
         pr.record_worn("p530.004", 1, 2, "ա")
+
+
+# --- hires crops (check --hires) ----------------------------------------------------------
+# On p530, not a practice page, from a generated PDF: no test needs the page PDFs.
+
+BAND = (100, 260, 900, 300)  # p530.003's box in the world's 1000 x 500 render
+
+
+def page_pdf(pdf_dir: Path, page: int, scan_px: int | None = None,
+             size: tuple[float, float] = (240.0, 120.0)) -> Path:
+    """A one-page PDF of ``size`` points (240 x 120: the world's render at 300 DPI) with a
+    black band where p530.003 is, over a white scan ``scan_px`` pixels wide if given."""
+    doc = pr.fitz.open()
+    pg = doc.new_page(width=size[0], height=size[1])
+    if scan_px:
+        pix = pr.fitz.Pixmap(pr.fitz.csGRAY, pr.fitz.IRect(0, 0, scan_px, scan_px // 2), False)
+        pix.clear_with(255)
+        pg.insert_image(pg.rect, pixmap=pix)
+    pg.draw_rect(pr.fitz.Rect(*(v * 72 / 300 for v in BAND)), color=None, fill=(0, 0, 0))
+    pdf_dir.mkdir(exist_ok=True)
+    path = pdf_dir / f"{page}.pdf"
+    doc.save(str(path))
+    return path
+
+
+def test_pdf_dpis_are_the_renders_and_the_scans(tmp_path):
+    assert pr.pdf_dpis(page_pdf(tmp_path / "a", W_PAGE), 1000) == (300.0, 0.0)
+    render, scan = pr.pdf_dpis(page_pdf(tmp_path / "b", W_PAGE, scan_px=3000), 1000)
+    assert render == 300.0 and scan == pytest.approx(900.0)
+
+
+@pytest.mark.parametrize("scan_px, dpi", [(None, 600), (1000, 600), (3000, 900)])
+def test_the_hires_page_is_the_scans_resolution_and_at_least_twice_the_renders(
+        tmp_path, scan_px, dpi):
+    hires = pr.hires_page(W_PAGE, page_pdf(tmp_path / "pdfs", W_PAGE, scan_px).parent,
+                          (1000, 500))
+    assert hires.dpi == dpi and hires.scale == pytest.approx(dpi / 300)
+    assert hires.image.mode == "L" and hires.image.size == (1000 * dpi // 300, 500 * dpi // 300)
+
+
+def test_the_hires_crop_is_the_same_polygon_scaled(wworld, tmp_path):
+    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE).parent
+    pr.pdf_to_images(pdfs / f"{W_PAGE}.pdf", tmp_path / "r", dpi=300)[0].replace(
+        storage.render_path(W_PAGE))  # the world's render: the same PDF at 300 DPI
+    line = next(ln for ln in pr.page_lines(W_PAGE) if ln["id"] == "p530.003")
+    low = pr.crops.line_crop(Image.open(storage.render_path(W_PAGE)).convert("L"), line)
+    hires = pr.hires_page(W_PAGE, pdfs, (1000, 500))
+    high = pr.hires_crop(hires, line)
+    assert high.size == (2 * low.width, 2 * low.height)
+    # the band fills the polygon and the pad is white, in both
+    assert high.getpixel((high.width // 2, high.height // 2)) < 50
+    assert high.getpixel((2, 2)) == 255 and low.getpixel((1, 1)) == 255
+    back = high.resize(low.size, Image.Resampling.BOX)
+    diff = ImageStat.Stat(ImageChops.difference(back, low)).mean[0]
+    assert diff < 8  # grey levels, out of 255: the same pixels, finer
+
+
+def test_hires_refuses_a_pdf_not_of_the_renders_shape(tmp_path):
+    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE, size=(240.0, 240.0)).parent
+    with pytest.raises(pr.PracticeError, match="not the render's shape"):
+        pr.hires_page(W_PAGE, pdfs, (1000, 500))
+
+
+def test_check_hires_adds_each_lines_hires_crop_to_the_sheet(wworld, tmp_path, capsys):
+    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE).parent
+    out = tmp_path / "out"
+    assert pr.main(["check", str(W_PAGE), "--bundle", str(wworld["bundle"]), "--out", str(out),
+                    "--hires", "--pdfs", str(pdfs)]) == 0
+    md = (out / f"review_{W_PAGE}.md").read_text()
+    assert sorted(p.name for p in (out / "hires").iterdir()) == [
+        f"p530.00{i}.png" for i in range(1, 5)]
+    assert "![p530.003 at 600 DPI](hires/p530.003.png)" in md
+    assert f"cut from `{pdfs / '530.pdf'}` rendered at 600 DPI (2.00× the 300-DPI render)" in md
+    assert pr.main(["check", str(W_PAGE), "--bundle", str(wworld["bundle"]),
+                    "--out", str(tmp_path / "plain")]) == 0
+    assert not (tmp_path / "plain" / "hires").exists()
+    plain = (tmp_path / "plain" / f"review_{W_PAGE}.md").read_text()
+    assert "](hires/" not in plain and "- hires crops:" not in plain
+    capsys.readouterr()
+    assert pr.main(["check", str(W_PAGE), "--bundle", str(wworld["bundle"]), "--out", str(out),
+                    "--hires", "--pdfs", str(tmp_path / "none")]) == 2
+    assert "error: no page PDF" in capsys.readouterr().err

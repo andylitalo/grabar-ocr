@@ -142,7 +142,11 @@ lines) (`docs/phase_12_hosted_labeler.md`, "Practice pages"):
    fold, the key's text-rule flags (unlisted characters, pativ, the `՚ի` rule), the
    capital check on a drop-cap line, and each line's verdict so far. The sheet holds the
    answers, so it goes to a new scratch directory outside this repo (printed), unless
-   `--out DIR` names one.
+   `--out DIR` names one. The render (300 DPI) blurs faded letters, ղ against զ or գ
+   against դ: `--hires` adds each line cut from the page PDF (`data/pages/<N>.pdf`, or
+   `--pdfs DIR`) at the scan's own resolution (600 DPI, 1-bit; at least twice the
+   render's), with the same polygon scaled, as `hires/<id>.png` beside each crop
+   (`data_prep.pdf_slicer`).
 3. **Verify:** a Claude Code session works through the sheet, compares every key line
    with its crop, and records each verdict with the command printed under the line,
    `uv run python -m dev.line_review.practice verdict <line id> agree --key <version>`
