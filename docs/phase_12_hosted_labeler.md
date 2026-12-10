@@ -1639,7 +1639,7 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **Built** (PR 1, #124; DC1: two PRs, the admin panel first): the admin panel, its route, the pin, `grabar_shared.projection`
   (moved from `dev/ocr_eval/audit_plan.py`, which re-exports it) and the plan in the
   container.
-- **Built** (PR 2, #PRNUM): the contributors' panel on home (`GET /api/accuracy`,
+- **Built** (PR 2, #136): the contributors' panel on home (`GET /api/accuracy`,
   `accuracy.team_view`; trained contributors and admins, shown to those who aren't
   admins), aggregates only, naming and counting no contributor (DC7, DC8 as changed):
   - the book's point estimate and its "right at least" bound, and the share of plants
@@ -1739,7 +1739,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
     report's current option do, after the maintainer's R0 count ("Scored by edit
     distance"; maintainer, 2026-12-08). **Done** (#134): the R0 count found 0 of 11
     scored plants affected.
-  - The contributor accuracy panel ("Accuracy panel", PR 2). **Done** (#PRNUM).
+  - The contributor accuracy panel ("Accuracy panel", PR 2). **Done** (#136).
   - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. **Done**
     (#127): finished pages and whether each can be corrected are in
     `GET /api/progress` (`finished`) only.
