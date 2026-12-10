@@ -5,6 +5,7 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
 (task ``practice``; ``transcribe.practice_sample``). Then:
 
     uv run python -m dev.line_review.practice check [PAGE ...] [--bundle DIR] [--out DIR]
+        [--hires [--pdfs DIR]]
     uv run python -m dev.line_review.practice verdict LINE VERDICT --key SHA [--note TEXT]
     uv run python -m dev.line_review.practice validate [PAGE ...]
     uv run python -m dev.line_review.practice worn LINE --word W --letter L --looks X [--note TEXT]
@@ -16,7 +17,10 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
   with the key after the fold (``grabar_shared.text.fold``), the key's text-rule flags,
   the capital check on a drop-cap line, and the line's verdict so far. The sheet holds
   answers, so it goes to a new scratch directory outside this repo unless ``--out``
-  names one.
+  names one. With ``--hires`` it also cuts each line from the page PDF
+  (``data/pages/<N>.pdf``, or ``--pdfs DIR``) rendered at the scan's own resolution, at
+  least twice the render's (``hires_page``), with the same polygon scaled: the 300-DPI
+  render blurs the faded letters that tell ղ from զ or գ from դ.
 - A Claude Code session works through the sheet, compares every key line with its crop,
   and records each verdict with ``verdict``: it appends to
   ``<private>/transcriptions/practice/verify_<N>.jsonl`` (format:
@@ -44,26 +48,33 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tempfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import fitz  # PyMuPDF, as data_prep.pdf_slicer
 from grabar_shared import capitals as caps
 from grabar_shared import practice as pv
 from grabar_shared import text as tx
 from PIL import Image
 
+from data_prep.pdf_slicer import pdf_to_images
+
 from . import crops, jsonfmt, layout, storage
 from . import transcribe as tr
 
 BUNDLE_DIR = tr.REPO_ROOT / "runs" / "labeler_seed" / "cycle1"
+PDF_DIR = tr.REPO_ROOT / "data" / "pages"  # <N>.pdf, one page each (gitignored)
 BUNDLE_FORMAT = ("labeler-seed", 3)  # labeler_app/src/labeler/bundle.py
 CORRECTORS = ("argon", "opus", "gpt")
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 SHORT = 12  # hex digits of a key version shown on the sheet and passed to ``verdict``
 MIN_SHORT = 8
+HIRES_MIN = 2  # the hires crop's resolution is at least this many times the render's
 
 
 class PracticeError(ValueError):
@@ -130,6 +141,70 @@ def read_verify(page: int) -> tuple[list[dict], list[str]]:
     if not path.exists():
         return [], []
     return pv.parse(path.read_text(encoding="utf-8"), page)
+
+
+# --- hires crops ----------------------------------------------------------------------
+
+
+@dataclass
+class HiresPage:
+    """A page PDF rendered finer than the render the layout's polygons are drawn on."""
+
+    image: Image.Image  # grayscale
+    dpi: int
+    render_dpi: float
+    scale: float  # hires pixels per render pixel
+    pdf: Path
+
+
+def pdf_dpis(pdf: Path, render_width: int) -> tuple[float, float]:
+    """``(render dpi, scan dpi)`` of a one-page PDF: the render's, from its width in pixels
+    over the page's width, and the scan's, the widest image's pixels over the width it is
+    drawn at (0 with no image)."""
+    with fitz.open(str(pdf)) as doc:
+        page = doc[0]
+        inches = page.rect.width / 72
+        drawn = [(rect.width, img[2]) for img in page.get_images(full=True)
+                 for rect in page.get_image_rects(img[0]) if rect.width > 0]
+    if not drawn:
+        return render_width / inches, 0.0
+    width, px = max(drawn)  # the widest image as drawn: the scan
+    return render_width / inches, px / (width / 72)
+
+
+def hires_page(page: int, pdf_dir: Path, render_size: tuple[int, int]) -> HiresPage:
+    """Page ``page``'s PDF rendered at the scan's own resolution (finer adds no detail),
+    and at least ``HIRES_MIN`` times the render's, by ``data_prep.pdf_slicer``. The PDF
+    page must have the render's shape, to within rounding: the polygons are scaled by one
+    factor, the DPI's over the render's."""
+    pdf = pdf_dir / f"{page}.pdf"
+    if not pdf.exists():
+        raise PracticeError(f"no page PDF {pdf}: pass --pdfs DIR")
+    render_dpi, scan_dpi = pdf_dpis(pdf, render_size[0])
+    dpi = round(max(HIRES_MIN * render_dpi, scan_dpi))
+    with tempfile.TemporaryDirectory(prefix="practice-hires-") as tmp:
+        rendered = pdf_to_images(pdf, Path(tmp), dpi=dpi)
+        image = Image.open(rendered[0])
+        image.load()
+    scale = dpi / render_dpi
+    if any(abs(got - round(n * scale)) > math.ceil(scale)
+           for got, n in zip(image.size, render_size)):
+        raise PracticeError(f"{pdf} is not the render's shape (render {render_size}, PDF at "
+                            f"{dpi} DPI {image.size}): its polygons can't be scaled onto it")
+    return HiresPage(image.convert("L"), dpi, render_dpi, scale, pdf)
+
+
+def scaled(line: dict, s: float) -> dict:
+    """``line`` with its bbox and polygon in a render ``s`` times finer."""
+    return {**line, "bbox": [v * s for v in line["bbox"]],
+            "boundary": [[x * s, y * s] for x, y in line["boundary"]]}
+
+
+def hires_crop(hires: HiresPage, line: dict) -> Image.Image:
+    """``crops.line_crop`` of ``line`` from the hires page: the same polygon and pad,
+    scaled."""
+    return crops.line_crop(hires.image, scaled(line, hires.scale),
+                           pad=round(crops.PAD * hires.scale))
 
 
 # --- one line's checks ----------------------------------------------------------------
@@ -231,8 +306,10 @@ def _verdict_cell(rec: dict | None, version: str | None) -> str:
     return f"**{rec['verdict']}** ({state}, {rec['at']}){note}"
 
 
-def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
-    """Write the page's review sheet and its crops under ``out``; return the sheet's path."""
+def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -> Path:
+    """Write the page's review sheet and its crops under ``out``; return the sheet's path.
+    With ``pdf_dir``, each line also gets its hires crop (``hires_crop``) from the page's
+    PDF there, in ``hires/``."""
     lines = page_lines(page)
     key, untyped = key_texts(page, lines)
     bundle = read_bundle(page, bundle_dir)
@@ -241,18 +318,26 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
     worn, worn_errors = read_worn(page)
     image = Image.open(storage.render_path(page))
     gray = image.convert("L")
+    hires = hires_page(page, pdf_dir, image.size) if pdf_dir is not None else None
     (out / "crops").mkdir(parents=True, exist_ok=True)
     (out / "context").mkdir(parents=True, exist_ok=True)
+    if hires is not None:
+        (out / "hires").mkdir(exist_ok=True)
 
     body, attention, consensus = [], [], 0
     for ln in lines:
         lid, region = ln["id"], ln["region"]
         crops.line_crop(gray, ln).save(out / "crops" / f"{lid}.png")
         crops.context_crop(image, ln, lines).save(out / "context" / f"{lid}.png")
+        hi = []
+        if hires is not None:
+            hires_crop(hires, ln).save(out / "hires" / f"{lid}.png")
+            hi = [f"![{lid} at {hires.dpi} DPI](hires/{lid}.png)  "]
         text = key.get(region)
         head = f"### {lid} · {ln['stratum']}"
         if text is None:
-            body += [head + " · NOT TYPED", "", f"![{lid}](crops/{lid}.png)", "",
+            body += [head + " · NOT TYPED", "", f"![{lid}](crops/{lid}.png)" + ("  " if hi else ""),
+                     *hi, "",
                      "The key has no `done` text for this line: type it in "
                      "`/transcribe?set=practice`, then rerun `check`.", ""]
             continue
@@ -262,7 +347,7 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
         consensus += c["key_is_consensus"]
         short = c["version"][:SHORT]
         body += [head + (" · attention" if c["attention"] else ""), "",
-                 f"![{lid}](crops/{lid}.png)  ", f"[the page around it](context/{lid}.png) · "
+                 f"![{lid}](crops/{lid}.png)  ", *hi, f"[the page around it](context/{lid}.png) · "
                  f"region `{region}` · key version `{short}`", "",
                  "| reader | reading | = key after the fold |", "|---|---|---|",
                  f"| **key** | {_code(text)} | |"]
@@ -308,6 +393,10 @@ def sheet(page: int, bundle_dir: Path, out: Path) -> Path:
             "- poorly printed letters recorded: "
             + (f"unknown: **the worn file has format errors** ({worn_path(page)}): "
                + "; ".join(worn_errors) if worn_errors else str(len(worn)))]
+    if hires is not None:
+        head.append(f"- hires crops: each line's second image (`hires/<id>.png`), cut from "
+                    f"`{hires.pdf}` rendered at {hires.dpi} DPI ({hires.scale:.2f}× the "
+                    f"{hires.render_dpi:.0f}-DPI render): read faded letters there")
     path = out / f"review_{page}.md"
     path.write_text("\n".join(head + ["", "## Lines", ""] + body), encoding="utf-8")
     return path
@@ -459,6 +548,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="the seed bundle with the readings (default: %(default)s)")
     c.add_argument("--out", type=Path, default=None,
                    help="where to write the sheets (default: a new scratch directory)")
+    c.add_argument("--hires", action="store_true",
+                   help="also cut each line from the page PDF at the scan's resolution")
+    c.add_argument("--pdfs", type=Path, default=None,
+                   help=f"the page PDFs, <N>.pdf, for --hires (default: {PDF_DIR})")
     v = sub.add_parser("verdict", help="record one line's verdict")
     v.add_argument("line", help="line id (p530.003) or region")
     v.add_argument("verdict", choices=pv.VERDICTS)
@@ -475,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--note", default="")
     w.add_argument("--drop", action="store_true", help="remove the record at that place")
     args = ap.parse_args(argv)
+    if args.cmd == "check" and args.pdfs is not None and not args.hires:
+        ap.error("--pdfs is for --hires: add --hires, or drop --pdfs")
     if args.cmd == "worn" and (args.looks is None) != args.drop:
         ap.error("worn needs --looks to record, or --drop to remove (not both)")
 
@@ -485,7 +580,8 @@ def main(argv: list[str] | None = None) -> int:
                                     "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
             for page in args.pages:
-                print(sheet(page, args.bundle, out))
+                print(sheet(page, args.bundle, out,
+                            (args.pdfs or PDF_DIR) if args.hires else None))
             return 0
         if args.cmd == "verdict":
             rec = record_verdict(args.line, args.verdict, args.key, args.note)

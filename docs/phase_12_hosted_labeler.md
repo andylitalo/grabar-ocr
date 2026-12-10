@@ -1936,6 +1936,9 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
   every live line has a key typed blank and marked `agree` at the key's current text,
   every poorly printed letter recorded fits its key line, and no claim on the page is
   active.
+  `practice check --hires` adds each line's crop cut from the page PDF at the scan's own
+  resolution (the practice pages' scans are 600 DPI, 1-bit: twice the render's), for the
+  faded letters the render blurs.
 - **Out of the queue and the bound** (maintainer, 2026-12-07): a practice page is never
   served for review, and its keyed lines leave the bound's groups: their final text is
   the key, so they add no wrong line, and since each line's *u* is drawn on its own, the
