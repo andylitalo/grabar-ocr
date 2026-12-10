@@ -1652,14 +1652,17 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   - the book's lines in three kinds, as one bar with a table: machine text not
     reviewed by people, reviewed by people, practice keys. They follow the admin
     panel's numbers (reused 60 seconds, one computation for both routes; while one
-    request computes them, the others get the numbers before). They are bare counts of
-    lines saved: a caught plant and a missed one count the same.
+    request computes them, the others get the numbers before, but on an instance with
+    none yet, a cold start, they wait for the first computation). They are bare counts
+    of lines saved: a caught plant and a missed one count the same.
 
   Decided (maintainer, 2026-12-10):
   - **P1, the pin:** the held figures are stored per look in `config` (key
     `team_view_look`: the look's key and its figures; no schema change), so every
-    instance and every cold start serves the same. The first view any instance sees at
-    a look is stored (the first writer wins); the row is replaced only at a later look,
+    instance and every cold start serves the same. The snapshot is written by the first
+    contributor request at a look, from the admin panel's numbers it sees (the first
+    writer wins; the admin route never writes it); the row is replaced only at a later
+    look,
     and a round that falls incomplete again keeps the last snapshot rather than going
     back to the rough estimate. Before the first look nothing is stored: the rough
     estimate doesn't move.

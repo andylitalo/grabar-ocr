@@ -437,7 +437,8 @@ def at_look(view: dict) -> dict:
 
 def held(conn: psycopg.Connection, view: dict) -> dict:
     """The contributors' figures as held for the latest look (maintainer, 2026-12-10,
-    P1): ``at_look`` of the first ``view`` any instance saw at that look, stored in
+    P1): ``at_look`` of the ``view`` the first contributor request at that look saw
+    (only ``GET /api/accuracy`` calls this; the admin route never writes it), stored in
     ``config`` (``HELD_KEY``: the look's key and its figures), so every instance and
     every cold start serves the same. The first writer wins; the row is replaced only at
     a later look (``later``), never when a round falls incomplete again. Before the first
