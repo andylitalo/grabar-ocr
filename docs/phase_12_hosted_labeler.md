@@ -1695,7 +1695,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-09)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-10)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -1709,7 +1709,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 09). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 10). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -1738,12 +1738,16 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   - typo marks: a true typo in the print is typed as printed and marked, with the
     maintainer's typo queue and the typo lists in the export (#131); the screen, the pick
     screen and the admin page's queue (#132), the button kept low-key for the rare clear
-    typo (maintainer, 2026-12-09).
+    typo (maintainer, 2026-12-09);
+  - audit items revert a missed plant as the export does (#134); `practice check
+    --hires` cuts each key line from the page PDF at the scan's resolution (#135); the
+    contributors' accuracy panel on home, its figures held per look (#136, "Accuracy
+    panel").
 
   The practice keys for p497 and p610 are typed, verified and loaded (`load-practice`,
   136 keys, 2026-12-08; the poorly printed letters added 2026-12-09), and the maintainer
   has tried the practice flow with a test account. The live revision is
-  `labeler-00021-j5g`, at `c38c85e`. Cloud SQL `init-db` runs, each after a backup, added
+  `labeler-00023-cmh`, at `63b05ef`. Cloud SQL `init-db` runs, each after a backup, added
   the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09).
 - **Next:** R0 ("Order of work", step 6): the maintainer labels real pages; then R1's
