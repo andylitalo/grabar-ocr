@@ -1,0 +1,202 @@
+"""The contributors' accuracy panel (``GET /api/accuracy``, ``accuracy.team_view``; Phase 12,
+"Accuracy panel", PR 2; DC1, DC8 as changed, DC9): the book's lines in three kinds, the
+team's lines to each release bar rounded up to 100, and the estimate and catch rate held
+from one look to the next, the rough estimate before the first. Aggregates only: no
+contributor is named or counted."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from labeler_fixtures import as_, region
+from test_labeler_accuracy import _app
+from test_labeler_export import P2, _look_page, plan_file
+
+from labeler import accuracy, cli
+
+STAGE0 = {
+    "consensus": {"wrong_rate": 0.012, "upper95": 0.037, "source": "test"},
+    "flagged": {"wrong_rate": 0.1, "upper95": 0.3, "source": "test"},
+}
+
+
+@pytest.fixture
+def team(pool, seeded: Path, tmp_path: Path, monkeypatch) -> TestClient:
+    """The app with the test plan (both stage-0 rates) loaded and beside it; carol an
+    admin, alice and bob trained."""
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, stage0=STAGE0))
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    shutil.copy(tmp_path / "plan.json", folder / "review-2026-cycle1.json")
+    return _app(pool, seeded, folder)
+
+
+def _get(client: TestClient, path: str = "/api/accuracy", who: str = "alice") -> dict:
+    r = client.get(path, headers=as_(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _admin(client: TestClient) -> dict:
+    return _get(client, "/api/admin/accuracy", "carol")
+
+
+def test_trained_contributors_and_admins_only(team, pool) -> None:
+    assert team.get("/api/accuracy", headers=as_("alice")).status_code == 200
+    assert team.get("/api/accuracy", headers=as_("carol")).status_code == 200
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET trust = 'practice' WHERE uid = 'bob'")
+    assert team.get("/api/accuracy", headers=as_("bob")).status_code == 403
+    assert team.get("/api/accuracy").status_code in (401, 403)
+
+
+def test_before_any_look_the_estimate_is_the_rough_one(team) -> None:
+    got = _get(team)
+    admin = _admin(team)
+    assert got["estimate"] == {"basis": "rough", "point": admin["machine"]["point"],
+                               "bound": None, "bar": None, "look": None}
+    assert got["estimate"]["point"] == 0.6  # 6 flagged lines × 10%
+    assert got["catch_rate"] is None
+    assert got["lines"] == 6 and sum(got["slices"].values()) == 6
+    assert got["slices"] == {"machine": 6, "reviewed": 0, "practice": 0}
+
+
+def test_at_a_look_the_estimate_and_catch_rate_are_the_looks(client, team, pool) -> None:
+    _look_page(client, pool)
+    got = _get(team)
+    book = _admin(team)["certainty"]["book"]
+    look = _admin(team)["certainty"]["groups"]["consensus"]["look"]
+    assert got["estimate"] == {"basis": "look", "point": book["point"], "bound": book["bound"],
+                               "bar": book["bar"], "look": {"share": 0.10, "at": look["at"]}}
+    assert got["catch_rate"] == {"plants": 3, "caught": 3}  # 2 single + 1 multi, pooled
+    assert got["slices"] == {"machine": 3, "reviewed": 3, "practice": 0}
+
+
+def _decide_the_change(client) -> None:
+    """bob, made trusted, confirms the change on p520's audit line."""
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    change = next(o for o in item["options"] if o["text"] == "Սկիզբն աւետայ")
+    body = {"client_id": str(uuid.uuid4()), "key": change["key"]}
+    assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
+
+
+def test_the_estimate_and_catch_rate_are_held_until_the_next_look(client, team, pool) -> None:
+    """Between looks the admins' numbers move (an error found by a report, a plant
+    scored later); the contributors' don't, so a page's work can't be read off them."""
+    _look_page(client, pool, texts=("Սկիզբն աւետայ", P2, "Ա"))
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    _decide_the_change(client)
+    first = _get(team)
+    before = _admin(team)
+    assert first["estimate"]["basis"] == "look" and first["estimate"]["point"] > 0
+    with pool.connection() as c:  # after the look: a report fixes another line, a plant missed
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, "
+            "raw_text, fix, at) SELECT gen_random_uuid(), 'report:1', %s, id, 'typed', 'x', "
+            "'x', true, now() + interval '2 minutes' FROM contributor WHERE uid = 'carol'",
+            (region(521, 1),),
+        )
+        later = c.execute(
+            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 522, 'A', id, 'done', now(), now() + interval '3 minutes' "
+            "FROM contributor WHERE uid = 'alice' RETURNING id"
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'multi', 'confusable', '{}', 'ա', "
+            "'բ', false, now() + interval '3 minutes')",
+            (later, region(522, 1)),
+        )
+    after = _admin(team)
+    assert after["certainty"]["book"]["point"] != before["certainty"]["book"]["point"]
+    assert after["certainty"]["catch_rate"] != before["certainty"]["catch_rate"]
+    assert accuracy.look_key(after) == accuracy.look_key(before)
+    held = _get(team)
+    assert held["estimate"] == first["estimate"] and held["catch_rate"] == first["catch_rate"]
+
+
+def test_a_new_look_replaces_the_held_figures(client, team, pool) -> None:
+    rough = _get(team)
+    assert rough["estimate"]["basis"] == "rough"
+    _look_page(client, pool)
+    assert _get(team)["estimate"]["basis"] == "look"
+
+
+def test_the_payload_has_exactly_these_fields_and_names_nobody(client, team, pool) -> None:
+    """A whitelist at every level: a new field is a decision (aggregates only; no count
+    of contributors, no even split, DC7)."""
+    _look_page(client, pool)
+    got = _get(team)
+    assert set(got) == {"as_of", "lines", "slices", "estimate", "catch_rate", "bars"}
+    assert set(got["slices"]) == {"machine", "reviewed", "practice"}
+    assert set(got["estimate"]) == {"basis", "point", "bound", "bar", "look"}
+    assert set(got["estimate"]["look"]) == {"share", "at"}
+    assert set(got["catch_rate"]) == {"plants", "caught"}
+    assert [b["bar"] for b in got["bars"]] == ["1.0%", "0.5%", "0.1%"]
+    assert all(set(b) == {"bar", "lines"} for b in got["bars"])
+    body = json.dumps(got, ensure_ascii=False)
+    assert not re.search(r"p\d{3}", body)  # no region, no line id
+    for name in ("alice", "bob", "carol", "active", "contributor"):
+        assert name not in body.lower()
+
+
+def test_the_team_view_sums_the_kinds_and_rounds_the_bars_up() -> None:
+    view = {
+        "as_of": "2026-12-09T00:00:00Z",
+        "lines": 20,
+        "categories": [{"key": k, "group": None, "lines": i + 1}
+                       for i, k in enumerate(accuracy.KINDS)],
+        "projection": {"bars": [{"bar": "1.0%", "at_step": "now", "lines": 0},
+                                {"bar": "0.5%", "at_step": "C2", "lines": 101},
+                                {"bar": "0.1%", "at_step": None, "lines": None}],
+                       "active": 3},
+    }
+    got = accuracy.team_view(view, {"estimate": None, "catch_rate": None})
+    assert got["slices"] == {"machine": 1 + 2, "reviewed": 3 + 4 + 5 + 6, "practice": 7}
+    assert got["bars"] == [{"bar": "1.0%", "lines": 0}, {"bar": "0.5%", "lines": 200},
+                           {"bar": "0.1%", "lines": None}]
+    view["projection"]["bars"][1]["lines"] = 100
+    assert accuracy.team_view(view, {})["bars"][1]["lines"] == 100
+    assert accuracy.team_view({**view, "projection": None}, {})["bars"] is None
+
+
+def test_with_no_plan_there_is_no_estimate(pool, seeded: Path, tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    got = _get(_app(pool, seeded, tmp_path / "nowhere"))
+    assert got["estimate"] is None and got["catch_rate"] is None and got["bars"] is None
+    assert sum(got["slices"].values()) == 6
+
+
+def test_home_shows_the_slim_panel_to_contributors_and_the_full_one_to_admins() -> None:
+    web = Path(__file__).resolve().parents[1] / "web"
+    js = (web / "app.js").read_text()
+    assert ('if (me.role === "admin") {\n    attention();\n    accuracyPanel();\n'
+            '  } else {\n    teamAccuracy();\n  }') in js
+    assert js.count("teamAccuracy()") == 2  # its definition and that one call
+    assert '"team-card",' in js  # hidden on every visit home until its numbers are in
+    html = (web / "index.html").read_text()
+    assert 'id="team-card" class="card accuracy" hidden' in html
+    assert html.index('id="team-card"') < html.index('id="accuracy-card"')
+
+
+def test_the_rough_estimate_is_marked_rough_and_has_no_bound() -> None:
+    js = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text()
+    panel = js[js.index("async function teamAccuracy()"):js.index("function lineList(")]
+    rough = panel[panel.index('} else if (est && est.basis === "rough") {'):]
+    rough = rough[:rough.index("} else {")]
+    assert "`≈${pct(1 - est.point / d.lines)}`" in rough
+    assert '"of lines right (rough)"' in rough
+    assert '"rough: the machine text before review, from the "' in rough
+    # the bound tile shows a bound only: a rough estimate never has one (at_look)
+    assert "const sure = est && est.bound != null;" in panel
+    assert "/api/admin/" not in panel

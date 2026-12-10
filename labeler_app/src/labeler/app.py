@@ -289,13 +289,9 @@ def create_app(
     accuracy_cache: dict = {}
     accuracy_lock = threading.Lock()
 
-    @app.get("/api/admin/accuracy")
-    def get_accuracy(c: Conn, who: Me) -> dict:
-        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
-        book's estimate as the export computes it, the kinds of line, and the team's lines
-        to each release bar; aggregates only. Reused for ``accuracy_ttl`` seconds: it reads
-        every line and save."""
-        admin(who)
+    def accuracy_view() -> dict:
+        """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
+        line and save."""
         with accuracy_lock:
             hit = accuracy_cache.get("view")
             if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
@@ -304,6 +300,28 @@ def create_app(
                 view = accuracy.admin_view(snap, settings.plans_dir())
             accuracy_cache["view"] = (time.monotonic(), view)
             return view
+
+    @app.get("/api/admin/accuracy")
+    def get_accuracy(c: Conn, who: Me) -> dict:
+        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
+        book's estimate as the export computes it, the kinds of line, and the team's lines
+        to each release bar; aggregates only."""
+        admin(who)
+        return accuracy_view()
+
+    @app.get("/api/accuracy")
+    def get_team_accuracy(c: Conn, who: Worker) -> dict:
+        """The contributors' accuracy panel on home (``accuracy.team_view``; DC1, DC8 as
+        changed): aggregates only. Its estimate and catch rate are held per look
+        (``accuracy.at_look``): taken when this server first sees a look, kept until the
+        next."""
+        view = accuracy_view()
+        key = accuracy.look_key(view)
+        with accuracy_lock:
+            hit = accuracy_cache.get("look")
+            if hit is None or hit[0] != key:
+                hit = accuracy_cache["look"] = (key, accuracy.at_look(view))
+        return accuracy.team_view(view, hit[1])
 
     @app.get("/api/admin/typos")
     def get_typos(c: Conn, who: Me) -> list[dict]:

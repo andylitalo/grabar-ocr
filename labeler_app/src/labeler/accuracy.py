@@ -1,6 +1,8 @@
 """The accuracy panel's numbers (docs/phase_12_hosted_labeler.md, "Accuracy panel";
 maintainer, 2026-12-08): how many of the book's lines are right, what kind of line each
-is, and the lines the team has still to check to reach each release bar.
+is, and the lines the team has still to check to reach each release bar. Admins see it
+all (``admin_view``); contributors see a slim panel of aggregates (``team_view``), whose
+estimate and catch rate move only at a look (``at_look``).
 
 **The same numbers as the export.** The estimate is ``export.certainty`` run on the
 database as it stands, so the panel and ``certainty.json`` never disagree: the book's
@@ -351,3 +353,83 @@ def _active(conn: psycopg.Connection, as_of: datetime) -> int:
            WHERE NOT k.disabled AND (k.role = 'admin' OR k.trust = 'trained')""",
         (as_of - timedelta(days=ACTIVE_DAYS),),
     ).fetchone()["n"]
+
+
+# ------------------------------------------------------------------ the contributors' panel
+
+# The contributors' kinds of line (DC1, the slim panel), each a sum of ``KINDS``.
+TEAM_SLICES = {
+    "machine": ("consensus_machine", "flagged_machine"),
+    "reviewed": ("consensus_audited", "flagged_reviewed", "settled", "waiting"),
+    "practice": ("practice",),
+}
+ROUND_TO = 100  # the team's lines to each bar, rounded up to this (DC9)
+
+
+def look_key(view: dict) -> tuple | None:
+    """The looks ``view``'s estimate stands on: each group's complete look, ``(group,
+    share, at)``; None without an estimate. The contributors' figures are held until it
+    changes (``at_look``)."""
+    cert = view["certainty"]
+    if cert is None:
+        return None
+    key = []
+    for g in sorted(cert["groups"]):
+        look = cert["groups"][g]["look"] or {}
+        key.append((g, look.get("share"), look.get("at")))
+    return tuple(key)
+
+
+def at_look(view: dict) -> dict:
+    """The contributors' figures that move only at a look (DC1, DC9; Phase 12, "Accuracy
+    panel"), from the admin panel's ``view`` taken when the look was first seen:
+
+    - ``estimate``: before any complete look, or while the book's point is missing, the
+      rough one (``basis`` ``"rough"``: the machine draft's, the stage-0 rates on the
+      machine text; no bound); at a look, the book's point, bound and bar (``"look"``).
+    - ``catch_rate``: the plants caught of those scored by the latest look's completion,
+      over all strata; None before any look.
+
+    A contributor who reloads home before and after a page can't tell from them what was
+    on it: they change only when a round of the audit is complete."""
+    cert = view["certainty"]
+    if cert is None:
+        return {"estimate": None, "catch_rate": None}
+    looks = [g["look"] for g in cert["groups"].values() if g["look"]]
+    last = max(looks, key=lambda lk: lk.get("at") or "", default=None)
+    book, rough = cert["book"], view["machine"]
+    if last is not None and book["point"] is not None:
+        estimate = {"basis": "look", "point": book["point"], "bound": book["bound"],
+                    "bar": book["bar"]}
+    elif rough is not None and rough["point"] is not None:
+        estimate = {"basis": "rough", "point": rough["point"], "bound": None, "bar": None}
+    else:
+        estimate = None
+    if estimate is not None:
+        estimate["look"] = None if last is None else {"share": last["share"], "at": last["at"]}
+    catch = None
+    if last is not None and last.get("plants"):
+        catch = {k: sum(v[k] for v in last["plants"].values()) for k in ("plants", "caught")}
+    return {"estimate": estimate, "catch_rate": catch}
+
+
+def team_view(view: dict, held: dict) -> dict:
+    """What a contributor sees (``GET /api/accuracy``; DC1, DC8 as changed): the book's
+    lines in three kinds (machine text, reviewed by people, practice keys) and the team's
+    lines to each release bar, rounded up to ``ROUND_TO``, from ``view`` (the admin
+    panel's, reused for its TTL); the estimate and the catch rate as ``held`` at the last
+    look (``at_look``). Aggregates only: no contributor is named or counted, and the
+    projection's even split among the active contributors is left out (DC7)."""
+    n = {c["key"]: c["lines"] for c in view["categories"]}
+    proj = view["projection"]
+    return {
+        "as_of": view["as_of"],
+        "lines": view["lines"],
+        "slices": {k: sum(n.get(c, 0) for c in kinds) for k, kinds in TEAM_SLICES.items()},
+        **held,
+        "bars": None if proj is None else [
+            {"bar": b["bar"],
+             "lines": None if b["lines"] is None else -(-b["lines"] // ROUND_TO) * ROUND_TO}
+            for b in proj["bars"]
+        ],
+    }

@@ -294,7 +294,9 @@ function home(me) {
   $("notice").textContent = me.notice || "";
   $("decide-card").hidden = true;
   $("attention-card").hidden = true;
-  for (const id of ["stats", "tile-current", "empty", "dash-note", "accuracy-card", "acc-note"]) {
+  for (const id of [
+    "stats", "tile-current", "empty", "dash-note", "accuracy-card", "acc-note", "team-card",
+  ]) {
     $(id).hidden = true;
   }
   // the admin page (admin.html) for admins only; its route refuses anyone else
@@ -314,6 +316,8 @@ function home(me) {
   if (me.role === "admin") {
     attention();
     accuracyPanel();
+  } else {
+    teamAccuracy();
   }
 }
 
@@ -662,6 +666,122 @@ async function attention() {
   lineList($("attention-lines"), rows.slice(0, 8).map((q) => ({ id: q.line_id,
     why: `${why[q.why] || q.why} · ${q.contributor}`, text: q.raw_text || q.text || "" })),
   rows.length);
+}
+
+// The contributors' kinds of line (labeler.accuracy.TEAM_SLICES), in the server's order;
+// colours .acc-k0 to .acc-k2, as the admins' pie starts.
+const TEAM_SLICES = [
+  ["machine", "Machine text, not reviewed by people"],
+  ["reviewed", "Reviewed by people"],
+  ["practice", "Practice pages: the answer key"],
+];
+
+async function teamAccuracy() {
+  // Contributors: GET /api/accuracy (DC1, DC8 as changed): how accurate the book is, its
+  // lines by kind and the team's lines to each release bar. Aggregates only: nobody is
+  // named or counted. The estimate and the catch rate move only when a round of the audit
+  // is complete; before the first, the estimate is the rough one, marked so. Shown only
+  // once its numbers are in.
+  let r;
+  try {
+    r = await api("/api/accuracy");
+  } catch (e) {
+    return;
+  }
+  if (r.status !== 200) return;
+  const d = r.data;
+  const pct = (x, digits = 1) => `${(100 * x).toFixed(digits)}%`;
+  // a lower bound never rounds up (as the admins' panel shows it)
+  const pctFloor = (x, digits = 1) => {
+    const scale = 10 ** digits;
+    return `${(Math.floor(100 * x * scale + 1e-9) / scale).toFixed(digits)}%`;
+  };
+  const num = (x) => Number(x).toLocaleString();
+  const est = d.estimate;
+  const look = est ? est.look : null;
+  $("team-asof").textContent = look
+    ? `as of the audit's ${pct(look.share, 0)} round, ${new Date(look.at).toLocaleDateString()}`
+    : "before the audit's first round";
+
+  if (est && est.basis === "look") {
+    $("team-point").textContent = pct(1 - est.point / d.lines);
+    $("team-point-label").textContent = "of lines right (estimate)";
+    $("team-point-note").textContent =
+      `about ${num(Math.round(est.point))} of ${num(d.lines)} lines wrong`;
+  } else if (est && est.basis === "rough") {
+    $("team-point").textContent = `≈${pct(1 - est.point / d.lines)}`;
+    $("team-point-label").textContent = "of lines right (rough)";
+    $("team-point-note").textContent = "rough: the machine text before review, from the "
+      + "sample checked before R0; "
+      + `about ${num(Math.round(est.point))} of ${num(d.lines)} lines wrong`;
+  } else {
+    $("team-point").textContent = "–";
+    $("team-point-label").textContent = "of lines right (estimate)";
+    $("team-point-note").textContent = "not known yet";
+  }
+  const sure = est && est.bound != null;
+  // a small round's bound can exceed the book's lines: never below 0% right
+  const most = sure ? Math.min(est.bound, d.lines) : null;
+  $("team-lower").textContent = sure ? pctFloor(1 - most / d.lines) : "–";
+  $("team-lower-note").textContent = sure
+    ? `at most ${num(most)} lines wrong`
+    : "not yet: it comes from the audit's complete rounds";
+  const cr = d.catch_rate;
+  $("team-catch").textContent = cr && cr.plants ? pct(cr.caught / cr.plants, 0) : "–";
+  $("team-catch-note").textContent = cr
+    ? `${num(cr.caught)} of ${num(cr.plants)}, by the audit's last complete round`
+    : "from the audit's first complete round";
+
+  // the lines by kind: one bar, and a table naming each kind with its count and share
+  const total = d.lines || 1;
+  const bar = $("team-bar");
+  const tbody = $("team-slices");
+  bar.querySelectorAll("rect").forEach((el) => el.remove());
+  tbody.innerHTML = "";
+  let x = 0;
+  TEAM_SLICES.forEach(([key, label], k) => {
+    const n = d.slices[key] || 0;
+    if (n) {
+      const seg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      const w = (100 * n) / total;
+      for (const [a, v] of [["x", x], ["y", 0], ["width", w], ["height", 1]]) {
+        seg.setAttribute(a, v);
+      }
+      seg.setAttribute("class", `acc-k${k}`);
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = `${label}: ${num(n)} lines (${pct(n / total)})`;
+      seg.append(title);
+      bar.append(seg);
+      x += w;
+    }
+    const sw = document.createElement("span");
+    sw.className = `acc-swatch acc-k${k}`;
+    const tr = document.createElement("tr");
+    [sw, label, num(n), pct(n / total)].forEach((v, i) => {
+      const td = document.createElement("td");
+      if (i >= 2) td.className = "num";
+      if (v instanceof Node) td.append(v); else td.textContent = v;
+      tr.append(td);
+    });
+    tbody.append(tr);
+  });
+
+  // the team's lines to each release bar (the book's 95% bound ≤ 1%, 0.5%, 0.1% wrong)
+  const bars = $("team-bars");
+  bars.innerHTML = "";
+  for (const b of d.bars || []) {
+    const right = (100 - parseFloat(b.bar)).toFixed(1).replace(/\.0$/, "");
+    const lines = b.lines == null ? "not in this cycle" : b.lines === 0 ? "reached" : num(b.lines);
+    const tr = document.createElement("tr");
+    for (const [v, cls] of [[`${right}% right`, ""], [lines, "num"]]) {
+      const td = document.createElement("td");
+      td.className = cls;
+      td.textContent = v;
+      tr.append(td);
+    }
+    bars.append(tr);
+  }
+  $("team-card").hidden = false;
 }
 
 function lineList(ul, rows, total) {

@@ -8,6 +8,7 @@ import json
 import threading
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -763,6 +764,34 @@ def test_an_audit_line_marked_illegible_isnt_audited_until_resolved(
     _look_page(client, pool, texts=("x", P2, "Ա"), status="illegible")
     g = _certainty(pool, planned)["groups"]["consensus"]
     assert g["audited"] == 2 and g["look"] is None and g["bound"] is None
+
+
+def _decided_after_the_claim(first: str, then: str) -> datetime:
+    """One due line: saved ``first`` at 10:00 on a pass-A claim that ended at 11:00, a
+    report decided at 12:00, then saved again ``then`` on the done claim at 13:00; when
+    ``look_completed`` dates the round."""
+    t = datetime(2026, 12, 8, 10, tzinfo=UTC)
+    h = timedelta(hours=1)
+    save = {"pass": "A", "claim_state": "done"}
+    st = ex.State(
+        config={},
+        pages=[],
+        regions=[],
+        subs={R1: [{**save, "status": first, "at": t}, {**save, "status": then, "at": t + 3 * h}]},
+        decisions={R1: [{"item": "report:1", "at": t + 2 * h}]},
+        package={R1: {"ended_at": t + h}},
+        contributors=[],
+    )
+    return ex.look_completed(st, {R1}) - t
+
+
+def test_a_line_resolved_by_its_first_decision_dates_the_look_even_if_corrected_later() -> None:
+    """A line marked illegible became audited when its first decision resolved it, after
+    the claim ended; correcting it to done later doesn't make it audited earlier."""
+    assert _decided_after_the_claim("illegible", "done") == timedelta(hours=2)
+    # saved done before the decision: audited when the claim ended, whatever came later
+    assert _decided_after_the_claim("done", "illegible") == timedelta(hours=1)
+    assert _decided_after_the_claim("done", "done") == timedelta(hours=1)
 
 
 def test_the_bar_is_the_strictest_one_the_books_bound_passes() -> None:
