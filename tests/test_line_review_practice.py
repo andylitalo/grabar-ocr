@@ -11,13 +11,16 @@ import json
 import re
 from pathlib import Path
 
+import fitz
 import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import practice as pv
 from PIL import Image, ImageChops, ImageStat
 
+from data_prep.pdf_slicer import pdf_to_images
+
 from dev.line_review import app as app_mod
-from dev.line_review import layout, storage
+from dev.line_review import crops, layout, storage
 from dev.line_review import practice as pr
 from dev.line_review import transcribe as tr
 
@@ -416,13 +419,13 @@ def page_pdf(pdf_dir: Path, page: int, scan_px: int | None = None,
              size: tuple[float, float] = (240.0, 120.0)) -> Path:
     """A one-page PDF of ``size`` points (240 x 120: the world's render at 300 DPI) with a
     black band where p530.003 is, over a white scan ``scan_px`` pixels wide if given."""
-    doc = pr.fitz.open()
+    doc = fitz.open()
     pg = doc.new_page(width=size[0], height=size[1])
     if scan_px:
-        pix = pr.fitz.Pixmap(pr.fitz.csGRAY, pr.fitz.IRect(0, 0, scan_px, scan_px // 2), False)
+        pix = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, scan_px, scan_px // 2), False)
         pix.clear_with(255)
         pg.insert_image(pg.rect, pixmap=pix)
-    pg.draw_rect(pr.fitz.Rect(*(v * 72 / 300 for v in BAND)), color=None, fill=(0, 0, 0))
+    pg.draw_rect(fitz.Rect(*(v * 72 / 300 for v in BAND)), color=None, fill=(0, 0, 0))
     pdf_dir.mkdir(exist_ok=True)
     path = pdf_dir / f"{page}.pdf"
     doc.save(str(path))
@@ -431,8 +434,16 @@ def page_pdf(pdf_dir: Path, page: int, scan_px: int | None = None,
 
 def test_pdf_dpis_are_the_renders_and_the_scans(tmp_path):
     assert pr.pdf_dpis(page_pdf(tmp_path / "a", W_PAGE), 1000) == (300.0, 0.0)
-    render, scan = pr.pdf_dpis(page_pdf(tmp_path / "b", W_PAGE, scan_px=3000), 1000)
+    path = page_pdf(tmp_path / "b", W_PAGE, scan_px=3000)
+    render, scan = pr.pdf_dpis(path, 1000)
     assert render == 300.0 and scan == pytest.approx(900.0)
+    # a small, finer image drawn on the scan (a stamp, say) is not the scan
+    doc = fitz.open(str(path))
+    stamp = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 200, 200), False)
+    stamp.clear_with(255)
+    doc[0].insert_image(fitz.Rect(0, 0, 12, 12), pixmap=stamp)
+    doc.save(str(tmp_path / "stamped.pdf"))
+    assert pr.pdf_dpis(tmp_path / "stamped.pdf", 1000)[1] == pytest.approx(900.0)
 
 
 @pytest.mark.parametrize("scan_px, dpi", [(None, 600), (1000, 600), (3000, 900)])
@@ -446,10 +457,10 @@ def test_the_hires_page_is_the_scans_resolution_and_at_least_twice_the_renders(
 
 def test_the_hires_crop_is_the_same_polygon_scaled(wworld, tmp_path):
     pdfs = page_pdf(tmp_path / "pdfs", W_PAGE).parent
-    pr.pdf_to_images(pdfs / f"{W_PAGE}.pdf", tmp_path / "r", dpi=300)[0].replace(
+    pdf_to_images(pdfs / f"{W_PAGE}.pdf", tmp_path / "r", dpi=300)[0].replace(
         storage.render_path(W_PAGE))  # the world's render: the same PDF at 300 DPI
     line = next(ln for ln in pr.page_lines(W_PAGE) if ln["id"] == "p530.003")
-    low = pr.crops.line_crop(Image.open(storage.render_path(W_PAGE)).convert("L"), line)
+    low = crops.line_crop(Image.open(storage.render_path(W_PAGE)).convert("L"), line)
     hires = pr.hires_page(W_PAGE, pdfs, (1000, 500))
     high = pr.hires_crop(hires, line)
     assert high.size == (2 * low.width, 2 * low.height)
@@ -461,10 +472,16 @@ def test_the_hires_crop_is_the_same_polygon_scaled(wworld, tmp_path):
     assert diff < 8  # grey levels, out of 255: the same pixels, finer
 
 
-def test_hires_refuses_a_pdf_not_of_the_renders_shape(tmp_path):
-    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE, size=(240.0, 240.0)).parent
+@pytest.mark.parametrize("height", [240.0, 120.6])  # twice as tall; 0.5% taller
+def test_hires_refuses_a_pdf_not_of_the_renders_shape(tmp_path, height):
+    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE, size=(240.0, height)).parent
     with pytest.raises(pr.PracticeError, match="not the render's shape"):
         pr.hires_page(W_PAGE, pdfs, (1000, 500))
+
+
+def test_hires_allows_rounding_of_the_renders_shape(tmp_path):
+    pdfs = page_pdf(tmp_path / "pdfs", W_PAGE).parent
+    assert pr.hires_page(W_PAGE, pdfs, (1000, 501)).scale == pytest.approx(2.0)
 
 
 def test_check_hires_adds_each_lines_hires_crop_to_the_sheet(wworld, tmp_path, capsys):
@@ -486,3 +503,6 @@ def test_check_hires_adds_each_lines_hires_crop_to_the_sheet(wworld, tmp_path, c
     assert pr.main(["check", str(W_PAGE), "--bundle", str(wworld["bundle"]), "--out", str(out),
                     "--hires", "--pdfs", str(tmp_path / "none")]) == 2
     assert "error: no page PDF" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        pr.main(["check", str(W_PAGE), "--out", str(out), "--pdfs", str(pdfs)])
+    assert "--pdfs is for --hires" in capsys.readouterr().err

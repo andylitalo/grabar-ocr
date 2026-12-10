@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tempfile
@@ -163,18 +164,19 @@ def pdf_dpis(pdf: Path, render_width: int) -> tuple[float, float]:
     with fitz.open(str(pdf)) as doc:
         page = doc[0]
         inches = page.rect.width / 72
-        scan = 0.0
-        for img in page.get_images(full=True):
-            for rect in page.get_image_rects(img[0]):
-                if rect.width > 0:
-                    scan = max(scan, img[2] / (rect.width / 72))
-    return render_width / inches, scan
+        drawn = [(rect.width, img[2]) for img in page.get_images(full=True)
+                 for rect in page.get_image_rects(img[0]) if rect.width > 0]
+    if not drawn:
+        return render_width / inches, 0.0
+    width, px = max(drawn)  # the widest image as drawn: the scan
+    return render_width / inches, px / (width / 72)
 
 
 def hires_page(page: int, pdf_dir: Path, render_size: tuple[int, int]) -> HiresPage:
     """Page ``page``'s PDF rendered at the scan's own resolution (finer adds no detail),
     and at least ``HIRES_MIN`` times the render's, by ``data_prep.pdf_slicer``. The PDF
-    page must have the render's shape: the polygons are scaled by one factor."""
+    page must have the render's shape, to within rounding: the polygons are scaled by one
+    factor, the DPI's over the render's."""
     pdf = pdf_dir / f"{page}.pdf"
     if not pdf.exists():
         raise PracticeError(f"no page PDF {pdf}: pass --pdfs DIR")
@@ -184,11 +186,12 @@ def hires_page(page: int, pdf_dir: Path, render_size: tuple[int, int]) -> HiresP
         rendered = pdf_to_images(pdf, Path(tmp), dpi=dpi)
         image = Image.open(rendered[0])
         image.load()
-    sx, sy = image.width / render_size[0], image.height / render_size[1]
-    if abs(sx - sy) > 0.01 * sx:
+    scale = dpi / render_dpi
+    if any(abs(got - round(n * scale)) > math.ceil(scale)
+           for got, n in zip(image.size, render_size)):
         raise PracticeError(f"{pdf} is not the render's shape (render {render_size}, PDF at "
                             f"{dpi} DPI {image.size}): its polygons can't be scaled onto it")
-    return HiresPage(image.convert("L"), dpi, render_dpi, (sx + sy) / 2, pdf)
+    return HiresPage(image.convert("L"), dpi, render_dpi, scale, pdf)
 
 
 def scaled(line: dict, s: float) -> dict:
@@ -333,7 +336,8 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -
         text = key.get(region)
         head = f"### {lid} · {ln['stratum']}"
         if text is None:
-            body += [head + " · NOT TYPED", "", f"![{lid}](crops/{lid}.png)  ", *hi, "",
+            body += [head + " · NOT TYPED", "", f"![{lid}](crops/{lid}.png)" + ("  " if hi else ""),
+                     *hi, "",
                      "The key has no `done` text for this line: type it in "
                      "`/transcribe?set=practice`, then rerun `check`.", ""]
             continue
@@ -546,8 +550,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="where to write the sheets (default: a new scratch directory)")
     c.add_argument("--hires", action="store_true",
                    help="also cut each line from the page PDF at the scan's resolution")
-    c.add_argument("--pdfs", type=Path, default=PDF_DIR,
-                   help="the page PDFs, <N>.pdf, for --hires (default: %(default)s)")
+    c.add_argument("--pdfs", type=Path, default=None,
+                   help=f"the page PDFs, <N>.pdf, for --hires (default: {PDF_DIR})")
     v = sub.add_parser("verdict", help="record one line's verdict")
     v.add_argument("line", help="line id (p530.003) or region")
     v.add_argument("verdict", choices=pv.VERDICTS)
@@ -564,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--note", default="")
     w.add_argument("--drop", action="store_true", help="remove the record at that place")
     args = ap.parse_args(argv)
+    if args.cmd == "check" and args.pdfs is not None and not args.hires:
+        ap.error("--pdfs is for --hires: add --hires, or drop --pdfs")
     if args.cmd == "worn" and (args.looks is None) != args.drop:
         ap.error("worn needs --looks to record, or --drop to remove (not both)")
 
@@ -574,7 +580,8 @@ def main(argv: list[str] | None = None) -> int:
                                     "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
             for page in args.pages:
-                print(sheet(page, args.bundle, out, args.pdfs if args.hires else None))
+                print(sheet(page, args.bundle, out,
+                            (args.pdfs or PDF_DIR) if args.hires else None))
             return 0
         if args.cmd == "verdict":
             rec = record_verdict(args.line, args.verdict, args.key, args.note)
