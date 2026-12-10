@@ -92,6 +92,43 @@
         is released; a greyed page is closed. Results shows a page's hidden errors again.</p>
       <ul id="finished-pages"></ul>
     </div>
+    <!-- contributors: the slim accuracy panel (GET /api/accuracy; DC1, DC8 as changed) -->
+    <div id="team-card" class="card accuracy" hidden>
+      <div class="card-head">
+        <h2>How accurate the book is</h2>
+        <span id="team-asof" class="hint"></span>
+      </div>
+      <div class="stats acc-tiles">
+        <div class="tile">
+          <div class="tile-value" id="team-point"></div>
+          <div class="tile-label" id="team-point-label"></div>
+          <div class="tile-note" id="team-point-note"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-value" id="team-lower"></div>
+          <div class="tile-label">right at least (95% confidence)</div>
+          <div class="tile-note" id="team-lower-note"></div>
+        </div>
+        <div class="tile">
+          <div class="tile-value" id="team-catch"></div>
+          <div class="tile-label">planted mistakes the team found</div>
+          <div class="tile-note" id="team-catch-note"></div>
+        </div>
+      </div>
+      <svg id="team-bar" class="team-bar" viewBox="0 0 100 1" preserveAspectRatio="none"
+           role="img" aria-labelledby="team-bar-title"><title id="team-bar-title">The book's lines by kind</title></svg>
+      <table class="acc-table" aria-label="The book's lines by kind">
+        <tbody id="team-slices"></tbody>
+      </table>
+      <h3>Lines the team still has to check</h3>
+      <table class="acc-table wide">
+        <thead><tr><th>To be sure the book is</th><th class="num">lines to check</th></tr></thead>
+        <tbody id="team-bars"></tbody>
+      </table>
+      <p class="hint">A projection, not a promise: from the plan's order of rounds and
+        the review as of the audit's latest complete round, rounded up to the next 100
+        lines.</p>
+    </div>
     <!-- admins: the accuracy panel (GET /api/admin/accuracy; maintainer, 2026-12-08) -->
     <div id="accuracy-card" class="card accuracy" hidden>
       <div class="card-head">

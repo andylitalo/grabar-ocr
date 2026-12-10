@@ -287,23 +287,43 @@ def create_app(
         return admin_stats.stats(c, alpha)
 
     accuracy_cache: dict = {}
-    accuracy_lock = threading.Lock()
+    accuracy_lock = threading.Lock()  # one computation at a time
 
-    @app.get("/api/admin/accuracy")
-    def get_accuracy(c: Conn, who: Me) -> dict:
-        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
-        book's estimate as the export computes it, the kinds of line, and the team's lines
-        to each release bar; aggregates only. Reused for ``accuracy_ttl`` seconds: it reads
-        every line and save."""
-        admin(who)
-        with accuracy_lock:
-            hit = accuracy_cache.get("view")
+    def accuracy_view() -> dict:
+        """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
+        line and save. While another request computes it, a request gets the view before
+        (waiting only when there is none yet), so requests don't pile up on the pool."""
+        hit = accuracy_cache.get("view")
+        if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+            return hit[1]
+        if not accuracy_lock.acquire(blocking=hit is None):
+            return hit[1]
+        try:
+            hit = accuracy_cache.get("view")  # computed while this one waited
             if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
                 return hit[1]
             with pool.connection() as snap:  # its own snapshot, read only
                 view = accuracy.admin_view(snap, settings.plans_dir())
             accuracy_cache["view"] = (time.monotonic(), view)
             return view
+        finally:
+            accuracy_lock.release()
+
+    @app.get("/api/admin/accuracy")
+    def get_accuracy(c: Conn, who: Me) -> dict:
+        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
+        book's estimate as the export computes it, the kinds of line, and the team's lines
+        to each release bar; aggregates only."""
+        admin(who)
+        return accuracy_view()
+
+    @app.get("/api/accuracy")
+    def get_team_accuracy(c: Conn, who: Worker) -> dict:
+        """The contributors' accuracy panel on home (``accuracy.team_view``; DC1, DC8 as
+        changed): aggregates only. Its estimate, catch rate and lines to each bar are
+        held per look in ``config`` (``accuracy.held``), the same on every instance."""
+        view = accuracy_view()
+        return accuracy.team_view(view, accuracy.held(c, view))
 
     @app.get("/api/admin/typos")
     def get_typos(c: Conn, who: Me) -> list[dict]:

@@ -8,6 +8,7 @@ import json
 import threading
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -763,6 +764,38 @@ def test_an_audit_line_marked_illegible_isnt_audited_until_resolved(
     _look_page(client, pool, texts=("x", P2, "Ա"), status="illegible")
     g = _certainty(pool, planned)["groups"]["consensus"]
     assert g["audited"] == 2 and g["look"] is None and g["bound"] is None
+
+
+def _look_dated(saves: list[tuple[str, int]], decided: int, ended: int = 11) -> int:
+    """One due line: pass-A ``saves`` (status, hour) on a claim that ended at ``ended``
+    o'clock, and a report decided at ``decided``; the hour ``look_completed`` dates the
+    round at."""
+    t = datetime(2026, 12, 8, tzinfo=UTC)
+    h = timedelta(hours=1)
+    st = ex.State(
+        config={},
+        pages=[],
+        regions=[],
+        subs={R1: [{"pass": "A", "claim_state": "done", "status": status, "at": t + n * h}
+                   for status, n in saves]},
+        decisions={R1: [{"item": "report:1", "at": t + decided * h}]},
+        package={R1: {"ended_at": t + ended * h}},
+        contributors=[],
+    )
+    return (ex.look_completed(st, {R1}) - t) // h
+
+
+def test_a_line_resolved_by_its_first_decision_dates_the_look_even_if_corrected_later() -> None:
+    """The first decision dates the look when the line's latest pass-A save at it wasn't
+    done: it resolved the line, and a later correction to done doesn't make it audited
+    earlier. Saves are otherwise left out (a correction never moves a look)."""
+    assert _look_dated([("illegible", 10), ("done", 13)], decided=12) == 12
+    # saved done before the decision: audited when the claim ended, whatever came later
+    assert _look_dated([("done", 10), ("illegible", 13)], decided=12) == 11
+    assert _look_dated([("done", 10), ("done", 13)], decided=12) == 11
+    # marked illegible, then corrected to done before a report was decided: the report
+    # resolved nothing, so the claim's end dates the look
+    assert _look_dated([("illegible", 11), ("done", 12)], decided=15) == 11
 
 
 def test_the_bar_is_the_strictest_one_the_books_bound_passes() -> None:

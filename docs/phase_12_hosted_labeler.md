@@ -1599,8 +1599,9 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **When a look's round was complete** (maintainer, 2026-12-08; narrowed in review so
   that only the decisions that complete a round date it): the latest of its due
   lines' done pass-A claim ends and the decisions that gate the round, which are those
-  on its audit items and, for a line whose pass-A save isn't done, the first decision
-  that resolved it (`export.look_completed`). Save times are left out, so correcting a
+  on its audit items and, for a line whose latest pass-A save at its first decision isn't
+  done, that first decision, which resolved it, even when the line was corrected to done
+  later (`export.look_completed`; PR 2). Save times are left out, so correcting a
   finished page later never moves a look, and neither does a report decided after it.
 - **The plan ships in the container** (DC3): `data/audit/` is in the build context and
   copied to `/plans` (`LABELER_AUDIT_PLANS`); the panel reads the plan the database was
@@ -1631,13 +1632,44 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   slice; p.641 (582 lines) is outside the labeler and the 14,127.
 - **Cost** (DC9): the panel reads every line and save, so it is reused for 60 seconds
   (`accuracy_ttl`); each request computes it on its own REPEATABLE READ, READ ONLY
-  snapshot. The contributor panel is to be cached per look (PR 2, proposed).
+  snapshot. The contributor panel holds its estimate, catch rate and bars per look, in
+  `config` (PR 2, P1).
 - **Why a number is missing** is said in counts: the round C1 lines audited of those due
   and awaiting a decision, no flagged bound before the flagged audit, the flagged point
   waiting for a gold line with a right prefill, a stratum short of 30 plants.
 - **Built** (PR 1, #124; DC1: two PRs, the admin panel first): the admin panel, its route, the pin, `grabar_shared.projection`
   (moved from `dev/ocr_eval/audit_plan.py`, which re-exports it) and the plan in the
-  container. Next: the contributor panel (PR 2).
+  container.
+- **Built** (PR 2, #136): the contributors' panel on home (`GET /api/accuracy`,
+  `accuracy.team_view`; trained contributors and admins, shown to those who aren't
+  admins), aggregates only, naming and counting no contributor (DC7, DC8 as changed):
+  - held from one look to the next (`accuracy.at_look`, `accuracy.held`): the book's
+    point estimate and its "right at least" bound, the share of plants caught over all
+    strata of those scored by the look's completion, and the team's lines to each
+    release bar, rounded up to 100. Before any look, and while the book's point is
+    missing at one, the estimate is the machine draft's rough one, marked "≈" and
+    "rough", with no bound; the catch rate and the bars show from the first look;
+  - the book's lines in three kinds, as one bar with a table: machine text not
+    reviewed by people, reviewed by people, practice keys. They follow the admin
+    panel's numbers (reused 60 seconds, one computation for both routes; while one
+    request computes them, the others get the numbers before, but on an instance with
+    none yet, a cold start, they wait for the first computation). They are bare counts
+    of lines saved: a caught plant and a missed one count the same.
+
+  Decided (maintainer, 2026-12-10):
+  - **P1, the pin:** the held figures are stored per look in `config` (key
+    `team_view_look`: the look's key and its figures; no schema change), so every
+    instance and every cold start serves the same. The snapshot is written by the first
+    contributor request at a look, from the admin panel's numbers it sees (the first
+    writer wins; the admin route never writes it); the row is replaced only at a later
+    look,
+    and a round that falls incomplete again keeps the last snapshot rather than going
+    back to the rough estimate. Before the first look nothing is stored: the rough
+    estimate doesn't move.
+  - **P2:** the bars are held with the estimate ("it's an estimate based on
+    estimates"); before the first look they are left out.
+  - **P3:** the panel's contents and payload as built, "fine for now". No catch rate
+    before the first look; the kinds follow the admin panel's numbers.
 
 **A rough estimate meanwhile** (maintainer, 2026-12-08, asking "Why is there no estimate
 of the accuracy of the OCR of the book right now? Even a rough estimate is helpful."):
@@ -1721,8 +1753,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
     report's current option do, after the maintainer's R0 count ("Scored by edit
     distance"; maintainer, 2026-12-08). **Done** (#134): the R0 count found 0 of 11
     scored plants affected.
-  - The contributor accuracy panel ("Accuracy panel", PR 2). Owner: the accuracy panel's
-    PR 2.
+  - The contributor accuracy panel ("Accuracy panel", PR 2). **Done** (#136).
   - Remove `editable` from `GET /api/me`: the screen hasn't read it since #121. **Done**
     (#127): finished pages and whether each can be corrected are in
     `GET /api/progress` (`finished`) only.

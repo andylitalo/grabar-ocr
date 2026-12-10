@@ -641,19 +641,22 @@ def look_completed(st: State, due: set[str]) -> datetime | None:
     """When a look's round was complete (maintainer, 2026-12-08): the latest of its due
     lines' moments of being audited, each the latest of its done pass-A claim's end and
     the decisions that gate the round: those on its audit items, and, for a line whose
-    pass-A save isn't done (marked illegible, bad crop or unlisted), the first decision
-    that resolved it. Nothing later moves it: a save on a done claim keeps the claim's
-    end, and a report decided after the look isn't one of those decisions (a save that
-    leaves a change to decide makes the round incomplete until it is decided). None for a
-    round with no due line."""
+    latest pass-A save at its first decision isn't done (marked illegible, bad crop or
+    unlisted), that first decision, which resolved it, even when the line was corrected
+    to done later. Nothing later moves it: a save on a done claim keeps the claim's end,
+    and a report decided after the look isn't one of those decisions (a save that leaves
+    a change to decide makes the round incomplete until it is decided). None for a round
+    with no due line."""
     times = []
     for reg in due:
         pkg = st.package.get(reg) or {}
         ds = st.decisions.get(reg, [])
         gate = [d for d in ds if d["item"].startswith("audit:")]
-        a = latest(st.subs.get(reg, []), "A")
-        if ds and (a is None or a["status"] != "done"):
-            gate.append(ds[0])
+        if ds:
+            subs = st.subs.get(reg, [])
+            prior = latest([s for s in subs if s["at"] <= ds[0]["at"]], "A")
+            if prior is None or prior["status"] != "done":
+                gate.append(ds[0])
         times += [t for t in [pkg.get("ended_at"), *(d["at"] for d in gate)] if t]
     return max(times, default=None)
 
