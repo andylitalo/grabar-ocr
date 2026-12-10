@@ -287,19 +287,28 @@ def create_app(
         return admin_stats.stats(c, alpha)
 
     accuracy_cache: dict = {}
-    accuracy_lock = threading.Lock()
+    accuracy_lock = threading.Lock()  # one computation at a time
+    look_lock = threading.Lock()  # the contributors' figures held per look
 
     def accuracy_view() -> dict:
         """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
-        line and save."""
-        with accuracy_lock:
-            hit = accuracy_cache.get("view")
+        line and save. While another request computes it, a request gets the view before
+        (waiting only when there is none yet), so requests don't pile up on the pool."""
+        hit = accuracy_cache.get("view")
+        if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+            return hit[1]
+        if not accuracy_lock.acquire(blocking=hit is None):
+            return hit[1]
+        try:
+            hit = accuracy_cache.get("view")  # computed while this one waited
             if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
                 return hit[1]
             with pool.connection() as snap:  # its own snapshot, read only
                 view = accuracy.admin_view(snap, settings.plans_dir())
             accuracy_cache["view"] = (time.monotonic(), view)
             return view
+        finally:
+            accuracy_lock.release()
 
     @app.get("/api/admin/accuracy")
     def get_accuracy(c: Conn, who: Me) -> dict:
@@ -310,14 +319,14 @@ def create_app(
         return accuracy_view()
 
     @app.get("/api/accuracy")
-    def get_team_accuracy(c: Conn, who: Worker) -> dict:
+    def get_team_accuracy(who: Worker) -> dict:
         """The contributors' accuracy panel on home (``accuracy.team_view``; DC1, DC8 as
         changed): aggregates only. Its estimate and catch rate are held per look
         (``accuracy.at_look``): taken when this server first sees a look, kept until the
         next."""
         view = accuracy_view()
         key = accuracy.look_key(view)
-        with accuracy_lock:
+        with look_lock:
             hit = accuracy_cache.get("look")
             if hit is None or hit[0] != key:
                 hit = accuracy_cache["look"] = (key, accuracy.at_look(view))

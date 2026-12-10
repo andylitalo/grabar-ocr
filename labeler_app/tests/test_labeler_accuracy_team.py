@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -63,7 +65,7 @@ def test_before_any_look_the_estimate_is_the_rough_one(team) -> None:
     got = _get(team)
     admin = _admin(team)
     assert got["estimate"] == {"basis": "rough", "point": admin["machine"]["point"],
-                               "bound": None, "bar": None, "look": None}
+                               "bound": None, "look": None}
     assert got["estimate"]["point"] == 0.6  # 6 flagged lines × 10%
     assert got["catch_rate"] is None
     assert got["lines"] == 6 and sum(got["slices"].values()) == 6
@@ -76,7 +78,7 @@ def test_at_a_look_the_estimate_and_catch_rate_are_the_looks(client, team, pool)
     book = _admin(team)["certainty"]["book"]
     look = _admin(team)["certainty"]["groups"]["consensus"]["look"]
     assert got["estimate"] == {"basis": "look", "point": book["point"], "bound": book["bound"],
-                               "bar": book["bar"], "look": {"share": 0.10, "at": look["at"]}}
+                               "look": {"share": 0.10, "at": look["at"]}}
     assert got["catch_rate"] == {"plants": 3, "caught": 3}  # 2 single + 1 multi, pooled
     assert got["slices"] == {"machine": 3, "reviewed": 3, "practice": 0}
 
@@ -139,7 +141,7 @@ def test_the_payload_has_exactly_these_fields_and_names_nobody(client, team, poo
     got = _get(team)
     assert set(got) == {"as_of", "lines", "slices", "estimate", "catch_rate", "bars"}
     assert set(got["slices"]) == {"machine", "reviewed", "practice"}
-    assert set(got["estimate"]) == {"basis", "point", "bound", "bar", "look"}
+    assert set(got["estimate"]) == {"basis", "point", "bound", "look"}
     assert set(got["estimate"]["look"]) == {"share", "at"}
     assert set(got["catch_rate"]) == {"plants", "caught"}
     assert [b["bar"] for b in got["bars"]] == ["1.0%", "0.5%", "0.1%"]
@@ -200,3 +202,41 @@ def test_the_rough_estimate_is_marked_rough_and_has_no_bound() -> None:
     # the bound tile shows a bound only: a rough estimate never has one (at_look)
     assert "const sure = est && est.bound != null;" in panel
     assert "/api/admin/" not in panel
+
+
+def test_at_a_look_with_no_point_the_estimate_is_the_rough_one_on_no_look() -> None:
+    look = {"share": 0.1, "at": None, "plants": {"single": {"plants": 2, "caught": 1},
+                                                  "multi": {"plants": 1, "caught": 1}}}
+    view = {"machine": {"lines": 6, "point": 0.6},
+            "certainty": {"book": {"point": None, "bound": None, "bar": None},
+                          "groups": {"consensus": {"look": look}, "flagged": {"look": None}}}}
+    held = accuracy.at_look(view)
+    assert held["estimate"] == {"basis": "rough", "point": 0.6, "bound": None, "look": None}
+    assert held["catch_rate"] == {"plants": 3, "caught": 2}
+    assert accuracy.look_key(view) == (("consensus", 0.1, None), ("flagged", None, None))
+
+
+def test_a_request_gets_the_view_before_while_another_computes_it(team, monkeypatch) -> None:
+    """Only one request computes the view; the others get the one before meanwhile
+    instead of waiting on the lock, each holding a connection of the pool."""
+    first = _get(team)  # the TTL is 0: every request after this one is stale
+    entered, release = threading.Event(), threading.Event()
+    real = accuracy.admin_view
+
+    def slow(conn, plans):
+        entered.set()
+        assert release.wait(10)
+        return real(conn, plans)
+
+    monkeypatch.setattr(accuracy, "admin_view", slow)
+    computing = threading.Thread(target=_get, args=(team,))
+    computing.start()
+    try:
+        assert entered.wait(10)
+        started = time.monotonic()
+        assert _get(team) == first
+        assert _get(team, "/api/admin/accuracy", "carol")["as_of"] == first["as_of"]
+        assert time.monotonic() - started < 5
+    finally:
+        release.set()
+        computing.join(10)

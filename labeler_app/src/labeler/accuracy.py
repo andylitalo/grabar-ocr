@@ -363,7 +363,8 @@ TEAM_SLICES = {
     "reviewed": ("consensus_audited", "flagged_reviewed", "settled", "waiting"),
     "practice": ("practice",),
 }
-ROUND_TO = 100  # the team's lines to each bar, rounded up to this (DC9)
+ROUND_TO = 100  # the team's lines to each bar, rounded up to this (Phase 12, "Accuracy
+# panel", "Built (PR 2)")
 
 
 def look_key(view: dict) -> tuple | None:
@@ -384,14 +385,12 @@ def at_look(view: dict) -> dict:
     """The contributors' figures that move only at a look (DC1, DC9; Phase 12, "Accuracy
     panel"), from the admin panel's ``view`` taken when the look was first seen:
 
-    - ``estimate``: before any complete look, or while the book's point is missing, the
-      rough one (``basis`` ``"rough"``: the machine draft's, the stage-0 rates on the
-      machine text; no bound); at a look, the book's point, bound and bar (``"look"``).
+    - ``estimate``: before any complete look, or while the book's point is missing at
+      one, the rough one (``basis`` ``"rough"``: the machine draft's, the stage-0 rates on
+      the machine text; no bound, no look); at a look, the book's point and bound and the
+      look they stand on (``"look"``).
     - ``catch_rate``: the plants caught of those scored by the latest look's completion,
-      over all strata; None before any look.
-
-    A contributor who reloads home before and after a page can't tell from them what was
-    on it: they change only when a round of the audit is complete."""
+      over all strata; None before any look."""
     cert = view["certainty"]
     if cert is None:
         return {"estimate": None, "catch_rate": None}
@@ -400,13 +399,11 @@ def at_look(view: dict) -> dict:
     book, rough = cert["book"], view["machine"]
     if last is not None and book["point"] is not None:
         estimate = {"basis": "look", "point": book["point"], "bound": book["bound"],
-                    "bar": book["bar"]}
+                    "look": {"share": last["share"], "at": last.get("at")}}
     elif rough is not None and rough["point"] is not None:
-        estimate = {"basis": "rough", "point": rough["point"], "bound": None, "bar": None}
+        estimate = {"basis": "rough", "point": rough["point"], "bound": None, "look": None}
     else:
         estimate = None
-    if estimate is not None:
-        estimate["look"] = None if last is None else {"share": last["share"], "at": last["at"]}
     catch = None
     if last is not None and last.get("plants"):
         catch = {k: sum(v[k] for v in last["plants"].values()) for k in ("plants", "caught")}

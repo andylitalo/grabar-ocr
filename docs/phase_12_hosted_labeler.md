@@ -1599,9 +1599,9 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
 - **When a look's round was complete** (maintainer, 2026-12-08; narrowed in review so
   that only the decisions that complete a round date it): the latest of its due
   lines' done pass-A claim ends and the decisions that gate the round, which are those
-  on its audit items and, for a line with a pass-A save before its first decision that
-  isn't done, that first decision, which resolved it, even when the line was corrected to
-  done later (`export.look_completed`; PR 2). Save times are left out, so correcting a
+  on its audit items and, for a line whose latest pass-A save at its first decision isn't
+  done, that first decision, which resolved it, even when the line was corrected to done
+  later (`export.look_completed`; PR 2). Save times are left out, so correcting a
   finished page later never moves a look, and neither does a report decided after it.
 - **The plan ships in the container** (DC3): `data/audit/` is in the build context and
   copied to `/plans` (`LABELER_AUDIT_PLANS`); the panel reads the plan the database was
@@ -1644,18 +1644,20 @@ Decided (DC1–DC10, maintainer, 2026-12-08):
   admins), aggregates only, naming and counting no contributor (DC7, DC8 as changed):
   - the book's point estimate and its "right at least" bound, and the share of plants
     caught over all strata, of those scored by the look's completion, held from one look
-    to the next (`accuracy.at_look`):
-    taken from the admin panel's numbers when the server first sees a look, so a
-    contributor can't read a page's work off them. Before any look, and while the
-    book's point is missing at one, the estimate is the rough one, marked "≈" and
-    "rough", with no bound; the catch rate shows from the first look;
+    to the next (`accuracy.at_look`): taken from the admin panel's numbers when the
+    server first sees a look. Before any look, and while the book's point is missing at
+    one, the estimate is the machine draft's rough one, marked "≈" and "rough", with no
+    bound; the catch rate shows from the first look;
   - the book's lines in three kinds, as one bar with a table: machine text not
     reviewed by people, reviewed by people, practice keys;
   - the team's lines to each release bar, rounded up to 100.
 
   The kinds and the bars follow the admin panel's numbers (reused 60 seconds, one
-  computation for both routes). Open (maintainer): the catch rate before the first look,
-  and whether the kinds and bars should also be held per look.
+  computation for both routes; while one request computes them, the others get the
+  numbers before). Decided (orchestrator, 2026-12-09, pending the maintainer's
+  ratification): no catch rate before the first look, and the kinds and the bars follow
+  the admin panel's numbers. Open (maintainer): how the held figures are pinned across
+  instances and cold starts.
 
 **A rough estimate meanwhile** (maintainer, 2026-12-08, asking "Why is there no estimate
 of the accuracy of the OCR of the book right now? Even a rough estimate is helpful."):

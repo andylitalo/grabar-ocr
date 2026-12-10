@@ -699,9 +699,11 @@ async function teamAccuracy() {
   const num = (x) => Number(x).toLocaleString();
   const est = d.estimate;
   const look = est ? est.look : null;
+  // the look the estimate stands on; a rough estimate stands on none
   $("team-asof").textContent = look
-    ? `as of the audit's ${pct(look.share, 0)} round, ${new Date(look.at).toLocaleDateString()}`
-    : "before the audit's first round";
+    ? `as of the audit's ${pct(look.share, 0)} round`
+      + (look.at ? `, ${new Date(look.at).toLocaleDateString()}` : "")
+    : est && est.basis === "rough" ? "the machine draft's rough estimate" : "";
 
   if (est && est.basis === "look") {
     $("team-point").textContent = pct(1 - est.point / d.lines);
