@@ -100,10 +100,14 @@ def pending(conn: psycopg.Connection, me: dict) -> dict | None:
     ).fetchone()
 
 
-def draw(conn: psycopg.Connection, me: dict, rng: random.Random) -> dict | None:
+def draw(
+    conn: psycopg.Connection, me: dict, rng: random.Random, skip: set[str] = frozenset()
+) -> dict | None:
     """A new known-answer item for me, as a ``pick_lease`` row with no holder yet (the
     caller leases it), or None when no gold line can make one. The gold lines open to me
-    are tried in a random order until one makes an item (``make``)."""
+    are tried in a random order until one makes an item (``make``). ``skip``: the
+    regions of the real items open to me (``adjudicate.next_item``), never drawn, so a
+    line never comes as a check and as a real item at once."""
     rows = conn.execute(
         """SELECT g.region, g.answer, r.readings FROM gold g
            JOIN region r ON r.region = g.region AND r.state = 'live'
@@ -119,6 +123,7 @@ def draw(conn: psycopg.Connection, me: dict, rng: random.Random) -> dict | None:
            ORDER BY g.region""",
         {"me": me["id"]},
     ).fetchall()
+    rows = [r for r in rows if r["region"] not in skip]
     rng.shuffle(rows)
     for r in rows:
         made = make(tx.normalize(r["answer"]), r["readings"] or {}, rng)

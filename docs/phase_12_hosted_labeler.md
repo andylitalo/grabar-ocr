@@ -307,8 +307,6 @@ B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
     shows each check as the reveal does, and the reading it was scored against, with
     the plant undone, may be the gold answer. Fine while the maintainer, who typed the
     gold, is the only admin; revisit if a second admin is added.
-  - **A possible follow-up:** cap the edit distance of the wrong reading (an engine
-    reading far from the answer makes an item easy to tell). Not built.
 - **The whole-line confirm** (Part 2(a): the rule says it is needed): on the pick screen
   a number key prefills that reading instead of saving it, and Enter confirms the line
   (what ⌥ + a number and Enter already do). The pick screen is both pass A's review
@@ -410,7 +408,8 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    (the fields in `labeler_app/README.md`); known-answer items also join Part 2(a)'s
    count (`admin.both_wrong`, `known`); the orchestrator's additions above (checks blind,
    drawn from pages done by others, kept off their decider's review). Needs `init-db`
-   after a backup.
+   after a backup, before this code is deployed: it reads `pick_lease.token`, and the
+   code before it runs on the new schema.
 3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
    confirms, on pass A's screen and the queue's.
 

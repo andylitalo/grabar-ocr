@@ -257,6 +257,17 @@ def test_a_line_i_decided_is_never_a_check(client, pool) -> None:
     assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
 
 
+def test_a_line_with_an_open_real_item_is_never_a_check(client, pool) -> None:
+    """A real change on a gold line, open to the decider: no check is drawn on it (it
+    would come as a check and as a real item at once)."""
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    _gold(pool, G1, done_by=None)
+    _change(client, pool, 522, G1, WRONG)
+    _rate(pool, 1)
+    assert _next(client)["line_id"] == "p522.001"  # the real item, not a check
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
+
+
 def _change(client, pool, page: int, reg: str, text: str) -> None:
     """``reg`` an audit line of ``page``, changed to ``text`` by alice on a done page."""
     _sql(pool, "DELETE FROM claim WHERE page = %s AND state = 'done' AND NOT EXISTS "

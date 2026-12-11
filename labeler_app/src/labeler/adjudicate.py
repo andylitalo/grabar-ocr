@@ -227,9 +227,10 @@ def next_item(
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
     rng = rng or _RNG
     lock_person(conn, me)  # one at a time per decider: two requests never draw two checks
-    mine = []
+    mine, regions = [], set()
     for it in _mine(conn, me):
         mine.append(it["item"])
+        regions.add(it["region"])
         opts = [{"key": rd.key(rng), "text": t, "src": s} for t, s in it["options"]]
         rng.shuffle(opts)
         conn.execute(
@@ -250,7 +251,7 @@ def next_item(
     if not row["held"]:
         check = known.pending(conn, me)
         if check is None and rng.random() < known.rate(conn):
-            check = known.draw(conn, me, rng)
+            check = known.draw(conn, me, rng, skip=regions)
         if check is not None:
             return _shown(conn, known.lease(conn, check["id"], me, lease))
     lease_row = conn.execute(
