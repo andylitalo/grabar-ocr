@@ -29,13 +29,13 @@ stage-0 estimates from the frozen run (#97). The labeler is deployed at
 `ocr.andylitalo.com` (#98; setup fixes #100) and loaded with the frozen run's 183 pages
 and the gold lines, 2026-12-05. The draft-only export is merged (#101). R0 is under way:
 the practice pages, the admin page and its accuracy panel are built, with the screen,
-text-rule and plant fixes from the first sessions, typo marks and the contributors' accuracy panel (#103–#136; Phase 12,
+text-rule and plant fixes from the first sessions, typo marks, the contributors' accuracy panel and R1's trusted queue (#103–#142; Phase 12,
 "Where this stands"). The practice keys are typed, verified and loaded (2026-12-08). p.641's text is complete (#113, #117) and reaches the published text through
 the corpus build (#122).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
-1. R0, step 6: the maintainer labels real pages.
-2. R1's design and build (recalibration and the trusted queue), then R2 (invites).
+1. R0, step 6: the maintainer labels real pages, about 12 more (Phase 12, "R1 design", R9).
+2. R1 is built (#139–#142, 2026-12-11); next R2 (invites).
 3. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, through
    the draft-only export (`labeler.cli export OUT --private DIR --draft NAME`): the
    machine text only, exported as kind `draft`, locking no page (maintainer,
