@@ -205,6 +205,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 }
 #options li:hover { border-color: var(--accent); }
 #options li.picked { border-color: var(--ok); background: #1f3a2c; }
+/* the reading in the box, unedited, waiting for Enter (the whole-line confirm) */
+#options li.boxed { border-color: var(--accent); background: #1c2a45; }
 #options .n {
   font-family: ui-monospace, Menlo, monospace; font-size: .95rem; color: var(--muted);
   border: 1px solid var(--muted); border-radius: 6px; padding: .05em .5em; flex-shrink: 0;

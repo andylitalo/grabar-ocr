@@ -293,7 +293,7 @@ def test_an_unedited_prefill_saves_as_a_pick() -> None:
 def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
     """Alt + a number prefills that reading, read from e.code (⌥ + a digit types a symbol
     on a Mac), before the readings' own number check (Alt+1 gives e.key "1" on Windows);
-    in the box a plain number key still types."""
+    in the box a plain number key types, but for boxSwitch's one case (below)."""
     js = (WEB / "app.js").read_text()
     alt = _function(js, "altPrefill")
     assert "/^Digit([1-9])$/.exec(e.code)" in alt and "e.ctrlKey" in alt
@@ -301,6 +301,146 @@ def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
     assert opts.index("altPrefill(e)") < opts.index("Number(e.key)")
     box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
     assert "altPrefill(e)" in box and "Number(" not in box
+
+
+def _async_function(js: str, name: str) -> str:
+    body = js.split(f"async function {name}(")[1]
+    return body.split("\nasync function ")[0].split("\nfunction ")[0]
+
+
+def test_a_number_key_or_a_click_fills_the_box_and_saves_nothing() -> None:
+    """The whole-line confirm (R1 design; maintainer, 2026-12-11): on the pick screen,
+    pass A's and the queue's (and practice, the same screen), a reading's number key and
+    a click on it put the reading in the box, as Alt + its number does; nothing is saved
+    until Enter. The box's own number keys still type digits."""
+    js = (WEB / "app.js").read_text()
+    opts = js.split('$("options").addEventListener("keydown"')[1].split("\n  });")[0]
+    number = opts.split("Number.isInteger(n)")[1].split("} else if")[0]
+    assert "prefill(opts[n - 1])" in number and "pick(" not in number
+    listed = _function(js, "options")
+    assert "li.onclick = () => prefill(o);" in listed and "pick(" not in listed
+    assert "li.dataset.key = o.key;" in listed
+    # nothing else saves a reading: pick is called from submit alone (Enter, or Save)
+    calls = [m.start() for m in re.finditer(r"(?<![\w.])pick\(", js)]
+    assert len(calls) == 2 and "async function pick(" in js
+    submit = _async_function(js, "submit")
+    assert 'if (status_ === "done" && prefilled()) return pick(prefilled());' in submit
+    box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert 'if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }' in box
+
+
+def test_the_reading_in_the_box_is_lit_in_the_list_until_an_edit() -> None:
+    """The reading waiting for Enter is lit among the readings, as its prefill button is,
+    and both go out at the first edit, when the box holds typed text."""
+    js = (WEB / "app.js").read_text()
+    marks = _function(js, "prefillMarks")
+    assert "const boxed = !!S.prefill && li.dataset.key === S.prefill.key;" in marks
+    assert 'li.classList.toggle("boxed", boxed);' in marks
+    # for a screen reader too
+    assert 'if (boxed) li.setAttribute("aria-current", "true");' in marks
+    assert 'else li.removeAttribute("aria-current");' in marks
+    assert "prefillMarks();" in _function(js, "edited")
+    # a redraw of the readings keeps the row lit
+    assert _function(js, "options").rstrip().endswith("prefillMarks();\n}")
+    css = (WEB / "app.css").read_text()
+    assert "#options li.boxed {" in css
+
+
+def test_a_confirmed_or_edited_line_keeps_its_time_from_shown_to_enter() -> None:
+    """Each save and decision keeps its `seconds`, from the line or item shown to the
+    save, so the time per line with the confirm (to Enter) is measured against R0's (to
+    the number key). The clock starts only when a line or item shows, never at a
+    prefill; a check and a real item go through the same decide, with the same body."""
+    js = (WEB / "app.js").read_text()
+    assert len(re.findall(r"S\.shownAt = Date\.now\(\);", js)) == 2
+    assert "S.shownAt = Date.now();" in _function(js, "go")
+    assert "S.shownAt = Date.now();" in _async_function(js, "nextItem")
+    for fn in ("prefill", "edited", "prefillMarks", "altPrefill"):
+        assert "shownAt" not in _function(js, fn), fn
+    seconds = "seconds: (Date.now() - S.shownAt) / 1000"
+    pick = _async_function(js, "pick")
+    assert seconds in pick and "decide({ key: o.key })" in pick
+    submit = _async_function(js, "submit")
+    assert "(Date.now() - S.shownAt) / 1000" in submit
+    assert 'decide({ text: $("text").value })' in submit
+    dec = _async_function(js, "decide")
+    assert seconds in dec and "it.src" not in dec and "check" not in dec
+
+
+def test_a_second_enter_sends_nothing_more() -> None:
+    """On the last line of a package the line stays, so its box is cleared after a save
+    (`1`, Enter, Enter sends one save); on the queue a decision on its way holds off any
+    other until the next item shows, the same for a check as for a real item."""
+    js = (WEB / "app.js").read_text()
+    pick = _async_function(js, "pick")
+    last = pick.split("else {")[1].split("\n  }")[0]
+    for t in ('$("text").value = "";', "S.prefill = null;", "typoRestore([]);",
+              "options(l.options, o.key);"):
+        assert t in last, t
+    assert pick.index("else {") < pick.index("await enqueue(item);")
+    dec = _async_function(js, "decide")
+    assert "if (!it || S.deciding) return;" in dec
+    assert dec.index("S.deciding = true;") < dec.index("await api(")
+    assert dec.index("await nextItem();") < dec.index("S.deciding = false;")
+    assert "finally {" in dec
+
+
+def test_enter_on_the_readings_saves_the_box_or_says_to_fill_it() -> None:
+    """Enter on the readings saves what is in the box, as Enter in the box does; with the
+    box empty it says to put a reading there first, as Enter on an empty box does."""
+    js = (WEB / "app.js").read_text()
+    hint = re.search(r'const BOX_FIRST = "([^"]+)";', js)[1]
+    assert "in the box first" in hint
+    opts = js.split('$("options").addEventListener("keydown"')[1].split("\n  });")[0]
+    enter = opts.split('e.key === "Enter"')[1].split("} else if")[0]
+    assert 'if ($("text").value) submit("done");' in enter
+    assert 'else $("line-error").textContent = BOX_FIRST;' in enter
+    assert '$("line-error").textContent = BOX_FIRST;' in _async_function(js, "submit")
+    # no user text says a number key saves, or that only ⌥ fills the box
+    assert "Pick a reading (its number)" not in js
+    assert "prefill the reading (⌥/Alt + its number)" not in js
+
+
+def test_the_directions_say_enter_saves_the_line_in_the_box() -> None:
+    section = _label_section()
+    directions = " ".join(section.split('<p class="directions">')[1].split("</p>")[0].split())
+    assert "in the box" in directions and "Enter saves it" in directions
+
+
+def test_in_the_box_a_number_switches_an_unedited_reading_with_the_caret_at_its_end() -> None:
+    """D2 (maintainer, 2026-12-11): in the box, a plain number key 1..n switches the
+    reading in it, as a click would, only while the box holds a reading unedited, the
+    caret at its end and nothing selected; in every other case it types its digit. So:
+    - `1`, `2`, Enter saves reading 2 picked (`key`), with no stray digit: the `2` fills
+      the box with reading 2 (prefill), and Enter on it unedited is that reading picked;
+    - a selected digit inside an unedited reading, typed over, edits it (a selection);
+    - with the caret at the end of an edited box, a number types (prefilled() is null);
+    - a digit above n types (no reading n).
+    The lit row and aria-current follow through prefill; the same on every item."""
+    js = (WEB / "app.js").read_text()
+    sw = _function(js, "boxSwitch")
+    # a plain digit 1..9 only, no modifier
+    assert "if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return false;" in sw
+    # a digit above n: no reading there, the key types
+    assert "const o = shown()[Number(e.key) - 1];" in sw
+    # an edited box, a caret elsewhere, a selection: the key types
+    assert ("if (!o || !prefilled() || box.selectionStart !== end || box.selectionEnd !== end) "
+            "return false;") in sw
+    assert "const end = box.value.length;" in sw
+    # otherwise the digit is not typed: the reading switches, as a click does
+    assert sw.index("e.preventDefault();") < sw.index("if (!e.repeat) prefill(o);")
+    assert "li.onclick = () => prefill(o);" in _function(js, "options")
+    # prefill lights the row (prefillMarks, aria-current) and leaves the caret at the end,
+    # so `1`, `2` switches twice; Enter then saves the reading in the box as picked
+    pre = _function(js, "prefill")
+    assert "prefillMarks();" in pre
+    assert "box.setSelectionRange(box.value.length, box.value.length)" in pre
+    assert 'if (status_ === "done" && prefilled()) return pick(prefilled());' in _async_function(
+        js, "submit")
+    # the box's handler: after Alt + a number, before Enter; nothing tells a check apart
+    box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert box.index("altPrefill(e)") < box.index("boxSwitch(e)") < box.index('"Enter"')
+    assert "src" not in sw and "known" not in sw
 
 
 def test_home_reopens_a_finished_pages_reveal() -> None:
@@ -741,7 +881,7 @@ def test_the_pick_screen_goes_home_when_no_longer_a_decider() -> None:
     assert refused.index("goHome") < refused.index('$("home-error").textContent = detail(r);')
     dec = js.split("async function decide(")[1].split("\nfunction ")[0]
     assert "if (r.status !== 409 && r.status !== 403) return;" in dec
-    assert dec.rstrip().endswith("nextItem();\n}")
+    assert "await nextItem();" in dec
 
 
 def test_text_inputs_stop_at_the_servers_caps() -> None:
@@ -862,8 +1002,7 @@ def test_marks_ride_with_the_save_and_come_back_with_the_line() -> None:
     sub = _function(js, "submit")
     assert 'if (status_ === "done" && S.typos.length) item.typos = S.typos;' in sub
     pick = _function(js, "pick")
-    assert "const boxed = prefilled() && prefilled().key === o.key;" in pick
-    assert "const typos = boxed ? S.typos : [];" in pick
+    assert "if (S.typos.length) item.typos = S.typos;" in pick
     go = _function(js, "go")
     assert "typoRestore(marks);" in go and "prefill(keyed, false)" in go
     assert "typoEdited();" in _function(js, "prefill")
@@ -931,7 +1070,8 @@ def test_a_stale_typo_mark_never_gets_the_line_refused() -> None:
     stale = _function(js, "typoStale")
     assert "now.slice(m.word, m.word + m.count).join(\" \") === m.printed" in stale
     assert 'if (S.mode === "label" && status_ === "done" && typoStale()) return;' in _function(js, "submit")
-    assert "if (boxed && typoStale()) return;" in _function(js, "pick")
+    # pick is called from submit alone, after that check
+    assert "typoStale()" not in _async_function(js, "pick")
     assert 'id="typo-notice"' in _label_section()
 
 
