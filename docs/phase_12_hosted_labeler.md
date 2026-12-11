@@ -260,8 +260,11 @@ Home shows the count waiting. Pass A against pass B, and E's differences, come w
 B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
 
 - **Who decides what.** As built, plus known-answer items (below), which any decider may
-  get, except a gold line on a page they have claimed, and each gold line at most once
-  per decider. **There is no override for an admin's own pages:** a confirmed audit
+  get, except a gold line on a page they have claimed or on a practice page (its key was
+  shown as practice feedback; orchestrator, 2026-12-11), and each gold line at most once
+  per decider. A page with a known-answer item drawn for a decider is then never served
+  to them for review, in pass A or pass B, and their Results name no line, so a check
+  never marks a gold line on a page they review (orchestrator, 2026-12-11). **There is no override for an admin's own pages:** a confirmed audit
   change counts as a find in the bound, so it needs a second person. Items on the
   maintainer's own pages wait for R2 (none is open today).
 - **Making a trusted labeler: a control on the admin page**, beside the trust control
@@ -381,8 +384,9 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    `adjudicate.next_item`, the answer in `adjudicate.decide`, `PERSON_PLANTS`, home's
    checks, `GET /api/pick/checks`, the admin plant list, tests. Built (#141): `known.py`
    (the fields in `labeler_app/README.md`); known-answer items also join Part 2(a)'s
-   count (`admin.both_wrong`, `known`), and a gold line on a practice page is never
-   drawn. Needs `init-db` after a backup.
+   count (`admin.both_wrong`, `known`); a check's page leaves the pages served to its
+   decider (`claims.CHECKED_PAGE`: pass A now, pass B's serving when built). Needs
+   `init-db` after a backup.
 3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
    confirms, on pass A's screen and the queue's.
 

@@ -470,7 +470,10 @@ async function checkResults() {
   const found = r.data.filter((p) => p.found === true).length;
   $("done-summary").textContent = `Some items to decide carry a mistake planted in both `
     + `readings. You found ${found} of ${r.data.length}.`;
-  await revealPlants(r.data, seq, () => Promise.resolve(null));
+  // no line id: the server names no line, which would mark it as gold
+  const n = r.data.length;
+  const checks = r.data.map((p, i) => ({ ...p, line_id: `Check ${n - i}` }));
+  await revealPlants(checks, seq, () => Promise.resolve(null));
 }
 
 function finishedPages(rows, total) {

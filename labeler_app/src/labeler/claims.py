@@ -136,6 +136,8 @@ def claim(
             raise NotFound(f"no page {page}")
         if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (page,)).fetchone():
             raise Conflict(f"page {page} is a practice page")
+        if _checked(conn, me, page):  # saying why would mark a gold line
+            raise Conflict(f"page {page} isn't open to you: another page is")
         held = _held(conn, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
@@ -287,20 +289,42 @@ def _held(conn: psycopg.Connection, page: int) -> str | None:
     return row["state"] if row else None
 
 
+# A page with a known-answer item drawn for me ("R1 design"; orchestrator, 2026-12-11): its
+# gold line was shown to me with its answer among the readings, so the page is never mine
+# to review, in any pass. A condition on ``page p`` with the parameter ``me``; every way a
+# page is served to a person goes through it (``_next_free``, ``_checked``), and pass B's
+# serving must too when it is built.
+CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
+                         WHERE kr.page = p.page AND k.contributor = %(me)s)"""
+
+
+def _checked(conn: psycopg.Connection, me: dict, page: int) -> bool:
+    """Whether ``page`` holds a known-answer item drawn for me (``CHECKED_PAGE``)."""
+    return (
+        conn.execute(
+            f"SELECT 1 FROM page p WHERE p.page = %(page)s AND {CHECKED_PAGE}",
+            {"page": page, "me": me["id"]},
+        ).fetchone()
+        is not None
+    )
+
+
 def _next_free(conn: psycopg.Connection, me: dict) -> int:
-    """The next free page, locked (never a practice page). ``SKIP LOCKED`` passes over pages others
-    are claiming right now; a page whose claim committed after this query's snapshot is locked but
-    held, so it is skipped too and the next one tried."""
+    """The next free page, locked (never a practice page, nor one with a known-answer item
+    drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages others are claiming
+    right now; a page whose claim committed after this query's snapshot is locked but held,
+    so it is skipped too and the next one tried."""
     skip: list[int] = []
     while True:
         row = conn.execute(
-            """SELECT p.page FROM page p
+            f"""SELECT p.page FROM page p
                WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state IN ('active', 'done'))
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state = 'released' AND c.contributor = %(me)s)
                  AND p.page <> ALL(%(skip)s)
                  AND NOT EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page)
+                 AND NOT {CHECKED_PAGE}
                  AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
                                  WHERE r.page = p.page AND g.answer IS NULL)
                  AND EXISTS (SELECT 1 FROM region r WHERE r.page = p.page AND r.state = 'live'

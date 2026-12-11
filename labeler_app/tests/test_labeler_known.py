@@ -170,6 +170,28 @@ def test_never_on_a_page_i_claimed_nor_a_practice_page(client, pool, queue) -> N
     assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
 
 
+def test_a_page_with_my_check_is_never_served_to_me(client, pool, queue) -> None:
+    """Orchestrator, 2026-12-11: a check showed its gold line's answer among the readings,
+    so its page is never the decider's to review, answered or not, asked for by number or
+    not; someone else is served it."""
+    item = _next(client)  # drawn on p522, not answered yet
+    assert item["line_id"] == "p522.001"
+    r = client.post("/api/claims", json={"page": 522}, headers=as_("bob"))
+    assert r.status_code == 409
+    assert "gold" not in r.text and "check" not in r.text and "known" not in r.text
+    r = client.post("/api/claims", json={}, headers=as_("bob"))
+    assert r.json()["claim"]["page"] == 521  # 520 is done: 521, never 522
+    assert _decide(client, item, key=item["options"][0]["key"]).status_code == 200  # answered
+    _sql(pool, "UPDATE claim SET state = 'released' WHERE page = 521")
+    _sql(pool, "UPDATE contributor SET role = 'contributor' WHERE uid = 'bob'")  # no item held
+    _sql(pool, "UPDATE pick_lease SET until = NULL")
+    _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
+         "SELECT 521, 'A', id, 'done', now() FROM contributor WHERE uid = 'alice'")
+    r = client.post("/api/claims", json={}, headers=as_("bob"))
+    assert r.status_code == 404  # nothing else free: still never 522
+    assert client.post("/api/claims", json={}, headers=as_("carol")).json()["claim"]["page"] == 522
+
+
 def test_home_counts_real_items_only(client, pool, queue) -> None:
     _next(client)
     decide = client.get("/api/progress", headers=as_("bob")).json()["decide"]
@@ -250,8 +272,12 @@ def test_home_checks_and_the_checks_route_agree(client, pool, queue) -> None:
     assert checks["of"] == len(listed) == 2
     assert checks["found"] == sum(x["found"] for x in listed) == 1
     for x in listed:
-        assert {"line_id", "found", "shown", "original", "pos", "planted", "was", "note"} <= set(x)
+        assert set(x) == {"found", "status", "shown", "original", "pos", "planted", "was",
+                          "note", "at"}  # no line named: it would mark a gold line
         assert x["shown"][x["pos"] : x["pos"] + len(x["planted"])] == x["planted"]
+    shown = json.dumps(listed)
+    for name in ("p522", "p521", G1, G2, "522", "521"):
+        assert name not in shown, name
     assert client.get("/api/pick/checks", headers=as_("alice")).json() == []
 
 
@@ -330,6 +356,7 @@ def test_home_shows_the_checks_line_and_its_results() -> None:
     assert "Checks in the queue: found" in html
     js = (WEB / "app.js").read_text()
     results = js.split("async function checkResults()")[1].split("\nasync function ")[0]
-    assert 'api("/api/pick/checks")' in results and "revealPlants(r.data" in results
+    assert 'api("/api/pick/checks")' in results and "revealPlants(checks" in results
+    assert "line_id: `Check ${n - i}`" in results  # the server names no line
     assert '$("checks-results").onclick = checkResults;' in js
     assert "checks.found} of ${checks.of}" in js

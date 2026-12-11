@@ -12,7 +12,11 @@ share no place for a plant, makes no item.
 **Who gets one** (``draw``). Any decider, except a gold line on a page they have claimed
 (any pass, released or lapsed too, as ``adjudicate._reviewers``), and each gold line at
 most once per decider (``known_item``'s ``UNIQUE (region, contributor)``). A gold line on
-a practice page is never drawn: its key was shown as feedback. ``adjudicate.next_item``
+a practice page is never drawn: its key was shown as feedback (orchestrator, 2026-12-11).
+**Afterwards** (orchestrator, 2026-12-11): a page with a known-answer item drawn for a
+decider is never served to them for review, in any pass (``claims.CHECKED_PAGE``), and
+their Results name no line (``checks``), so a check never marks a gold line on a page
+they review. ``adjudicate.next_item``
 mixes them in: when a real item is open to the decider, a known-answer item comes first
 with probability ``known_rate`` (``config``, 0.10), with at most one unanswered at a time
 (``pending``). It never comes when no real item is open, so the queue is never all checks;
@@ -228,14 +232,17 @@ def counts(conn: psycopg.Connection, contributor: int) -> dict:
 def checks(conn: psycopg.Connection, me: dict) -> list[dict]:
     """My answered known-answer items, newest first, each as the reveal shows a plant
     (``claims.plant_view``: found or slipped by, the reading as it was scored against
-    with the change marked, that reading before the change, and the note). The answer
-    is never named: the reading shown is the one picked, or the one typed nearest."""
-    return [
-        {**plant_view({**k, "status": "done"}), "at": k["answered_at"].isoformat()}
-        for k in conn.execute(
-            """SELECT k.*, r.line_id FROM known_item k JOIN region r USING (region)
-               WHERE k.contributor = %s AND k.answered_at IS NOT NULL
-               ORDER BY k.answered_at DESC, k.id DESC""",
-            (me["id"],),
-        )
-    ]
+    with the change marked, that reading before the change, and the note), with ``at``.
+    Nothing names the line (orchestrator, 2026-12-11): a line id would mark it as gold.
+    The answer is never named either: the reading shown is the one picked, or the one a
+    typed line is closest to."""
+    out = []
+    for k in conn.execute(
+        """SELECT * FROM known_item WHERE contributor = %s AND answered_at IS NOT NULL
+           ORDER BY answered_at DESC, id DESC""",
+        (me["id"],),
+    ):
+        view = plant_view({**k, "line_id": None, "status": "done"})
+        del view["line_id"]
+        out.append({**view, "at": k["answered_at"].isoformat()})
+    return out

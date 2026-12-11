@@ -60,14 +60,14 @@ database. The bundle format is `labeler.bundle`.
 | `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, and a notice if my lapsed page was taken over. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, lines: [{line_id, page}], checks: {found, of}}`, the items I may decide not leased to someone else and the first three, real items only, and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
-| `POST /api/claims` `{page?}` | claim that page, or the next free one; returns the package |
+| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me: 409 when asked for); returns the package |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves (each with its `typos`) |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
 | `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`), and `typo_marked` (it slipped by on a word I marked as a typo in the print); 409 before |
 | `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none); each option `{key, text, marks, typos}`, `typos` the change's typo marks that hold on its text `[{at, end, printed, intended}]` (code points of `text`; `adjudicate._typos`) |
-| `GET /api/pick/checks` | my answered known-answer items, newest first (`known.checks`; R1 design), each as the reveal shows a plant (`claims.plant_view`: `line_id`, `found`, `status` `done`, `shown`, `original`, `pos`, `planted`, `was`, `note`) with `at`; no line image. The reading shown is the one picked, or the one a typed line is closest to: the answer is never named |
+| `GET /api/pick/checks` | my answered known-answer items, newest first (`known.checks`; R1 design), each as the reveal shows a plant (`claims.plant_view` without `line_id`: `found`, `status` `done`, `shown`, `original`, `pos`, `planted`, `was`, `note`) with `at`; no line image. No line is named, since that would mark it as gold, and the reading shown is the one picked, or the one a typed line is closest to: the answer is never named |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route) |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
@@ -185,8 +185,10 @@ they share (`plants.draw_shared`). When a decider asks for the next item and a r
 is open to them (not one they hold already), their unanswered known-answer item comes
 first, else a new one with probability `known_rate` (`config`, 0.10): at most one
 unanswered at a time, and none while no real item is open. It is never a gold line on a
-page they have claimed (any pass or state; one claimed after the draw is no longer
-served), nor on a practice page, and each gold line at most once per decider. Its lease
+page they have claimed (any pass or state), nor on a practice page, and each gold line at
+most once per decider. Afterwards, the page is never served to that decider for review
+(`claims.CHECKED_PAGE`: not as the next free page, and `POST /api/claims {page}` is
+refused, 409, without saying why), and Results name no line. Its lease
 (`pick_lease`, item `known:<id>`), payload and response are those of any item. The answer
 is stored in `known_item`, never in `decision`, so the export and `certainty.json` don't
 read it. It is scored like a plant (`plants.caught`) against the option picked or the one
