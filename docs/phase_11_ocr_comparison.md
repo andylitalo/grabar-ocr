@@ -1381,11 +1381,11 @@ Why it holds:
   The rate may be changed later for reviewers' workload, never because of what the plants
   showed: a change driven by catches would bias *c*.
 - **Only the rate draw counts toward *c*** (`source` 'rate'; maintainer, 2026-11-30).
-  Practice plants and recalibration plants (Phase 12, "Contributors") are left out:
-  recalibration pages come sooner after a miss, so their plants fall on the people who
-  miss more, and practice is not real work. They still count for what relies on them:
-  passing practice, the recalibration schedule, a person's alerts, and the end-of-page
-  reveal.
+  Practice plants and the trusted queue's known-answer checks (Phase 12, "R1 design")
+  are left out: practice is not real work, and checks are drawn only for deciders. They
+  still count for what relies on them: passing practice, a person's alerts, and the
+  end-of-page reveal. (Recalibration pages, planned here once, were dropped; maintainer,
+  2026-12-11.)
 
 **Assumptions** (the bound is only as good as these):
 

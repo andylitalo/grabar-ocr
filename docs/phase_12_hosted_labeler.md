@@ -952,10 +952,12 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     it, in the box, the cursor at its end, to fix a letter or two; the box shows nothing
     new until one is pressed. The button stays lit until the box is edited, and another
     button switches the text and the light, edited or not. Saved unedited, the line
-    counts as that reading picked (sent as its `key`, as its number key would; the
+    counts as that reading picked (sent as its `key`; the
     server stores the option's text and its key as `pick`, and scores a plant against
     it); edited, as typed text (`text`, scored against the closest reading). Alt (⌥) + a
-    number prefills too; a number key in the box still types the digit, and the buttons
+    number prefills too, as a plain number key does since the whole-line confirm (#142,
+    "R1 design", R1-3); in the box a number key types the digit unless the box holds an
+    unedited reading with the caret at its end, when it switches the reading. The buttons
     stay out of the Tab order, so Enter and the number keys never land on one.
   - **Practice** (maintainer, 2026-12-07; "Contributors"): a contributor in practice
     gets, on home, a card instead of the dashboard and Continue labeling: start,
@@ -1139,8 +1141,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     adjudication queue carries **known-answer lines with both readings wrong**: gold
     lines whose two readings each carry the same plant in the shared part, plus a real
     difference elsewhere. They are scored like plants: by whether the plant was undone
-    (typed out). This is tested in R0 ("Risks to test in R0"). If deciders rarely type
-    them, every pick needs a whole-line confirm (the pick fills the box, Enter accepts).
+    (typed out). Tested in R0 ("Risks to test in R0"): too few were typed, so every pick
+    now needs a whole-line confirm (the pick fills the box, Enter accepts; "R1 design",
+    Part 2(a), built in #142).
 
   It is used for:
   - **pass A's review** (below, "Readings in pass A");
@@ -1172,11 +1175,11 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     two options to one. Claims made before the change keep the options they were given. So
     flagged lines show the trio's 2–3 readings, and audit lines the agreed reading plus an
     engine's, which keeps audit lines from standing out. A line with one option (the
-    engines agree too, up to the `՚ի` rule) shows that option alone: key 1 confirms it, or
-    the line is typed. Blank lines (3%) are still typed from scratch.
+    engines agree too, up to the `՚ի` rule) shows that option alone: key 1 fills the box and Enter
+    confirms it, or the line is typed. Blank lines (3%) are still typed from scratch.
   - The options are shuffled, each with every span that differs from another marked; a
-    number key picks one and advances, otherwise the line is typed in the box and Enter
-    saves it. The readings travel only as the shown, shuffled texts under opaque keys;
+    number key or a click puts one in the box, and Enter saves it (the whole-line confirm,
+    #142); otherwise the line is typed in the box and Enter saves it. The readings travel only as the shown, shuffled texts under opaque keys;
     the seed bundle (`labeler-seed` v3) carries both raw engine readings.
   - **Plants** go in the part every option shares, the same change in each; a line with
     no shared place gets none, and the skip is logged. The marks are those of the
@@ -1185,8 +1188,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     single-option and multi-option lines ("Audit").
   - **Attention** may still go to the highlight and away from the agreed part of the
     line, where most of v4's errors are; the catch rate per stratum measures it in R0
-    ("Risks to test in R0"). **Fallback**, recorded but not built: if R0's catch rate is
-    too low, a pick fills the box and Enter confirms the whole line.
+    ("Risks to test in R0"). R0's catch rate was too low ("R1 design", Part 2(a)), so a
+    pick now fills the box and Enter confirms the whole line (#142, live 2026-12-11).
 - **Pass B shows no readings** (maintainer, 2026-12-02): blind, from the prefill, as
   under "How 99.9% is reached".
 - **Which screen each stage uses** (maintainer, 2026-12-04): the consensus audit's
@@ -1955,7 +1958,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-10)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-11)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -1969,7 +1972,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 10). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 11). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -2002,16 +2005,22 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   - audit items revert a missed plant as the export does (#134); `practice check
     --hires` cuts each key line from the page PDF at the scan's resolution (#135); the
     contributors' accuracy panel on home, its figures held per look (#136, "Accuracy
-    panel").
+    panel"); `remove-practice` and home's finished list capped (#138);
+  - R1, designed and built ("R1 design", decided 2026-12-11; #139): trusted labelers set
+    on the admin page, with the "Both readings wrong" tile (#140); blind known-answer
+    checks in the trusted queue (#141); the whole-line confirm on the pick screen (#142,
+    live 2026-12-11 21:09 UTC, the split point for measuring it).
 
   The practice keys for p497 and p610 are typed, verified and loaded (`load-practice`,
   136 keys, 2026-12-08; the poorly printed letters added 2026-12-09), and the maintainer
   has tried the practice flow with a test account. The live revision is
-  `labeler-00023-cmh`, at `63b05ef`. Cloud SQL `init-db` runs, each after a backup, added
+  `labeler-00027-qlz`, at `6fa5c85`. Cloud SQL `init-db` runs, each after a backup, added
   the practice schema (2026-12-07), the practice keys' poorly printed letters and the
-  typo tables (2026-12-09).
-- **Next:** R0 ("Order of work", step 6): the maintainer labels real pages; then R1's
-  design. Step 3, the moves, is still not done.
+  typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens
+  (2026-12-11).
+- **Next:** R0 goes on ("Order of work", step 6): the maintainer labels about 12 more
+  pages, which gives the 14 verified corrections R9 needs ("R1 design"), now with the
+  whole-line confirm; then R2, invites. Step 3, the moves, is still not done.
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
     report's current option do, after the maintainer's R0 count ("Scored by edit
@@ -2032,6 +2041,16 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   - Home's list of finished pages (`GET /api/progress`, `finished`) is unbounded.
     **Done** (#138): every page still correctable and the latest 50 others; home says how
     many earlier ones aren't listed.
+  - The R1 confirm's measurement: time per line and catch rate on option lines saved after
+    the confirm's deploy (2026-12-11 21:09 UTC) against before, once about 100 are saved;
+    the "Both readings wrong" tile then splits at that time. Owner: the orchestrator.
+  - R9's known-answer items from the maintainer's verified R0 corrections, designed once
+    14 exist ("R1 design"). Owner: a labeler task after R0.
+  - A possible cap on how far a check's wrong reading may be from its answer (a raw
+    engine reading on a consensus gold line can be far off). Owner: a labeler task, if
+    R2's checks show it matters.
+  - `claims.py` logs a skipped plant at INFO, which uvicorn drops, so those lines likely
+    never reach Cloud Run's logs. Owner: a labeler cleanup task.
 - **Order of work:** steps 1, 2, 4 and 5 are done: Phase 9's gate and "After the gate"
   (#30, #41) and the Vol I season headings (#44), 2026-11-30; the region-keyed migration
   (#52, #75) and every line's volume and section (#63, `f75f27f`), 2026-12-03; the
@@ -2356,7 +2375,8 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    Left: the maintainer labels real pages.
 7. **R1:** the trusted queue. Design decided (maintainer, 2026-12-11; "R1 design", under
    "Releases"): recalibration dropped; three PRs, R1-1 trusted labelers, R1-2
-   known-answer items, R1-3 the whole-line confirm.
+   known-answer items, R1-3 the whole-line confirm. **Built and live** (#140, #141, #142,
+   2026-12-11).
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate, after R0, R1 and
    R2, through a draft-only export: the machine text only, exported as kind `draft`,
