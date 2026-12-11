@@ -232,13 +232,9 @@ mark.sign {
   font-variant-ligatures: none; font-feature-settings: "liga" 0, "clig" 0, "dlig" 0, "hlig" 0;
 }
 #text { display: block; width: 100%; min-width: 0; margin-top: 1.2rem; font-size: var(--line-font); line-height: 1.35; padding: .2em .6em; border-radius: 10px; }
-/* the box types at the readings' size; empty, its prompt is ordinary text, centred in a
-   box of the same height (padding: half the line-height difference, plus .2em at the
-   readings' size) */
-#text:placeholder-shown {
-  font-family: var(--sans); font-size: min(1rem, var(--line-font));
-  padding: calc((var(--line-font) - min(1rem, var(--line-font))) * .675 + .2 * var(--line-font)) calc(.6 * var(--line-font));
-}
+/* the box types at the readings' size; empty, its prompt is ordinary text at that same
+   size (maintainer, 2026-12-11), so the box keeps its height without padding tricks */
+#text:placeholder-shown { font-family: var(--sans); }
 /* "Prefill with: 1 2", small, just above the box's left end (maintainer, 2026-12-07): its
    own row, so the box keeps its height and the readings their width. The button of the
    reading in the box is lit until the box is edited. */
@@ -336,14 +332,9 @@ mark.extra { text-decoration: line-through; text-decoration-thickness: .08em; }
    rules outrank `input`, so it is held at 16px too, empty or typed */
 @media (hover: none) and (pointer: coarse) {
   input, select { font-size: max(16px, 1em); }
-  /* typed, at the readings' size and at least 16 px */
-  #text:not(:placeholder-shown) { font-size: max(16px, var(--line-font)); padding: .2em .6em; }
-  /* empty, the prompt is 16 px, padded to the typed box's height as on a desktop, at the
-     typed size max(16px, --line-font) */
-  #text:placeholder-shown {
-    font-size: 16px;
-    padding: calc((max(16px, var(--line-font)) - 16px) * .675 + .2 * max(16px, var(--line-font))) calc(.6 * max(16px, var(--line-font)));
-  }
+  /* typed or empty, at the readings' size and at least 16 px (iOS zooms into a smaller
+     field); the prompt matches the typed size (maintainer, 2026-12-11) */
+  #text { font-size: max(16px, var(--line-font)); }
   /* the prefill buttons, big enough for a finger */
   #prefill button { font-size: .9rem; min-width: 2.2rem; min-height: 2rem; }
 }
