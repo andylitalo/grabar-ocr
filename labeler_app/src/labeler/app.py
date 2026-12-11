@@ -26,7 +26,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice, typo_review
+from . import accuracy, adjudicate, admin as admin_stats, claims, db, known, practice, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -244,6 +244,12 @@ def create_app(
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return {"item": adjudicate.next_item(c, who, queue)}
+
+    @app.get("/api/pick/checks")
+    def pick_checks(c: Conn, who: Me) -> list[dict]:
+        """My answered known-answer items, newest first, as the reveal shows a plant
+        (``known.checks``): home's Results for the checks line."""
+        return known.checks(c, who)
 
     @app.get("/api/pick/{lease_id}/image")
     def pick_image(lease_id: int, c: Conn, who: Me) -> Response:

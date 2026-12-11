@@ -379,7 +379,10 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    `init-db` after a backup.
 2. **R1-2, known-answer items:** `known_item`, `known_rate`, the mix in
    `adjudicate.next_item`, the answer in `adjudicate.decide`, `PERSON_PLANTS`, home's
-   checks, `GET /api/pick/checks`, the admin plant list, tests.
+   checks, `GET /api/pick/checks`, the admin plant list, tests. Built (#PR): `known.py`
+   (the fields in `labeler_app/README.md`); known-answer items also join Part 2(a)'s
+   count (`admin.both_wrong`, `known`), and a gold line on a practice page is never
+   drawn. Needs `init-db` after a backup.
 3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
    confirms, on pass A's screen and the queue's.
 

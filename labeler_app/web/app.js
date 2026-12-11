@@ -293,6 +293,7 @@ function home(me) {
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
   $("decide-card").hidden = true;
+  $("checks-wrap").hidden = true;
   $("attention-card").hidden = true;
   for (const id of [
     "stats", "tile-current", "empty", "dash-note", "accuracy-card", "acc-note", "team-card",
@@ -448,6 +449,28 @@ async function dashboard() {
     $("decide-count").textContent = `(${decide.count})`;
     lineList($("decide-lines"), decide.lines.map((l) => ({ id: l.line_id })), decide.count);
   }
+  // the checks among the items I decided (R1 design: known-answer items), once there is one
+  const checks = decide && decide.checks;
+  $("checks-wrap").hidden = !(checks && checks.of);
+  if (checks && checks.of) $("checks-count").textContent = `${checks.found} of ${checks.of}`;
+}
+
+async function checkResults() {
+  // The checks I answered on the pick screen (GET /api/pick/checks), each as a page's
+  // reveal shows a plant: the planted span and what to look for. No line image: the
+  // checks come from many pages.
+  doneScreen("Checks in the queue");
+  const seq = S.done;
+  const r = await api("/api/pick/checks");
+  if (S.done !== seq) return;
+  if (r.status !== 200) {
+    $("done-summary").textContent = `The checks didn't load (${detail(r)}).`;
+    return;
+  }
+  const found = r.data.filter((p) => p.found === true).length;
+  $("done-summary").textContent = `Some items to decide carry a mistake planted in both `
+    + `readings. You found ${found} of ${r.data.length}.`;
+  await revealPlants(r.data, seq, () => Promise.resolve(null));
 }
 
 function finishedPages(rows, total) {
@@ -2255,6 +2278,7 @@ function wire() {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
   $("decide").onclick = nextItem;
+  $("checks-results").onclick = checkResults;
   $("text").addEventListener("keydown", (e) => {
     // number keys type digits here; Alt + a number prefills that reading; Alt + T marks
     // a typo in the print

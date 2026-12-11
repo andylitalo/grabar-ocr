@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS report (
 CREATE TABLE IF NOT EXISTS pick_lease (
     id           bigserial PRIMARY KEY,
     item         text NOT NULL UNIQUE,     -- audit:<submission id> | report:<report id>
+                                           -- | known:<known_item id> (R1)
     region       text NOT NULL REFERENCES region,
     contributor  bigint REFERENCES contributor,
     until        timestamptz,
@@ -432,3 +433,31 @@ CREATE TABLE IF NOT EXISTS role_change (
     note         text NOT NULL,
     at           timestamptz NOT NULL DEFAULT now()
 );
+
+-- ------------------------------------------------------------------ known-answer items
+-- (docs/phase_12_hosted_labeler.md, "R1 design"; maintainer, 2026-12-11.) Additive: a
+-- new table and a new config key.
+
+-- A known-answer item (R1): a gold line on the pick screen, its two readings carrying
+-- the same plant in their shared part. Scored like a plant; never a decision.
+CREATE TABLE IF NOT EXISTS known_item (
+    id           bigserial PRIMARY KEY,
+    region       text NOT NULL REFERENCES region,         -- a gold line
+    contributor  bigint NOT NULL REFERENCES contributor,  -- the decider it was drawn for
+    lease        bigint UNIQUE REFERENCES pick_lease,     -- item 'known:<id>'
+    type         text NOT NULL,
+    at           jsonb NOT NULL,                          -- {option key: pos}
+    original     text NOT NULL,
+    planted      text NOT NULL,
+    drawn_at     timestamptz NOT NULL DEFAULT now(),
+    client_id    uuid UNIQUE,                             -- the answer, as a decision's
+    pick         text,
+    raw_text     text,
+    seconds      double precision,
+    answered_at  timestamptz,
+    caught       boolean,
+    shown        text,
+    shown_pos    integer,
+    UNIQUE (region, contributor)
+);
+INSERT INTO config (key, value) VALUES ('known_rate', '0.10') ON CONFLICT (key) DO NOTHING;

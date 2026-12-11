@@ -120,7 +120,9 @@ function bothWrong(d) {
   reading.className = { needed: "needed", "not needed": "not-needed" }[b.reading] || "collect";
   $("both-wrong-detail").textContent = `Of the undone, ${b.typed_first} typed at the first save, `
     + `${b.picked_first} picked and then corrected. Plants kept on ${b.kept_pages} of ${b.pages} `
-    + `done pages. One-option lines, outside the rule: ${b.single.undone} of ${b.single.plants} undone.`;
+    + `done pages. Checks in the queue (known-answer items, typed or kept): ${b.known.undone} of `
+    + `${b.known.plants} undone. One-option lines, outside the rule: ${b.single.undone} of `
+    + `${b.single.plants} undone.`;
 }
 
 function people(d) {
@@ -141,9 +143,12 @@ function people(d) {
     if (c.gold.agree < c.gold.lines) gold.classList.add("bad");
     const alerts = num(c.alerts);
     if (c.alerts) alerts.classList.add("bad");
+    // known-answer items answered on the pick screen (admin.contributors: checks)
+    const checks = num(c.checks.of ? `${c.checks.found} of ${c.checks.of}` : "–");
+    if (c.checks.found < c.checks.of) checks.classList.add("bad");
     tb.append(row(who, trust, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
-      num(pct(c.plants.c)), recent, gold, num(c.decisions), alerts, when(c.last_save)));
+      num(pct(c.plants.c)), recent, gold, num(c.decisions), checks, alerts, when(c.last_save)));
   }
 }
 
@@ -182,8 +187,10 @@ function lists() {
     // as the end-of-page reveal shows it: as shown, before the change, what to look for
     const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
       marked(p.original, p.pos, p.was), el("div", { class: "note" }, p.note));
-    // a practice plant has no claim, pass or stratum: its attempt instead
+    // a practice plant has no claim, pass or stratum: its attempt instead; a known-answer
+    // item on the pick screen has none of them
     const where = p.source === "practice" ? `practice, attempt ${p.attempt}`
+      : p.source === "known" ? "a check in the queue (known-answer item)"
       : `${p.stratum}, ${p.source}, pass ${p.pass}`;
     const type = el("td", {}, p.type, el("span", { class: "role" }, where));
     tp.append(row(when(p.at), p.first_name, page(p.page, p.page_number),
@@ -226,7 +233,8 @@ async function person() {
   // what the maintainer judges by (the R1 design): not a gate
   $("role-basis").textContent = entry ? `${entry.pages_done} pages done, plants caught `
     + `${entry.plants.caught} of ${entry.plants.caught + entry.plants.missed}, gold agreement `
-    + `${entry.gold.agree} of ${entry.gold.lines}, ${entry.decisions} decisions` : "";
+    + `${entry.gold.agree} of ${entry.gold.lines}, ${entry.decisions} decisions, checks found `
+    + `${entry.checks.found} of ${entry.checks.of}` : "";
   let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
   const st = d.practice;
   if (st) {

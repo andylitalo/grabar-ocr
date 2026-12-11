@@ -15,6 +15,11 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 A line with a practice key is never an item: its key is its final text
 (``labeler.practice``).
 
+**Known-answer items** (``known:<id>``; "R1 design", maintainer 2026-12-11;
+``labeler.known``): a gold line with two planted readings, mixed in by ``next_item``
+while a real item is open, answered through ``decide`` like any item but stored in
+``known_item``, never as a ``decision``, and never counted by ``waiting``.
+
 An audit line's change counts whether the line was shown blank or with options (Phase
 12, "Audit": any confirmed change on an audit line is a find).
 
@@ -45,7 +50,7 @@ import psycopg
 from grabar_shared import text as tx
 from grabar_shared.stats import clopper_pearson_lower
 
-from . import plants
+from . import known, plants
 from . import readings as rd
 from . import typos as ty
 from .claims import machine, own, saved_text, shown_options
@@ -176,7 +181,9 @@ def waiting(conn: psycopg.Connection, me: dict, first: int = 3) -> dict | None:
     """For the home page (maintainer, 2026-12-06): how many items I may decide now (not
     held by someone else's live lease), and the first ``first`` as ``{line_id, page}``;
     None if I'm not a decider. Read-only: no lease is taken, and neither the readings nor
-    what kind of item it is is shown."""
+    what kind of item it is is shown. Real items only: known-answer items are never
+    counted, and ``checks`` (``{found, of}``, "R1 design") says how many of mine I have
+    answered and undone (``known.counts``)."""
     if me["role"] not in DECIDERS:
         return None
     open_ = _mine(conn, me)
@@ -193,7 +200,7 @@ def waiting(conn: psycopg.Connection, me: dict, first: int = 3) -> dict | None:
     for reg in regions[:first]:
         r = conn.execute("SELECT line_id, page FROM region WHERE region = %s", (reg,)).fetchone()
         lines.append({"line_id": r["line_id"], "page": r["page"]})
-    return {"count": len(regions), "lines": lines}
+    return {"count": len(regions), "lines": lines, "checks": known.counts(conn, me["id"])}
 
 
 def _decider(me: dict) -> None:
@@ -202,32 +209,48 @@ def _decider(me: dict) -> None:
 
 
 def next_item(
-    conn: psycopg.Connection, me: dict, queue: str, lease: timedelta = LEASE
+    conn: psycopg.Connection,
+    me: dict,
+    queue: str,
+    lease: timedelta = LEASE,
+    rng: random.Random | None = None,
 ) -> dict | None:
-    """The next item I may decide, leased to me (my own lease first); None if there is
-    none."""
+    """The next item I may decide, leased to me (my own live lease first); None if there
+    is none. Known-answer items ("R1 design"; ``labeler.known``) are mixed in only while
+    a real item is open to me: my unanswered one first, else a new one with probability
+    ``known_rate``, else the real item."""
     _decider(me)
     if queue not in QUEUES:
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
+    rng = rng or _RNG
+    # one next_item at a time per decider, so two requests never draw two checks
+    conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
     mine = []
     for it in _mine(conn, me):
         mine.append(it["item"])
-        opts = [{"key": rd.key(_RNG), "text": t, "src": s} for t, s in it["options"]]
-        _RNG.shuffle(opts)
+        opts = [{"key": rd.key(rng), "text": t, "src": s} for t, s in it["options"]]
+        rng.shuffle(opts)
         conn.execute(
             "INSERT INTO pick_lease (item, region, options) VALUES (%s, %s, %s) "
             "ON CONFLICT (item) DO NOTHING",
             (it["item"], it["region"], json.dumps(opts)),
         )
     row = conn.execute(
-        """SELECT id FROM pick_lease WHERE item = ANY(%(items)s)
+        """SELECT id, contributor = %(me)s AND until >= now() AS held FROM pick_lease
+           WHERE item = ANY(%(items)s)
              AND (until IS NULL OR until < now() OR contributor = %(me)s)
            ORDER BY contributor = %(me)s AND until >= now() DESC NULLS LAST, id
            LIMIT 1 FOR UPDATE SKIP LOCKED""",
         {"items": mine, "me": me["id"]},
     ).fetchone()
-    if row is None:
+    if row is None:  # no real item open to me: never a check alone
         return None
+    if not row["held"]:
+        check = known.pending(conn, me)
+        if check is None and rng.random() < known.rate(conn):
+            check = known.draw(conn, me, rng)
+        if check is not None:
+            return _shown(conn, known.lease(conn, check["id"], me, lease))
     lease_row = conn.execute(
         "UPDATE pick_lease SET contributor = %s, until = now() + %s WHERE id = %s RETURNING *",
         (me["id"], lease, row["id"]),
@@ -256,7 +279,9 @@ def _shown(conn: psycopg.Connection, lease_row: dict) -> dict:
         "options": [
             {**o, "typos": t}
             for o, t in zip(
-                shown_options(lease_row["options"]), _typos(conn, lease_row), strict=True
+                shown_options(lease_row["options"], known.plant_of(conn, lease_row["item"])),
+                _typos(conn, lease_row),
+                strict=True,
             )
         ],
         "until": lease_row["until"].isoformat(),
@@ -324,30 +349,25 @@ def decide(
     except ValueError:
         raise Invalid("client_id must be a UUID") from None
     first = conn.execute("SELECT * FROM decision WHERE client_id = %s", (client_id,)).fetchone()
+    if first is None:
+        first = known.by_client_id(conn, client_id)
     if first is not None:
         if first["contributor"] != me["id"]:
             raise Conflict("client_id already used")
         return _decision(first)
     lease = held(conn, me, lease_id, for_update=True)
+    if lease["item"].startswith(known.PREFIX):
+        raw, _, _ = _chosen(lease, key, text)
+        row = known.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,
+                           seconds=seconds)
+        conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease_id,))
+        return _decision(row)
     if conn.execute("SELECT 1 FROM decision WHERE item = %s", (lease["item"],)).fetchone():
         raise Conflict("this item is already decided")
     item = next((it for it in items(conn) if it["item"] == lease["item"]), None)
     if item is None:
         raise Conflict("this item changed since it was shown: take the next one")
-    if key is not None:
-        o = next((o for o in lease["options"] if o["key"] == key), None)
-        if o is None:
-            raise Invalid(f"no option {key!r} on this item")
-        raw, choice = o["text"], o["src"]
-    else:
-        raw, choice = text, "typed"
-    folded = tx.normalize(raw)
-    if not folded:
-        raise Invalid("the line is empty: type it")
-    bad = tx.unlisted(folded)
-    if bad:
-        chars = ", ".join(tx.describe(ch) for ch in dict.fromkeys(ch for _, ch in bad))
-        raise Invalid(f"not in the allowlist: {chars}")
+    raw, choice, folded = _chosen(lease, key, text)
     region = conn.execute(
         "SELECT capital FROM region WHERE region = %s", (lease["region"],)
     ).fetchone()
@@ -378,6 +398,28 @@ def decide(
     return _decision(row)
 
 
+def _chosen(lease: dict, key: str | None, text: str | None) -> tuple[str, str, str]:
+    """What a decision gives: the option picked (``key``) or the typed ``text``, as
+    ``(raw, choice, folded)``: ``choice`` the option's private src or ``typed``, ``folded``
+    as a save is stored (``grabar_shared.text.normalize``), checked: not empty, and
+    every character in the allowlist."""
+    if key is not None:
+        o = next((o for o in lease["options"] if o["key"] == key), None)
+        if o is None:
+            raise Invalid(f"no option {key!r} on this item")
+        raw, choice = o["text"], o["src"]
+    else:
+        raw, choice = text, "typed"
+    folded = tx.normalize(raw)
+    if not folded:
+        raise Invalid("the line is empty: type it")
+    bad = tx.unlisted(folded)
+    if bad:
+        chars = ", ".join(tx.describe(ch) for ch in dict.fromkeys(ch for _, ch in bad))
+        raise Invalid(f"not in the allowlist: {chars}")
+    return raw, choice, folded
+
+
 def capital_change(capital: dict | None, before: str, after: str) -> bool:
     """Whether a change touches a drop-cap line's capital letter (maintainer, 2026-12-04, Phase 12
     "Flagged capitals go with the body text": capitals go with
@@ -394,11 +436,13 @@ def capital_change(capital: dict | None, before: str, after: str) -> bool:
 
 
 def _decision(d: dict) -> dict:
+    """A decision as the route returns it; a known-answer item's answer (``known_item``)
+    returns the same fields, so the response never tells a check from an item."""
     return {
         "client_id": str(d["client_id"]),
         "region": d["region"],
         "text": saved_text(d),
-        "at": d["at"].isoformat(),
+        "at": (d["at"] if "answered_at" not in d else d["answered_at"]).isoformat(),
     }
 
 

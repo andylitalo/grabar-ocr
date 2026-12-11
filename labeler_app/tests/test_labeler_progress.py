@@ -87,11 +87,17 @@ def test_a_decider_sees_how_many_changes_wait_and_their_lines_only(client, pool)
     _role(pool, "bob", "trusted")
     _role(pool, "alice", "trusted")
     bob = _progress(client, "bob")
-    assert bob["decide"] == {"count": 1, "lines": [{"line_id": "p520.001", "page": 520}]}
+    assert bob["decide"] == {
+        "count": 1,
+        "lines": [{"line_id": "p520.001", "page": 520}],
+        "checks": {"found": 0, "of": 0},  # known-answer items answered ("R1 design")
+    }
     shown = json.dumps(bob)
     assert not any(w in shown for w in HIDDEN), shown
     assert AGREED not in shown and CHANGED not in shown and "Alice" not in shown
-    assert _progress(client, "alice")["decide"] == {"count": 0, "lines": []}  # her own change
+    assert _progress(client, "alice")["decide"] == {  # her own change
+        "count": 0, "lines": [], "checks": {"found": 0, "of": 0}
+    }
     with pool.connection() as c:  # the preview takes no lease
         assert c.execute("SELECT count(*) AS n FROM pick_lease").fetchone()["n"] == 0
 

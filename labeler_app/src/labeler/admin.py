@@ -86,7 +86,9 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
     alert's window (the last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT`` misses),
     their gold lines (the latest done save of each gold line in each claim) agreeing with the
     answer or not, their decisions on the adjudication queue (``audit:`` and ``report:``
-    items; a typo verdict's correction is not one), and their alerts."""
+    items; a typo verdict's correction is not one), their known-answer items answered
+    (``checks``: ``{found, of}``, as home shows them; they are among the plants too), and
+    their alerts."""
     people = conn.execute(
         "SELECT id, first_name, last_name, role, disabled, trust, trust_at FROM contributor "
         "ORDER BY id"
@@ -123,6 +125,13 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
         for r in conn.execute(
             """SELECT contributor, count(*) AS n FROM decision
                WHERE split_part(item, ':', 1) IN ('audit', 'report') GROUP BY contributor"""
+        )
+    }
+    checks = {
+        r["contributor"]: {"found": r["found"], "of": r["of"]}
+        for r in conn.execute(
+            """SELECT contributor, count(*) FILTER (WHERE caught) AS found, count(*) AS of
+               FROM known_item WHERE answered_at IS NOT NULL GROUP BY contributor"""
         )
     }
     recent = recent_windows(conn)
@@ -167,6 +176,7 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                 },
                 "gold": gold.get(r["id"], {"lines": 0, "agree": 0}),
                 "decisions": decisions.get(r["id"], 0),
+                "checks": checks.get(r["id"], {"found": 0, "of": 0}),
                 "alerts": n_alerts[r["id"]],
             }
         )
@@ -237,13 +247,15 @@ def alerts(conn: psycopg.Connection) -> list[dict]:
 
 
 def plant_history(conn: psycopg.Connection) -> list[dict]:
-    """Every scored plant, newest first, practice plants included: who had it, where,
-    its type, stratum and source, and the reveal's view of it (``claims.plant_view``:
-    found, slipped by or not checked, the reading as shown and before the change). A
-    practice plant has ``source`` ``practice`` and its ``attempt``, and no claim, pass or
-    stratum; a claim's plant has no attempt. Its status is that of the save it was scored
-    on: the line's first practice save. ``typo_marked``: a claim's plant slipped by on a
-    word the contributor marked as a typo, as the reveal says."""
+    """Every scored plant, newest first, practice plants and known-answer items included:
+    who had it, where, its type, stratum and source, and the reveal's view of it
+    (``claims.plant_view``: found, slipped by or not checked, the reading as shown and
+    before the change). A practice plant has ``source`` ``practice`` and its ``attempt``,
+    and no claim, pass or stratum; a claim's plant has no attempt. Its status is that of
+    the save it was scored on: the line's first practice save. A known-answer item ("R1
+    design") has ``source`` ``known``, status ``done`` (an answer is always a done line),
+    and no claim, attempt, pass or stratum. ``typo_marked``: a claim's plant slipped by on
+    a word the contributor marked as a typo, as the reveal says."""
     return [
         {
             "at": p["scored_at"].isoformat(),
@@ -259,7 +271,9 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
             "source": p["source"],
             **plant_view(p),
             "typo_marked": (
-                p["source"] != "practice" and p["caught"] is False and typo_on_plant(conn, p)
+                p["source"] not in ("practice", "known")
+                and p["caught"] is False
+                and typo_on_plant(conn, p)
             ),
         }
         for p in conn.execute(
@@ -285,7 +299,15 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                  JOIN region r ON r.region = p.region
                  LEFT JOIN practice_save s ON s.attempt = p.attempt AND s.region = p.region
                       AND s.judged
-                 WHERE p.scored_at IS NOT NULL) x
+                 WHERE p.scored_at IS NOT NULL
+                 UNION ALL
+                 SELECT k.answered_at, k.type, NULL, 'known', k.shown, k.shown_pos,
+                        k.original, k.planted, k.caught, NULL, NULL,
+                        NULL, k.contributor, r.line_id, r.page, r.ord, 'done',
+                        k.at, NULL, NULL, NULL, NULL, NULL
+                 FROM known_item k
+                 JOIN region r ON r.region = k.region
+                 WHERE k.answered_at IS NOT NULL) x
                JOIN contributor k ON k.id = x.contributor
                JOIN page pg ON pg.page = x.page
                ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord"""
@@ -385,8 +407,12 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     ``plants`` and the rule's reading of them (``confirm_reading``); of the undone, how
     the line's first done save was made (``typed_first``, ``picked_first``: picked, then
     corrected); the pages with a plant kept, of the done pass-A pages; and beside them,
-    the one-option lines' plants (no part of the rule). Known-answer items join ``plants``
-    once built (R1-2)."""
+    the one-option lines' plants (no part of the rule).
+
+    Known-answer items answered (``known_item``, R1-2) join the rule's count: both their
+    readings carry the plant, so one is undone only when typed. ``known`` gives them
+    apart (``{plants, undone}``); their undone count as ``typed_first``, and their pages
+    are no part of ``kept_pages`` or ``pages`` (pass A's)."""
     counted, params = adjudicate.counted_plants()
     rows = conn.execute(
         f"""SELECT p.stratum, p.caught, c.page, f.pick AS first_pick
@@ -404,14 +430,20 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     pages = conn.execute(
         "SELECT count(DISTINCT page) AS n FROM claim WHERE pass = 'A' AND state = 'done'"
     ).fetchone()["n"]
+    k = conn.execute(
+        """SELECT count(*) AS plants, count(*) FILTER (WHERE caught) AS undone
+           FROM known_item WHERE answered_at IS NOT NULL AND caught IS NOT NULL"""
+    ).fetchone()
+    n, done = len(multi) + k["plants"], len(undone) + k["undone"]
     return {
-        "plants": len(multi),
-        "undone": len(undone),
-        "kept": len(multi) - len(undone),
-        "typed_first": typed,
+        "plants": n,
+        "undone": done,
+        "kept": n - done,
+        "typed_first": typed + k["undone"],
         "picked_first": len(undone) - typed,
         "kept_pages": len({r["page"] for r in multi if not r["caught"]}),
         "pages": pages,
+        "known": {"plants": k["plants"], "undone": k["undone"]},
         "single": {"plants": len(single), "undone": sum(bool(r["caught"]) for r in single)},
-        **confirm_reading(len(undone), len(multi)),
+        **confirm_reading(done, n),
     }

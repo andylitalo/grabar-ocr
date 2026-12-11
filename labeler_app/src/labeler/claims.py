@@ -526,7 +526,11 @@ def alert_summary(
         where += f" (printed {page_number})"
     at = f" — {where}" if where else ""
     if kind == "plant misses":
-        practice = ", practice" if "practice_attempt" in detail else ""
+        practice = (
+            ", practice" if "practice_attempt" in detail
+            else ", a check in the queue" if "known_item" in detail
+            else ""
+        )
         return (
             f"{who} missed {detail['misses']} of the last {_count(detail['of'], 'plant')}"
             f"{at}{practice}"
@@ -721,14 +725,19 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
 # scored plants (caught not null, every source), on each new miss while that holds.
 MISS_WINDOW, MISS_ALERT = 20, 2
 
-# Every plant a person had, from claims and from practice pages ("Contributors": practice
-# plants count for the person's alerts, not for c): ``contributor, caught, scored_at``,
-# and ``claim, region`` to break ties on the time (a practice attempt's id negated).
+# Every plant a person had, from claims, from practice pages and from known-answer items
+# on the pick screen ("Contributors": practice plants count for the person's alerts, not
+# for c; "R1 design": so does a known-answer item's): ``contributor, caught, scored_at``,
+# and ``claim, region`` to break ties on the time (a practice attempt's id negated; a
+# known-answer item, answered alone in its transaction, has none).
 PERSON_PLANTS = """(SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region
                     FROM plant p JOIN claim c ON c.id = p.claim
                     UNION ALL
                     SELECT a.contributor, pp.caught, pp.scored_at, -pp.attempt, pp.region
-                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt)"""
+                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt
+                    UNION ALL
+                    SELECT k.contributor, k.caught, k.answered_at, NULL::bigint, k.region
+                    FROM known_item k WHERE k.answered_at IS NOT NULL)"""
 
 
 def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:

@@ -916,6 +916,9 @@ def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)
         db.apply_schema(c)  # idempotent
         after = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}
+        # the one row added: R1's known_rate ("R1 design"), seeded where it is missing
+        assert ("known_rate", 0.1) in after["config"]
+        after["config"].remove(("known_rate", 0.1))
         assert {t: len(v) for t, v in after.items()} == {t: len(v) for t, v in before.items()}
         for t in tables:
             if t != "contributor":
