@@ -226,9 +226,226 @@ reproduce 2 of them, and neither is a confusable (95% upper bound 78%), against 
   test account (maintainer, 2026-12-07: admins never practise, and the maintainer types
   the keys, so practising on them would test nothing). Tests the operational unknowns
   (see "Risks to test in R0").
-- **R1:** recalibration pages and the trusted-labeler adjudication queue (on the pick
-  screen, "The labeling screen") are built.
+- **R1:** the trusted-labeler adjudication queue (on the pick screen, "The labeling
+  screen") is built, with known-answer items and the whole-line confirm ("R1 design";
+  maintainer, 2026-12-11). Recalibration pages were dropped then.
 - **R2:** invited contributors.
+
+### R1 design (decided, maintainer, 2026-12-11)
+
+Scoped by the maintainer, 2026-12-10, in two parts: **Part 1**, recalibration pages and
+the trusted labelers' queue, designed ready to build; **Part 2**, the two R0 risks that
+feed the queue's design, counted, each with the rule that decides it. Proposed
+2026-12-10 (#139) and decided by the maintainer on 2026-12-11. The counts come from a
+read-only snapshot of the live database taken 2026-12-10: 12 done claims, all the
+maintainer's, with 344 package lines, 350 saves, 12 plants and no decision or report.
+They are aggregates only.
+
+#### Part 1a: recalibration pages are dropped
+
+Recalibration is not built (maintainer, 2026-12-11; "Considered and not chosen"). At the
+4% plant rate each person already gets about one rate plant per page (R0: 12 plants on
+13 claims), so the plant-miss window of 20 renews every ~20 pages. Recalibration would
+add 3 plants per 26, 51 or 101 pages, only 3–12% more. It is revisited if R2 shows drift
+that the plants miss. So `plant.source` stays `rate`, and `adjudicate.counted_plants` and
+the export are unchanged.
+
+#### Part 1b: the trusted labelers' queue
+
+Built in D2 ("The labeling screen", the pick screen): the queue at `GET /api/pick/next`
+and `POST /api/pick/{lease}`, with derived items (a change on an audit line, a report)
+and 5-minute leases. Deciders have role `trusted` or `admin` and pass `practice.gate`.
+Nobody decides an item they made, nor one on a page where they hold or held any claim.
+Home shows the count waiting. Pass A against pass B, and E's differences, come with pass
+B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
+
+- **Who decides what.** As built, plus known-answer items (below), which any decider may
+  get, except a gold line on a page they have claimed, and each gold line at most once
+  per decider. **There is no override for an admin's own pages:** a confirmed audit
+  change counts as a find in the bound, so it needs a second person. Items on the
+  maintainer's own pages wait for R2 (none is open today).
+- **Making a trusted labeler: a control on the admin page**, beside the trust control
+  (P1b, #119), not a CLI command. It sets a contributor's role to `trusted` or back to
+  `contributor`, with a required note. It has the same admin guard as the trust route,
+  and there is no control on an admin's row: admins stay set by `labeler.cli
+  add-contributor`. Each change is recorded in `role_change` and logged as one JSON line
+  (`{"role_change": …}`, with the ids, the role and the admin). The admin page shows what
+  the maintainer judges by (pages, plants caught, gold agreement); it is not a gate.
+- **Known-answer items** (D3's traps, moved into R1). A gold line is shown as an item
+  with two readings: the answer, and the line's reading nearest to it that is wrong (of
+  the trio's and the engines' readings, folded, by edit distance, so the item looks like
+  an ordinary change). Both carry the same plant in the part they share
+  (`plants.draw_shared`). It is scored like a plant (`plants.caught`): picking either
+  reading keeps the plant, and typing the line can undo it. Of the 172 gold lines, 82
+  have a wrong engine reading, so they can make an item; fewer once a shared place is
+  required.
+  - **Mixed in:** when a decider asks for the next item and a real item is open to them,
+    a known-answer item comes first with probability `known_rate`, 0.10 (a new `config`
+    key), with at most one unanswered at a time. It never comes when no real item is
+    open, so the queue is never all checks. Home's count shows real items only.
+  - **Never a decision:** the export reads every `decision` row as the line's
+    `resolved` text, so a known-answer item's answer stays in its own table, and the
+    item's payload and response look like any other.
+  - **For the person:** a miss counts in the plant-miss window. Home shows "Checks in the
+    queue: found X of Y", and its Results list each one as the reveal shows a plant: the
+    planted span and the note, the same as a page's reveal.
+- **The whole-line confirm** (Part 2(a): the rule says it is needed): on the pick screen
+  a number key prefills that reading instead of saving it, and Enter confirms the line
+  (what ⌥ + a number and Enter already do). The pick screen is both pass A's review
+  screen and the queue's, and Part 2(a)'s events are pass A's, so the confirm applies to
+  both. Each save and decision keeps its `seconds`, so the time per line with the confirm
+  is measured against R0's.
+- **Schema:**
+
+  ```sql
+  -- A change of role from the admin page (R1; maintainer, 2026-12-11): trusted or back
+  -- to contributor, with the admin who made it and a required note.
+  CREATE TABLE IF NOT EXISTS role_change (
+      id           bigserial PRIMARY KEY,
+      contributor  bigint NOT NULL REFERENCES contributor,
+      role         text NOT NULL CHECK (role IN ('contributor', 'trusted')),
+      admin        bigint NOT NULL REFERENCES contributor,
+      note         text NOT NULL,
+      at           timestamptz NOT NULL DEFAULT now()
+  );
+
+  -- A known-answer item (R1): a gold line on the pick screen, its two readings carrying
+  -- the same plant in their shared part. Scored like a plant; never a decision.
+  CREATE TABLE IF NOT EXISTS known_item (
+      id           bigserial PRIMARY KEY,
+      region       text NOT NULL REFERENCES region,         -- a gold line
+      contributor  bigint NOT NULL REFERENCES contributor,  -- the decider it was drawn for
+      lease        bigint UNIQUE REFERENCES pick_lease,     -- item 'known:<id>'
+      type         text NOT NULL,
+      at           jsonb NOT NULL,                          -- {option key: pos}
+      original     text NOT NULL,
+      planted      text NOT NULL,
+      drawn_at     timestamptz NOT NULL DEFAULT now(),
+      client_id    uuid UNIQUE,                             -- the answer, as a decision's
+      pick         text,
+      raw_text     text,
+      seconds      double precision,
+      answered_at  timestamptz,
+      caught       boolean,
+      shown        text,
+      shown_pos    integer,
+      UNIQUE (region, contributor)
+  );
+  INSERT INTO config (key, value) VALUES ('known_rate', '0.10') ON CONFLICT (key) DO NOTHING;
+  ```
+- **Routes:**
+  - new, `POST /api/admin/contributors/{contributor}/role`: `{role: "trusted" |
+    "contributor", note}`, which returns `{contributor, role}`. Admins only; 422 on an
+    empty note or another role, 409 on an admin's row;
+  - `GET /api/admin/contributors/{contributor}/practice` (the trust control's report)
+    lists the role changes beside the trust changes;
+  - `GET /api/pick/next` and `POST /api/pick/{lease}` keep their payloads;
+  - `GET /api/progress`'s `decide` gains `checks: {found, of}`;
+  - new, `GET /api/pick/checks`: the decider's scored known-answer items, as reveal
+    entries;
+  - `GET /api/admin/stats` gives each contributor `decisions` and `checks`, and lists
+    known-answer items among the plants (`source: known`). It also gains `both_wrong`:
+    Part 2(a)'s counts and the rule's reading of them.
+- **Screens:**
+  - the admin page: a "Trusted labeler" control beside each trust control, asking for
+    its note; the contributors' decisions and checks; a "Both readings wrong" tile;
+  - home: for deciders, the checks line and its Results;
+  - the pick screen: the confirm.
+- **Tests:**
+  - the role control: an admin sets trusted and back, and the change is recorded with
+    its note and logged; a non-admin is refused; an empty note, an admin's row or the
+    role `admin` is refused; a contributor made trusted can decide, and one set back
+    can't;
+  - who decides: not their own item, not one on a page they claimed; a contributor or
+    paused decider is refused; a known-answer item never on a page the decider claimed,
+    and never twice;
+  - the mix: none while no real item is open; at most one unanswered;
+  - scoring: a pick keeps the plant, a typed restore undoes it, a tie is a miss; no
+    `decision` row, and the export and `certainty.json` are unchanged by any answer; the
+    payload has no field that tells a check from an item;
+  - a miss enters `recent_plants`; `progress.decide.checks` and `/api/pick/checks`
+    agree;
+  - the confirm: a number key fills the box and saves nothing; Enter saves it as that
+    reading picked (`key`), and an edit saves typed text;
+  - the schema applies over a database holding work.
+
+**PRs, in landing order** (maintainer, 2026-12-11). Each targets `main`; none stacks on
+another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
+
+1. **R1-1, trusted labelers:** `role_change`, the role route and the admin page's
+   control, the contributors' decisions, and the "Both readings wrong" tile from pass A's
+   shared plants.
+2. **R1-2, known-answer items:** `known_item`, `known_rate`, the mix in
+   `adjudicate.next_item`, the answer in `adjudicate.decide`, `PERSON_PLANTS`, home's
+   checks, `GET /api/pick/checks`, the admin plant list, tests.
+3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
+   confirms, on pass A's screen and the queue's.
+
+**Overlap with #130** (accuracy tiers, open): it adds `adjudicate.counted_plant_rows`
+through `counted_plants`, and changes `accuracy.py` and `export.py`. R1 changes neither
+`counted_plants` nor export's counting, so its numbers are untouched. R1-2 edits
+`adjudicate.py` beside #130's addition, so whichever lands second rebases.
+
+#### Part 2: what R0 has measured
+
+**(a) Both readings wrong on the pick screen.** On the adjudication screen, no event has
+happened yet: there is no decision, known-answer items aren't built, and every item would
+be on the maintainer's own pages. Pass A uses the same screen, though, and its plants on
+lines with several options are the same event: every reading carries the planted error
+in its shared part, and the readings differ elsewhere. They count as events (maintainer,
+2026-12-11). Pass A has scored 9 such plants; 4 were undone and 5 were kept by picking a
+planted reading. Of the 4, 3 were typed at the first save, and 1 was picked and then
+corrected. The 2 plants on one-option lines were both undone. The 5 misses fall on 4 of
+the 12 pages.
+
+- **Rule** (maintainer, 2026-12-11): call *k* the shared plants undone, out of *n* scored
+  on the pick screen (pass A's lines with several options, and known-answer items once
+  built), with one-sided 95% Clopper–Pearson limits:
+  - a whole-line confirm is needed when the upper limit is below 0.90, the catch rate
+    the plan's projections assume;
+  - it isn't needed when the lower limit is at least 0.75, about the *c*<sub>L</sub> the
+    plan projects at the first consensus look;
+  - otherwise, collect more.
+- **Result: a confirm is needed.** 4 of 9, upper limit 0.749. All 9 come from one reader,
+  mostly from the first R0 sessions. Reversing it would take 35 undone of 40, that is 31
+  more events, all undone, about 41 more pages at R0's 0.75 per page. So R1-3 builds the
+  confirm (maintainer, 2026-12-11).
+- **Time per line without a confirm** (first saves): a reading picked on a line with
+  several options takes a median of 8.2 s (n = 231), on a one-option line 7.4 s (92); a
+  typed multi-option line takes 36.5 s (12). The time with the confirm is measured once
+  R1-3 is deployed, as the median over at least 100 option lines, beside its catch rate
+  under the same rule.
+
+**(b) Plant realism.** Plants: 11 scored, 6 caught (one-option lines 2 of 2, several
+options 4 of 9).
+
+- **Real errors on gold lines: 0, and with today's gold lines there can't be any.** All
+  172 gold lines' machine text equals their answer: the typed lines the machines got
+  wrong are among the 46 named beside their answers in `reports/` and `docs/`, which
+  `load-gold` leaves out. Gold lines also rarely reach a package: only 1 so far in 12
+  pages, since 142 of the 172 are consensus lines, which join a package only as audit
+  lines.
+- **Blank-typed audit lines: 0 finds.** 1 was saved in 12 pages (7 lines were shown
+  blank, 6 of them flagged), and no change has been confirmed, since there is no
+  decision. At the plan's rates (3% of ~8 audit lines a page, the consensus group's 1.81%
+  error rate) that is ~0.004 real errors a page, about 6 over the whole review's ~340
+  blank audit lines (Phase 11, "Catch rate": "a handful"): never enough to decide
+  anything.
+- **Rule** (maintainer, 2026-12-11): plants are easier than real errors when the real
+  errors' catch rate has a one-sided 95% upper limit below the plants' ĉ. Phase 11's
+  fixed rule stands either way: if the gold lines' catch rate is below the plants'
+  *c*<sub>L</sub>, the bound uses the gold lines' lower limit. Against plants at 0.90, a
+  15-point gap (real errors at 0.75) shows by 14 real errors, the target, and a 10-point
+  gap by 33. A smaller gap stays unseen.
+- **Measured in R2, not R0** (maintainer, 2026-12-11). No R0 page can show a real error
+  with a known answer to a reader who doesn't know it, since the maintainer typed the
+  gold. Lines like that are grown from R0 instead. On 7 lines in 12 pages (~0.6 a page),
+  the maintainer typed text that matches none of the readings, so every reading shown
+  was wrong. Once each is verified against its crop, as the practice keys were, it is a
+  real error with a known answer. 14 such lines need about 12 more R0 pages. In R2 they
+  are served to other deciders as known-answer items with no plant, scored as right when
+  the save equals the answer, beside the planted ones on the same screen. Their
+  verification and serving are designed when the 14 exist.
 
 ### Cloud
 
@@ -1371,10 +1588,11 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   afresh. The block after a second fail is not a state of its own: the contributor stays
   in practice, blocked, until the maintainer sets their trust. The maintainer makes
   contributors trusted labelers.
-- **Recalibration:** a real page with ~3 extra plants (it counts as real work), after 25
-  pages, then 50, then 100 (capped at 100) while every plant is caught; a miss resets the
-  interval to 25. These extra plants, like practice plants, count for the person's alerts
-  and schedule but not toward the bound's *c* (Phase 11, "Catch rate").
+- **Recalibration** (dropped, maintainer, 2026-12-11; "R1 design", "Considered and not
+  chosen"): a real page with ~3 extra plants (it counts as real work), after 25 pages,
+  then 50, then 100 (capped at 100) while every plant is caught; a miss resets the
+  interval to 25. These extra plants, like practice plants, would have counted for the
+  person's alerts and schedule but not toward the bound's *c* (Phase 11, "Catch rate").
 - **Alerts** (to the maintainer only; nothing happens automatically to the person):
   - 2 or more misses in the person's last 20 plants. With about a dozen contributors, a
     person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
@@ -1944,6 +2162,10 @@ So that later sessions don't reopen them:
   timings and effective accuracy, and git history can't forget a name.
 - **A private GCS bucket or encrypted files for the answers** → a private GitHub repo
   (versioned, readable diffs, local scripts).
+- **Recalibration pages** (a real page with ~3 extra plants after 25, 50, then every 100
+  pages; "Contributors") → not built (maintainer, 2026-12-11; "R1 design"): at the 4%
+  plant rate each person already gets about one plant per page, and recalibration would
+  add only 3–12% more. Revisit if R2 shows drift that the plants miss.
 
 ## Practice pages
 
@@ -2090,7 +2312,9 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
      ("Scored by edit distance"): none of the 11 scored by 2026-12-09.
 
    Left: the maintainer labels real pages.
-7. **R1:** recalibration and the trusted queue.
+7. **R1:** the trusted queue. Design decided (maintainer, 2026-12-11; "R1 design", under
+   "Releases"): recalibration dropped; three PRs, R1-1 trusted labelers, R1-2
+   known-answer items, R1-3 the whole-line confirm.
 8. **R2:** invites.
 9. The machine draft (text only) is published with its point estimate, after R0, R1 and
    R2, through a draft-only export: the machine text only, exported as kind `draft`,
