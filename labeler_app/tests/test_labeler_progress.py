@@ -82,21 +82,20 @@ def test_the_book_counts_only_pages_with_a_package(client, pool) -> None:
     assert (book["pages"], book["total"]) == (2, 3)  # p521 is still loaded, nothing to label
 
 
-def test_a_decider_sees_how_many_changes_wait_and_their_lines_only(client, pool) -> None:
+def test_a_decider_sees_how_many_changes_wait_and_no_line(client, pool) -> None:
     _audit_change(client, pool)
     _role(pool, "bob", "trusted")
     _role(pool, "alice", "trusted")
     bob = _progress(client, "bob")
     assert bob["decide"] == {
-        "count": 1,
-        "lines": [{"line_id": "p520.001", "page": 520}],
+        "count": 1,  # no line named (orchestrator, 2026-12-11: checks stay blind)
         "checks": {"found": 0, "of": 0},  # known-answer items answered ("R1 design")
     }
     shown = json.dumps(bob)
     assert not any(w in shown for w in HIDDEN), shown
     assert AGREED not in shown and CHANGED not in shown and "Alice" not in shown
     assert _progress(client, "alice")["decide"] == {  # her own change
-        "count": 0, "lines": [], "checks": {"found": 0, "of": 0}
+        "count": 0, "checks": {"found": 0, "of": 0}
     }
     with pool.connection() as c:  # the preview takes no lease
         assert c.execute("SELECT count(*) AS n FROM pick_lease").fetchone()["n"] == 0

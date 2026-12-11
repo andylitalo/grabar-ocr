@@ -436,7 +436,14 @@ CREATE TABLE IF NOT EXISTS role_change (
 
 -- ------------------------------------------------------------------ known-answer items
 -- (docs/phase_12_hosted_labeler.md, "R1 design"; maintainer, 2026-12-11.) Additive: a
--- new table and a new config key.
+-- new table, a new config key, and a new column on pick_lease.
+
+-- The pick screen's item id: random, so neither it nor its order tells a known-answer
+-- item from a real one (orchestrator, 2026-12-11); the serial id stays internal. Rows
+-- that exist when the column arrives each get their own.
+ALTER TABLE pick_lease ADD COLUMN IF NOT EXISTS token text NOT NULL
+    DEFAULT replace(gen_random_uuid()::text, '-', '');
+CREATE UNIQUE INDEX IF NOT EXISTS pick_lease_token ON pick_lease (token);
 
 -- A known-answer item (R1): a gold line on the pick screen, its two readings carrying
 -- the same plant in their shared part. Scored like a plant; never a decision.
@@ -458,6 +465,8 @@ CREATE TABLE IF NOT EXISTS known_item (
     caught       boolean,
     shown        text,
     shown_pos    integer,
+    side         text CHECK (side IN ('answer', 'wrong')),  -- the reading scored against
+                                                           -- (orchestrator, 2026-12-11)
     UNIQUE (region, contributor)
 );
 INSERT INTO config (key, value) VALUES ('known_rate', '0.10') ON CONFLICT (key) DO NOTHING;

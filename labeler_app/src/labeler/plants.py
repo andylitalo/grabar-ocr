@@ -18,7 +18,7 @@ part of a hyphen or a dash, Armenian letters have no canonical composition, and 
 word keeps two letters or more, so no ի is left standing alone.
 
 **Scoring** (maintainer, 2026-12-06): a plant is caught when the save is closer, in edit
-distance (``_lev``), to the shown text with the plant's original put back than to the
+distance (``lev``), to the shown text with the plant's original put back than to the
 shown text, for every type. A tie is a miss: such a save is no nearer the original than
 the plant, as a confusable or tone-code letter changed to a third letter is (``Չ``
 planted as ``Ձ``, saved as ``Զ``). So an exact restore is always a catch, and an edit
@@ -180,7 +180,7 @@ def caught(shown: str, plant: Plant, submitted: str) -> bool:
     """Whether ``submitted`` undid ``plant`` in ``shown`` (the planted reading it started
     from): it is closer, in edit distance, to ``shown`` with the plant's original put back
     than to ``shown`` itself (maintainer, 2026-12-06). A tie is a miss."""
-    return _lev(submitted, _unplanted(shown, plant)) < _lev(submitted, shown)
+    return lev(submitted, _unplanted(shown, plant)) < lev(submitted, shown)
 
 
 def revert(shown: str, plant: Plant, submitted: str) -> str:
@@ -193,7 +193,7 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
     shown text (``_swap_back``).
 
     A dropped character is put back where its place maps to, if that brings the save
-    closer (``_lev``) to the shown text with the character in it, or leaves it as close
+    closer (``lev``) to the shown text with the character in it, or leaves it as close
     and the save hasn't the character right beside the place. So it never leaves the
     save farther from the original, and a save that ties isn't given the character twice
     when it already has it beside the place. When no unchanged stretch of
@@ -204,13 +204,13 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
         return submitted
     if not plant.planted:
         unplanted = _unplanted(shown, plant)
-        before = _lev(submitted, unplanted)
+        before = lev(submitted, unplanted)
         ops = difflib.SequenceMatcher(None, shown, submitted, autojunk=False).get_opcodes()
         for tag, i1, i2, j1, _ in ops:
             if tag == "equal" and i1 <= plant.pos <= i2:
                 j = j1 + plant.pos - i1
                 reverted = submitted[:j] + plant.original + submitted[j:]
-                after = _lev(reverted, unplanted)
+                after = lev(reverted, unplanted)
                 # a tie: put back unless the save already has it right at the place
                 beside = plant.original in (submitted[j - 1 : j], submitted[j : j + 1])
                 return reverted if after < before or (after == before and not beside) else submitted
@@ -218,7 +218,7 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
         for _, i1, i2, j1, j2 in ops:
             for i, j in ((i1, j1), (i2, j2)):
                 reverted = submitted[:j] + plant.original + submitted[j:]
-                if i == plant.pos and (after := _lev(reverted, unplanted)) < closest:
+                if i == plant.pos and (after := lev(reverted, unplanted)) < closest:
                     best, closest = reverted, after
         return best
     return _swap_back(shown, plant, submitted)
@@ -226,7 +226,7 @@ def revert(shown: str, plant: Plant, submitted: str) -> str:
 
 def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
     """A missed swap-type plant (a letter for a letter) put back in ``submitted``: the
-    planted span swapped for the original where that brings the save closer (``_lev``)
+    planted span swapped for the original where that brings the save closer (``lev``)
     to the shown text with the original in it and no closer to the shown text; else
     ``submitted`` as it is.
 
@@ -245,8 +245,8 @@ def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
     the place."""
     n = len(plant.planted)
     unplanted = _unplanted(shown, plant)
-    before = _lev(submitted, unplanted)
-    seen = _lev(submitted, shown)
+    before = lev(submitted, unplanted)
+    seen = lev(submitted, shown)
     start, end = plant.pos, plant.pos + n
     ops = difflib.SequenceMatcher(None, shown, submitted, autojunk=False).get_opcodes()
     span = _aligned(ops, start, end)
@@ -265,7 +265,7 @@ def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
         if submitted[j : j + n] != plant.planted:
             continue
         reverted = submitted[:j] + plant.original + submitted[j + n :]
-        if _lev(reverted, unplanted) >= before or _lev(reverted, shown) < seen:
+        if lev(reverted, unplanted) >= before or lev(reverted, shown) < seen:
             continue
         key = (j != aligned, min(abs(j - start), abs(j - mapped)))
         if rank is None or key < rank:
@@ -273,7 +273,7 @@ def _swap_back(shown: str, plant: Plant, submitted: str) -> str:
     return best
 
 
-def _lev(a: str, b: str) -> int:
+def lev(a: str, b: str) -> int:
     """The Levenshtein distance between ``a`` and ``b``: insertions, deletions and
     substitutions, each costing 1. A prefix or suffix the two share is left out first,
     which leaves the distance as it is."""

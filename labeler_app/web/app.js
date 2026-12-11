@@ -445,10 +445,9 @@ async function dashboard() {
   finishedPages(r.data.finished, mine.pages_done);
   const waiting = decide && decide.count;
   $("decide-card").hidden = !waiting;
-  if (waiting) {
-    $("decide-count").textContent = `(${decide.count})`;
-    lineList($("decide-lines"), decide.lines.map((l) => ({ id: l.line_id })), decide.count);
-  }
+  // the count only: no line is named, so none marks the check it isn't (orchestrator,
+  // 2026-12-11)
+  if (waiting) $("decide-count").textContent = `(${decide.count})`;
   // the checks among the items I decided (R1 design: known-answer items), once there is one
   const checks = decide && decide.checks;
   $("checks-wrap").hidden = !(checks && checks.of);

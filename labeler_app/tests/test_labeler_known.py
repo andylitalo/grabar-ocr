@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import logging
 import random
+import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -18,7 +20,8 @@ from labeler_fixtures import as_, region
 from test_labeler_export import plan_file, run
 from test_labeler_trusted import _audit_change, _id, _sql
 
-from labeler import cli, db, known, plants
+from labeler import adjudicate, cli, db, known, plants
+from labeler.errors import Conflict
 
 G1, G2 = region(522, 1), region(521, 1)
 ANSWER = fold("Եւ ասէ ցնոսա զայս։")
@@ -36,11 +39,20 @@ def queue(client, pool) -> None:
     _rate(pool, 1)
 
 
-def _gold(pool, reg: str, answer: str = ANSWER, readings: dict | None = None) -> None:
+def _gold(
+    pool, reg: str, answer: str = ANSWER, readings: dict | None = None, done_by: str | None = "alice"
+) -> None:
+    """A gold line on ``reg``, on a page whose pass A ``done_by`` has done (checks come
+    only from those), unless it is done already or ``done_by`` is None."""
     readings = readings or {"trio": {"a": ANSWER, "b": WRONG}, "engines": {"t": FAR}}
     _sql(pool, "UPDATE region SET prefill = %s, readings = %s WHERE region = %s",
          answer, json.dumps(readings), reg)
     _sql(pool, "INSERT INTO gold (region, answer, source) VALUES (%s, %s, 'made-up')", reg, answer)
+    if done_by is not None:
+        _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
+             "SELECT r.page, 'A', k.id, 'done', now() FROM region r, contributor k "
+             "WHERE r.region = %s AND k.uid = %s AND NOT EXISTS (SELECT 1 FROM claim c "
+             "WHERE c.page = r.page AND c.pass = 'A' AND c.state = 'done')", reg, done_by)
 
 
 def _rate(pool, rate: float) -> None:
@@ -96,14 +108,30 @@ def test_both_readings_carry_the_same_plant_in_their_shared_part() -> None:
     assert known.make(ANSWER, {"trio": {"a": ANSWER}}, random.Random(0)) is None
 
 
+def _shape(x):
+    """A value's shape: its keys, and the kind of each value, all the way down."""
+    if isinstance(x, dict):
+        return {k: _shape(v) for k, v in x.items()}
+    if isinstance(x, list):
+        kinds = [_shape(v) for v in x]
+        return ["list", kinds[0] if kinds else None]
+    return type(x).__name__
+
+
 def test_a_check_looks_like_any_item(client, pool, queue) -> None:
+    """Field by field (orchestrator, 2026-12-11): the same keys and the same kinds of
+    value, and an id that is the same kind of random token, whose order says nothing."""
     item = _next(client)
     assert item["line_id"] == "p522.001"
     _rate(pool, 0)  # carol sees the real item: the same fields, the options alike
     _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'carol'")
     real = _next(client, "carol")
     assert real["line_id"] == "p520.001"
-    assert set(item) == set(real) and set(item["page"]) == set(real["page"])
+    assert _shape(item) == _shape(real)
+    for it in (item, real):
+        assert len(it["id"]) == 32 and int(it["id"], 16) >= 0  # a token, not a serial id
+        assert len(it["options"]) == 2 and all(o["typos"] == [] for o in it["options"])
+        assert it["region"].startswith(f"p{it['page']['page']}/")
     for o in item["options"] + real["options"]:
         assert set(o) == {"key", "text", "marks", "typos"}
     assert {o["text"] for o in item["options"]} != {ANSWER, WRONG}  # both planted
@@ -129,7 +157,7 @@ def test_at_most_one_unanswered_served_first_and_each_gold_line_once(client, poo
     _gold(pool, G2)
     first = _next(client)
     assert _next(client)["id"] == first["id"]  # unanswered: the same one again
-    _sql(pool, "UPDATE pick_lease SET until = now() - interval '1 minute' WHERE id = %s",
+    _sql(pool, "UPDATE pick_lease SET until = now() - interval '1 minute' WHERE token = %s",
          first["id"])
     assert _next(client)["id"] == first["id"]  # lapsed: still the one, before anything new
     assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 1
@@ -170,33 +198,97 @@ def test_never_on_a_page_i_claimed_nor_a_practice_page(client, pool, queue) -> N
     assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
 
 
-def test_a_page_with_my_check_is_never_served_to_me(client, pool, queue) -> None:
-    """Orchestrator, 2026-12-11: a check showed its gold line's answer among the readings,
-    so its page is never the decider's to review, answered or not, asked for by number or
-    not; someone else is served it."""
-    item = _next(client)  # drawn on p522, not answered yet
-    assert item["line_id"] == "p522.001"
-    r = client.post("/api/claims", json={"page": 522}, headers=as_("bob"))
-    assert r.status_code == 409
-    assert "gold" not in r.text and "check" not in r.text and "known" not in r.text
-    r = client.post("/api/claims", json={}, headers=as_("bob"))
-    assert r.json()["claim"]["page"] == 521  # 520 is done: 521, never 522
-    assert _decide(client, item, key=item["options"][0]["key"]).status_code == 200  # answered
-    _sql(pool, "UPDATE claim SET state = 'released' WHERE page = 521")
-    _sql(pool, "UPDATE contributor SET role = 'contributor' WHERE uid = 'bob'")  # no item held
+def test_only_pages_whose_pass_a_someone_else_did(client, pool, queue) -> None:
+    """Orchestrator, 2026-12-11: a check comes, as a real item does, from a page whose
+    pass A is done, by someone other than the decider."""
+    _sql(pool, "DELETE FROM claim WHERE page = 522")
+    _gold(pool, G2, done_by=None)  # p521: no pass A yet
+    assert _next(client)["line_id"] == "p520.001"
     _sql(pool, "UPDATE pick_lease SET until = NULL")
     _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-         "SELECT 521, 'A', id, 'done', now() FROM contributor WHERE uid = 'alice'")
+         "VALUES (521, 'A', %s, 'active', now() + interval '1 day')", _id(pool, "carol"))
+    assert _next(client)["line_id"] == "p520.001"  # p521 in progress: still not
+    _sql(pool, "UPDATE pick_lease SET until = NULL")
+    _sql(pool, "UPDATE claim SET state = 'done' WHERE page = 521")
+    assert _next(client)["line_id"] == "p521.001"  # done by carol: now
+
+
+def test_a_page_with_my_check_is_never_served_to_me(client, pool, queue) -> None:
+    """Orchestrator, 2026-12-11: a check showed its gold line's answer among the readings,
+    so its page is never the decider's to review. Pass A has done it already, so a claim
+    by number reads as any done page's; and were it free again (pass B, once built, serves
+    through the same condition), it is still never served to them, but is to others."""
+    item = _next(client)
+    assert item["line_id"] == "p522.001"
+    r = client.post("/api/claims", json={"page": 522}, headers=as_("bob"))
+    assert r.status_code == 409 and r.json()["detail"] == "page 522 is done"
+    assert _decide(client, item, key=item["options"][0]["key"]).status_code == 200
+    _sql(pool, "DELETE FROM claim WHERE page IN (521, 522)")  # 522 free again
+    _sql(pool, "UPDATE contributor SET role = 'contributor' WHERE uid = 'bob'")
     r = client.post("/api/claims", json={}, headers=as_("bob"))
-    assert r.status_code == 404  # nothing else free: still never 522
+    assert r.json()["claim"]["page"] == 521  # never 522
+    _sql(pool, "UPDATE claim SET state = 'done' WHERE page = 521")
+    assert client.post("/api/claims", json={}, headers=as_("bob")).status_code == 404
     assert client.post("/api/claims", json={}, headers=as_("carol")).json()["claim"]["page"] == 522
+
+
+def test_a_line_i_had_as_a_check_never_comes_as_a_real_item(client, pool, queue) -> None:
+    """F3, one order: a check on a line, then a real change on it, which goes to others."""
+    assert _next(client)["line_id"] == "p522.001"  # the check, unanswered
+    _change(client, pool, 522, G1, WRONG)
+    _sql(pool, "UPDATE pick_lease SET until = NULL")
+    assert client.get("/api/progress", headers=as_("bob")).json()["decide"]["count"] == 1
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'carol'")
+    assert client.get("/api/progress", headers=as_("carol")).json()["decide"]["count"] == 2
+
+
+def test_a_line_i_decided_is_never_a_check(client, pool) -> None:
+    """F3, the other order: a real change decided on a gold line, then no check on it."""
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    _gold(pool, G1, done_by=None)
+    _change(client, pool, 522, G1, WRONG)
+    _rate(pool, 0)
+    item = _next(client)
+    assert item["line_id"] == "p522.001"
+    assert _decide(client, item, key=item["options"][0]["key"]).status_code == 200
+    _audit_change(client, pool)  # a real item open again, on p520
+    _rate(pool, 1)
+    assert _next(client)["line_id"] == "p520.001"
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
+
+
+def _change(client, pool, page: int, reg: str, text: str) -> None:
+    """``reg`` an audit line of ``page``, changed to ``text`` by alice on a done page."""
+    _sql(pool, "DELETE FROM claim WHERE page = %s AND state = 'done' AND NOT EXISTS "
+         "(SELECT 1 FROM submission s WHERE s.claim = claim.id)", page)
+    _sql(pool, "UPDATE region SET grp = 'consensus', u_audit = CASE WHEN region = %s "
+         "THEN 0.01 ELSE 0.9 END WHERE page = %s", reg, page)
+    r = client.post("/api/claims", json={"page": page}, headers=as_("alice"))
+    assert r.status_code == 200, r.text
+    cid = r.json()["claim"]["id"]
+    body = {"client_id": str(uuid.uuid4()), "text": text}
+    r = client.put(f"/api/claims/{cid}/lines/{reg}", json=body, headers=as_("alice"))
+    assert r.json()["claim_state"] == "done"
+
+
+def test_pending_skips_a_retired_line_and_a_page_claimed_since(client, pool, queue) -> None:
+    _gold(pool, G2)
+    first = _next(client)
+    reg = G1 if first["line_id"] == "p522.001" else G2
+    _sql(pool, "UPDATE region SET state = 'retired', retired_at = now() WHERE region = %s", reg)
+    second = _next(client)  # the retired one isn't served: a new one is drawn
+    assert second["line_id"] not in (first["line_id"], "p520.001")
+    page = int(second["line_id"][1:4])
+    _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
+         "VALUES (%s, 'B', %s, 'active', now() + interval '1 day')", page, _id(pool, "bob"))
+    assert _next(client)["line_id"] == "p520.001"  # its page claimed since: not served
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item WHERE answered_at IS NULL")[0]["n"] == 2
 
 
 def test_home_counts_real_items_only(client, pool, queue) -> None:
     _next(client)
     decide = client.get("/api/progress", headers=as_("bob")).json()["decide"]
-    assert decide["count"] == 1 and [x["line_id"] for x in decide["lines"]] == ["p520.001"]
-    assert decide["checks"] == {"found": 0, "of": 0}
+    assert decide == {"count": 1, "checks": {"found": 0, "of": 0}}  # no line named
 
 
 # ------------------------------------------------------------------ scoring
@@ -210,7 +302,7 @@ def test_a_pick_keeps_the_plant_and_is_no_decision(client, pool, queue) -> None:
     assert (k["caught"], k["pick"], k["seconds"]) == (False, item["options"][1]["key"], 3.5)
     assert k["shown"] == item["options"][1]["text"] and k["answered_at"] is not None
     assert _sql(pool, "SELECT count(*) AS n FROM decision")[0]["n"] == 0
-    assert _sql(pool, "SELECT until FROM pick_lease WHERE id = %s", item["id"])[0]["until"] is None
+    assert _sql(pool, "SELECT until FROM pick_lease WHERE token = %s", item["id"])[0]["until"] is None
 
 
 def test_typing_the_line_right_undoes_the_plant(client, pool, queue) -> None:
@@ -218,6 +310,20 @@ def test_typing_the_line_right_undoes_the_plant(client, pool, queue) -> None:
     assert _decide(client, item, text=ANSWER).status_code == 200
     k = _row(pool)
     assert k["caught"] is True and k["pick"] is None and k["raw_text"] == ANSWER
+
+
+def test_the_side_scored_against_is_recorded(client, pool, queue) -> None:
+    _gold(pool, G2)
+    item = _next(client)
+    assert _decide(client, item, text=ANSWER).status_code == 200
+    item = _next(client)
+    assert _decide(client, item, text=WRONG).status_code == 200
+    item_rows = _sql(pool, "SELECT raw_text, side FROM known_item ORDER BY id")
+    assert [(r["raw_text"], r["side"]) for r in item_rows] == [(ANSWER, "answer"), (WRONG, "wrong")]
+    with pool.connection() as c:  # a pick records the picked option's side
+        lease = c.execute("SELECT options FROM pick_lease WHERE item LIKE 'known:%%' "
+                          "ORDER BY id LIMIT 1").fetchone()
+    assert {o["src"] for o in lease["options"]} == {"answer", "wrong"}
 
 
 def test_a_tie_is_a_miss(client, pool, queue) -> None:
@@ -296,6 +402,75 @@ def test_an_answer_changes_neither_the_export_nor_certainty(
     assert after == before
 
 
+# ------------------------------------------------------------------ races
+
+
+def _me(pool, uid: str) -> dict:
+    with pool.connection() as c:
+        return c.execute("SELECT * FROM contributor WHERE uid = %s", (uid,)).fetchone()
+
+
+def _in_thread(pool, fn) -> tuple[threading.Thread, dict]:
+    out: dict = {}
+
+    def run() -> None:
+        try:
+            with pool.connection() as c:
+                out["value"] = fn(c)
+        except Exception as e:  # noqa: BLE001 (the test inspects it)
+            out["error"] = e
+
+    t = threading.Thread(target=run)
+    t.start()
+    return t, out
+
+
+def test_two_next_items_at_once_draw_one_check(client, pool, queue) -> None:
+    _gold(pool, G2)
+    bob = _me(pool, "bob")
+    with pool.connection() as c:
+        first = adjudicate.next_item(c, bob, "adjudication")
+        t, out = _in_thread(pool, lambda c2: adjudicate.next_item(c2, bob, "adjudication"))
+        time.sleep(0.3)
+        assert t.is_alive()  # waits for bob's row
+    t.join(5)
+    assert out["value"]["id"] == first["id"]
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 1
+
+
+def test_a_retry_racing_its_first_answer_returns_it(client, pool, queue) -> None:
+    bob = _me(pool, "bob")
+    item = _next(client)
+    cid = str(uuid.uuid4())
+    with pool.connection() as c:
+        first = adjudicate.decide(c, bob, item["id"], client_id=cid, text=ANSWER)
+        t, out = _in_thread(
+            pool, lambda c2: adjudicate.decide(c2, bob, item["id"], client_id=cid, text=ANSWER)
+        )
+        time.sleep(0.3)
+        assert t.is_alive()
+    t.join(5)
+    assert out.get("value") == first, out
+    assert _row(pool)["client_id"] == uuid.UUID(cid)
+
+
+def test_a_second_answer_waits_and_is_refused(client, pool, queue) -> None:
+    bob = _me(pool, "bob")
+    item = _next(client)
+    with pool.connection() as c:
+        adjudicate.decide(c, bob, item["id"], client_id=str(uuid.uuid4()), text=ANSWER)
+        t, out = _in_thread(
+            pool,
+            lambda c2: adjudicate.decide(c2, bob, item["id"], client_id=str(uuid.uuid4()),
+                                         text=WRONG),
+        )
+        time.sleep(0.3)
+        assert t.is_alive()
+    t.join(5)
+    assert isinstance(out.get("error"), Conflict)
+    assert _row(pool)["raw_text"] == ANSWER
+
+
 # ------------------------------------------------------------------ the admin page
 
 
@@ -360,3 +535,14 @@ def test_home_shows_the_checks_line_and_its_results() -> None:
     assert "line_id: `Check ${n - i}`" in results  # the server names no line
     assert '$("checks-results").onclick = checkResults;' in js
     assert "checks.found} of ${checks.of}" in js
+
+
+def test_leases_made_before_the_token_each_get_their_own(pool, seeded) -> None:
+    with pool.connection() as c:
+        c.execute("DROP INDEX pick_lease_token")
+        c.execute("ALTER TABLE pick_lease DROP COLUMN token")
+        for item in ("audit:1", "audit:2"):
+            c.execute("INSERT INTO pick_lease (item, region) VALUES (%s, %s)", (item, G1))
+        db.apply_schema(c)
+        tokens = [r["token"] for r in c.execute("SELECT token FROM pick_lease")]
+    assert len(set(tokens)) == 2 and all(len(t) == 32 for t in tokens)

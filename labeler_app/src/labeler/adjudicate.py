@@ -53,7 +53,7 @@ from grabar_shared.stats import clopper_pearson_lower
 from . import known, plants
 from . import readings as rd
 from . import typos as ty
-from .claims import machine, own, saved_text, shown_options
+from .claims import lock_person, machine, own, saved_text, shown_options
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
 LEASE = timedelta(minutes=5)
@@ -168,22 +168,29 @@ def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
 
 
 def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
-    """The open items I may decide: not my own change or report, and not on a page I
-    review or reviewed."""
+    """The open items I may decide: not my own change or report, not on a page I review
+    or reviewed, and not on a line I had as a known-answer item (its answer was among the
+    readings I saw; ``known.draw`` skips the other order, a line I decided)."""
+    checked = {
+        r["region"]
+        for r in conn.execute("SELECT region FROM known_item WHERE contributor = %s", (me["id"],))
+    }
     return [
         it
         for it in items(conn)
-        if it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
+        if it["by"] != me["id"]
+        and it["region"] not in checked
+        and me["id"] not in _reviewers(conn, it["page"])
     ]
 
 
-def waiting(conn: psycopg.Connection, me: dict, first: int = 3) -> dict | None:
+def waiting(conn: psycopg.Connection, me: dict) -> dict | None:
     """For the home page (maintainer, 2026-12-06): how many items I may decide now (not
-    held by someone else's live lease), and the first ``first`` as ``{line_id, page}``;
-    None if I'm not a decider. Read-only: no lease is taken, and neither the readings nor
-    what kind of item it is is shown. Real items only: known-answer items are never
-    counted, and ``checks`` (``{found, of}``, "R1 design") says how many of mine I have
-    answered and undone (``known.counts``)."""
+    held by someone else's live lease); None if I'm not a decider. Read-only: no lease is
+    taken, and no line is named (orchestrator, 2026-12-11: a line on home that never came
+    up on the pick screen would mark the one that did as a check). Real items only:
+    known-answer items are never counted, and ``checks`` (``{found, of}``, "R1 design")
+    says how many of mine I have answered and undone (``known.counts``)."""
     if me["role"] not in DECIDERS:
         return None
     open_ = _mine(conn, me)
@@ -195,12 +202,8 @@ def waiting(conn: psycopg.Connection, me: dict, first: int = 3) -> dict | None:
             ([it["item"] for it in open_], me["id"]),
         )
     }
-    regions = [it["region"] for it in open_ if it["item"] not in held]
-    lines = []
-    for reg in regions[:first]:
-        r = conn.execute("SELECT line_id, page FROM region WHERE region = %s", (reg,)).fetchone()
-        lines.append({"line_id": r["line_id"], "page": r["page"]})
-    return {"count": len(regions), "lines": lines, "checks": known.counts(conn, me["id"])}
+    count = sum(it["item"] not in held for it in open_)
+    return {"count": count, "checks": known.counts(conn, me["id"])}
 
 
 def _decider(me: dict) -> None:
@@ -223,8 +226,7 @@ def next_item(
     if queue not in QUEUES:
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
     rng = rng or _RNG
-    # one next_item at a time per decider, so two requests never draw two checks
-    conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
+    lock_person(conn, me)  # one at a time per decider: two requests never draw two checks
     mine = []
     for it in _mine(conn, me):
         mine.append(it["item"])
@@ -265,7 +267,9 @@ def _shown(conn: psycopg.Connection, lease_row: dict) -> dict:
         (lease_row["region"],),
     ).fetchone()
     return {
-        "id": lease_row["id"],
+        # the lease's random token, not its serial id, whose order would tell a check
+        # (leased when drawn) from a real item (leased when first listed)
+        "id": lease_row["token"],
         "region": lease_row["region"],
         "line_id": r["line_id"],
         "page": {
@@ -314,16 +318,17 @@ def _typos(conn: psycopg.Connection, lease_row: dict) -> list[list[dict]]:
     return out
 
 
-def held(conn: psycopg.Connection, me: dict, lease_id: int, for_update: bool = False) -> dict:
-    """My live lease ``lease_id``; Conflict once it has run out or passed to someone."""
+def held(conn: psycopg.Connection, me: dict, token: str, for_update: bool = False) -> dict:
+    """My live lease, by its token (the item's ``id`` on the pick screen); Conflict once
+    it has run out or passed to someone."""
     _decider(me)
     row = conn.execute(
-        "SELECT *, until < now() AS expired FROM pick_lease WHERE id = %s"
+        "SELECT *, until < now() AS expired FROM pick_lease WHERE token = %s"
         + (" FOR UPDATE" if for_update else ""),
-        (lease_id,),
+        (token,),
     ).fetchone()
     if row is None:
-        raise NotFound(f"no item {lease_id}")
+        raise NotFound("no such item")
     if row["contributor"] != me["id"] or row["until"] is None or row["expired"]:
         raise Conflict("this item's 5 minutes ran out: take the next one")
     return row
@@ -332,7 +337,7 @@ def held(conn: psycopg.Connection, me: dict, lease_id: int, for_update: bool = F
 def decide(
     conn: psycopg.Connection,
     me: dict,
-    lease_id: int,
+    token: str,
     *,
     client_id: str,
     key: str | None = None,
@@ -341,13 +346,18 @@ def decide(
 ) -> dict:
     """Decide an item: an option picked (``key``) or the line typed (``text``, stored
     like a save: ``grabar_shared.text.normalize``, and checked). A retry with the same
-    ``client_id`` returns the first decision."""
+    ``client_id`` returns the first decision.
+
+    My contributor row is locked first (``claims.lock_person``), then the lease, the order
+    ``next_item`` takes them in: a retry that waited for the first request finds its
+    decision or answer, and returns it."""
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
     try:
         client_id = str(uuid.UUID(client_id))
     except ValueError:
         raise Invalid("client_id must be a UUID") from None
+    lock_person(conn, me)
     first = conn.execute("SELECT * FROM decision WHERE client_id = %s", (client_id,)).fetchone()
     if first is None:
         first = known.by_client_id(conn, client_id)
@@ -355,12 +365,12 @@ def decide(
         if first["contributor"] != me["id"]:
             raise Conflict("client_id already used")
         return _decision(first)
-    lease = held(conn, me, lease_id, for_update=True)
+    lease = held(conn, me, token, for_update=True)
     if lease["item"].startswith(known.PREFIX):
         raw, _, _ = _chosen(lease, key, text)
         row = known.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,
                            seconds=seconds)
-        conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease_id,))
+        conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease["id"],))
         return _decision(row)
     if conn.execute("SELECT 1 FROM decision WHERE item = %s", (lease["item"],)).fetchone():
         raise Conflict("this item is already decided")
@@ -394,7 +404,7 @@ def decide(
             seconds,
         ),
     ).fetchone()
-    conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease_id,))
+    conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease["id"],))
     return _decision(row)
 
 
@@ -437,7 +447,9 @@ def capital_change(capital: dict | None, before: str, after: str) -> bool:
 
 def _decision(d: dict) -> dict:
     """A decision as the route returns it; a known-answer item's answer (``known_item``)
-    returns the same fields, so the response never tells a check from an item."""
+    returns the same fields, so the response never tells a check from an item. The two
+    rows differ only in where their time is: a ``decision`` has ``at``, a
+    ``known_item`` ``answered_at`` (its ``at`` is the plant's places)."""
     return {
         "client_id": str(d["client_id"]),
         "region": d["region"],

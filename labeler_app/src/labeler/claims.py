@@ -119,7 +119,10 @@ def claim(
     """Claim ``page``, or the next free page, for pass A; my active claim if I already
     hold that page. One page at a time per person. Returning to my own lapsed or
     released page that nobody has claimed since resumes my claim, lines and all;
-    otherwise a claim starts fresh from the prefill."""
+    otherwise a claim starts fresh from the prefill. My contributor row is locked first
+    (``lock_person``), so a claim never runs beside my pick screen's next item, which
+    draws a check only off the pages I have claimed (``known.draw``)."""
+    lock_person(conn, me)
     lapse_expired(conn)
     mine = _active(conn, me)
     if mine:
@@ -136,8 +139,6 @@ def claim(
             raise NotFound(f"no page {page}")
         if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (page,)).fetchone():
             raise Conflict(f"page {page} is a practice page")
-        if _checked(conn, me, page):  # saying why would mark a gold line
-            raise Conflict(f"page {page} isn't open to you: another page is")
         held = _held(conn, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
@@ -291,22 +292,19 @@ def _held(conn: psycopg.Connection, page: int) -> str | None:
 
 # A page with a known-answer item drawn for me ("R1 design"; orchestrator, 2026-12-11): its
 # gold line was shown to me with its answer among the readings, so the page is never mine
-# to review, in any pass. A condition on ``page p`` with the parameter ``me``; every way a
-# page is served to a person goes through it (``_next_free``, ``_checked``), and pass B's
-# serving must too when it is built.
+# to review, in any pass. A condition on ``page p`` with the parameter ``me``. A check is
+# drawn only on a page whose pass A is done (``known.draw``), so pass A never serves it
+# anyway, and a claim by number is refused as done; pass B's serving must use it when it
+# is built.
 CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
                          WHERE kr.page = p.page AND k.contributor = %(me)s)"""
 
 
-def _checked(conn: psycopg.Connection, me: dict, page: int) -> bool:
-    """Whether ``page`` holds a known-answer item drawn for me (``CHECKED_PAGE``)."""
-    return (
-        conn.execute(
-            f"SELECT 1 FROM page p WHERE p.page = %(page)s AND {CHECKED_PAGE}",
-            {"page": page, "me": me["id"]},
-        ).fetchone()
-        is not None
-    )
+def lock_person(conn: psycopg.Connection, me: dict) -> None:
+    """Lock my contributor row for the transaction (``FOR NO KEY UPDATE``, which a save's
+    foreign key doesn't wait for): a claim, the pick screen's next item and a decision
+    each take it first, so they run one at a time per person, always in that order."""
+    conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
 
 
 def _next_free(conn: psycopg.Connection, me: dict) -> int:

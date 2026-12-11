@@ -9,22 +9,28 @@ an ordinary change. Both carry the same plant in the part they share
 (``plants.draw_shared``). A gold line whose readings are all right, or whose two readings
 share no place for a plant, makes no item.
 
-**Who gets one** (``draw``). Any decider, except a gold line on a page they have claimed
-(any pass, released or lapsed too, as ``adjudicate._reviewers``), and each gold line at
-most once per decider (``known_item``'s ``UNIQUE (region, contributor)``). A gold line on
-a practice page is never drawn: its key was shown as feedback (orchestrator, 2026-12-11).
-**Afterwards** (orchestrator, 2026-12-11): a page with a known-answer item drawn for a
-decider is never served to them for review, in any pass (``claims.CHECKED_PAGE``), and
-their Results name no line (``checks``), so a check never marks a gold line on a page
-they review. ``adjudicate.next_item``
-mixes them in: when a real item is open to the decider, a known-answer item comes first
-with probability ``known_rate`` (``config``, 0.10), with at most one unanswered at a time
-(``pending``). It never comes when no real item is open, so the queue is never all checks;
-home's count shows real items only.
+**Who gets one** (``draw``; orchestrator, 2026-12-11, beside the design). Any decider, but
+only a gold line on a page whose pass A is done by someone else, as the lines of real
+items are; never on a page they have claimed (any pass, released or lapsed too, as
+``adjudicate._reviewers``), on a practice page (its key was shown as feedback), or on a
+line they decided; and each gold line at most once per decider (``known_item``'s
+``UNIQUE (region, contributor)``). Afterwards the line never comes to them as a real item
+(``adjudicate._mine``), its page is never served to them for review, in any pass
+(``claims.CHECKED_PAGE``), and their Results name no line (``checks``).
+
+**Blind** (orchestrator, 2026-12-11). ``adjudicate.next_item`` mixes them in: when a real
+item is open to the decider, a known-answer item comes first with probability
+``known_rate`` (``config``, 0.10), with at most one unanswered at a time (``pending``). It
+never comes when no real item is open, so the queue is never all checks. Home shows the
+count of real items only, and names no line; the pick screen's item ``id`` is the lease's
+random token, so nothing in the payload's fields or their order tells a check from an
+item.
 
 **Never a decision.** The export reads every ``decision`` row as the line's ``resolved``
 text, so the answer stays in ``known_item``; the lease (``pick_lease``, item
-``known:<id>``), the payload and the response look like any other item's.
+``known:<id>``), the payload and the response look like any other item's. ``side`` records
+which reading the answer was scored against (``answer`` or ``wrong``: the one picked, or
+the one a typed line is closest to), beside whether the plant was undone.
 
 **Scored like a plant** (``plants.caught``), against the option picked or, typed, the
 one it is closest to (``readings.closest``), as ``claims.score_plants`` scores a pass-A
@@ -61,7 +67,7 @@ def wrong_reading(readings: dict, answer: str) -> str | None:
     """The line's reading nearest the answer that is wrong: of the trio's readings, in
     corrector order, then the engines', each read with today's rules
     (``grabar_shared.text.normalize``), the one with the least edit distance
-    (``plants._lev``) to ``answer`` that differs from it; the first on a tie. A reading
+    (``plants.lev``) to ``answer`` that differs from it; the first on a tie. A reading
     with a character outside the allowlist is passed over: picking it would be refused.
     None if every reading is right."""
     best, dist = None, None
@@ -72,7 +78,7 @@ def wrong_reading(readings: dict, answer: str) -> str | None:
             t = tx.normalize(t)
             if t == answer or tx.unlisted(t):
                 continue
-            d = plants._lev(t, answer)
+            d = plants.lev(t, answer)
             if dist is None or d < dist:
                 best, dist = t, d
     return best
@@ -80,12 +86,13 @@ def wrong_reading(readings: dict, answer: str) -> str | None:
 
 def pending(conn: psycopg.Connection, me: dict) -> dict | None:
     """My unanswered known-answer item's lease (at most one: ``adjudicate.next_item``
-    draws a new one only when there is none), served before anything new. One whose page
-    I have claimed since it was drawn is never served: it stays unanswered, counted
-    nowhere, and a new one may be drawn."""
+    draws a new one only when there is none), served before anything new. One whose line
+    a bad-crop fix has retired, or whose page I have claimed since it was drawn (a pass-B
+    claim, once built), is never served: it stays unanswered, counted nowhere, and a new
+    one may be drawn."""
     return conn.execute(
         """SELECT l.* FROM known_item k JOIN pick_lease l ON l.id = k.lease
-           JOIN region r ON r.region = k.region
+           JOIN region r ON r.region = k.region AND r.state = 'live'
            WHERE k.contributor = %(me)s AND k.answered_at IS NULL
              AND r.page NOT IN (SELECT page FROM claim WHERE contributor = %(me)s)
            ORDER BY k.id LIMIT 1""",
@@ -103,8 +110,12 @@ def draw(conn: psycopg.Connection, me: dict, rng: random.Random) -> dict | None:
            WHERE g.answer IS NOT NULL
              AND r.page NOT IN (SELECT page FROM claim WHERE contributor = %(me)s)
              AND r.page NOT IN (SELECT page FROM practice_page)
+             AND EXISTS (SELECT 1 FROM claim c WHERE c.page = r.page AND c.pass = 'A'
+                         AND c.state = 'done' AND c.contributor <> %(me)s)
              AND NOT EXISTS (SELECT 1 FROM known_item k WHERE k.region = g.region
                              AND k.contributor = %(me)s)
+             AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region
+                             AND d.contributor = %(me)s)
            ORDER BY g.region""",
         {"me": me["id"]},
     ).fetchall()
@@ -191,7 +202,8 @@ def answer(
     """Answer my leased known-answer item: scored like a plant (module docstring) and
     stored in ``known_item``, never in ``decision``; a miss enters my plant-miss window.
     ``raw`` the option's text or the typed line, already checked as a decision is; it is
-    read back with today's rules (``claims.saved_text``). Returns the row."""
+    read back with today's rules (``claims.saved_text``). Returns the row. The row is
+    locked and checked again here, after the lease's lock: a second answer is refused."""
     k = conn.execute(
         "SELECT * FROM known_item WHERE lease = %s FOR UPDATE", (lease["id"],)
     ).fetchone()
@@ -206,9 +218,9 @@ def answer(
     )
     row = conn.execute(
         """UPDATE known_item SET client_id = %s, pick = %s, raw_text = %s, seconds = %s,
-                  answered_at = now(), caught = %s, shown = %s, shown_pos = %s
+                  answered_at = now(), caught = %s, shown = %s, shown_pos = %s, side = %s
            WHERE id = %s RETURNING *""",
-        (client_id, key, raw, seconds, got, o["text"], pos, k["id"]),
+        (client_id, key, raw, seconds, got, o["text"], pos, o["src"], k["id"]),
     ).fetchone()
     if not got:
         page = conn.execute("SELECT page FROM region WHERE region = %s", (k["region"],)).fetchone()[
@@ -234,8 +246,9 @@ def checks(conn: psycopg.Connection, me: dict) -> list[dict]:
     (``claims.plant_view``: found or slipped by, the reading as it was scored against
     with the change marked, that reading before the change, and the note), with ``at``.
     Nothing names the line (orchestrator, 2026-12-11): a line id would mark it as gold.
-    The answer is never named either: the reading shown is the one picked, or the one a
-    typed line is closest to."""
+    ``original`` is the reading scored against with the plant undone: the reading picked,
+    or the one a typed line is closest to, which may be the gold answer. Nothing says
+    whether it is, and the decider saw both readings already."""
     out = []
     for k in conn.execute(
         """SELECT * FROM known_item WHERE contributor = %s AND answered_at IS NOT NULL
