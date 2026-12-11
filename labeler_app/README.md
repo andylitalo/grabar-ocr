@@ -128,7 +128,9 @@ give (another letter, or none) flags the line and is offered as a variant, with 
 written into the prefill. A line with one option shows it alone; a
 line with no reading is typed. The options are shuffled under opaque keys, each marked
 wherever it differs from another (difflib's spans, merged, computed before any plant).
-A number key picks one;
+A number key (or a click) puts one in the
+box, and Enter confirms the whole line (R1 design, the whole-line confirm; maintainer,
+2026-12-11): saved unedited it is that option picked (`key`), edited it is typed text;
 otherwise the line is typed in the box. Which option came from where never leaves the
 server.
 
@@ -482,8 +484,16 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the opening view. The pinch arrives as a ctrlKey wheel in Chromium, Edge and Firefox;
   Safari's gesture events are handled too, not yet tried in Safari;
 - each line's readings show above the box, numbered and shuffled, every differing span
-  marked: a number key picks one and shows the next line; any other key goes to the box,
-  where the line is typed (number keys type digits there) and Enter saves it;
+  marked. **The whole-line confirm** (R1 design; maintainer, 2026-12-11; the rule of
+  Part 2(a) said it is needed): a number key, a click on a reading, a prefill button or
+  ⌥/Alt + its number puts that reading in the box and saves nothing; the reading is lit
+  in the list and its prefill button until the box is edited, and Enter (or Save) saves
+  the line. Saved unedited it is that reading picked (`key`); edited, it is typed `text`
+  (scored as any typed line). Any other key on the readings goes to the box, where the
+  line is typed (number keys type digits there) and Enter saves it. The same confirm
+  holds on pass A's lines, practice pages and the adjudication queue (a known-answer
+  item and a real item alike). A save's `seconds` runs from the line shown to the save,
+  so with the confirm it includes the reading of the box up to Enter;
 - `CHAR_MAP` applies as you type, with a hint naming
   what the server would refuse after its fold (a mirror of `grabar_shared.text.fold`).
   Enter is blocked while the hint lists anything. The palette offers the Armenian marks;
@@ -525,8 +535,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - there is no link to report a correction on one of the page's other lines (outside the
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
   line if the transcription is not shown". The report route stays on the server;
-- trusted labelers get "Decide changes" (the adjudication queue on the same screen),
-  which lists the words the change's contributor marked as a typo in the print, and the
+- trusted labelers get "Decide changes" (the adjudication queue on the same screen, with
+  the same confirm, and a decision's `seconds` from the item shown to Enter), which
+  lists the words the change's contributor marked as a typo in the print, and the
   readings that have them. Set back to contributor mid-queue, a decision or the next item
   is refused (403) and the screen goes home saying why.
 - **Practice** (Phase 12, "Contributors"; maintainer, 2026-12-07): a contributor whose

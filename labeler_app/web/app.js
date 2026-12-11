@@ -1,8 +1,10 @@
 // The labeling screen (docs/phase_12_hosted_labeler.md, "The labeling screen").
 // Plain JS, no build step. Each package line shows its readings (the pick screen): a
-// number key picks one and advances; otherwise the line is typed in the box (where
-// number keys type digits) and Enter saves it. Trusted labelers also get the
-// adjudication queue on the same screen. The server is authoritative: it folds the text, checks the
+// number key, or a click, puts that reading in the box, and Enter saves the line (the
+// whole-line confirm, R1 design; maintainer, 2026-12-11): saved unedited it is that
+// reading picked, edited it is typed text. A line no reading matches is typed in the box
+// (where number keys type digits). Trusted labelers also get the adjudication queue on
+// the same screen, with the same confirm. The server is authoritative: it folds the text, checks the
 // allowlist and refuses a save on a retired region or a lost claim. The browser applies
 // the context-free folds as the labeler types and keeps unconfirmed saves in
 // localStorage, retrying until the server answers ("Optimistic submit").
@@ -966,14 +968,17 @@ function textFor(l) {
   return last && !last.key ? last.text : "";
 }
 
-function options(opts, picked, onPick) {
+function options(opts, picked) {
   // The readings, numbered, each with every span where it differs from the others
   // marked. Which one came from where isn't shown, and the order is the server's shuffle.
+  // A click, like its number key, puts the reading in the box: nothing is saved until
+  // Enter confirms the line (the whole-line confirm).
   const ol = $("options");
   ol.innerHTML = "";
   opts.forEach((o, i) => {
     const li = document.createElement("li");
     li.className = o.key === picked ? "picked" : "";
+    li.dataset.key = o.key;
     const n = document.createElement("span");
     n.className = "n";
     n.textContent = `${i + 1}`;
@@ -981,7 +986,7 @@ function options(opts, picked, onPick) {
     t.className = "reading";
     t.append(...withMarks(o.text, o.marks));
     li.append(n, t);
-    li.onclick = () => onPick(o);
+    li.onclick = () => prefill(o);
     ol.appendChild(li);
   });
   $("options-wrap").hidden = !opts.length;
@@ -995,7 +1000,7 @@ function go(i) {
   const box = $("text");
   box.value = textFor(l);
   const last = latest(l);
-  options(l.options, last && last.key, (o) => pick(o));
+  options(l.options, last && last.key);
   prefillButtons(l.options);
   $("pick-typos").hidden = true;
   const marks = last && last.typos && last.typos.length ? last.typos : [];
@@ -1080,10 +1085,14 @@ function edited() {
 }
 
 function prefillMarks() {
+  // The reading in the box, unedited: its prefill button lit, and its row in the readings.
   for (const b of $("prefill").querySelectorAll("button")) {
     const on = !!S.prefill && b.dataset.key === S.prefill.key;
     b.classList.toggle("on", on);
     b.setAttribute("aria-pressed", `${on}`);
+  }
+  for (const li of $("options").children) {
+    li.classList.toggle("boxed", !!S.prefill && li.dataset.key === S.prefill.key);
   }
 }
 
@@ -1488,7 +1497,9 @@ function pickTypos(opts) {
 // --- saving (optimistic) ---------------------------------------------------------------
 
 async function pick(o) {
-  // A reading picked: saved as shown, done; the next line shows at once.
+  // A reading confirmed (Enter on it in the box, unedited: submit): saved as that reading
+  // picked, done; the next line shows at once. Only submit calls it, so every pick has
+  // been in the box first (the whole-line confirm).
   if (S.mode === "pick") return decide({ key: o.key });
   if (S.mode === "practice") return practiceSave({ key: o.key });
   const l = line();
@@ -1500,7 +1511,7 @@ async function pick(o) {
     key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
   if (typos.length) item.typos = typos;
   if (S.idx < S.lines.length - 1) go(S.idx + 1);
-  else options(l.options, o.key, (x) => pick(x));
+  else options(l.options, o.key);
   await enqueue(item);
   pills();
   flush();
@@ -1730,7 +1741,7 @@ async function practiceSave(body) {
     flashRight(l);
     return practiceNext();
   }
-  options(l.options, l.saved.pick, (o) => pick(o));
+  options(l.options, l.saved.pick);
   $("text").value = textFor(l);
   edited();
   hint();
@@ -2013,7 +2024,7 @@ async function nextItem() {
   lineButtons(false);
   $("text").value = "";
   $("text").placeholder = "or type the line if neither is right";
-  options(it.options, null, (o) => pick(o));
+  options(it.options, null);
   prefillButtons(it.options);
   typoRestore([]);
   pickTypos(it.options);
@@ -2265,15 +2276,16 @@ function wire() {
   $("text").maxLength = LINE_MAX;
   $("text").addEventListener("input", () => { edited(); applyCharMap(); typoEdited(); });
   $("options").addEventListener("keydown", (e) => {
-    // A number key picks that reading, Alt + a number prefills it (before the pick:
-    // e.key is the digit under Alt on Windows); any other key goes to the box.
+    // A number key puts that reading in the box, as Alt + a number does (checked first:
+    // e.key is the digit under Alt on Windows), and Enter there confirms the line (the
+    // whole-line confirm); any other key goes to the box.
     if (altPrefill(e)) return;
     if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }
     const opts = shown();
     const n = Number(e.key);
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
       e.preventDefault();
-      if (!e.repeat) pick(opts[n - 1]);
+      if (!e.repeat) prefill(opts[n - 1]);
     } else if (e.key === "ArrowUp" && S.mode !== "pick") { e.preventDefault(); step(-1); }
     else if (e.key === "ArrowDown" && S.mode !== "pick") { e.preventDefault(); step(1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }

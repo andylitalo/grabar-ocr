@@ -303,6 +303,70 @@ def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
     assert "altPrefill(e)" in box and "Number(" not in box
 
 
+def _async_function(js: str, name: str) -> str:
+    body = js.split(f"async function {name}(")[1]
+    return body.split("\nasync function ")[0].split("\nfunction ")[0]
+
+
+def test_a_number_key_or_a_click_fills_the_box_and_saves_nothing() -> None:
+    """The whole-line confirm (R1 design; maintainer, 2026-12-11): on the pick screen,
+    pass A's and the queue's (and practice, the same screen), a reading's number key and
+    a click on it put the reading in the box, as Alt + its number does; nothing is saved
+    until Enter. The box's own number keys still type digits."""
+    js = (WEB / "app.js").read_text()
+    opts = js.split('$("options").addEventListener("keydown"')[1].split("\n  });")[0]
+    number = opts.split("Number.isInteger(n)")[1].split("} else if")[0]
+    assert "prefill(opts[n - 1])" in number and "pick(" not in number
+    listed = _function(js, "options")
+    assert "li.onclick = () => prefill(o);" in listed and "pick(" not in listed
+    assert "li.dataset.key = o.key;" in listed
+    # nothing else saves a reading: pick is called from submit alone (Enter, or Save)
+    calls = [m.start() for m in re.finditer(r"(?<![\w.])pick\(", js)]
+    assert len(calls) == 2 and "async function pick(" in js
+    submit = _async_function(js, "submit")
+    assert 'if (status_ === "done" && prefilled()) return pick(prefilled());' in submit
+    box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert 'if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }' in box
+
+
+def test_the_reading_in_the_box_is_lit_in_the_list_until_an_edit() -> None:
+    """The reading waiting for Enter is lit among the readings, as its prefill button is,
+    and both go out at the first edit, when the box holds typed text."""
+    js = (WEB / "app.js").read_text()
+    marks = _function(js, "prefillMarks")
+    assert 'li.classList.toggle("boxed", !!S.prefill && li.dataset.key === S.prefill.key)' in marks
+    assert "prefillMarks();" in _function(js, "edited")
+    css = (WEB / "app.css").read_text()
+    assert "#options li.boxed {" in css
+
+
+def test_a_confirmed_or_edited_line_keeps_its_time_from_shown_to_enter() -> None:
+    """Each save and decision keeps its `seconds`, from the line or item shown to the
+    save, so the time per line with the confirm (to Enter) is measured against R0's (to
+    the number key). The clock starts only when a line or item shows, never at a
+    prefill; a check and a real item go through the same decide, with the same body."""
+    js = (WEB / "app.js").read_text()
+    assert len(re.findall(r"S\.shownAt = Date\.now\(\);", js)) == 2
+    assert "S.shownAt = Date.now();" in _function(js, "go")
+    assert "S.shownAt = Date.now();" in _async_function(js, "nextItem")
+    for fn in ("prefill", "edited", "prefillMarks", "altPrefill"):
+        assert "shownAt" not in _function(js, fn), fn
+    seconds = "seconds: (Date.now() - S.shownAt) / 1000"
+    pick = _async_function(js, "pick")
+    assert seconds in pick and "decide({ key: o.key })" in pick
+    submit = _async_function(js, "submit")
+    assert "(Date.now() - S.shownAt) / 1000" in submit
+    assert 'decide({ text: $("text").value })' in submit
+    dec = _async_function(js, "decide")
+    assert seconds in dec and "known" not in dec and "check" not in dec
+
+
+def test_the_directions_say_enter_saves_the_line_in_the_box() -> None:
+    section = _label_section()
+    directions = " ".join(section.split('<p class="directions">')[1].split("</p>")[0].split())
+    assert "in the box" in directions and "Enter saves it" in directions
+
+
 def test_home_reopens_a_finished_pages_reveal() -> None:
     """Every finished page on home has Results, which shows its end-of-page reveal again
     (maintainer, 2026-12-07; GET /api/claims/{id}/reveal serves any done claim to its

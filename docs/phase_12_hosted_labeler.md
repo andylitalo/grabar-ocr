@@ -411,7 +411,13 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    after a backup, before this code is deployed: it reads `pick_lease.token`, and the
    code before it runs on the new schema.
 3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
-   confirms, on pass A's screen and the queue's.
+   confirms, on pass A's screen and the queue's. Built (this PR): a number key or a
+   click puts the reading in the box, as ⌥ + its number does, and saves nothing; Enter
+   saves it unedited as that reading picked (`key`), edited as typed text; the same on
+   practice pages, and for a known-answer item as for a real one. `seconds` still runs
+   from the line shown to the save. Screen only (`web/`): no schema change, no
+   `init-db`. Open: whether practice keeps the confirm, and how saves before and after
+   it are told apart for the time and catch-rate measurement.
 
 **Overlap with #130** (accuracy tiers, open): it adds `adjudicate.counted_plant_rows`
 through `counted_plants`, and changes `accuracy.py` and `export.py`. R1 changes neither
