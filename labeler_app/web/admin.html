@@ -42,6 +42,19 @@
       <p class="lead">Every bound uses the lowest <i>c</i><sub>L</sub> over the strata: <strong id="bound"></strong></p>
     </section>
 
+    <!-- Part 2(a) of the R1 design: does the pick screen need a whole-line confirm? -->
+    <section id="both-wrong" class="tile">
+      <h2>Both readings wrong</h2>
+      <p class="hint">Pass A's plants on lines shown with several options, on done pages:
+        every reading carries the planted mistake, so only typing or correcting the line
+        undoes it. The rule (maintainer, 2026-12-11), on one-sided 95% Clopper–Pearson
+        limits: a whole-line confirm is needed when the upper limit is below 90%, not needed
+        when the lower limit is at least 75%; otherwise collect more.</p>
+      <p class="lead"><strong id="both-wrong-count"></strong> <span id="both-wrong-limits"></span></p>
+      <p class="lead">The rule reads: <strong id="both-wrong-reading"></strong></p>
+      <p id="both-wrong-detail" class="hint"></p>
+    </section>
+
     <section>
       <h2>Contributors</h2>
       <p class="hint">Trust: practice (a new contributor, on the practice pages), trained
@@ -49,11 +62,11 @@
         last checked plants, the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
         that match the answer (the answers stay on the server). Click a name to show only
-        their alerts and plants.</p>
+        their alerts and plants. Decisions: changes they decided on the pick screen.</p>
       <table id="people">
         <thead><tr><th>name</th><th>trust</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
           <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
-          <th class="num">recent</th><th class="num">gold</th><th class="num">alerts</th><th>last save</th></tr></thead>
+          <th class="num">recent</th><th class="num">gold</th><th class="num">decisions</th><th class="num">alerts</th><th>last save</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>
@@ -62,9 +75,9 @@
       Showing <strong id="filter-name"></strong> only. <button id="filter-clear" class="link">Show everyone</button>
     </p>
 
-    <!-- the person shown (a name clicked): their trust, its control, and their practice -->
+    <!-- the person shown (a name clicked): their trust and role, their controls, and their practice -->
     <section id="person" hidden>
-      <h2>Trust and practice: <span id="person-name"></span></h2>
+      <h2>Trust, role and practice: <span id="person-name"></span></h2>
       <p id="person-state" class="lead"></p>
       <form id="trust-form" class="inline">
         <label>Set trust <select id="trust-to">
@@ -79,9 +92,27 @@
       <p id="trust-help" class="hint">Leaving trained releases the page they hold (asked first,
         naming the page held when the question opens; not counted as a Can't finish). Any change stops an open practice page, and practice starts the
         practice pages afresh.</p>
+      <form id="role-form" class="inline">
+        <label>Set role <select id="role-to">
+          <option value="contributor">contributor</option>
+          <option value="trusted">trusted labeler</option>
+        </select></label>
+        <label>Note <input id="role-note" size="40" placeholder="why (required)" autocomplete="off"></label>
+        <button>Change</button>
+        <span id="role-msg" class="hint"></span>
+      </form>
+      <p id="role-help" class="hint">A trusted labeler decides the changes waiting on the pick
+        screen, once trained: never their own, nor any on a page they claimed. Judge by
+        their work (<span id="role-basis"></span>); nothing here gates it. Set back, an item
+        they hold goes to the next decider.</p>
       <h3>Trust changes</h3>
       <table id="trust-changes">
         <thead><tr><th>when</th><th>trust</th><th>by</th><th>note</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h3>Role changes</h3>
+      <table id="role-changes">
+        <thead><tr><th>when</th><th>role</th><th>by</th><th>note</th></tr></thead>
         <tbody></tbody>
       </table>
       <h3>Practice attempts</h3>

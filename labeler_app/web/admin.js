@@ -1,8 +1,9 @@
 // The admin page (docs/phase_12_hosted_labeler.md, "Contributors"; maintainer,
-// 2026-12-07): the catch rate, each contributor's numbers, every alert and every scored
-// plant, from GET /api/admin/stats. A name shows that person alone: their alerts and
-// plants, and their trust with its control, its changes and their practice attempts (GET
-// and POST /api/admin/contributors/{id}/practice and …/trust). Below them, the typos
+// 2026-12-07): the catch rate, both readings wrong on the pick screen ("R1 design", Part
+// 2(a)), each contributor's numbers, every alert and every scored plant, from GET
+// /api/admin/stats. A name shows that person alone: their alerts and plants, their trust
+// and role with their controls and changes, and their practice attempts (GET and POST
+// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, the typos
 // marked in the print and the verdicts on them (GET and POST /api/admin/typos; "Typos in
 // the print"). The server checks the caller is an admin (403 otherwise) and never sends a
 // gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
@@ -106,6 +107,22 @@ function catchRate(d) {
     ? "none yet (a stratum has no plants)" : pct(cr.c_lower_min, 2);
 }
 
+function bothWrong(d) {
+  // Part 2(a)'s counts and the rule's reading (admin.both_wrong): does the pick screen
+  // need a whole-line confirm?
+  const b = d.both_wrong;
+  $("both-wrong-count").textContent = `${b.undone} of ${b.plants} undone`;
+  $("both-wrong-limits").textContent = b.plants
+    ? `(ĉ ${pct(b.undone / b.plants)}; limits ${pct(b.lower)} to ${pct(b.upper)})` : "(no plant yet)";
+  const reading = $("both-wrong-reading");
+  reading.textContent = { needed: "a confirm is needed", "not needed": "no confirm is needed",
+    "collect more": "collect more" }[b.reading] || b.reading;
+  reading.className = { needed: "needed", "not needed": "not-needed" }[b.reading] || "collect";
+  $("both-wrong-detail").textContent = `Of the undone, ${b.typed_first} typed at the first save, `
+    + `${b.picked_first} picked and then corrected. Plants kept on ${b.kept_pages} of ${b.pages} `
+    + `done pages. One-option lines, outside the rule: ${b.single.undone} of ${b.single.plants} undone.`;
+}
+
 function people(d) {
   const tb = $("people").tBodies[0];
   tb.replaceChildren();
@@ -126,7 +143,7 @@ function people(d) {
     if (c.alerts) alerts.classList.add("bad");
     tb.append(row(who, trust, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
-      num(pct(c.plants.c)), recent, gold, alerts, when(c.last_save)));
+      num(pct(c.plants.c)), recent, gold, num(c.decisions), alerts, when(c.last_save)));
   }
 }
 
@@ -175,7 +192,7 @@ function lists() {
   if (!plants.length) tp.append(row(el("td", { colspan: "7", class: "empty" }, "No scored plants yet.")));
 }
 
-// --- one person: trust and practice -----------------------------------------------------
+// --- one person: trust, role and practice -----------------------------------------------
 
 const nameOf = (id) => {
   const c = DATA.contributors.find((x) => x.id === id);
@@ -183,13 +200,15 @@ const nameOf = (id) => {
 };
 
 async function person() {
-  // The person shown: their trust and its control, its changes, and their practice
-  // attempts (GET /api/admin/contributors/{id}/practice; keys shown, to admins only).
+  // The person shown: their trust and role with their controls and changes, and their
+  // practice attempts (GET /api/admin/contributors/{id}/practice; keys shown, to admins
+  // only).
   $("person").hidden = ONLY === null;
   if (ONLY === null) return;
   const id = ONLY;
   $("person-name").textContent = nameOf(id);
   $("trust-msg").textContent = "";
+  $("role-msg").textContent = "";
   const r = await api(`/api/admin/contributors/${id}/practice`);
   if (ONLY !== id) return;
   if (r.status !== 200) {
@@ -197,11 +216,17 @@ async function person() {
     return;
   }
   const d = r.data;
-  // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake
-  const admin = DATA.contributors.find((c) => c.id === id)?.role === "admin";
-  $("trust-form").hidden = admin;
-  $("trust-help").hidden = admin;
+  // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake;
+  // nor a role control: admins are set by labeler.cli add-contributor (409 here)
+  const entry = DATA.contributors.find((x) => x.id === id);
+  const admin = entry?.role === "admin";
+  for (const f of ["trust-form", "trust-help", "role-form", "role-help"]) $(f).hidden = admin;
   $("trust-to").value = d.trust;
+  if (!admin) $("role-to").value = d.role;
+  // what the maintainer judges by (the R1 design): not a gate
+  $("role-basis").textContent = entry ? `${entry.pages_done} pages done, plants caught `
+    + `${entry.plants.caught} of ${entry.plants.caught + entry.plants.missed}, gold agreement `
+    + `${entry.gold.agree} of ${entry.gold.lines}, ${entry.decisions} decisions` : "";
   let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
   const st = d.practice;
   if (st) {
@@ -212,7 +237,9 @@ async function person() {
     state += ` Practice (${where})` + (pages ? `: ${pages}.` : ".");
   }
   if (d.claim) state += ` Holds ${page(d.claim.page, d.claim.page_number)}.`;
-  if (admin) state = "An admin: trust doesn't gate them, and they never practise.";
+  if (!admin) state += ` Role: ${d.role === "trusted" ? "trusted labeler" : d.role}.`;
+  if (admin) state = "An admin: trust doesn't gate them, they never practise, and their role "
+    + "is set by labeler.cli add-contributor.";
   $("person-state").textContent = state;
 
   const tc = $("trust-changes").tBodies[0];
@@ -223,6 +250,11 @@ async function person() {
     tc.append(row(when(c.at), c.trust, by, c.note || "–"));
   }
   if (!d.changes.length) tc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
+
+  const rc = $("role-changes").tBodies[0];
+  rc.replaceChildren();
+  for (const c of d.role_changes) rc.append(row(when(c.at), c.role, nameOf(c.admin), c.note));
+  if (!d.role_changes.length) rc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
 
   const ta = $("attempts").tBodies[0];
   ta.replaceChildren();
@@ -279,6 +311,27 @@ async function setTrust(e) {
   $("trust-note").value = "";
   await load(ALPHA);
   $("trust-msg").textContent = `Set to ${r.data.trust}.`;
+}
+
+async function setRole(e) {
+  // POST …/role: trusted or back to contributor, with a required note (admin.set_role).
+  e.preventDefault();
+  const id = ONLY;
+  const to = $("role-to").value;
+  const note = $("role-note").value.trim();
+  if (!note) {
+    $("role-msg").textContent = "A note is required: why the change.";
+    $("role-note").focus();
+    return;
+  }
+  const r = await api(`/api/admin/contributors/${id}/role`, { method: "POST", body: { role: to, note } });
+  if (r.status !== 200) {
+    $("role-msg").textContent = detail(r);
+    return;
+  }
+  $("role-note").value = "";
+  await load(ALPHA);
+  $("role-msg").textContent = r.data.role === "trusted" ? "Now a trusted labeler." : "Set back to contributor.";
 }
 
 // --- typos in the print ----------------------------------------------------------------
@@ -469,6 +522,7 @@ async function load(alpha) {
   say("");
   DATA = r.data;
   catchRate(DATA);
+  bothWrong(DATA);
   people(DATA);
   lists();
   await person();
@@ -487,7 +541,9 @@ async function main() {
   $("alpha-form").addEventListener("submit", (e) => { e.preventDefault(); load($("alpha").value.trim()); });
   $("filter-clear").addEventListener("click", () => only(null));
   $("trust-form").addEventListener("submit", setTrust);
+  $("role-form").addEventListener("submit", setRole);
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
+  $("role-note").maxLength = NOTE_MAX;
   $("typo-find").addEventListener("submit", findLine);
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);

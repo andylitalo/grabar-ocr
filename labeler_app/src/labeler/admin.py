@@ -1,7 +1,12 @@
 """The admin page's numbers (docs/phase_12_hosted_labeler.md, "Contributors" and "Audit:
-gold lines and plants"; maintainer, 2026-12-07): per contributor their work, plants and
-gold agreement; every alert; every scored plant; and the catch rate. Every function runs
-inside the caller's transaction; the route checks the caller is an admin.
+gold lines and plants"; maintainer, 2026-12-07): per contributor their work, plants,
+gold agreement and decisions; every alert; every scored plant; the catch rate; and how
+often both readings on the pick screen are wrong ("R1 design", Part 2(a)). Every
+function runs inside the caller's transaction; the route checks the caller is an admin.
+
+**Roles** ("R1 design", Part 1b; maintainer, 2026-12-11): the admin page makes a
+contributor a trusted labeler, who decides the adjudication queue, or sets them back
+(``set_role``). Admins are set by ``labeler.cli add-contributor`` only.
 
 Plant answers are shown here (the admin may see them); **gold answers never leave the
 server**, even to an admin: a contributor's gold agreement is a count, compared here.
@@ -9,21 +14,39 @@ server**, even to an admin: a contributor's gold agreement is a count, compared 
 
 from __future__ import annotations
 
+import json
+import logging
 from collections import defaultdict
 
 import psycopg
 from grabar_shared import bound
 from grabar_shared import text as tx
+from grabar_shared.stats import clopper_pearson_lower, clopper_pearson_upper
 
 from . import adjudicate
 from .claims import MISS_ALERT, MISS_WINDOW, PERSON_PLANTS, plant_view, saved_text, typo_on_plant
-from .errors import Invalid
+from .errors import Conflict, Invalid, NotFound
 from .export import plan_alpha
+
+log = logging.getLogger("labeler")
+
+# The roles the admin page sets ("R1 design": an admin's row has no control).
+ROLES = ("contributor", "trusted")
+
+# Part 2(a)'s rule (maintainer, 2026-12-11): of the shared plants scored on the pick
+# screen, call k the undone of n. With one-sided 95% Clopper–Pearson limits, the
+# whole-line confirm is needed when the upper limit is below 0.90 (the catch rate the
+# plan's projections assume), not needed when the lower limit is at least 0.75 (about the
+# c_L the plan projects at the first consensus look); otherwise collect more.
+BOTH_WRONG_ALPHA = 0.05
+CONFIRM_NEEDED_BELOW = 0.90
+CONFIRM_NOT_NEEDED_AT = 0.75
 
 
 def stats(conn: psycopg.Connection, alpha: float | None = None) -> dict:
     """Everything the admin page shows: the catch rate at ``alpha`` (default: the plan's
-    α per look), the contributors, the alerts and the plants."""
+    α per look), both readings wrong (``both_wrong``), the contributors, the alerts and
+    the plants."""
     source = "query"
     if alpha is None:
         alpha, source = plan_alpha(conn), "plan"
@@ -34,6 +57,7 @@ def stats(conn: psycopg.Connection, alpha: float | None = None) -> dict:
         "alpha": alpha,
         "alpha_from": source,
         "catch_rate": catch_rate(conn, alpha),
+        "both_wrong": both_wrong(conn),
         "contributors": contributors(conn, alerts_),
         "alerts": alerts_,
         "plants": plant_history(conn),
@@ -55,13 +79,14 @@ def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
 
 
 def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
-    """Each contributor: their trust and when it was set, done claims (``pages_done``), Can't Finish
-    count, the lines saved (distinct lines per claim), the time of every save, their plants (every
-    source: practice and recalibration plants count for the person, "Contributors") scored, caught,
-    missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window (the
-    last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT`` misses), their gold lines (the
-    latest done save of each gold line in each claim) agreeing with the answer or not, and their
-    alerts."""
+    """Each contributor: their role, trust and when it was set, done claims (``pages_done``),
+    Can't Finish count, the lines saved (distinct lines per claim), the time of every save, their
+    plants (claims' and practice pages': practice plants count for the person, "Contributors")
+    scored, caught, missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss
+    alert's window (the last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT`` misses),
+    their gold lines (the latest done save of each gold line in each claim) agreeing with the
+    answer or not, their decisions on the adjudication queue (``audit:`` and ``report:``
+    items; a typo verdict's correction is not one), and their alerts."""
     people = conn.execute(
         "SELECT id, first_name, last_name, role, disabled, trust, trust_at FROM contributor "
         "ORDER BY id"
@@ -91,6 +116,13 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                       count(*) FILTER (WHERE caught IS NULL) AS not_checked
                FROM {PERSON_PLANTS} w
                WHERE scored_at IS NOT NULL GROUP BY contributor"""
+        )
+    }
+    decisions = {
+        r["contributor"]: r["n"]
+        for r in conn.execute(
+            """SELECT contributor, count(*) AS n FROM decision
+               WHERE split_part(item, ':', 1) IN ('audit', 'report') GROUP BY contributor"""
         )
     }
     recent = recent_windows(conn)
@@ -134,6 +166,7 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                     "alert_at": MISS_ALERT,
                 },
                 "gold": gold.get(r["id"], {"lines": 0, "agree": 0}),
+                "decisions": decisions.get(r["id"], 0),
                 "alerts": n_alerts[r["id"]],
             }
         )
@@ -258,3 +291,127 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord"""
         )
     ]
+
+
+# ------------------------------------------------------------------ roles
+
+
+def set_role(
+    conn: psycopg.Connection, contributor: int, role: str, *, admin: int, note: str
+) -> dict:
+    """Make a contributor a trusted labeler, or set them back (``ROLES``), with the
+    admin's required note: recorded in ``role_change`` and logged as one JSON line with
+    the ids and the role (never the note, nor an email: the labeler stores none). An
+    admin's row is refused (409): admins are set by ``labeler.cli add-contributor``. Set
+    back, any item they hold on the pick screen is let go at once, so another decider
+    can take it."""
+    if role not in ROLES:
+        raise Invalid(f"role must be one of {ROLES}, not {role!r}")
+    note = (note or "").strip()
+    if not note:
+        raise Invalid("a note is required: why the change")
+    row = conn.execute(
+        "SELECT id, role FROM contributor WHERE id = %s FOR UPDATE", (contributor,)
+    ).fetchone()
+    if row is None:
+        raise NotFound(f"no contributor {contributor}")
+    if row["role"] == "admin":
+        raise Conflict("an admin's role is set by labeler.cli add-contributor, not here")
+    conn.execute("UPDATE contributor SET role = %s WHERE id = %s", (role, contributor))
+    change = conn.execute(
+        "INSERT INTO role_change (contributor, role, admin, note) VALUES (%s, %s, %s, %s) "
+        "RETURNING id",
+        (contributor, role, admin, note),
+    ).fetchone()
+    if role not in adjudicate.DECIDERS:
+        conn.execute(
+            "UPDATE pick_lease SET until = NULL WHERE contributor = %s AND until IS NOT NULL",
+            (contributor,),
+        )
+    # WARNING: the "labeler" logger has no handler under uvicorn, and Python's last-resort
+    # handler writes WARNING and above only. Not an alert: no ``alert`` key.
+    log.warning(
+        json.dumps(
+            {"role_change": change["id"], "contributor": contributor, "role": role, "admin": admin}
+        )
+    )
+    return {"contributor": contributor, "role": role}
+
+
+def role_report(conn: psycopg.Connection, contributor: int) -> dict:
+    """For the trust control's report (``GET …/practice``): the contributor's role and
+    every change of it, oldest first."""
+    me = conn.execute("SELECT role FROM contributor WHERE id = %s", (contributor,)).fetchone()
+    if me is None:
+        raise NotFound(f"no contributor {contributor}")
+    return {
+        "role": me["role"],
+        "role_changes": [
+            {"role": r["role"], "admin": r["admin"], "note": r["note"], "at": r["at"].isoformat()}
+            for r in conn.execute(
+                "SELECT * FROM role_change WHERE contributor = %s ORDER BY id", (contributor,)
+            )
+        ],
+    }
+
+
+# ------------------------------------------------------------------ both readings wrong
+
+
+def confirm_reading(undone: int, n: int) -> dict:
+    """Part 2(a)'s rule on ``undone`` of ``n`` shared plants: the one-sided limits
+    at ``BOTH_WRONG_ALPHA`` and the reading, ``needed`` (upper limit below
+    ``CONFIRM_NEEDED_BELOW``), ``not needed`` (lower limit at least
+    ``CONFIRM_NOT_NEEDED_AT``) or ``collect more``; with no plant, no limits and
+    ``collect more``."""
+    if not n:
+        return {"lower": None, "upper": None, "reading": "collect more"}
+    lower = clopper_pearson_lower(undone, n, BOTH_WRONG_ALPHA)
+    upper = clopper_pearson_upper(undone, n, BOTH_WRONG_ALPHA)
+    reading = (
+        "needed" if upper < CONFIRM_NEEDED_BELOW
+        else "not needed" if lower >= CONFIRM_NOT_NEEDED_AT
+        else "collect more"
+    )
+    return {"lower": lower, "upper": upper, "reading": reading}
+
+
+def both_wrong(conn: psycopg.Connection) -> dict:
+    """Both readings wrong on the pick screen ("R1 design", Part 2(a); maintainer,
+    2026-12-11): pass A's plants on lines shown with several options, among those the
+    catch rate counts (``adjudicate.counted_plants``: drawn at the rate, on done claims),
+    checked (``caught`` not null). Every reading there carries the plant in its shared
+    part, so the plant is undone only when the line is typed or corrected. ``undone`` of
+    ``plants`` and the rule's reading of them (``confirm_reading``); of the undone, how
+    the line's first done save was made (``typed_first``, ``picked_first``: picked, then
+    corrected); the pages with a plant kept, of the done pass-A pages; and beside them,
+    the one-option lines' plants (no part of the rule). Known-answer items join ``plants``
+    once built (R1-2)."""
+    counted, params = adjudicate.counted_plants()
+    rows = conn.execute(
+        f"""SELECT p.stratum, p.caught, c.page, f.pick AS first_pick
+            FROM plant p JOIN claim c ON c.id = p.claim
+            LEFT JOIN LATERAL (SELECT pick FROM submission s WHERE s.claim = p.claim
+                               AND s.region = p.region AND s.status = 'done'
+                               ORDER BY s.id LIMIT 1) f ON true
+            WHERE {counted} AND c.pass = 'A' AND p.caught IS NOT NULL""",
+        params,
+    ).fetchall()
+    multi = [r for r in rows if r["stratum"] == "multi"]
+    single = [r for r in rows if r["stratum"] == "single"]
+    undone = [r for r in multi if r["caught"]]
+    typed = sum(r["first_pick"] is None for r in undone)
+    pages = conn.execute(
+        "SELECT count(DISTINCT page) AS n FROM claim WHERE pass = 'A' AND state = 'done'"
+    ).fetchone()["n"]
+    return {
+        "plants": len(multi),
+        "undone": len(undone),
+        "kept": len(multi) - len(undone),
+        "typed_first": typed,
+        "picked_first": len(undone) - typed,
+        "kept_pages": len({r["page"] for r in multi if not r["caught"]}),
+        "pages": pages,
+        "single": {"plants": len(single), "undone": sum(bool(r["caught"]) for r in single)},
+        **confirm_reading(len(undone), len(multi)),
+    }

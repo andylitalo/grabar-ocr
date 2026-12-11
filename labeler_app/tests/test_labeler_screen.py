@@ -677,11 +677,70 @@ def test_home_offers_a_practice_result_not_yet_shown() -> None:
     assert 'id="practice-result-wrap"' in home and 'id="practice-result"' in home
 
 
-def test_the_admin_page_offers_no_trust_control_for_an_admin() -> None:
-    """Admins aren't gated: no control on their row, so nobody pauses one by mistake."""
+def test_the_admin_page_offers_no_trust_or_role_control_for_an_admin() -> None:
+    """Admins aren't gated: no control on their row, so nobody pauses one by mistake; and
+    an admin's role is set by the CLI only (the role route answers 409)."""
     admin = (WEB / "admin.js").read_text()
     p = admin.split("async function person()")[1].split("\nasync function ")[0]
-    assert '$("trust-form").hidden = admin;' in p and '$("trust-help").hidden = admin;' in p
+    assert 'for (const f of ["trust-form", "trust-help", "role-form", "role-help"]) $(f).hidden = admin;' in p
+
+
+def test_the_admin_page_sets_a_role_with_a_note_and_lists_the_changes() -> None:
+    """The trusted-labeler control (R1 design, maintainer 2026-12-11): beside the trust
+    control, contributor or trusted, a required note, POST …/role; the person's role
+    changes listed from the trust report; what the maintainer judges by shown beside it."""
+    html = (WEB / "admin.html").read_text()
+    person = html.split('<section id="person"')[1].split("</section>")[0]
+    assert person.index('id="trust-form"') < person.index('id="role-form"')
+    role = person.split('<form id="role-form"')[1].split("</form>")[0]
+    assert re.findall(r'<option value="([^"]+)"', role) == ["contributor", "trusted"]
+    for t in ('id="role-note"', 'id="role-to"'):
+        assert t in role, t
+    assert 'id="role-changes"' in person and 'id="role-basis"' in person
+    admin = (WEB / "admin.js").read_text()
+    body = admin.split("async function setRole(")[1].split("\n// ---")[0]
+    assert body.index("if (!note)") < body.index('method: "POST"')
+    assert "`/api/admin/contributors/${id}/role`" in body and "{ role: to, note }" in body
+    p = admin.split("async function person()")[1].split("\nasync function ")[0]
+    assert "d.role_changes" in p and '$("role-to").value = d.role;' in p
+    assert "entry.pages_done" in p and "entry.gold.agree" in p and "entry.decisions" in p
+    assert '$("role-form").addEventListener("submit", setRole);' in admin
+
+
+def test_the_admin_page_shows_decisions_and_both_readings_wrong() -> None:
+    """Each contributor's decisions in the table, and the "Both readings wrong" tile
+    with the counts and the rule's reading (admin.both_wrong)."""
+    html = (WEB / "admin.html").read_text()
+    head = html.split('<table id="people">')[1].split("</thead>")[0]
+    cols = re.findall(r"<th[^>]*>(.*?)</th>", head)
+    admin = (WEB / "admin.js").read_text()
+    cells = _function(admin, "people").split("tb.append(row(")[1].split(");")[0]
+    assert len(cols) == cells.count(",") + 1  # one cell per column
+    assert cols.index("decisions") == cols.index("gold") + 1
+    assert cells.index("gold, num(c.decisions), alerts") > 0
+    tile = html.split('<section id="both-wrong"')[1].split("</section>")[0]
+    for t in ("both-wrong-count", "both-wrong-limits", "both-wrong-reading", "both-wrong-detail"):
+        assert f'id="{t}"' in tile, t
+    assert "below 90%" in tile and "at least 75%" in tile
+    bw = _function(admin, "bothWrong")
+    for k in ("b.undone", "b.plants", "b.lower", "b.upper", "b.reading", "b.typed_first",
+              "b.picked_first", "b.kept_pages", "b.single"):
+        assert k in bw, k
+    assert "bothWrong(DATA);" in _function(admin, "load")
+
+
+def test_the_pick_screen_goes_home_when_no_longer_a_decider() -> None:
+    """Set back to contributor mid-queue (admin.set_role): a decision or the next item
+    is refused (403), and the pick screen goes home saying why instead of staying on an
+    item it can't decide."""
+    js = (WEB / "app.js").read_text()
+    nxt = js.split("async function nextItem()")[1].split("\nasync function ")[0]
+    refused = nxt.split("if (r.status !== 200) {")[1].split("\n  }")[0]
+    assert 'if (S.mode === "pick") { S.item = null; await goHome(); }' in refused
+    assert refused.index("goHome") < refused.index('$("home-error").textContent = detail(r);')
+    dec = js.split("async function decide(")[1].split("\nfunction ")[0]
+    assert "if (r.status !== 409 && r.status !== 403) return;" in dec
+    assert dec.rstrip().endswith("nextItem();\n}")
 
 
 def test_text_inputs_stop_at_the_servers_caps() -> None:
@@ -705,6 +764,7 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     admin = (WEB / "admin.js").read_text()
     assert 'import { LINE_MAX, NOTE_MAX } from "./limits.js";' in admin
     assert '$("trust-note").maxLength = NOTE_MAX;' in admin
+    assert '$("role-note").maxLength = NOTE_MAX;' in admin
     form = _function(admin, "verdictForm")
     assert "intended.maxLength = LINE_MAX;" in form and "note.maxLength = NOTE_MAX;" in form
     # one text box takes every line's text (label, practice, a decision), and no other
@@ -714,7 +774,7 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text", "typo-meant"], ids
     admin_html = (WEB / "admin.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
-    assert sorted(ids) == ["alpha", "trust-note", "typo-line-id"], ids
+    assert sorted(ids) == ["alpha", "role-note", "trust-note", "typo-line-id"], ids
     for src in (app, admin):  # the numbers live in limits.js only
         assert re.search(r"maxLength = \d", src) is None
     assert "maxlength" not in html.lower() and "maxlength" not in admin_html.lower()

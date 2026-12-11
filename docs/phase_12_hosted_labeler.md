@@ -374,7 +374,9 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
 
 1. **R1-1, trusted labelers:** `role_change`, the role route and the admin page's
    control, the contributors' decisions, and the "Both readings wrong" tile from pass A's
-   shared plants.
+   shared plants. Built (#140): `admin.set_role`, `admin.both_wrong` (its fields in
+   `labeler_app/README.md`); set back, a decider's held item is let go at once. Needs
+   `init-db` after a backup.
 2. **R1-2, known-answer items:** `known_item`, `known_rate`, the mix in
    `adjudicate.next_item`, the answer in `adjudicate.decide`, `PERSON_PLANTS`, home's
    checks, `GET /api/pick/checks`, the admin plant list, tests.
