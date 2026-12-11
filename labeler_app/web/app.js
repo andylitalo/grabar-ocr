@@ -1961,7 +1961,12 @@ async function resetPassword() {
 async function nextItem() {
   // The next item, leased to me for 5 minutes: two readings, shuffled, differences marked.
   const r = await api("/api/pick/next?queue=adjudication");
-  if (r.status !== 200) { $("home-error").textContent = detail(r); return; }
+  if (r.status !== 200) {
+    // e.g. 403 when set back to contributor mid-queue (admin.set_role): home, saying why
+    if (S.mode === "pick") { S.item = null; await goHome(); }
+    $("home-error").textContent = detail(r);
+    return;
+  }
   if (!r.data.item) {
     S.mode = "label";
     await goHome();
@@ -2004,7 +2009,11 @@ async function decide(choice) {
   if (!it) return;
   const r = await api(`/api/pick/${it.id}`, { method: "POST", body: { client_id: crypto.randomUUID(),
     seconds: (Date.now() - S.shownAt) / 1000, ...choice } });
-  if (r.status !== 200) { $("line-error").textContent = detail(r); if (r.status !== 409) return; }
+  if (r.status !== 200) {
+    $("line-error").textContent = detail(r);
+    // 409: the item ran out or changed; 403: no longer a decider. nextItem goes on or home
+    if (r.status !== 409 && r.status !== 403) return;
+  }
   nextItem();
 }
 

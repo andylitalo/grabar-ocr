@@ -417,3 +417,18 @@ CREATE TABLE IF NOT EXISTS typo_verdict (
     CHECK ((verdict = 'misread') = (decision IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS typo_verdict_region ON typo_verdict (region, id);
+
+-- ------------------------------------------------------------------ trusted labelers
+-- (docs/phase_12_hosted_labeler.md, "R1 design"; maintainer, 2026-12-11.) Additive: a
+-- new table only.
+
+-- A change of role from the admin page (R1; maintainer, 2026-12-11): trusted or back
+-- to contributor, with the admin who made it and a required note.
+CREATE TABLE IF NOT EXISTS role_change (
+    id           bigserial PRIMARY KEY,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    role         text NOT NULL CHECK (role IN ('contributor', 'trusted')),
+    admin        bigint NOT NULL REFERENCES contributor,
+    note         text NOT NULL,
+    at           timestamptz NOT NULL DEFAULT now()
+);

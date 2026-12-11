@@ -50,6 +50,12 @@ th, td { padding: .4rem .6rem; border-bottom: 1px solid var(--border); text-alig
 th { color: var(--muted); font-weight: 500; font-size: .8rem; position: sticky; top: 0; background: var(--bg); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.pooled td { font-weight: 600; border-top: 2px solid var(--border); }
+/* both readings wrong: the rule's reading, coloured by what it says */
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: .2rem 1.2rem .8rem; margin-top: 1.2rem; }
+.tile h2 { margin-top: 1rem; }
+.tile .needed { color: var(--danger); }
+.tile .not-needed { color: var(--ok); }
+.tile .collect { color: var(--warn); }
 td.id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; white-space: nowrap; }
 td.kind { white-space: nowrap; }
 td.ok { color: var(--ok); white-space: nowrap; }
@@ -84,8 +90,8 @@ select {
   padding: .35rem .5rem; font: inherit; font-size: .9rem;
 }
 #person input { background: var(--bg); }
-#trust-form { flex-wrap: wrap; margin: .6rem 0 .2rem; }
-#trust-form label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
+#trust-form, #role-form { flex-wrap: wrap; margin: .6rem 0 .2rem; }
+#trust-form label, #role-form label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
 .attempt-line, .attempt-plant { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin: .15rem 0; }
 .attempt-line .role { display: inline; }
 .attempt-line .armenian, .attempt-plant .armenian { font-size: 1.1rem; }

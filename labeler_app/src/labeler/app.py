@@ -100,6 +100,11 @@ class TrustRequest(BaseModel):
     note: Annotated[str, Field(max_length=NOTE_MAX)] | None = None
 
 
+class RoleRequest(BaseModel):
+    role: str
+    note: Annotated[str, Field(max_length=NOTE_MAX)]
+
+
 def create_app(
     settings: Settings | None = None,
     pool: ConnectionPool | None = None,
@@ -380,12 +385,21 @@ def create_app(
             "trust_at": row["trust_at"].isoformat(),
         }
 
+    @app.post("/api/admin/contributors/{contributor}/role")
+    def post_role(contributor: int, req: RoleRequest, c: Conn, who: Me) -> dict:
+        """Admins: make a contributor a trusted labeler or set them back
+        (``admin.set_role``: ``trusted`` or ``contributor``, with a required note;
+        recorded in ``role_change``). 409 on an admin's row."""
+        admin(who)
+        return admin_stats.set_role(c, contributor, req.role, admin=who["id"], note=req.note)
+
     @app.get("/api/admin/contributors/{contributor}/practice")
     def get_practice_report(contributor: int, c: Conn, who: Me) -> dict:
         """Admins: a contributor's trust, its changes and every practice attempt, each
-        line's first save against the key and its plant (``practice.report``)."""
+        line's first save against the key and its plant (``practice.report``), and their
+        role with its changes (``admin.role_report``)."""
         admin(who)
-        return practice.report(c, contributor)
+        return {**practice.report(c, contributor), **admin_stats.role_report(c, contributor)}
 
     @app.post("/api/practice")
     def post_practice(c: Conn, who: Me) -> dict:
