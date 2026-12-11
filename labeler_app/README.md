@@ -491,7 +491,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the line. Saved unedited it is that reading picked (`key`); edited, it is typed `text`
   (scored as any typed line). Enter on the readings saves the box too, and with the box
   empty says to put a reading there first. Any other key on the readings goes to the
-  box, where the line is typed (number keys type digits there) and Enter saves it. After
+  box, where the line is typed and Enter saves it. In the box a number key types its
+  digit, except that a plain 1..n switches the reading in the box, as a click would,
+  while the box holds a reading unedited, the caret at its end and nothing selected
+  (maintainer, 2026-12-11): so `1`, `2`, Enter saves reading 2. An edited box, the caret
+  elsewhere, a selection, or a digit above n types the digit. After
   a save on a package's last line, which stays on screen, the box is cleared, and on the
   queue a decision on its way holds off another until the next item shows, so a second
   Enter sends nothing more. The same confirm

@@ -1121,6 +1121,22 @@ function altPrefill(e) {
   return true;
 }
 
+function boxSwitch(e) {
+  // In the box, a plain number key 1..n switches the reading in it, as a click on the
+  // reading would, while the box holds a reading unedited (its row lit), the caret at its
+  // end and nothing selected (maintainer, 2026-12-11: so `1`, `2`, Enter saves reading 2
+  // and never "…2"). Otherwise the key types its digit: an edited box, the caret
+  // elsewhere, a selection, or a digit above n. The same on every item, a check as any.
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return false;
+  const o = shown()[Number(e.key) - 1];
+  const box = $("text");
+  const end = box.value.length;
+  if (!o || !prefilled() || box.selectionStart !== end || box.selectionEnd !== end) return false;
+  e.preventDefault();
+  if (!e.repeat) prefill(o);
+  return true;
+}
+
 function told() {
   // Before the first labeling on this device: planted mistakes, once (maintainer,
   // 2026-12-06). Closed with × or Got it, it never shows again here.
@@ -2329,9 +2345,11 @@ function wire() {
   $("decide").onclick = nextItem;
   $("checks-results").onclick = checkResults;
   $("text").addEventListener("keydown", (e) => {
-    // number keys type digits here; Alt + a number prefills that reading; Alt + T marks
+    // number keys type digits here, except that one switches an unedited reading with the
+    // caret at its end (boxSwitch); Alt + a number prefills that reading; Alt + T marks
     // a typo in the print
     if (altPrefill(e)) return;
+    if (boxSwitch(e)) return;
     if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }
     if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) submit("done"); }
     else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }

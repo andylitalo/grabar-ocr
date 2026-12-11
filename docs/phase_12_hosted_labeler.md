@@ -417,8 +417,11 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    practice pages, and for a known-answer item as for a real one. `seconds` still runs
    from the line shown to the save. Screen only (`web/`): no schema change, no
    `init-db`. Decided (orchestrator, 2026-12-11): practice keeps the confirm; saves
-   before and after it are told apart by the deploy's time, with no marker column. Open:
-   after a number key the focus is in the box, so a second number key types a digit.
+   before and after it are told apart by the deploy's time, with no marker column.
+   Decided (maintainer, 2026-12-11): in the box, a plain number key 1..n switches the
+   reading, as a click would, while the box holds a reading unedited, the caret at its
+   end and nothing selected; otherwise it types its digit. So `1`, `2`, Enter saves
+   reading 2, never the reading with a stray `2`.
 
 **Overlap with #130** (accuracy tiers, open): it adds `adjudicate.counted_plant_rows`
 through `counted_plants`, and changes `accuracy.py` and `export.py`. R1 changes neither

@@ -293,7 +293,7 @@ def test_an_unedited_prefill_saves_as_a_pick() -> None:
 def test_alt_and_a_number_prefills_and_a_number_in_the_box_types_it() -> None:
     """Alt + a number prefills that reading, read from e.code (⌥ + a digit types a symbol
     on a Mac), before the readings' own number check (Alt+1 gives e.key "1" on Windows);
-    in the box a plain number key still types."""
+    in the box a plain number key types, but for boxSwitch's one case (below)."""
     js = (WEB / "app.js").read_text()
     alt = _function(js, "altPrefill")
     assert "/^Digit([1-9])$/.exec(e.code)" in alt and "e.ctrlKey" in alt
@@ -405,6 +405,42 @@ def test_the_directions_say_enter_saves_the_line_in_the_box() -> None:
     section = _label_section()
     directions = " ".join(section.split('<p class="directions">')[1].split("</p>")[0].split())
     assert "in the box" in directions and "Enter saves it" in directions
+
+
+def test_in_the_box_a_number_switches_an_unedited_reading_with_the_caret_at_its_end() -> None:
+    """D2 (maintainer, 2026-12-11): in the box, a plain number key 1..n switches the
+    reading in it, as a click would, only while the box holds a reading unedited, the
+    caret at its end and nothing selected; in every other case it types its digit. So:
+    - `1`, `2`, Enter saves reading 2 picked (`key`), with no stray digit: the `2` fills
+      the box with reading 2 (prefill), and Enter on it unedited is that reading picked;
+    - a selected digit inside an unedited reading, typed over, edits it (a selection);
+    - with the caret at the end of an edited box, a number types (prefilled() is null);
+    - a digit above n types (no reading n).
+    The lit row and aria-current follow through prefill; the same on every item."""
+    js = (WEB / "app.js").read_text()
+    sw = _function(js, "boxSwitch")
+    # a plain digit 1..9 only, no modifier
+    assert "if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^[1-9]$/.test(e.key)) return false;" in sw
+    # a digit above n: no reading there, the key types
+    assert "const o = shown()[Number(e.key) - 1];" in sw
+    # an edited box, a caret elsewhere, a selection: the key types
+    assert ("if (!o || !prefilled() || box.selectionStart !== end || box.selectionEnd !== end) "
+            "return false;") in sw
+    assert "const end = box.value.length;" in sw
+    # otherwise the digit is not typed: the reading switches, as a click does
+    assert sw.index("e.preventDefault();") < sw.index("if (!e.repeat) prefill(o);")
+    assert "li.onclick = () => prefill(o);" in _function(js, "options")
+    # prefill lights the row (prefillMarks, aria-current) and leaves the caret at the end,
+    # so `1`, `2` switches twice; Enter then saves the reading in the box as picked
+    pre = _function(js, "prefill")
+    assert "prefillMarks();" in pre
+    assert "box.setSelectionRange(box.value.length, box.value.length)" in pre
+    assert 'if (status_ === "done" && prefilled()) return pick(prefilled());' in _async_function(
+        js, "submit")
+    # the box's handler: after Alt + a number, before Enter; nothing tells a check apart
+    box = js.split('$("text").addEventListener("keydown"')[1].split("\n  });")[0]
+    assert box.index("altPrefill(e)") < box.index("boxSwitch(e)") < box.index('"Enter"')
+    assert "src" not in sw and "known" not in sw
 
 
 def test_home_reopens_a_finished_pages_reveal() -> None:
