@@ -717,14 +717,15 @@ def test_the_admin_page_shows_decisions_and_both_readings_wrong() -> None:
     cells = _function(admin, "people").split("tb.append(row(")[1].split(");")[0]
     assert len(cols) == cells.count(",") + 1  # one cell per column
     assert cols.index("decisions") == cols.index("gold") + 1
-    assert cells.index("gold, num(c.decisions), alerts") > 0
+    assert cols.index("checks") == cols.index("decisions") + 1  # known-answer items (R1-2)
+    assert cells.index("gold, num(c.decisions), checks, alerts") > 0
     tile = html.split('<section id="both-wrong"')[1].split("</section>")[0]
     for t in ("both-wrong-count", "both-wrong-limits", "both-wrong-reading", "both-wrong-detail"):
         assert f'id="{t}"' in tile, t
     assert "below 90%" in tile and "at least 75%" in tile
     bw = _function(admin, "bothWrong")
     for k in ("b.undone", "b.plants", "b.lower", "b.upper", "b.reading", "b.typed_first",
-              "b.picked_first", "b.kept_pages", "b.single"):
+              "b.picked_first", "b.kept_pages", "b.single", "b.known"):
         assert k in bw, k
     assert "bothWrong(DATA);" in _function(admin, "load")
 

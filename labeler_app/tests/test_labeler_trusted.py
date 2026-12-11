@@ -254,6 +254,7 @@ def test_both_readings_wrong_counts_pass_as_shared_plants_and_reads_the_rule(
     assert bw == {
         "plants": 5, "undone": 3, "kept": 2, "typed_first": 1, "picked_first": 2,
         "kept_pages": 2, "pages": 3, "single": {"plants": 1, "undone": 1},
+        "known": {"plants": 0, "undone": 0},  # no known-answer item answered (R1-2)
         "lower": pytest.approx(rule["lower"]), "upper": pytest.approx(rule["upper"]),
         "reading": rule["reading"],
     }

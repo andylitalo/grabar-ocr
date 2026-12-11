@@ -81,7 +81,7 @@ def test_a_partial_fix_is_a_miss(case) -> None:
     character beside the place)."""
     plant, shown, line, third = case
     saved = shown[: plant.pos] + third + shown[plant.pos + len(plant.planted) :]
-    assert plants._lev(saved, line) == plants._lev(saved, shown) == 1
+    assert plants.lev(saved, line) == plants.lev(saved, shown) == 1
     assert not plants.caught(shown, plant, saved)
     if plant.planted:
         assert plants.revert(shown, plant, saved) == saved
@@ -101,7 +101,7 @@ def test_a_tie_is_a_miss() -> None:
     shown = p.apply("Աստուած")
     assert shown == "Ատուած"
     saved = "Ասուած"  # ս restored, տ deleted; or the plant kept, տ changed to ս
-    assert plants._lev(saved, "Աստուած") == plants._lev(saved, shown) == 1
+    assert plants.lev(saved, "Աստուած") == plants.lev(saved, shown) == 1
     assert not plants.caught(shown, p, saved)
     assert plants.revert(shown, p, saved) == saved  # the save has ս beside the place
 
@@ -193,7 +193,7 @@ def test_a_kept_swap_with_an_edit_beside_it_is_reverted(
     shown = plant.apply(line)
     assert not plants.caught(shown, plant, saved)
     assert plants.revert(shown, plant, saved) == exported
-    assert plants._lev(exported, line) < plants._lev(saved, line)
+    assert plants.lev(exported, line) < plants.lev(saved, line)
 
 
 def test_a_tie_beside_a_swap_is_kept_as_saved() -> None:
@@ -202,7 +202,7 @@ def test_a_tie_beside_a_swap_is_kept_as_saved() -> None:
     p = plants.Plant("confusable", 2, "ե", "է")
     shown = p.apply("զքեզ")
     saved = "զքեէզ"
-    assert plants._lev(saved, "զքեզ") == plants._lev(saved, shown) == 1
+    assert plants.lev(saved, "զքեզ") == plants.lev(saved, shown) == 1
     assert not plants.caught(shown, p, saved)
     assert plants.revert(shown, p, saved) == saved
 
@@ -294,9 +294,9 @@ def test_a_swap_revert_never_harms_the_save(kind: str) -> None:
             else:
                 assert hi - lo <= 1, (saved, out)
             assert (saved[d], out[d]) == (plant.planted, plant.original)
-            assert plants._lev(out, LINE) == plants._lev(saved, LINE) - 1
-            assert plants._lev(out, shown) >= plants._lev(saved, shown)
-        clear = plants._lev(saved, LINE) != plants._lev(saved, shown)
+            assert plants.lev(out, LINE) == plants.lev(saved, LINE) - 1
+            assert plants.lev(out, shown) >= plants.lev(saved, shown)
+        clear = plants.lev(saved, LINE) != plants.lev(saved, shown)
         if start == shown and edits == 1 and intact and clear:
             assert out != saved, saved
 
@@ -317,10 +317,10 @@ def test_lev() -> None:
     for _ in range(2000):
         a = "".join(rng.choice("աբգ ") for _ in range(rng.randrange(8)))
         b = "".join(rng.choice("աբգ ") for _ in range(rng.randrange(8)))
-        assert plants._lev(a, b) == _naive_lev(a, b), (a, b)
-    assert plants._lev("", "") == 0
-    assert plants._lev("աբ", "") == plants._lev("", "աբ") == 2
-    assert plants._lev("տէր", "տէդ") == 1
-    assert plants._lev("աբգդ", "աբդ") == 1
-    assert plants._lev("աբաբ", "բաբա") == 2
-    assert plants._lev("Փառաաւորեալ", "Փաաւորեալ") == 2
+        assert plants.lev(a, b) == _naive_lev(a, b), (a, b)
+    assert plants.lev("", "") == 0
+    assert plants.lev("աբ", "") == plants.lev("", "աբ") == 2
+    assert plants.lev("տէր", "տէդ") == 1
+    assert plants.lev("աբգդ", "աբդ") == 1
+    assert plants.lev("աբաբ", "բաբա") == 2
+    assert plants.lev("Փառաաւորեալ", "Փաաւորեալ") == 2

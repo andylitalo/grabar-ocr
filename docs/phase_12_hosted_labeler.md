@@ -261,7 +261,14 @@ B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
 
 - **Who decides what.** As built, plus known-answer items (below), which any decider may
   get, except a gold line on a page they have claimed, and each gold line at most once
-  per decider. **There is no override for an admin's own pages:** a confirmed audit
+  per decider. Decided beside the design (orchestrator, 2026-12-11):
+  - a check comes only from a gold line on a page whose pass A someone else has done, as
+    a real item's line does; never from a practice page (its key was shown as practice
+    feedback), nor from a line the decider has decided;
+  - afterwards the line never comes to that decider as a real item, and its page is
+    never served to them for review, in pass A or pass B (`claims.CHECKED_PAGE`).
+
+  **There is no override for an admin's own pages:** a confirmed audit
   change counts as a find in the bound, so it needs a second person. Items on the
   maintainer's own pages wait for R2 (none is open today).
 - **Making a trusted labeler: a control on the admin page**, beside the trust control
@@ -286,9 +293,20 @@ B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
   - **Never a decision:** the export reads every `decision` row as the line's
     `resolved` text, so a known-answer item's answer stays in its own table, and the
     item's payload and response look like any other.
+  - **Blind** (orchestrator, 2026-12-11): home's decide card shows only the count of
+    real items, naming no line; the item's `id` is a random token (`pick_lease.token`),
+    so neither it nor its order tells a check from an item; the payload's fields and
+    their kinds are a real item's.
   - **For the person:** a miss counts in the plant-miss window. Home shows "Checks in the
     queue: found X of Y", and its Results list each one as the reveal shows a plant: the
-    planted span and the note, the same as a page's reveal.
+    planted span and the note, the same as a page's reveal, but naming no line
+    (orchestrator, 2026-12-11).
+  - **Recorded:** besides whether the plant was undone, which reading the answer was
+    scored against (`side`: `answer` or `wrong`; orchestrator, 2026-12-11).
+  - **Admins see checks' answers** (orchestrator, 2026-12-11): the admin plant list
+    shows each check as the reveal does, and the reading it was scored against, with
+    the plant undone, may be the gold answer. Fine while the maintainer, who typed the
+    gold, is the only admin; revisit if a second admin is added.
 - **The whole-line confirm** (Part 2(a): the rule says it is needed): on the pick screen
   a number key prefills that reading instead of saving it, and Enter confirms the line
   (what ⌥ + a number and Enter already do). The pick screen is both pass A's review
@@ -329,8 +347,13 @@ B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
       caught       boolean,
       shown        text,
       shown_pos    integer,
+      side         text CHECK (side IN ('answer', 'wrong')),  -- the reading scored against
       UNIQUE (region, contributor)
   );
+  -- The pick screen's item id, random (orchestrator, 2026-12-11).
+  ALTER TABLE pick_lease ADD COLUMN IF NOT EXISTS token text NOT NULL
+      DEFAULT replace(gen_random_uuid()::text, '-', '');
+  CREATE UNIQUE INDEX IF NOT EXISTS pick_lease_token ON pick_lease (token);
   INSERT INTO config (key, value) VALUES ('known_rate', '0.10') ON CONFLICT (key) DO NOTHING;
   ```
 - **Routes:**
@@ -339,8 +362,10 @@ B and E (steps 10 and 12), not in R1. Decided for R1 (maintainer, 2026-12-11):
     empty note or another role, 409 on an admin's row;
   - `GET /api/admin/contributors/{contributor}/practice` (the trust control's report)
     lists the role changes beside the trust changes;
-  - `GET /api/pick/next` and `POST /api/pick/{lease}` keep their payloads;
-  - `GET /api/progress`'s `decide` gains `checks: {found, of}`;
+  - `GET /api/pick/next` and `POST /api/pick/{lease}` keep their payloads, but the
+    item's `id`, and so `{lease}`, is the lease's random token (orchestrator, 2026-12-11);
+  - `GET /api/progress`'s `decide` gains `checks: {found, of}`, and loses `lines`
+    (orchestrator, 2026-12-11: checks stay blind);
   - new, `GET /api/pick/checks`: the decider's scored known-answer items, as reveal
     entries;
   - `GET /api/admin/stats` gives each contributor `decisions` and `checks`, and lists
@@ -379,7 +404,12 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    `init-db` after a backup.
 2. **R1-2, known-answer items:** `known_item`, `known_rate`, the mix in
    `adjudicate.next_item`, the answer in `adjudicate.decide`, `PERSON_PLANTS`, home's
-   checks, `GET /api/pick/checks`, the admin plant list, tests.
+   checks, `GET /api/pick/checks`, the admin plant list, tests. Built (#141): `known.py`
+   (the fields in `labeler_app/README.md`); known-answer items also join Part 2(a)'s
+   count (`admin.both_wrong`, `known`); the orchestrator's additions above (checks blind,
+   drawn from pages done by others, kept off their decider's review). Needs `init-db`
+   after a backup, before this code is deployed: it reads `pick_lease.token`, and the
+   code before it runs on the new schema.
 3. **R1-3, the whole-line confirm:** the pick screen's number keys prefill, and Enter
    confirms, on pass A's screen and the queue's.
 

@@ -26,7 +26,7 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, claims, db, practice, typo_review
+from . import accuracy, adjudicate, admin as admin_stats, claims, db, known, practice, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -35,7 +35,7 @@ from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
 
-# Caps on the free text a client sends (422 over them): ``plants._lev`` and difflib are
+# Caps on the free text a client sends (422 over them): ``plants.lev`` and difflib are
 # quadratic in its length, so an unbounded line could stall a request. A line: 4× the
 # longest seed line (82 characters, among every prefill and engine reading of the 14,127
 # lines in ``runs/labeler_seed/cycle1``), rounded up. A note is free prose for the
@@ -245,20 +245,26 @@ def create_app(
             limiter.take("save", who["id"], SAVES)
         return {"item": adjudicate.next_item(c, who, queue)}
 
-    @app.get("/api/pick/{lease_id}/image")
-    def pick_image(lease_id: int, c: Conn, who: Me) -> Response:
-        region = adjudicate.held(c, who, lease_id)["region"]
+    @app.get("/api/pick/checks")
+    def pick_checks(c: Conn, who: Me) -> list[dict]:
+        """My answered known-answer items, newest first, as the reveal shows a plant
+        (``known.checks``): home's Results for the checks line."""
+        return known.checks(c, who)
+
+    @app.get("/api/pick/{token}/image")
+    def pick_image(token: str, c: Conn, who: Me) -> Response:
+        region = adjudicate.held(c, who, token)["region"]
         page = c.execute("SELECT page FROM region WHERE region = %s", (region,)).fetchone()
         return _image(c, page["page"])
 
-    @app.post("/api/pick/{lease_id}")
-    def post_pick(lease_id: int, req: PickRequest, c: Conn, who: Worker) -> dict:
+    @app.post("/api/pick/{token}")
+    def post_pick(token: str, req: PickRequest, c: Conn, who: Worker) -> dict:
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return adjudicate.decide(
             c,
             who,
-            lease_id,
+            token,
             client_id=req.client_id,
             key=req.key,
             text=req.text,

@@ -119,7 +119,10 @@ def claim(
     """Claim ``page``, or the next free page, for pass A; my active claim if I already
     hold that page. One page at a time per person. Returning to my own lapsed or
     released page that nobody has claimed since resumes my claim, lines and all;
-    otherwise a claim starts fresh from the prefill."""
+    otherwise a claim starts fresh from the prefill. My contributor row is locked first
+    (``lock_person``), so a claim never runs beside my pick screen's next item, which
+    draws a check only off the pages I have claimed (``known.draw``)."""
+    lock_person(conn, me)
     lapse_expired(conn)
     mine = _active(conn, me)
     if mine:
@@ -287,20 +290,39 @@ def _held(conn: psycopg.Connection, page: int) -> str | None:
     return row["state"] if row else None
 
 
+# A page with a known-answer item drawn for me ("R1 design"; orchestrator, 2026-12-11): its
+# gold line was shown to me with its answer among the readings, so the page is never mine
+# to review, in any pass. A condition on ``page p`` with the parameter ``me``. A check is
+# drawn only on a page whose pass A is done (``known.draw``), so pass A never serves it
+# anyway, and a claim by number is refused as done; pass B's serving must use it when it
+# is built.
+CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
+                         WHERE kr.page = p.page AND k.contributor = %(me)s)"""
+
+
+def lock_person(conn: psycopg.Connection, me: dict) -> None:
+    """Lock my contributor row for the transaction (``FOR NO KEY UPDATE``, which a save's
+    foreign key doesn't wait for): a claim, the pick screen's next item and a decision
+    each take it first, so they run one at a time per person, always in that order."""
+    conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
+
+
 def _next_free(conn: psycopg.Connection, me: dict) -> int:
-    """The next free page, locked (never a practice page). ``SKIP LOCKED`` passes over pages others
-    are claiming right now; a page whose claim committed after this query's snapshot is locked but
-    held, so it is skipped too and the next one tried."""
+    """The next free page, locked (never a practice page, nor one with a known-answer item
+    drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages others are claiming
+    right now; a page whose claim committed after this query's snapshot is locked but held,
+    so it is skipped too and the next one tried."""
     skip: list[int] = []
     while True:
         row = conn.execute(
-            """SELECT p.page FROM page p
+            f"""SELECT p.page FROM page p
                WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state IN ('active', 'done'))
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
                                  AND c.state = 'released' AND c.contributor = %(me)s)
                  AND p.page <> ALL(%(skip)s)
                  AND NOT EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page)
+                 AND NOT {CHECKED_PAGE}
                  AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
                                  WHERE r.page = p.page AND g.answer IS NULL)
                  AND EXISTS (SELECT 1 FROM region r WHERE r.page = p.page AND r.state = 'live'
@@ -526,7 +548,11 @@ def alert_summary(
         where += f" (printed {page_number})"
     at = f" — {where}" if where else ""
     if kind == "plant misses":
-        practice = ", practice" if "practice_attempt" in detail else ""
+        practice = (
+            ", practice" if "practice_attempt" in detail
+            else ", a check in the queue" if "known_item" in detail
+            else ""
+        )
         return (
             f"{who} missed {detail['misses']} of the last {_count(detail['of'], 'plant')}"
             f"{at}{practice}"
@@ -721,14 +747,19 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
 # scored plants (caught not null, every source), on each new miss while that holds.
 MISS_WINDOW, MISS_ALERT = 20, 2
 
-# Every plant a person had, from claims and from practice pages ("Contributors": practice
-# plants count for the person's alerts, not for c): ``contributor, caught, scored_at``,
-# and ``claim, region`` to break ties on the time (a practice attempt's id negated).
+# Every plant a person had, from claims, from practice pages and from known-answer items
+# on the pick screen ("Contributors": practice plants count for the person's alerts, not
+# for c; "R1 design": so does a known-answer item's): ``contributor, caught, scored_at``,
+# and ``claim, region`` to break ties on the time (a practice attempt's id negated; a
+# known-answer item, answered alone in its transaction, has none).
 PERSON_PLANTS = """(SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region
                     FROM plant p JOIN claim c ON c.id = p.claim
                     UNION ALL
                     SELECT a.contributor, pp.caught, pp.scored_at, -pp.attempt, pp.region
-                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt)"""
+                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt
+                    UNION ALL
+                    SELECT k.contributor, k.caught, k.answered_at, NULL::bigint, k.region
+                    FROM known_item k WHERE k.answered_at IS NOT NULL)"""
 
 
 def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
