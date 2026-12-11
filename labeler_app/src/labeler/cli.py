@@ -9,7 +9,7 @@
     python -m labeler.cli refold runs/labeler_seed/cycle1 [--apply --log ../grabar-ocr-private/labeler/refold-DATE.jsonl]
     python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages 497,610
     python -m labeler.cli remove-practice PAGE
-    python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin] [--credit]
+    python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin|contributor] [--credit]
     python -m labeler.cli trust UID practice|trained|paused [--note …]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
@@ -751,23 +751,35 @@ def load_practice(
     return {"pages": len(pages), "keys": len(keys)}
 
 
+# The roles add-contributor sets; ``trusted`` comes from the admin page only.
+CLI_ROLES = ("contributor", "admin")
+
+
 def add_contributor(
     conn: psycopg.Connection,
     uid: str,
     first_name: str,
     last_name: str | None = None,
-    role: str = "contributor",
+    role: str | None = None,
     credit: bool | None = None,
 ) -> dict:
-    """Add a contributor, or update one: ``credit`` None leaves their choice as it is
-    (off for a new one). Their ``public_id`` is drawn once, at insert, and never changes."""
+    """Add a contributor, or update one: ``role`` and ``credit`` None leave theirs as they
+    are (``contributor`` and off for a new one). ``role`` is ``contributor`` or
+    ``admin``: a trusted labeler is made on the admin page, where each change is recorded
+    (``admin.set_role``, ``role_change``; R1, orchestrator 2026-12-11). Their
+    ``public_id`` is drawn once, at insert, and never changes."""
+    if role not in (None, *CLI_ROLES):
+        raise ValueError(
+            f"role {role!r} isn't set here: one of {CLI_ROLES} (a trusted labeler is made "
+            "on the admin page)"
+        )
     return conn.execute(
         "INSERT INTO contributor (uid, first_name, last_name, role, credit) "
-        "VALUES (%s, %s, %s, %s, coalesce(%s, false)) "
+        "VALUES (%s, %s, %s, coalesce(%s, 'contributor'), coalesce(%s, false)) "
         "ON CONFLICT (uid) DO UPDATE SET first_name = EXCLUDED.first_name, "
-        "last_name = EXCLUDED.last_name, role = EXCLUDED.role, "
+        "last_name = EXCLUDED.last_name, role = coalesce(%s, contributor.role), "
         "credit = coalesce(%s, contributor.credit) RETURNING *",
-        (uid, first_name, last_name, role, credit, credit),
+        (uid, first_name, last_name, role, credit, role, credit),
     ).fetchone()
 
 
@@ -831,7 +843,12 @@ def main(argv: list[str] | None = None) -> None:
     ac.add_argument("uid")
     ac.add_argument("first_name")
     ac.add_argument("--last-name")
-    ac.add_argument("--role", default="contributor", choices=("contributor", "trusted", "admin"))
+    ac.add_argument(
+        "--role",
+        choices=CLI_ROLES,
+        help="default: unchanged (contributor for a new one); a trusted labeler is made on "
+        "the admin page",
+    )
     ac.add_argument(
         "--credit",
         action=argparse.BooleanOptionalAction,

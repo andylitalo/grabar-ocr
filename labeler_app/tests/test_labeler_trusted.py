@@ -13,7 +13,7 @@ import psycopg
 import pytest
 from labeler_fixtures import as_, region
 
-from labeler import admin, db
+from labeler import admin, cli, db
 
 R1 = region(520, 1)
 AGREED = "Չորս տէր։"
@@ -196,23 +196,27 @@ def test_each_contributor_has_their_decisions(client, pool, carol_admin) -> None
     assert {n: p["decisions"] for n, p in people.items()} == {"Alice": 0, "Bob": 1, "Carol": 0}
 
 
-def _plant(pool, claim: int, reg: str, stratum: str, caught: bool | None, picks: list) -> None:
+def _plant(
+    pool, claim: int, reg: str, stratum: str, caught: bool | None, saves: list,
+    source: str = "rate",
+) -> None:
     """A scored plant on ``reg`` of ``claim``, and the line's saves in order: each an
-    option key picked, or None for a typed save."""
+    option key picked, None for a typed save, or ``(pick, status)``."""
     _sql(
         pool,
         "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
-        "caught, shown, shown_pos, scored_at) VALUES (%s, %s, 'rate', %s, 'confusable', "
+        "caught, shown, shown_pos, scored_at) VALUES (%s, %s, %s, %s, 'confusable', "
         "'{}', 'ա', 'բ', %s, 'բ', 0, now())",
-        claim, reg, stratum, caught,
+        claim, reg, source, stratum, caught,
     )
-    for pick in picks:
+    for save in saves:
+        pick, status = save if isinstance(save, tuple) else (save, "done")
         _sql(
             pool,
             "INSERT INTO submission (client_id, claim, region, contributor, pass, text, "
             "raw_text, status, pick) SELECT gen_random_uuid(), %s, %s, contributor, pass, "
-            "'Ա', 'Ա', 'done', %s FROM claim WHERE id = %s",
-            claim, reg, pick, claim,
+            "'Ա', 'Ա', %s, %s FROM claim WHERE id = %s",
+            claim, reg, status, pick, claim,
         )
 
 
@@ -237,16 +241,19 @@ def test_both_readings_wrong_counts_pass_as_shared_plants_and_reads_the_rule(
     _plant(pool, b, region(521, 2), "multi", None, [])  # not checked: out
     c = _done_claim(pool, 522, "alice")
     _plant(pool, c, region(522, 1), "multi", False, ["k2"])
-    # out: a pass-B claim's plant, and a claim not done
+    # a first save marked illegible isn't "typed": the first done save was a pick
+    d = _done_claim(pool, 520, "carol")
+    _plant(pool, d, region(520, 3), "multi", True, [(None, "illegible"), "k1", None])
+    # out: a pass-B claim's plant, a claim not done, and a plant not drawn at the rate
     _plant(pool, _done_claim(pool, 522, "bob", "B"), region(522, 1), "multi", False, ["k1"])
     _plant(pool, _done_claim(pool, 520, "bob", state="released"), region(520, 1), "multi",
            False, ["k1"])
+    _plant(pool, d, region(520, 1), "multi", False, ["k1"], source="other")
     bw = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["both_wrong"]
-    rule = admin.confirm_reading(2, 4)
+    rule = admin.confirm_reading(3, 5)
     assert bw == {
-        "plants": 4, "undone": 2, "kept": 2, "typed_first": 1, "picked_first": 1,
+        "plants": 5, "undone": 3, "kept": 2, "typed_first": 1, "picked_first": 2,
         "kept_pages": 2, "pages": 3, "single": {"plants": 1, "undone": 1},
-        "alpha": 0.05, "needed_below": 0.9, "not_needed_at": 0.75,
         "lower": pytest.approx(rule["lower"]), "upper": pytest.approx(rule["upper"]),
         "reading": rule["reading"],
     }
@@ -270,6 +277,39 @@ def test_the_rule_reads_the_one_sided_limits(undone, n, upper, reading) -> None:
 def test_no_plant_yet_reads_collect_more(client, pool, carol_admin) -> None:
     bw = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["both_wrong"]
     assert (bw["plants"], bw["pages"], bw["upper"], bw["reading"]) == (0, 0, None, "collect more")
+
+
+def test_a_decider_paused_lets_go_of_the_item_they_hold(client, pool, carol_admin) -> None:
+    """Leaving trained (paused here) lets go a held pick item at once, as a role set back
+    does: the next decider takes it, not after 5 minutes."""
+    _audit_change(client, pool)
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    assert client.get("/api/pick/next", headers=as_("carol")).json() == {"item": None}  # held
+    r = client.post(f"/api/admin/contributors/{_id(pool, 'bob')}/trust",
+                    json={"trust": "paused", "note": "away"}, headers=as_("carol"))
+    assert r.status_code == 200, r.text
+    assert client.get("/api/pick/next", headers=as_("carol")).json()["item"]["id"] == item["id"]
+
+
+# ------------------------------------------------------------------ add-contributor
+
+
+def test_add_contributor_keeps_a_role_unless_given_and_never_makes_a_trusted_labeler(
+    pool, seeded, carol_admin
+) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+        assert cli.add_contributor(c, "bob", "Bob", "Smith")["role"] == "trusted"  # kept
+        assert cli.add_contributor(c, "carol", "Carol")["role"] == "admin"
+        assert cli.add_contributor(c, "dora", "Dora")["role"] == "contributor"  # new
+        assert cli.add_contributor(c, "dora", "Dora", role="admin")["role"] == "admin"
+        assert cli.add_contributor(c, "dora", "Dora", role="contributor")["role"] == "contributor"
+        with pytest.raises(ValueError, match="admin page"):
+            cli.add_contributor(c, "bob", "Bob", role="trusted")
+        assert c.execute("SELECT role FROM contributor WHERE uid = 'bob'").fetchone()["role"] == "trusted"
+    with pytest.raises(SystemExit):  # the command offers contributor and admin only
+        cli.main(["add-contributor", "erin", "Erin", "--role", "trusted"])
 
 
 # ------------------------------------------------------------------ the schema

@@ -139,7 +139,7 @@ def test_contributors_get_a_random_public_id_and_credit_is_opt_in(pool, seeded) 
         assert all(len(r["public_id"]) == 12 and not r["credit"] for r in rows)
         new = cli.add_contributor(c, "dora", "Dora", "Lee", credit=True)
         assert new["credit"] and len(new["public_id"]) == 12
-        again = cli.add_contributor(c, "dora", "Dora", "Lee", role="trusted")
+        again = cli.add_contributor(c, "dora", "Dora", "Lee", role="admin")
         assert again["credit"] and again["public_id"] == new["public_id"]  # unchanged
         assert not cli.add_contributor(c, "dora", "Dora", credit=False)["credit"]
 

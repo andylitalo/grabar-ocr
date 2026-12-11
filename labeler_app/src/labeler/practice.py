@@ -8,7 +8,8 @@ saves on them, reports and decisions (``gate``). Passing every practice page mak
 contributor ``trained``; every other change is the maintainer's (``set_trust``: the CLI
 or the admin route), and each is recorded in ``trust_change``. A change away from
 ``trained`` releases the person's active claim, without counting toward "released
-twice", and any change stops an active practice attempt (``stopped``). Setting
+twice", and lets go any adjudication item they hold; any change stops an active practice
+attempt (``stopped``). Setting
 ``practice`` again starts the practice pages afresh: tries count from ``trust_at``.
 
 **Practice.** The practice pages (``practice_page``, loaded with their keys by
@@ -106,7 +107,8 @@ def set_trust(
     note: str | None = None,
 ) -> dict:
     """Set a contributor's trust (module docstring), record the change, release their
-    active claim when they leave ``trained``, and stop an active practice attempt."""
+    active claim and let go any pick item they hold when they leave ``trained`` (``gate``
+    refuses them both), and stop an active practice attempt."""
     if trust not in TRUSTS:
         raise Invalid(f"unknown trust {trust!r}; expected one of {TRUSTS}")
     if source not in SOURCES:
@@ -134,6 +136,11 @@ def set_trust(
             (contributor,),
         ).fetchall():
             conn.execute("UPDATE page SET requeued_at = now() WHERE page = %s", (c["page"],))
+        # the next decider takes it at once, as when a role is set back (admin.set_role)
+        conn.execute(
+            "UPDATE pick_lease SET until = NULL WHERE contributor = %s AND until IS NOT NULL",
+            (contributor,),
+        )
     return row
 
 

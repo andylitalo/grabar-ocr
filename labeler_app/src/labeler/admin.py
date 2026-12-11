@@ -378,20 +378,24 @@ def confirm_reading(undone: int, n: int) -> dict:
 
 def both_wrong(conn: psycopg.Connection) -> dict:
     """Both readings wrong on the pick screen ("R1 design", Part 2(a); maintainer,
-    2026-12-11): pass A's plants on lines shown with several options, on done claims and
+    2026-12-11): pass A's plants on lines shown with several options, among those the
+    catch rate counts (``adjudicate.counted_plants``: drawn at the rate, on done claims),
     checked (``caught`` not null). Every reading there carries the plant in its shared
     part, so the plant is undone only when the line is typed or corrected. ``undone`` of
     ``plants`` and the rule's reading of them (``confirm_reading``); of the undone, how
-    the line's first save was made (``typed_first``, ``picked_first``: picked, then
+    the line's first done save was made (``typed_first``, ``picked_first``: picked, then
     corrected); the pages with a plant kept, of the done pass-A pages; and beside them,
     the one-option lines' plants (no part of the rule). Known-answer items join ``plants``
     once built (R1-2)."""
+    counted, params = adjudicate.counted_plants()
     rows = conn.execute(
-        """SELECT p.stratum, p.caught, c.page, f.pick AS first_pick
-           FROM plant p JOIN claim c ON c.id = p.claim
-           LEFT JOIN LATERAL (SELECT pick FROM submission s WHERE s.claim = p.claim
-                              AND s.region = p.region ORDER BY s.id LIMIT 1) f ON true
-           WHERE c.pass = 'A' AND c.state = 'done' AND p.caught IS NOT NULL"""
+        f"""SELECT p.stratum, p.caught, c.page, f.pick AS first_pick
+            FROM plant p JOIN claim c ON c.id = p.claim
+            LEFT JOIN LATERAL (SELECT pick FROM submission s WHERE s.claim = p.claim
+                               AND s.region = p.region AND s.status = 'done'
+                               ORDER BY s.id LIMIT 1) f ON true
+            WHERE {counted} AND c.pass = 'A' AND p.caught IS NOT NULL""",
+        params,
     ).fetchall()
     multi = [r for r in rows if r["stratum"] == "multi"]
     single = [r for r in rows if r["stratum"] == "single"]
@@ -409,8 +413,5 @@ def both_wrong(conn: psycopg.Connection) -> dict:
         "kept_pages": len({r["page"] for r in multi if not r["caught"]}),
         "pages": pages,
         "single": {"plants": len(single), "undone": sum(bool(r["caught"]) for r in single)},
-        "alpha": BOTH_WRONG_ALPHA,
-        "needed_below": CONFIRM_NEEDED_BELOW,
-        "not_needed_at": CONFIRM_NOT_NEEDED_AT,
         **confirm_reading(len(undone), len(multi)),
     }
