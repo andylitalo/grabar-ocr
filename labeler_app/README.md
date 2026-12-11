@@ -489,8 +489,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   ⌥/Alt + its number puts that reading in the box and saves nothing; the reading is lit
   in the list and its prefill button until the box is edited, and Enter (or Save) saves
   the line. Saved unedited it is that reading picked (`key`); edited, it is typed `text`
-  (scored as any typed line). Any other key on the readings goes to the box, where the
-  line is typed (number keys type digits there) and Enter saves it. The same confirm
+  (scored as any typed line). Enter on the readings saves the box too, and with the box
+  empty says to put a reading there first. Any other key on the readings goes to the
+  box, where the line is typed (number keys type digits there) and Enter saves it. After
+  a save on a package's last line, which stays on screen, the box is cleared, and on the
+  queue a decision on its way holds off another until the next item shows, so a second
+  Enter sends nothing more. The same confirm
   holds on pass A's lines, practice pages and the adjudication queue (a known-answer
   item and a real item alike). A save's `seconds` runs from the line shown to the save,
   so with the confirm it includes the reading of the box up to Enter;

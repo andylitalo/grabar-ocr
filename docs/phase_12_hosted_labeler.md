@@ -416,8 +416,9 @@ another. Schema changes need `init-db` on Cloud SQL after a backup (maintainer):
    saves it unedited as that reading picked (`key`), edited as typed text; the same on
    practice pages, and for a known-answer item as for a real one. `seconds` still runs
    from the line shown to the save. Screen only (`web/`): no schema change, no
-   `init-db`. Open: whether practice keeps the confirm, and how saves before and after
-   it are told apart for the time and catch-rate measurement.
+   `init-db`. Decided (orchestrator, 2026-12-11): practice keeps the confirm; saves
+   before and after it are told apart by the deploy's time, with no marker column. Open:
+   after a number key the focus is in the box, so a second number key types a digit.
 
 **Overlap with #130** (accuracy tiers, open): it adds `adjudicate.counted_plant_rows`
 through `counted_plants`, and changes `accuracy.py` and `export.py`. R1 changes neither

@@ -79,6 +79,8 @@ const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
 const TEXT_PER_LINE = 0.7;
 const FIT_MARGIN = 0.96;
 const $ = (id) => document.getElementById(id);
+// Enter with nothing in the box, on a line that has readings (the whole-line confirm)
+const BOX_FIRST = "Put a reading in the box first (its number, or a click), or type the line.";
 
 const S = {
   uid: null,            // the signed-in user id (Firebase's, or the dev stub's)
@@ -104,6 +106,8 @@ const S = {
   unsent: null,         // {region, sig, client_id}: a practice save the server may not
                         // have had, sent again with the same client_id
   item: null,           // the adjudication item shown
+  deciding: false,      // a decision is on its way, until the next item shows: a second
+                        // Enter sends nothing
   prefill: null,        // the reading put in the box by its prefill button, until the box
                         // is edited: saved unedited, it counts as picking that reading
   typos: [],            // the line's typo marks, [{word, count, printed, intended}] on the
@@ -990,6 +994,7 @@ function options(opts, picked) {
     ol.appendChild(li);
   });
   $("options-wrap").hidden = !opts.length;
+  prefillMarks();
 }
 
 function go(i) {
@@ -1092,7 +1097,10 @@ function prefillMarks() {
     b.setAttribute("aria-pressed", `${on}`);
   }
   for (const li of $("options").children) {
-    li.classList.toggle("boxed", !!S.prefill && li.dataset.key === S.prefill.key);
+    const boxed = !!S.prefill && li.dataset.key === S.prefill.key;
+    li.classList.toggle("boxed", boxed);
+    if (boxed) li.setAttribute("aria-current", "true");
+    else li.removeAttribute("aria-current");
   }
 }
 
@@ -1116,8 +1124,8 @@ function altPrefill(e) {
 function told() {
   // Before the first labeling on this device: planted mistakes, once (maintainer,
   // 2026-12-06). Closed with × or Got it, it never shows again here.
-  // While it shows, the page behind it is inert: Tab can't reach the readings, where a
-  // number key or Enter would pick or save.
+  // While it shows, the page behind it is inert: Tab can't reach the readings or the box,
+  // where a number key would fill the box and Enter save the line.
   if (localStorage.getItem("labeler.told") === "1") return;
   behind(true);
   $("told").hidden = false;
@@ -1292,7 +1300,7 @@ function typoOpen() {
   const ws = boxWords(box.value);
   if (!ws.length) {
     $("line-error").textContent = line().options.length
-      ? "To mark a typo, prefill the reading (⌥/Alt + its number) or type the line first."
+      ? "To mark a typo, put the reading in the box (its number) or type the line first."
       : "Type the line as printed first, then mark the typo.";
     return;
   }
@@ -1503,23 +1511,31 @@ async function pick(o) {
   if (S.mode === "pick") return decide({ key: o.key });
   if (S.mode === "practice") return practiceSave({ key: o.key });
   const l = line();
-  // its typo marks when the reading is the one in the box, prefilled unedited
-  const boxed = prefilled() && prefilled().key === o.key;
-  if (boxed && typoStale()) return;
-  const typos = boxed ? S.typos : [];
+  // with the box's typo marks: the reading is the one in the box, and submit has checked
+  // the marks (typoStale)
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
     key: o.key, text: o.text, status: "done", seconds: (Date.now() - S.shownAt) / 1000 };
-  if (typos.length) item.typos = typos;
+  if (S.typos.length) item.typos = S.typos;
   if (S.idx < S.lines.length - 1) go(S.idx + 1);
-  else options(l.options, o.key);
+  else {
+    // the last line stays: the box is cleared, so a second Enter saves nothing again
+    $("text").value = "";
+    S.prefill = null;
+    typoRestore([]);
+    options(l.options, o.key);
+    prefillButtons(l.options);
+    focusLine();
+    hint();
+  }
   await enqueue(item);
   pills();
   flush();
 }
 
 async function submit(status_) {
-  // A prefilled reading saved unedited is that reading picked, as its number key would
-  // (`key`); edited, it is typed text. A stale typo mark stops the save once (typoStale).
+  // The reading in the box (its number key, a click or ⌥ + its number) saved unedited is
+  // that reading picked (`key`); edited, it is typed text (the whole-line confirm). A
+  // stale typo mark stops the save once (typoStale).
   if (S.mode === "label" && status_ === "done" && typoStale()) return;
   if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
@@ -1529,7 +1545,7 @@ async function submit(status_) {
     return practiceNext();
   }
   if (status_ === "done" && !$("text").value.trim() && line().options.length) {
-    $("line-error").textContent = "Pick a reading (its number) or type the line.";
+    $("line-error").textContent = BOX_FIRST;
     return;
   }
   if (status_ === "done" && unlistedNow().length) {
@@ -2041,16 +2057,29 @@ async function nextItem() {
 }
 
 async function decide(choice) {
+  // One decision at a time: a second Enter before the next item shows sends nothing. The
+  // same for every item, a known-answer item as a real one.
   const it = S.item;
-  if (!it) return;
-  const r = await api(`/api/pick/${it.id}`, { method: "POST", body: { client_id: crypto.randomUUID(),
-    seconds: (Date.now() - S.shownAt) / 1000, ...choice } });
-  if (r.status !== 200) {
-    $("line-error").textContent = detail(r);
-    // 409: the item ran out or changed; 403: no longer a decider. nextItem goes on or home
-    if (r.status !== 409 && r.status !== 403) return;
+  if (!it || S.deciding) return;
+  S.deciding = true;
+  try {
+    let r;
+    try {
+      r = await api(`/api/pick/${it.id}`, { method: "POST", body: { client_id: crypto.randomUUID(),
+        seconds: (Date.now() - S.shownAt) / 1000, ...choice } });
+    } catch (e) {
+      $("line-error").textContent = "Not sent (no connection): press Enter to try again.";
+      return;
+    }
+    if (r.status !== 200) {
+      $("line-error").textContent = detail(r);
+      // 409: the item ran out or changed; 403: no longer a decider. nextItem goes on or home
+      if (r.status !== 409 && r.status !== 403) return;
+    }
+    await nextItem();
+  } finally {
+    S.deciding = false;
   }
-  nextItem();
 }
 
 function lineButtons(on) {
@@ -2286,6 +2315,12 @@ function wire() {
     if (Number.isInteger(n) && n >= 1 && n <= opts.length) {
       e.preventDefault();
       if (!e.repeat) prefill(opts[n - 1]);
+    } else if (e.key === "Enter") {
+      // Enter saves only what is in the box: with nothing there, it says so
+      e.preventDefault();
+      if (e.repeat) return;
+      if ($("text").value) submit("done");
+      else $("line-error").textContent = BOX_FIRST;
     } else if (e.key === "ArrowUp" && S.mode !== "pick") { e.preventDefault(); step(-1); }
     else if (e.key === "ArrowDown" && S.mode !== "pick") { e.preventDefault(); step(1); }
     else if (e.key === "Escape") { e.preventDefault(); resetView(); }
