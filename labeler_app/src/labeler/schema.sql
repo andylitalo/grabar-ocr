@@ -470,3 +470,18 @@ CREATE TABLE IF NOT EXISTS known_item (
     UNIQUE (region, contributor)
 );
 INSERT INTO config (key, value) VALUES ('known_rate', '0.10') ON CONFLICT (key) DO NOTHING;
+
+-- ------------------------------------------------------------------ the agreement
+-- (docs/phase_12_hosted_labeler.md, "Accounts and licence"; maintainer, 2026-12-15.)
+-- Additive: a new table only.
+
+-- Each version of the contributor agreement a contributor accepted, and when
+-- (labeler.agreement). A row per version, never overwritten: work done before a new
+-- version stays under the version accepted at the time (the agreement, "If these terms
+-- change"). The version is the text's own "Version N" line.
+CREATE TABLE IF NOT EXISTS agreement_acceptance (
+    contributor  bigint NOT NULL REFERENCES contributor,
+    version      integer NOT NULL CHECK (version > 0),
+    agreed_at    timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (contributor, version)
+);

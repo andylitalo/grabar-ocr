@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import capitals as caps
 from grabar_shared.text import fold
-from labeler_fixtures import as_
+from labeler_fixtures import CONTACT, agree, as_
 
 from dev.line_review import layout
 from dev.ocr_eval import capitals as capital_check
@@ -135,6 +135,7 @@ def test_build_and_load(trio, groups, tmp_path: Path, pool, monkeypatch) -> None
         assert rows and all(r["prefill"] == fold(r["prefill_raw"]) for r in rows)
         assert any(r["prefill"] != r["prefill_raw"] for r in rows)
         cli.add_contributor(c, "maintainer", "Andy", role="admin")
+        agree(c, "maintainer")
     # a page loaded differently is refused: a line missing, a prefill, the page's fields
     path = tmp_path / "b" / "page_520.jsonl"
     original = path.read_text(encoding="utf-8")
@@ -201,9 +202,15 @@ def test_seeding_refuses_answers_in_the_public_tree(tmp_path: Path) -> None:
 def test_the_screen_needs_dev_sign_in_or_a_web_dir(pool, monkeypatch) -> None:
     from labeler.config import WEB_DIR
 
-    firebase = TestClient(create_app(Settings(database_url="unused"), pool=pool))
+    firebase = TestClient(
+        create_app(Settings(database_url="unused", contact_email=CONTACT), pool=pool)
+    )
     assert firebase.get("/").status_code == 404  # the run.app URL serves no sign-in page
-    served = TestClient(create_app(Settings(database_url="unused", web_dir=WEB_DIR), pool=pool))
+    served = TestClient(
+        create_app(
+            Settings(database_url="unused", web_dir=WEB_DIR, contact_email=CONTACT), pool=pool
+        )
+    )
     assert served.get("/").status_code == 200
 
 

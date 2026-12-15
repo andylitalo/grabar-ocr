@@ -36,6 +36,7 @@ class FakeRunner:
 
 
 OK = dp.Result(0, "", "")
+CONTACT = "maintainer@example.invalid"  # made up: LABELER_CONTACT_EMAIL
 EXPIRED = dp.Result(
     1,
     "",
@@ -69,6 +70,7 @@ def test_an_expired_login_exits_2_before_anything_changes(monkeypatch, capsys) -
 
     monkeypatch.setattr(dp.subprocess, "run", fake_run)
     monkeypatch.delenv("LABELER_AUTH", raising=False)
+    monkeypatch.setenv("LABELER_CONTACT_EMAIL", CONTACT)  # app's own check passes
     for argv in (
         ["app"],
         ["hosting"],
@@ -123,11 +125,16 @@ def test_the_build_folder_holds_the_labeler_and_nothing_else(tmp_path: Path) -> 
     ).stdout.strip()
     ctx = dp.stage_context(head, tmp_path / "ctx", repo=REPO)
     top = sorted(p.name for p in ctx.iterdir())
-    assert top == ["Dockerfile", "data", "grabar_shared", "labeler_app", "pyproject.toml",
-                   "uv.lock"]
+    assert top == ["Dockerfile", "data", "docs", "grabar_shared", "labeler_app",
+                   "pyproject.toml", "uv.lock"]
     assert sorted(p.name for p in (ctx / "labeler_app").iterdir()) == ["pyproject.toml", "src"]
     assert [p.name for p in (ctx / "data").iterdir()] == ["audit"]  # the plans, nothing else
     assert (ctx / "data/audit/review-2026-cycle1.json").is_file()
+    assert [p.name for p in (ctx / "docs").iterdir()] == ["labeler"]  # the two texts only
+    assert sorted(p.name for p in (ctx / "docs/labeler").iterdir()) == [
+        "contributor_agreement.md",
+        "privacy_note.md",
+    ]
     assert (ctx / "labeler_app/src/labeler/schema.sql").is_file()
     committed = subprocess.run(
         ["git", "-C", str(REPO), "show", f"{head}:labeler_app/deploy/Dockerfile"],
@@ -157,6 +164,9 @@ def test_the_container_installs_only_the_labeler() -> None:
     # the accuracy panel's audit plans, where Settings finds them
     assert "COPY --from=build /src/data/audit /plans" in docker
     assert "LABELER_AUDIT_PLANS=/plans" in docker
+    # the agreement and privacy note, where Settings finds them
+    assert "COPY --from=build /src/docs/labeler /texts" in docker
+    assert "LABELER_TEXTS=/texts" in docker
 
 
 # --- Cloud Run -----------------------------------------------------------------------------
@@ -184,7 +194,7 @@ def test_the_deploy_command_carries_the_recorded_settings(tmp_path: Path) -> Non
 
 
 def test_the_service_settings_name_no_password() -> None:
-    env = dp.env_vars()
+    env = dp.env_vars({"LABELER_CONTACT_EMAIL": CONTACT})
     assert env["LABELER_AUTH"] == "firebase"
     assert env["LABELER_DATABASE_URL"] == (
         "postgresql://labeler@/labeler?host=/cloudsql/grabar-ocr:us-central1:labeler-db"
@@ -192,15 +202,35 @@ def test_the_service_settings_name_no_password() -> None:
     assert "PGPASSWORD" not in env and ":" not in env["LABELER_DATABASE_URL"].split("@")[0][13:]
     assert "LABELER_WEB_DIR" not in env  # Hosting serves the screen; run.app serves none
     assert env["LABELER_IMAGES_BUCKET"] == dp.BUCKET and "LABELER_IMAGES_DIR" not in env
+    assert env["LABELER_CONTACT_EMAIL"] == CONTACT  # from the deploying shell
+
+
+@pytest.mark.parametrize("value", [None, "", "  ", "not an address", "a@b@c", "<a@b.c>"])
+def test_the_deploy_stops_without_a_contact_address(value, monkeypatch, capsys) -> None:
+    environ = {} if value is None else {"LABELER_CONTACT_EMAIL": value}
+    with pytest.raises(dp.DeployError, match="LABELER_CONTACT_EMAIL isn't"):
+        dp.env_vars(environ)
+    # before any gcloud call, dry run or not
+    if value is None:
+        monkeypatch.delenv("LABELER_CONTACT_EMAIL", raising=False)
+    else:
+        monkeypatch.setenv("LABELER_CONTACT_EMAIL", value)
+    runner = FakeRunner()
+    with pytest.raises(dp.DeployError):
+        dp.deploy_app(dry_run=True, runner=runner)
+    assert runner.calls == []
 
 
 def test_a_dry_run_builds_the_folder_and_deploys_nothing(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("LABELER_CONTACT_EMAIL", CONTACT)
     runner = FakeRunner()
     monkeypatch.setattr(dp, "releasable_commit", lambda runner: "d" * 40)
     monkeypatch.setattr(dp, "stage_context", lambda sha, dest: dest)
     dp.deploy_app(dry_run=True, runner=runner)
     assert not [c for c in runner.calls if c[:3] == ["gcloud", "run", "deploy"]]
-    assert "gcloud run deploy labeler" in capsys.readouterr().out
+    out = capsys.readouterr()
+    assert "gcloud run deploy labeler" in out.out
+    assert CONTACT not in out.out + out.err  # the address is never printed
 
 
 def test_hosting_runs_firebase_in_the_staged_folder(monkeypatch, tmp_path) -> None:
@@ -234,6 +264,7 @@ def _site(**over):
         "/api/health": dp.Response(200, {"cache-control": "no-store"}, b'{"ok":true}'),
         "/api/me": dp.Response(401, {}, b'{"detail":"sign in"}'),
         "/api/admin/stats": dp.Response(401, {}, b'{"detail":"sign in"}'),
+        "/api/agreement": dp.Response(401, {}, b'{"detail":"sign in"}'),
         "/": dp.Response(
             200,
             {"content-security-policy": "default-src 'self'"},

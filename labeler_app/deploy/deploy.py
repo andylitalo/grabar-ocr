@@ -9,7 +9,10 @@
     uv run --extra dev python -m labeler_app.deploy.deploy images BUNDLE IMAGES_DIR
     uv run --extra dev python -m labeler_app.deploy.deploy db -- init-db   # any labeler.cli command
 
-``app`` and ``hosting`` take ``--dry-run`` (print the commands, change nothing).
+``app`` and ``hosting`` take ``--dry-run`` (print the commands, change nothing). ``app``
+needs ``LABELER_CONTACT_EMAIL`` in the deploying shell (the maintainer's address, which the
+contributor agreement and privacy note show; never committed or printed) and stops before
+anything else without it.
 
 Every command first checks the CLI sign-ins it needs: ``gcloud`` and ``firebase`` logins
 last about a day (the Workspace's session length; Phase 12, "Infrastructure smoke test"),
@@ -47,7 +50,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,8 +72,9 @@ HERE = Path(__file__).resolve().parent
 LABELER_APP = HERE.parent
 REPO = LABELER_APP.parent
 # What the container is built from (labeler_app/deploy/Dockerfile): the labeler, the
-# shared package and the workspace's lock, and the audit plans the accuracy panel reads
-# (maintainer, 2026-12-08); nothing else of the repo.
+# shared package and the workspace's lock, the audit plans the accuracy panel reads
+# (maintainer, 2026-12-08), and the contributor agreement and privacy note shown at
+# sign-in (labeler.agreement; maintainer, 2026-12-15); nothing else of the repo.
 CONTEXT_PATHS = (
     "pyproject.toml",
     "uv.lock",
@@ -78,7 +82,11 @@ CONTEXT_PATHS = (
     "labeler_app/pyproject.toml",
     "labeler_app/src",
     "data/audit",
+    "docs/labeler",
 )
+# The maintainer's address in the agreement and privacy note: passed from the deploying
+# shell to the service, never committed or printed (labeler.agreement).
+CONTACT_VAR = "LABELER_CONTACT_EMAIL"
 
 # What Firebase Hosting serves, and its config.
 HOSTING_PATHS = ("labeler_app/web", "labeler_app/firebase.json", "labeler_app/.firebaserc")
@@ -213,14 +221,32 @@ def stage_hosting(sha: str, dest: Path, repo: Path = REPO) -> Path:
 # --- Cloud Run ---------------------------------------------------------------------------
 
 
-def env_vars() -> dict[str, str]:
+def contact_email(environ: Mapping[str, str] | None = None) -> str:
+    """``LABELER_CONTACT_EMAIL`` from the deploying shell: the service refuses to start
+    without it, so the deploy stops first. Never printed."""
+    environ = os.environ if environ is None else environ
+    value = environ.get(CONTACT_VAR, "").strip()
+    if not value:
+        raise DeployError(
+            f"{CONTACT_VAR} isn't set: export the maintainer's contact address in this shell "
+            "(the agreement and privacy note show it to contributors; it is never committed)"
+        )
+    if value.count("@") != 1 or any(ch.isspace() or ch in "<>\"'&" for ch in value):
+        raise DeployError(f"{CONTACT_VAR} isn't an email address")
+    return value
+
+
+def env_vars(environ: Mapping[str, str] | None = None) -> dict[str, str]:
     """The service's plain settings. The database password isn't here: it is the secret
-    ``SECRET``, mounted as ``PGPASSWORD``, which libpq reads when the URL has none."""
+    ``SECRET``, mounted as ``PGPASSWORD``, which libpq reads when the URL has none. The
+    contact address comes from the deploying shell (``contact_email``); the file holding
+    these is written to a temporary folder and never printed."""
     return {
         "LABELER_AUTH": "firebase",
         "LABELER_FIREBASE_PROJECT": PROJECT,
         "LABELER_DATABASE_URL": f"postgresql://{DB_USER}@/{DB_NAME}?host=/cloudsql/{CONNECTION}",
         "LABELER_IMAGES_BUCKET": BUCKET,  # the page images, read by the service (images.py)
+        CONTACT_VAR: contact_email(environ),
     }
 
 
@@ -249,13 +275,14 @@ def run_deploy_cmd(context: Path, env_file: Path, sha: str) -> list[str]:
 
 
 def deploy_app(*, dry_run: bool = False, runner: Runner = run) -> str:
+    env = env_vars()  # first: a missing contact address stops the deploy before anything
     check_gcloud(runner)
     sha = releasable_commit(runner=runner)
     with tempfile.TemporaryDirectory(prefix="labeler-build-") as tmp:
         context = stage_context(sha, Path(tmp) / "context")
         env_file = Path(tmp) / "env.yaml"
         # JSON is YAML: one quoted value per key
-        env_file.write_text(json.dumps(env_vars(), indent=1) + "\n", encoding="utf-8")
+        env_file.write_text(json.dumps(env, indent=1) + "\n", encoding="utf-8")
         cmd = run_deploy_cmd(context, env_file, sha)
         print("$ " + " ".join(cmd))
         if dry_run:
@@ -340,7 +367,7 @@ def smoke(base: str, run_url: str | None, get: Callable[..., Response] = fetch) 
     if h.headers.get("cache-control") != "no-store":
         bad.append(f"{base}/api/health: Cache-Control {h.headers.get('cache-control')!r}")
     for root in [base] + ([run_url] if run_url else []):
-        for route in ("/api/me", "/api/admin/stats"):
+        for route in ("/api/me", "/api/admin/stats", "/api/agreement"):
             for headers in ({}, {"Authorization": "Bearer not-a-token"}):
                 r = get(f"{root}{route}", headers)
                 if r.status != 401:

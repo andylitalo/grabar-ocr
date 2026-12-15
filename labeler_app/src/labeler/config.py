@@ -16,6 +16,9 @@ LEASE = timedelta(days=7)  # a claim's lease, renewed by any save (Phase 12, "Cl
 # checkout's in development; the container's copy (LABELER_AUDIT_PLANS, set in
 # deploy/Dockerfile) in the cloud.
 AUDIT_PLANS = Path(__file__).resolve().parents[3] / "data" / "audit"
+# The contributor agreement and privacy note (labeler.agreement): the checkout's in
+# development; the container's copy (LABELER_TEXTS, set in deploy/Dockerfile) in the cloud.
+TEXTS = Path(__file__).resolve().parents[3] / "docs" / "labeler"
 
 
 @dataclass(frozen=True)
@@ -30,6 +33,14 @@ class Settings:
     web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
     audit_plans: Path | None = None  # LABELER_AUDIT_PLANS; AUDIT_PLANS by default
     accuracy_ttl: float = 60.0  # seconds the accuracy panel's numbers are reused
+    # LABELER_CONTACT_EMAIL: the maintainer's address in the agreement and privacy note
+    # (labeler.agreement); required unless auth is "dev". Never committed or logged.
+    contact_email: str | None = None
+    texts: Path | None = None  # LABELER_TEXTS; TEXTS by default
+
+    def texts_dir(self) -> Path:
+        """Where the agreement and privacy note are (see TEXTS)."""
+        return self.texts if self.texts is not None else TEXTS
 
     def plans_dir(self) -> Path:
         """Where the audit plans are (see AUDIT_PLANS)."""
@@ -49,6 +60,7 @@ class Settings:
             raise ValueError("set LABELER_IMAGES_DIR or LABELER_IMAGES_BUCKET, not both")
         web = os.environ.get("LABELER_WEB_DIR")
         plans = os.environ.get("LABELER_AUDIT_PLANS")
+        texts = os.environ.get("LABELER_TEXTS")
         return cls(
             database_url=os.environ["LABELER_DATABASE_URL"],
             auth=os.environ.get("LABELER_AUTH", "firebase"),
@@ -57,4 +69,6 @@ class Settings:
             images_bucket=bucket or None,
             web_dir=Path(web) if web else None,
             audit_plans=Path(plans) if plans else None,
+            contact_email=os.environ.get("LABELER_CONTACT_EMAIL") or None,
+            texts=Path(texts) if texts else None,
         )

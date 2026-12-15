@@ -8,7 +8,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from labeler_fixtures import as_, region, texts
+from labeler_fixtures import CONTACT, as_, region, texts
 
 from labeler import auth
 from labeler import app as app_mod
@@ -54,14 +54,17 @@ def test_health_and_text_rules_need_no_sign_in(client: TestClient) -> None:
 def test_sign_in(client: TestClient, pool) -> None:
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/me", headers=as_("mallory")).status_code == 403
-    assert client.get("/api/me", headers=as_("alice")).json() == {
+    me = client.get("/api/me", headers=as_("alice")).json()
+    assert me == {
         "first_name": "Alice",
         "role": "contributor",
         "trust": "trained",
         "practice": None,
         "claim": None,
         "notice": None,
+        "agreement": me["agreement"],
     }
+    assert me["agreement"]["agreed"] is True  # the fixture's people accepted it
     with pool.connection() as c:
         c.execute("UPDATE contributor SET disabled = true WHERE uid = 'alice'")
     assert client.get("/api/me", headers=as_("alice")).status_code == 403
@@ -94,7 +97,9 @@ def test_firebase_token_is_verified_for_the_project(pool, monkeypatch) -> None:
     monkeypatch.setattr("google.oauth2.id_token.verify_firebase_token", verify)
     with pool.connection() as c:
         c.execute("INSERT INTO contributor (uid, first_name) VALUES ('alice', 'Alice')")
-    client = TestClient(create_app(Settings(database_url="unused"), pool=pool))
+    client = TestClient(
+        create_app(Settings(database_url="unused", contact_email=CONTACT), pool=pool)
+    )
     assert client.get("/api/me").status_code == 401
     assert client.get("/api/me", headers={"Authorization": "Bearer bad"}).status_code == 401
     r = client.get("/api/me", headers={"Authorization": "Bearer good"})

@@ -15,6 +15,13 @@
 // the differences marked, the line's plant); only a line's first save is judged. Admins
 // never practise.
 //
+// Before anything else, a contributor accepts the current contributor agreement (GET /api/me:
+// `agreement`; maintainer, 2026-12-15): its screen shows the agreement and privacy note
+// (GET /api/agreement) with the credit choice, and "I agree" (POST /api/agreement). Any
+// route refusing with code `agreement-required` (the agreement changed since sign-in)
+// opens it too; saves it refused stay queued until it is accepted. The header's
+// "Agreement and credit" opens it again later, to reread it or change the credit choice.
+//
 // Saves are never dropped silently. Per signed-in contributor, localStorage holds:
 // - the queue: saves the server hasn't answered yet, sent in order and retried on a
 //   network error, a 5xx or a 401;
@@ -32,6 +39,7 @@ import { cutLine, loadImage, outline, viewFor } from "./lines.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
+const AGREEMENT_REQUIRED = "agreement-required"; // a refusal's `code` (labeler.agreement)
 // grabar_shared.text.fold's context rules, mirrored so the hint and the Enter check see
 // what the server will store: zero-width characters and the soft hyphen removed, spaces
 // collapsed and trimmed, a line-end hyphen after a letter made `֊`, and `-` after a
@@ -135,7 +143,13 @@ async function api(path, { method = "GET", body } = {}) {
     body: body === undefined ? undefined : JSON.stringify(body) });
   let data = null;
   try { data = await r.json(); } catch (e) { /* no body */ }
+  // the current agreement isn't accepted (it changed since sign-in): its screen opens
+  if (needsAgreement({ status: r.status, data }) && $("agreement").hidden) agreementScreen();
   return { status: r.status, data };
+}
+
+function needsAgreement(r) {
+  return r.status === 403 && !!r.data && r.data.code === AGREEMENT_REQUIRED;
 }
 
 function detail(r) {
@@ -222,6 +236,8 @@ async function flush() {
         S.signedOut = false;
         if ($("banner").textContent === SIGNED_OUT) banner(null);
       }
+      // kept: sent again once the agreement is accepted (agreementSubmit flushes)
+      if (needsAgreement(r)) return;
       await settle(item, r.status === 200 ? null : detail(r));
       answered(item, r);
     }
@@ -237,7 +253,7 @@ async function flush() {
 // --- screens ---------------------------------------------------------------------
 
 function show(id) {
-  for (const s of ["signin", "home", "label", "done"]) {
+  for (const s of ["signin", "agreement", "home", "label", "done"]) {
     $(s).hidden = s !== id;
     document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
   }
@@ -282,13 +298,98 @@ async function start() {
   }
   $("who").textContent = me.data.first_name;
   $("sign-out").hidden = false;
-  flush();
+  $("agreement-link").hidden = false;
+  if (me.data.agreement.agreed) flush(); // else after "I agree"
   home(me.data);
+}
+
+// --- the contributor agreement ---------------------------------------------------------
+
+let AGREEMENT = null; // GET /api/agreement as last shown
+
+async function agreementScreen() {
+  // The agreement and privacy note, then the credit choice and "I agree" (or, once the
+  // current version is accepted, "Save" for the credit choice alone).
+  show("agreement");
+  S.mode = "label";
+  AGREEMENT = null;
+  $("agreement-msg").textContent = "";
+  $("agreement-lead").textContent = "Loading…";
+  $("agreement-ok").disabled = true; // until the texts it agrees to are shown
+  let r;
+  try {
+    r = await api("/api/agreement");
+  } catch (e) {
+    r = { status: 0, data: null };
+  }
+  if (r.status !== 200) {
+    $("agreement-lead").textContent = "";
+    $("agreement-msg").textContent = `The agreement didn't load (${r.status ? detail(r)
+      : "no connection"}): reload the page to try again.`;
+    return;
+  }
+  const a = (AGREEMENT = r.data);
+  $("agreement-text").innerHTML = a.agreement_html; // rendered on the server, escaped
+  $("privacy-text").innerHTML = a.privacy_html;
+  $("agreement-credit").checked = a.credit;
+  $("agreement-name").textContent = a.credit_name ? ` (${a.credit_name})` : "";
+  $("agreement-ok").disabled = false;
+  $("agreement-home").hidden = !a.agreed;
+  if (a.agreed) {
+    $("agreement-title").textContent = "Agreement and credit";
+    $("agreement-lead").textContent = `You accepted version ${a.version} on `
+      + `${new Date(a.agreed_at).toLocaleDateString()}. You can change how you're credited `
+      + "below.";
+    $("agreement-ok").textContent = "Save";
+  } else {
+    $("agreement-title").textContent = a.accepted ? "The agreement has changed" : "The contributor agreement";
+    $("agreement-lead").textContent = (a.accepted
+      ? `Version ${a.version} replaces the version you accepted. `
+      : "Thank you for helping! ")
+      + "Please read the contributor agreement and the privacy note below. Press "
+      + "\u201cI agree\u201d to start labeling.";
+    $("agreement-ok").textContent = "I agree";
+  }
+  window.scrollTo(0, 0);
+}
+
+async function agreementSubmit(e) {
+  e.preventDefault();
+  if (!AGREEMENT) return;
+  const was = AGREEMENT.agreed;
+  $("agreement-ok").disabled = true;
+  $("agreement-msg").textContent = "";
+  let r;
+  try {
+    r = await api("/api/agreement", { method: "POST",
+      body: { version: AGREEMENT.version, credit: $("agreement-credit").checked } });
+  } catch (e2) {
+    r = { status: 0, data: null };
+  }
+  $("agreement-ok").disabled = false;
+  if (r.status === 409) {
+    // a new version since the screen loaded: show it
+    await agreementScreen();
+    $("agreement-msg").textContent = detail(r);
+    return;
+  }
+  if (r.status !== 200) {
+    $("agreement-msg").textContent = `Not saved (${r.status ? detail(r) : "no connection"}): `
+      + "try again.";
+    return;
+  }
+  AGREEMENT = null;
+  flush(); // saves held back by the agreement go now
+  await goHome();
+  if (was) $("notice").textContent = "Your credit choice is saved.";
+  $("notice").hidden = !$("notice").textContent;
 }
 
 function home(me) {
   // The dashboard (maintainer, 2026-12-06): a greeting, the changes waiting for a decider,
   // the lines needing an admin, my progress and the book's, then Continue labeling.
+  // Before any of it, the current agreement (agreementScreen).
+  if (!me.agreement.agreed) return agreementScreen();
   show("home");
   S.mode = "label";
   const name = (me.first_name || "").trim();
@@ -2343,6 +2444,9 @@ function wire() {
     else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) { $("text").focus(); }
   });
   $("decide").onclick = nextItem;
+  $("agreement-form").onsubmit = agreementSubmit;
+  $("agreement-home").onclick = goHome;
+  $("agreement-link").onclick = agreementScreen;
   $("checks-results").onclick = checkResults;
   $("text").addEventListener("keydown", (e) => {
     // number keys type digits here, except that one switches an unedited reading with the
