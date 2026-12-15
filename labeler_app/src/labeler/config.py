@@ -33,6 +33,7 @@ class Settings:
     web_dir: Path | None = None  # LABELER_WEB_DIR; with auth "dev", WEB_DIR by default
     audit_plans: Path | None = None  # LABELER_AUDIT_PLANS; AUDIT_PLANS by default
     accuracy_ttl: float = 60.0  # seconds the accuracy panel's numbers are reused
+    snapshot_ttl: float = 60.0  # seconds the admins' text snapshot is reused
     # LABELER_CONTACT_EMAIL: the maintainer's address in the agreement and privacy note
     # (labeler.agreement); required unless auth is "dev". Never committed or logged.
     contact_email: str | None = field(default=None, repr=False)

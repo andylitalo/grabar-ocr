@@ -17,10 +17,10 @@ per contributor (``limits``: 429).
 # defined inside create_app.
 import threading
 import time
-from typing import Annotated, Iterator
+from typing import Annotated, Callable, Iterator, TypeVar
 
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +29,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
-from . import typo_review
+from . import snapshot, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -37,6 +37,8 @@ from .errors import Forbidden, Invalid, LabelerError, NotFound
 from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
+
+T = TypeVar("T")
 
 # Caps on the free text a client sends (422 over them): ``plants.lev`` and difflib are
 # quadratic in its length, so an unbounded line could stall a request. A line: 4× the
@@ -350,28 +352,37 @@ def create_app(
         admin(who)
         return admin_stats.stats(c, alpha)
 
-    accuracy_cache: dict = {}
-    accuracy_lock = threading.Lock()  # one computation at a time
+    def reusing(ttl: float, compute: Callable[[], T]) -> Callable[[], T]:
+        """``compute``, reused for ``ttl`` seconds on this instance (it reads every line
+        and save). One computation at a time: while another request computes it, a request
+        gets the value before (waiting only when there is none yet), so requests don't
+        pile up on the pool."""
+        cache: dict = {}
+        lock = threading.Lock()
 
-    def accuracy_view() -> dict:
-        """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
-        line and save. While another request computes it, a request gets the view before
-        (waiting only when there is none yet), so requests don't pile up on the pool."""
-        hit = accuracy_cache.get("view")
-        if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
-            return hit[1]
-        if not accuracy_lock.acquire(blocking=hit is None):
-            return hit[1]
-        try:
-            hit = accuracy_cache.get("view")  # computed while this one waited
-            if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+        def get() -> T:
+            hit = cache.get("v")
+            if hit is not None and time.monotonic() - hit[0] < ttl:
                 return hit[1]
-            with pool.connection() as snap:  # its own snapshot, read only
-                view = accuracy.admin_view(snap, settings.plans_dir())
-            accuracy_cache["view"] = (time.monotonic(), view)
-            return view
-        finally:
-            accuracy_lock.release()
+            if not lock.acquire(blocking=hit is None):
+                return hit[1]
+            try:
+                hit = cache.get("v")  # computed while this one waited
+                if hit is not None and time.monotonic() - hit[0] < ttl:
+                    return hit[1]
+                value = compute()
+                cache["v"] = (time.monotonic(), value)
+                return value
+            finally:
+                lock.release()
+
+        return get
+
+    def compute_accuracy() -> dict:
+        with pool.connection() as snap:  # its own snapshot, read only
+            return accuracy.admin_view(snap, settings.plans_dir())
+
+    accuracy_view = reusing(settings.accuracy_ttl, compute_accuracy)  # ``accuracy.admin_view``
 
     @app.get("/api/admin/accuracy")
     def get_accuracy(c: Conn, who: SignedIn) -> dict:
@@ -388,6 +399,37 @@ def create_app(
         held per look in ``config`` (``accuracy.held``), the same on every instance."""
         view = accuracy_view()
         return accuracy.team_view(view, accuracy.held(c, view))
+
+    code = snapshot.code()  # once: the code this instance runs
+
+    def take_snapshot() -> snapshot.Snapshot:
+        with pool.connection() as c:  # its own transaction, read only
+            return snapshot.take(c, code)
+
+    snapshot_now = reusing(settings.snapshot_ttl, take_snapshot)  # ``snapshot.take``
+
+    @app.get("/api/admin/snapshot")
+    def admin_snapshot(
+        request: Request, fmt: Annotated[str, Query(alias="format")] = "txt"
+    ) -> Response:
+        """The working snapshot, for admins only (``labeler.snapshot``; maintainer,
+        2026-12-15): every line's final text as the export has it, and in ``jsonl`` its
+        status, as a download. Read only: no release, no lock. Contributors get none for
+        now: their file would point to the plants and give away the checks' answers
+        (Phase 12, "Download a snapshot")."""
+        # a connection only for the check: a snapshot can take seconds, and the request
+        # mustn't hold one of the pool's meanwhile; signed in, agreement or not, as every
+        # admin route
+        with pool.connection() as c:
+            admin(signed_in(request, c))
+        if fmt not in snapshot.FORMATS:
+            raise Invalid(f"format: one of {', '.join(snapshot.FORMATS)}")
+        s = snapshot_now()
+        return Response(
+            snapshot.render(s, fmt),
+            media_type=snapshot.MEDIA[fmt],
+            headers={"Content-Disposition": f'attachment; filename="{snapshot.filename(s, fmt)}"'},
+        )
 
     @app.get("/api/admin/typos")
     def get_typos(c: Conn, who: SignedIn) -> list[dict]:
