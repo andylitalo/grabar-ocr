@@ -522,6 +522,39 @@ async function findLine(e) {
   show();
 }
 
+// --- the working snapshot ----------------------------------------------------------------
+
+async function downloadSnapshot(button) {
+  // GET /api/admin/snapshot (labeler.snapshot), saved under the name the server gives it.
+  const msg = $("snapshot-msg");
+  const before = msg.textContent;
+  const buttons = [$("snapshot-txt"), $("snapshot-jsonl")];
+  buttons.forEach((b) => { b.disabled = true; });
+  msg.textContent = "Preparing the download: this can take a few seconds.";
+  try {
+    const r = await fetch(`/api/admin/snapshot?format=${button.dataset.format}`,
+      { headers: await AUTH.headers() });
+    if (!r.ok) {
+      let d = null;
+      try { d = await r.json(); } catch (e) { /* no body */ }
+      msg.textContent = `The download failed: ${detail({ status: r.status, data: d })}`;
+      return;
+    }
+    const m = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/);
+    const url = URL.createObjectURL(await r.blob());
+    const a = el("a", { href: url, download: m ? m[1] : `snapshot.${button.dataset.format}` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    msg.textContent = before;
+  } catch (e) {
+    msg.textContent = "The download failed: check your connection and try again.";
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
 // --- loading ---------------------------------------------------------------------------
 
 async function load(alpha) {
@@ -529,6 +562,7 @@ async function load(alpha) {
   const q = alpha ? `?alpha=${encodeURIComponent(alpha)}` : "";
   const r = await api(`/api/admin/stats${q}`);
   $("alpha-section").hidden = r.status === 401 || r.status === 403;
+  $("snapshot").hidden = $("alpha-section").hidden;
   if (r.status === 401) return say("Sign in on the labeling page first, then come back.");
   if (r.status === 403) return say("This page is for admins.");
   if (r.status !== 200) return say(detail(r));
@@ -558,6 +592,8 @@ async function main() {
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
   $("role-note").maxLength = NOTE_MAX;
   $("typo-find").addEventListener("submit", findLine);
+  $("snapshot-txt").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
+  $("snapshot-jsonl").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   const m = location.hash.match(/^#c(\d+)$/);
   if (m) ONLY = Number(m[1]);
   await load(null);

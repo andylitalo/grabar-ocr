@@ -17,6 +17,22 @@
 <main>
   <p id="msg" class="notice" hidden></p>
 
+  <!-- the working snapshot (GET /api/admin/snapshot; maintainer, 2026-12-15); outside
+       #stats, as the α form: it needs no audit plan -->
+  <section id="snapshot" hidden>
+    <div class="head">
+      <h2>Download current text</h2>
+      <span>
+        <button id="snapshot-txt" data-format="txt">Text (.txt)</button>
+        <button id="snapshot-jsonl" data-format="jsonl">Lines with status (.jsonl)</button>
+      </span>
+    </div>
+    <p id="snapshot-msg" class="hint">Every line's final text as the export reads it (a
+      missed plant reverted, an audit change waiting for its decision kept back), the
+      practice pages with their keys; the JSON lines add each line's status. A working
+      snapshot, read only: no release is recorded and no page is locked.</p>
+  </section>
+
   <section id="alpha-section" hidden>
     <div class="head">
       <h2>Catch rate</h2>

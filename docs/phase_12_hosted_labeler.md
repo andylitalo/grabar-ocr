@@ -1981,6 +1981,57 @@ the panel's reasons say. At the plan's group sizes (`data/audit/review-2026-cycl
 of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value.
 **Built** (#127).
 
+### Download a snapshot (maintainer, 2026-12-15)
+
+The maintainer asked for a way to download the current transcription with its
+corrections. Decided:
+
+- **The export's text, read only.** Each live line's final text as the export reads it
+  (`export.read_state`, `export.finals_of`): missed plants reverted, a change on an audit
+  line waiting for its decision kept back (the machine text). `final` and the export are
+  unchanged. Nothing is written: no release is recorded and no page is locked. One
+  REPEATABLE READ, READ ONLY transaction, so a download never holds up a save.
+- **Two formats.** Text: the pages in printed order, each under a heading naming the page
+  and its printed number, then one row per line in reading order. JSON lines: one record
+  per line in reading order, with its line id and text. Both open with a header: "working
+  snapshot as of <UTC time>, not a release, not certified", and the code it ran from when
+  known.
+- **Admins only** (`GET /api/admin/snapshot?format=txt|jsonl`): the JSON lines carry
+  each line's `status` from `final` (machine, single, verified, resolved, invalid); the
+  text file has none. Practice pages come out as their keys.
+- **A button**: "Download current text", in both formats, on the admin page, served as a
+  file download (`Content-Disposition: attachment`, the UTC date in the name). Reused
+  for 60 s per instance (`snapshot_ttl`), as the accuracy view.
+- **No contributor download for now** (maintainer, 2026-12-15). The design first gave contributors the text alone, with no status. But a
+  contributor's file can be compared with what they see, and it would point to the plants
+  and give away the known-answer checks' answers, which would make *c* and the checks
+  meaningless:
+  1. **Plants.** Every line not yet reviewed comes out as its machine text, without its
+     plant: compared with a package's options, it shows each plant on the page. The
+     published machine draft does the same, and contributors are trusted not to consult
+     it while labeling ("What is public, and what we trust"); the snapshot would put it a
+     click from the labeling screen, and with the corrections that the draft lacks.
+  2. **Deciders.** A known-answer item's gold line usually comes out as its pass-A text,
+     without the item's plant: copying it passes the check, and a line whose file text
+     is the non-machine reading is likely a check (or a report), since a real audit
+     item's line shows the machine text.
+  3. **Their own audit lines.** A change of theirs on an audit line shows as the machine
+     text until it is decided, which marks it as an audit line. The public export shows
+     the same sign ("`final.status` shows which past lines were audited", accepted
+     2026-12-04); the snapshot would show it as soon as the page is done.
+  4. **Pass B** (step 12): the file would show pass A's text to a pass-B reviewer, whose
+     pass is meant to be blind. Releases will publish the same, for released pages.
+
+  The options weighed: (a) accept the file under the trust rule; (b) show each
+  contributor their own latest saves, which closes 3 only; (c) admins only for now,
+  chosen; (d) the last release's text only (none yet). The machine draft is already
+  public (published during R0), and the checks' answers are still the reason to wait:
+  when contributors get a download is the maintainer's to set (2026-12-15).
+
+**Built** (#146; `labeler.snapshot`; `labeler_app/README.md`): the admin route and the admin
+page's buttons; there is no contributor route. The header names the checkout's commit,
+else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commit.
+
 ### Non-functional
 
 - About 12 people at once; one instance is plenty.
