@@ -44,14 +44,19 @@ of it, its saves and plant kept but no longer judged, so the attempt still ends
 error: a reading the contributor leaves wrong is a missed OCR error, which doesn't fail
 them; plants test catching. A new error is a difference from the key where the
 contributor's own text is wrong: every difference on a line shown blank (or with no
-reading at all), and, on a line typed with readings shown, each difference at a place
-where every reading shown agrees with the key there (``new_errors``).
+reading at all), and, on a line with readings shown, each difference at a place where
+the save differs from every reading shown too (``marked``): where the save keeps what a
+reading has there, the error came from that reading. Each place is judged on its own,
+so fixing one OCR error and leaving another is no new error (orchestrator, 2026-12-15).
 
 **The key looks wrong** (``dispute``): a line whose first save differs from the key can
 be flagged, which alerts the maintainer (``practice key disputed``). The line and its
 plant then count for neither pass nor fail until the maintainer rules (``rule``:
 ``key-right``, or ``key-fixed`` once the fixed key is loaded, which judges the line's
-saves again). A set whose outcome turns on such a line waits (``pending``).
+saves again). A set whose outcome turns on such a line waits (``pending``). A flag on a
+set that has failed (and alerted) doesn't reopen it: it stays failed unless the ruling
+makes it pass, or, where it failed before its other pages began, clears its every new
+error, which stops it as no try.
 
 **Plants** (``PLANTS`` per page, so the rate stays no higher than in real work): drawn
 on distinct types where the page allows (the types the contributor's latest attempt on
@@ -355,6 +360,15 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
     open set, or of a new set (module docstring)."""
     if me["trust"] != "practice" or me["role"] == "admin":
         raise Forbidden("practice is for contributors in practice")
+    # one at a time per person, as a save, a flag and a ruling (claims.lock_person)
+    claims.lock_person(conn, me)
+    # an attempt open from before sets (none since the schema stopped them; the deploy
+    # window) counts as no try
+    conn.execute(
+        "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
+        "WHERE contributor = %s AND state = 'active' AND set_id IS NULL",
+        (me["id"],),
+    )
     st = status(conn, me)
     if st["state"] == "active":
         a = conn.execute(
@@ -625,6 +639,7 @@ def save(
         client_id = str(uuid.UUID(client_id))
     except ValueError:
         raise Invalid("client_id must be a UUID") from None
+    claims.lock_person(conn, me)
     a = own(conn, me, attempt_id, for_update=True)
     first = conn.execute(
         "SELECT * FROM practice_save WHERE client_id = %s", (client_id,)
@@ -702,24 +717,32 @@ def _starts(pl: dict) -> list[str]:
     return [] if pl["blank"] else [tx.normalize(o["text"]) for o in pl["options"]]
 
 
+def _touches(a: int, b: int, j: list[int]) -> bool:
+    """Whether span ``[a, b)`` meets span ``j``: overlapping, for two runs; touching
+    counts where either is a gap (an empty span)."""
+    if a < b and j[0] < j[1]:
+        return a < j[1] and j[0] < b
+    return a <= j[1] and j[0] <= b
+
+
 def marked(saved: str, key: str, starts: list[str], *, picked: bool = False) -> list[dict]:
     """``differences(saved, key)``, each with ``new``: whether it is a new error (module
-    docstring). A difference is no new error where some reading in ``starts`` also
-    differs from the key: their spans in the key overlap (touching counts where either is
-    a gap). With no reading (a line shown blank, or none to show), every difference is
-    new; a reading picked as shown (``picked``) makes none."""
-    taken = [d["key"] for s in starts for d in differences(s, key)]
+    docstring). Compared in the save's own positions (orchestrator, 2026-12-15): a
+    difference is new only where the save also differs from every reading in ``starts``
+    (its span in the save meets one of the save's differences from each reading), so
+    where the save keeps what some reading has, it is not. With no reading (a line shown
+    blank, or none to show), every difference is new; a reading picked as shown
+    (``picked``) makes none. Where an alignment is ambiguous (a run of repeated letters),
+    this errs toward no new error: a change there beside a reading's own error can be
+    read as kept from it."""
+    per = [[d["saved"] for d in differences(saved, r)] for r in starts]
 
-    def overlaps(j: list[int]) -> bool:
-        for a, b in taken:
-            if a < b and j[0] < j[1]:
-                if a < j[1] and j[0] < b:
-                    return True
-            elif a <= j[1] and j[0] <= b:
-                return True
-        return False
+    def new(d: dict) -> bool:
+        return not picked and all(
+            any(_touches(a, b, d["saved"]) for a, b in spans) for spans in per
+        )
 
-    return [{**d, "new": not picked and not overlaps(d["key"])} for d in differences(saved, key)]
+    return [{**d, "new": new(d)} for d in differences(saved, key)]
 
 
 def new_errors(saved: str, key: str, starts: list[str], *, picked: bool = False) -> int:
@@ -773,11 +796,12 @@ def _finish(conn: psycopg.Connection, a: dict) -> dict:
     return a
 
 
-def _tally(conn: psycopg.Connection, set_id: int, *, disputed: bool) -> dict:
+def _tally(conn: psycopg.Connection, set_id: int, *, best: bool = False) -> dict:
     """A set's counts over its ended attempts, the lines that counted when each ended:
-    new errors in first saves, plants scored and caught. ``disputed``: with the lines
-    flagged and not ruled on (their plants too), else without."""
-    skip = "" if disputed else " AND NOT " + _DISPUTED.format(t="x")
+    new errors in first saves, plants scored and caught. ``best``: the best case for the
+    lines flagged and not ruled on, their new errors left out and their plants caught (as
+    ``key-fixed`` could make them); else every line as it was judged."""
+    skip = " AND NOT " + _DISPUTED.format(t="x") if best else ""
     new = conn.execute(
         f"""SELECT coalesce(sum(x.new_errors), 0) AS n FROM practice_save x
             JOIN practice_attempt a ON a.id = x.attempt
@@ -785,11 +809,12 @@ def _tally(conn: psycopg.Connection, set_id: int, *, disputed: bool) -> dict:
               AND {_COUNTED_AT.format(t="x", at="a.ended_at")}{skip}""",
         (set_id,),
     ).fetchone()["n"]
+    caught = f"x.caught OR {_DISPUTED.format(t='x')}" if best else "x.caught"
     p = conn.execute(
-        f"""SELECT count(*) AS scored, count(*) FILTER (WHERE x.caught) AS caught
+        f"""SELECT count(*) AS scored, count(*) FILTER (WHERE {caught}) AS caught
             FROM practice_plant x JOIN practice_attempt a ON a.id = x.attempt
             WHERE a.set_id = %s AND a.state = 'ended' AND x.scored_at IS NOT NULL
-              AND {_COUNTED_AT.format(t="x", at="a.ended_at")}{skip}""",
+              AND {_COUNTED_AT.format(t="x", at="a.ended_at")}""",
         (set_id,),
     ).fetchone()
     return {"new_errors": int(new), "plants": p["scored"], "caught": p["caught"]}
@@ -804,11 +829,15 @@ def passes(t: dict) -> bool:
 def _judge(conn: psycopg.Connection, set_id: int) -> dict:
     """Judge a set on what it holds now (module docstring): ``failed`` as soon as a new
     error not in dispute is in it; else ``active`` while a page of it hasn't ended; else
-    ``passed`` when it passes even with the disputed lines as they are, ``failed`` when
-    it fails even without them, and ``pending`` (the maintainer's ruling decides)
-    otherwise. Passing makes the contributor ``trained``; the first time a set fails, the
-    maintainer is alerted (``practice set failed``, saying whether it blocks them or no
-    page is left). A set passed or stopped stays so."""
+    ``passed`` when it passes with the disputed lines as they are, ``failed`` when it
+    fails even in their best case (their new errors left out, their plants caught), and
+    ``pending`` (the maintainer's ruling decides) otherwise. A set that has failed stays
+    failed unless it now passes (a ruling), or, failed before its other pages began, a
+    ruling clears its every new error: then it is ``stopped``, no try. Passing makes the contributor ``trained``;
+    the first time a set fails, the maintainer is alerted (``practice set failed``,
+    saying whether it blocks them or no page is left). A set that ends stops its pages
+    still open (a ruling can end it while the next page is open). A set passed or stopped
+    stays so."""
     s = conn.execute("SELECT * FROM practice_set WHERE id = %s FOR UPDATE", (set_id,)).fetchone()
     if s["state"] in ("passed", "stopped"):
         return s
@@ -818,7 +847,7 @@ def _judge(conn: psycopg.Connection, set_id: int) -> dict:
             "SELECT page FROM practice_attempt WHERE set_id = %s AND state = 'ended'", (set_id,)
         )
     }
-    strict, lenient = _tally(conn, set_id, disputed=True), _tally(conn, set_id, disputed=False)
+    strict, lenient = _tally(conn, set_id), _tally(conn, set_id, best=True)
     if lenient["new_errors"]:
         state = "failed"
     elif not set(s["pages"]) <= ended:
@@ -829,6 +858,13 @@ def _judge(conn: psycopg.Connection, set_id: int) -> dict:
         state = "failed"
     else:
         state = "pending"
+    if s["state"] == "failed" and state == "active" and not strict["new_errors"]:
+        # it failed at a page's new error before its other pages began, and a ruling has
+        # cleared every new error: it counts as no try (its pages not begun stay
+        # unpractised), never reopened
+        state = "stopped"
+    elif s["state"] == "failed" and state != "passed":
+        state = "failed"  # alerted already: only a pass reopens it
     verdict = {**strict, "pages": sorted(ended)}  # the counts with every line as it is
     s = conn.execute(
         "UPDATE practice_set SET state = %s, verdict = %s, "
@@ -836,6 +872,12 @@ def _judge(conn: psycopg.Connection, set_id: int) -> dict:
         "WHERE id = %s RETURNING *",
         (state, json.dumps(verdict), state, set_id),
     ).fetchone()
+    if state in ("passed", "failed", "stopped"):
+        conn.execute(
+            "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
+            "WHERE set_id = %s AND state = 'active'",
+            (set_id,),
+        )
     if state == "passed":
         set_trust(conn, s["contributor"], "trained", "practice")
     elif state == "failed" and not s["alerted"]:
@@ -993,6 +1035,7 @@ def dispute(conn: psycopg.Connection, me: dict, attempt_id: int, region: str) ->
     the same answer. The maintainer is alerted (``practice key disputed``), and the set is
     judged again: the line counts for neither pass nor fail until the ruling. Answers
     with the line's latest save and its feedback."""
+    claims.lock_person(conn, me)
     a = own(conn, me, attempt_id, for_update=True)
     first = conn.execute(
         "SELECT * FROM practice_save WHERE attempt = %s AND region = %s AND judged",
@@ -1064,14 +1107,19 @@ def rule(conn: psycopg.Connection, dispute_id: int, ruling: str, note: str | Non
     was judged), or ``key-fixed``, refused until the key has been reloaded with another
     text (``load-practice``), which judges the line's saves in that attempt again against
     the key as it is now (right or not, the new errors, its plant). Then the set is judged
-    again, while it is still the contributor's latest and they are in practice."""
+    again (``_judged_now``). The contributor's row is locked first, as a start, a save
+    and a flag lock it (``claims.lock_person``)."""
     if ruling not in RULINGS:
         raise Invalid(f"unknown ruling {ruling!r}; expected one of {RULINGS}")
+    who = conn.execute(
+        "SELECT contributor FROM practice_dispute WHERE id = %s", (dispute_id,)
+    ).fetchone()
+    if who is None:
+        raise NotFound(f"no practice dispute {dispute_id}")
+    claims.lock_person(conn, {"id": who["contributor"]})
     d = conn.execute(
         "SELECT * FROM practice_dispute WHERE id = %s FOR UPDATE", (dispute_id,)
     ).fetchone()
-    if d is None:
-        raise NotFound(f"no practice dispute {dispute_id}")
     if d["ruling"] is not None:
         raise Conflict(f"dispute {dispute_id} was ruled {d['ruling']} already")
     a = conn.execute("SELECT * FROM practice_attempt WHERE id = %s", (d["attempt"],)).fetchone()
@@ -1110,9 +1158,22 @@ def rule(conn: psycopg.Connection, dispute_id: int, ruling: str, note: str | Non
         (ruling, note, dispute_id),
     )
     out = {"dispute": dispute_id, "ruling": ruling, "set": a["set_id"], "set_state": None}
-    if a["set_id"] is not None and _open_to(conn, a):
+    if a["set_id"] is not None and _judged_now(conn, a["set_id"]):
         out["set_state"] = _judge(conn, a["set_id"])["state"]
     return out
+
+
+def _judged_now(conn: psycopg.Connection, set_id: int) -> bool:
+    """Whether a ruling judges set ``set_id`` again: its contributor is in practice and
+    the set began since their trust was last set. A failed set that is no longer their
+    latest can still pass this way, which makes them trained and stops their newer set."""
+    return bool(
+        conn.execute(
+            """SELECT 1 FROM practice_set s JOIN contributor c ON c.id = s.contributor
+               WHERE s.id = %s AND c.trust = 'practice' AND s.started_at >= c.trust_at""",
+            (set_id,),
+        ).fetchone()
+    )
 
 
 # ------------------------------------------------------------------ the end of a page
@@ -1152,7 +1213,7 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
     s = None
     if a["set_id"] is not None:
         row = conn.execute("SELECT * FROM practice_set WHERE id = %s", (a["set_id"],)).fetchone()
-        tally = _tally(conn, row["id"], disputed=True)
+        tally = _tally(conn, row["id"])
         ended = {
             r["page"]
             for r in conn.execute(

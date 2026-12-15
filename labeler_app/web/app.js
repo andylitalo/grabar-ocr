@@ -2064,8 +2064,8 @@ function feedback(l) {
 function disputeRow(l) {
   // "The key looks wrong" (practice.dispute): offered on a line whose first save differs
   // from the key while its set is open or failed (the feedback's `can_dispute`); once
-  // sent, what became of it. It counts for neither pass nor fail until the maintainer
-  // rules.
+  // sent, what became of it. A set not yet failed doesn't count it until the ruling; a
+  // failed one stays failed unless the ruling makes it pass.
   const f = l.saved.feedback;
   const btn = $("fb-dispute");
   const msg = $("fb-dispute-msg");
@@ -2074,8 +2074,8 @@ function disputeRow(l) {
     : f.dispute.ruling === "key-right" ? "You flagged this key; the maintainer checked it: "
       + "the key is right."
     : f.dispute.ruling === "key-fixed" ? "You flagged this key; the maintainer fixed it."
-    : "You flagged this key: the maintainer will check it. Until then this line doesn't "
-      + "count for or against you.";
+    : "You flagged this key: the maintainer will check it. If the key is wrong, this line "
+      + "won't count against you.";
   $("fb-dispute-row").hidden = btn.hidden && !msg.textContent;
   btn.onclick = () => practiceDispute(l);
 }

@@ -247,7 +247,7 @@ They are aggregates only.
 
 Recalibration is not built (maintainer, 2026-12-11; "Considered and not chosen"). At the
 4% plant rate each person already gets about one rate plant per page (R0: 12 plants on
-13 claims), so the plant-miss window of 20 renews every ~20 pages. Recalibration would
+13 claims), so the plant-miss window of 6 renews every ~6 pages (20 before 2026-12-15). Recalibration would
 add 3 plants per 26, 51 or 101 pages, only 3–12% more. It is revisited if R2 shows drift
 that the plants miss. So `plant.source` stays `rate`, and `adjudicate.counted_plants` and
 the export are unchanged.
@@ -1036,8 +1036,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     "paused" for a paused contributor). A page that ended before its result showed (a
     reload, say) is offered on home until its result is seen. A save refused because the
     page was stopped (a trust change) goes home and says why. Admins never see it,
-    whatever their trust. The screen's texts, word for word (maintainer, 2026-12-15, as
-    designed):
+    whatever their trust. The screen's texts, word for word (**proposed** 2026-12-15,
+    awaiting the maintainer's approval):
     - the home card, first set: "Before real pages, you'll label a set of 2 practice
       pages. After each line you save, you'll see whether it matches the answer key, with
       the differences marked, and any planted mistake on it." then the rule, "To pass: add
@@ -1064,8 +1064,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
       was right (not right)."; and the hint "Only a line's first save counts. You can
       save the line again to try it, but that save isn't judged.";
     - the flag: "The key looks wrong"; once sent, "You flagged this key: the maintainer
-      will check it. Until then this line doesn't count for or against you.", then "the
-      key is right" or "the maintainer fixed it" once ruled;
+      will check it. If the key is wrong, this line won't count against you.", then "You
+      flagged this key; the maintainer checked it: the key is right." or "You flagged
+      this key; the maintainer fixed it." once ruled;
     - a page's end within a set: "Next: practice page 2 of 2. To pass, find at least 2 of
       the planted mistakes over both pages, with no new errors."; a failed set's end:
       "This set had 1 new error: text that was already right was changed." or "Planted
@@ -1646,8 +1647,7 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     2026-12-04): 3 or more misses among a person's last 6 scored plants in real work
     (claims and known-answer items; practice plants left out, since a practice set is
     judged on its own plants) alert the maintainer, again on each new miss while the
-    window holds 3 or more. The maintainer wrote "more than 3 in 6"; 3 or more is the 50%
-    figure, as built. A done save on a gold line that differs from its answer
+    window holds 3 or more. A done save on a gold line that differs from its answer
     alerts too; the answer is never shown.
 - **Every miss** sends that page for an extra pass, even during pass A. So the draft
   has some `verified` pages.
@@ -1667,9 +1667,12 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   half its plants caught (caught × 2 ≥ scored, over the whole set), each line judged on
   its first save, as saves are stored (`text.normalize`). A **new error** is a difference
   from the key the contributor made: on a line shown blank, any; on a line with readings,
-  one where every reading shown agrees with the key there. Picking or keeping a reading
-  as shown is never one: an OCR error left in is a missed error, and only the plants test
-  catching. **A set fails** as soon as a page ends with a new error (its untouched page
+  one at a place where the save differs from every reading shown too, judged place by
+  place in the save's own positions (orchestrator, 2026-12-15, from the maintainer's
+  "only if a blank is wrong against the key or something different than the machine
+  suggestion is typed in"). Picking or keeping a reading as shown is never one: an OCR
+  error left in is a missed error, and only the plants test catching, so fixing one OCR
+  error and missing another fails no one. **A set fails** as soon as a page ends with a new error (its untouched page
   leads the next set), or at its end with fewer than half its plants caught. Every
   failed set alerts the maintainer; the next set takes pages the contributor has never
   practised, never a page again. After 3 failed sets (`MAX_SETS`) the contributor is
@@ -1678,7 +1681,11 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   first save differs from the key can be flagged; it counts for neither pass nor fail
   until the maintainer rules (`practice-dispute`): `key-right`, or `key-fixed` once the
   fixed key is loaded, which judges that line again. A set whose outcome turns on a flag
-  waits (`pending`). Practice work is kept for internal analysis only. Admins never
+  waits (`pending`), judged on the flagged lines' best case (their new errors left out,
+  their plants caught). A flag on a set that has already failed (and alerted) doesn't
+  reopen it: it stays failed unless the ruling makes it pass, or, where it failed before
+  its other pages began, clears its every new error, which stops it as no try. A set
+  that ends stops its pages still open (#154 review). Practice work is kept for internal analysis only. Admins never
   practise (maintainer, 2026-12-07).
   - **Built** (#154; `labeler_app/src/labeler/practice.py`, `cli.py`
     `promote-practice` and `practice-dispute`, `schema.sql` "practice sets"): the sets,

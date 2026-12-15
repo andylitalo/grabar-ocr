@@ -655,8 +655,9 @@ def load_practice(
     answer never leaves the server. Every other live line needs a key saved ``done``,
     with no character outside the allowlist, marked ``agree`` at the key's current text
     (``unverified``), typed blank (``prefill`` null, no ``choice``) or, on a promoted page
-    (records with ``promoted``), equal to the line's live final text (``export.final``)
-    and loaded with ``rechecked``, the maintainer's note that they rechecked it line by
+    (records with ``promoted``), on its first load equal to the line's live final text
+    (``export.final``; a reload, say of a key fixed after "the key looks wrong", rests on
+    the verdicts), and loaded with ``rechecked``, the maintainer's note that they rechecked it line by
     line. Every poorly printed letter recorded must fit its key line. A verify or worn
     file with any format error is refused whole, and so is a page with an active claim
     (being labeled in a pass), and a reload that would drop a key from a page someone has
@@ -681,6 +682,7 @@ def load_practice(
     sources: dict[int, str] = {}
     left_out = 0
     gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
+    practising = {r["page"] for r in conn.execute("SELECT page FROM practice_page")}
     finals: dict[str, dict] | None = None
     for page in pages:
         # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
@@ -730,7 +732,11 @@ def load_practice(
                 f"p{page}: a promoted key: load it with --rechecked NOTE once you have "
                 "rechecked it line by line"
             )
-        if source == "promoted" and finals is None:
+        # a promoted page's first load: each key must be the line's final text. Once it
+        # is a practice page its final text is its key, so a reload (a key fixed after
+        # "the key looks wrong") rests on the verify verdicts and --rechecked
+        first = source == "promoted" and page not in practising
+        if first and finals is None:
             finals = ex.finals_of(ex.read_state(conn))
         lines = conn.execute(
             "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
@@ -773,7 +779,7 @@ def load_practice(
                 why = "key has a character outside the allowlist"
             elif r["region"] in stale:
                 why = f"not verified ({stale[r['region']]})"
-            elif source == "promoted" and tx.normalize(rec["text"]) != (
+            elif first and tx.normalize(rec["text"]) != (
                 (finals or {}).get(r["region"]) or {}
             ).get("text"):
                 why = "key differs from the line's final text now: promote the page again"

@@ -446,8 +446,8 @@ def test_a_reading_picked_or_typed_as_shown_is_never_a_new_error() -> None:
     reading = "Եւ ասէ զայս։"
     assert practice.new_errors(reading, key, [reading], picked=True) == 0
     assert practice.new_errors(reading, key, [reading]) == 0
-    # another wrong text where the reading was wrong too: still no new error
-    assert practice.new_errors("Եւ ասո զայս։", key, [reading]) == 0
+    # another wrong text there, different from the reading: the contributor's own error
+    assert practice.new_errors("Եւ ասո զայս։", key, [reading]) == 1
     # where every reading agrees with the key, a change of the contributor's is new
     assert [d["new"] for d in practice.marked("Եւ ասէ զայ։", key, [reading])] == [False, True]
     # several readings: a place any of them has wrong is no new error
@@ -463,10 +463,74 @@ def test_on_a_line_shown_blank_every_difference_is_a_new_error() -> None:
     assert practice.new_errors(key, key, []) == 0
 
 
-def test_a_letter_left_out_where_the_reading_was_wrong_is_no_new_error() -> None:
+def test_each_place_is_judged_on_its_own_in_the_saves_positions() -> None:
+    """A difference is new only where the save differs from every reading too
+    (orchestrator, 2026-12-15): fixing one OCR error and leaving another is no new
+    error; removing a wrong letter without typing the right one leaves the save unlike
+    the reading there, so it is."""
     key = "աբգդ"
-    assert practice.new_errors("աբդ", key, ["աբքդ"]) == 0  # գ dropped where the reading had ք
+    assert practice.new_errors("աբքդ", key, ["աբքդ"]) == 0  # the reading's ք kept
+    assert practice.new_errors("աբդ", key, ["աբքդ"]) == 1  # ք dropped, գ not typed
     assert practice.new_errors("աբգ", key, ["աբքդ"]) == 1  # դ dropped: the reading had it
+    # two OCR errors, one fixed and one left: no new error
+    assert practice.new_errors("աբգդե", "աբգդէ", ["աբքդե"]) == 0
+    # several readings: kept from any of them is no new error
+    assert practice.new_errors("աբքդ", key, ["աբգդ", "աբքդ"]) == 0
+    # the reviewer's case: a run of repeated letters, an OCR error fixed and one kept
+    assert practice.new_errors("յջժժօլլ ոպզ", "յջժօլլ ոպզ", ["յջժժօլ ոպզր"]) == 0
+
+
+def test_no_false_new_errors_when_only_reading_errors_are_kept() -> None:
+    """Seeded cases: a save made from a reading by fixing some of its differences from
+    the key and keeping the rest never has a new error (the reviewer's fuzz of #154 found
+    44 in 20,000 under the rule before). A letter changed where every reading agrees with
+    the key is a new error but for a rare ambiguous alignment (a run of repeated letters
+    beside a reading's error), which errs toward the contributor."""
+    import difflib
+    import random
+
+    letters = "աբգդեզէըթժիլխծկհձղճմյնշոչպջռսվտրցւփքօֆ"
+    rng = random.Random(154)
+
+    def mutate(s: str) -> str:
+        out = list(s)
+        for _ in range(rng.randint(1, 3)):
+            i = rng.randrange(len(out) + 1)
+            op = rng.choice("sdi")
+            if op == "s" and i < len(out):
+                out[i] = rng.choice(letters)
+            elif op == "d" and i < len(out):
+                del out[i]
+            else:
+                out.insert(i, rng.choice(letters))
+        return "".join(out)
+
+    false_new = missed = checked = 0
+    for _ in range(400):
+        key = "".join(rng.choice(letters + " ") for _ in range(rng.randint(5, 25))).strip() or "ա"
+        readings = [mutate(key) for _ in range(rng.randint(1, 3))]
+        ops = difflib.SequenceMatcher(None, readings[0], key, autojunk=False).get_opcodes()
+        save = "".join(
+            readings[0][i1:i2] if tag == "equal" or rng.random() < 0.5 else key[j1:j2]
+            for tag, i1, i2, j1, j2 in ops
+        )
+        false_new += practice.new_errors(save, key, readings) > 0
+        # a letter changed where every reading agrees with the key
+        agree = [
+            j
+            for j in range(len(key))
+            if all(
+                any(t == "equal" and j1 <= j < j2 for t, _, _, j1, j2 in
+                    difflib.SequenceMatcher(None, r, key, autojunk=False).get_opcodes())
+                for r in readings
+            )
+        ]
+        if agree:
+            checked += 1
+            j = rng.choice(agree)
+            wrong = key[:j] + rng.choice([c for c in letters if c != key[j]]) + key[j + 1 :]
+            missed += practice.new_errors(wrong, key, readings) == 0
+    assert false_new == 0 and missed <= 4 and checked > 300
 
 
 def test_a_practice_save_must_be_done(client, practice_page) -> None:
@@ -929,8 +993,9 @@ def test_key_fixed_judges_the_line_again_and_can_pass_the_set(
     client, pool, practice_page, seeded, pg_url, monkeypatch, capsys
 ) -> None:
     """The last save of the page is the disputed line: the page has ended and the set
-    failed at once, and flagging it then reopens the set as pending. The maintainer fixes
-    the key, reloads it and rules key-fixed: the line is right, and the set passes."""
+    failed at once (and alerted), and flagging it then keeps it failed. The maintainer
+    fixes the key, reloads it and rules key-fixed: the line is right, and the set
+    passes."""
     pkg = start(client)
     aid = pkg["attempt"]["id"]
     bad = clean(pool, pkg)
@@ -940,7 +1005,7 @@ def test_key_fixed_judges_the_line_again_and_can_pass_the_set(
     put(client, aid, bad, text=broken(bad))
     assert set_state(pool, aid) == "failed"
     assert dispute(client, aid, bad).status_code == 200
-    assert set_state(pool, aid) == "pending"
+    assert set_state(pool, aid) == "failed"
     fixed = {"text": broken(bad), "status": "done", "prefill": None}
     with pool.connection() as c:
         cli.load_practice(c, key_files(seeded / "fixed", records={bad: fixed}), [PAGE])
@@ -969,6 +1034,73 @@ def test_a_finished_set_takes_no_flag_once_a_new_set_began(
     assert start(client)["set"]["n"] == 2
     r = dispute(client, first["attempt"]["id"], bad)
     assert r.status_code == 409 and "can't be flagged" in r.json()["detail"]
+
+
+def test_a_ruling_that_ends_a_set_stops_its_open_page(client, pool, practice_page, seeded) -> None:
+    """#154 review: a line flagged on page 1, page 1 finished, page 2 opened; the ruling
+    key-right fails the set, which stops page 2, so the next start opens a new set
+    instead of a 409 on a page left open."""
+    more_pages(pool, seeded, 531, 532)
+    one = start(client)
+    aid = one["attempt"]["id"]
+    bad = clean(pool, one)
+    put(client, aid, bad, text=broken(bad))
+    assert dispute(client, aid, bad).status_code == 200
+    for x in one["lines"]:
+        if x["in_package"] and x["region"] != bad:
+            put(client, aid, x["region"], text=key_of(x["region"]))
+    assert set_state(pool, aid) == "active"
+    two = start(client)
+    aid2 = two["attempt"]["id"]
+    first = two["lines"][0]["region"]
+    put(client, aid2, first, text=key_of(first))
+    with pool.connection() as c:
+        (d,) = practice.disputes(c)
+        assert practice.rule(c, d["id"], "key-right")["set_state"] == "failed"
+        state = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid2,)).fetchone()
+    assert state["state"] == "stopped"
+    assert put(client, aid2, two["lines"][1]["region"], text="x").status_code == 409
+    st = me(client)
+    assert (st["state"], st["next"], st["failed_sets"]) == ("todo", 532, 1)  # 531 was saved on
+    assert start(client)["set"]["n"] == 2
+
+
+def test_a_flagged_plant_counts_as_caught_in_the_best_case(client, pool, practice_page) -> None:
+    """#154 review: whether a set fails even without its flagged lines counts their plants
+    caught, as key-fixed could make them. Both plants kept, one of them on a flagged line:
+    0 of 2 as judged, 1 of 2 at best, so the set waits for the ruling."""
+    pkg = start(client)
+    aid = pkg["attempt"]["id"]
+    planted = sorted(plants_of(pool, aid))
+    lines = {x["region"]: x for x in pkg["lines"]}
+    flagged = planted[0]
+    put(client, aid, flagged, key=lines[flagged]["options"][0]["key"])
+    assert dispute(client, aid, flagged).status_code == 200
+    for reg, x in lines.items():
+        if reg == planted[1]:
+            put(client, aid, reg, key=x["options"][0]["key"])
+        elif reg != flagged:
+            put(client, aid, reg, text=key_of(reg))
+    assert set_state(pool, aid) == "pending"
+    with pool.connection() as c:
+        (d,) = practice.disputes(c)
+        assert practice.rule(c, d["id"], "key-right")["set_state"] == "failed"
+
+
+def test_start_stops_an_attempt_open_from_before_sets(client, pool, practice_page) -> None:
+    """The deploy window: an attempt with no set still open when the new code starts is
+    stopped by the next start, as the schema stops it, and counts as no try."""
+    with pool.connection() as c:
+        dora = contributor(pool, "dora")["id"]
+        old = c.execute(
+            "INSERT INTO practice_attempt (contributor, page, n) VALUES (%s, %s, 1) RETURNING id",
+            (dora, PAGE),
+        ).fetchone()["id"]
+    pkg = start(client)
+    assert pkg["attempt"]["id"] != old and pkg["set"]["n"] == 1
+    with pool.connection() as c:
+        got = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (old,)).fetchone()
+    assert got["state"] == "stopped"
 
 
 # ------------------------------------------------------------------ trust
@@ -1237,6 +1369,92 @@ def test_promote_practice_refuses_a_page_with_open_items_or_no_review(
     _p520_with_items(client, pool)
     with pool.connection() as c:
         assert _problems(c, 520) == ["2 open adjudication item(s)", "p520.003: no final text"]
+
+
+def _promoted_521(client, pool, practice_page) -> Path:
+    """p521 reviewed, promoted and loaded; the practice folder."""
+    _reviewed_521(client)
+    with pool.connection() as c:
+        cli.promote_practice(c, practice_page, [521])
+    folder = practice_page / "practice"
+    write_verify(folder, 521, json.loads((folder / "page_521.json").read_text()))
+    with pool.connection() as c:
+        cli.load_practice(c, practice_page, [521], add=True, rechecked="each line")
+    return folder
+
+
+def test_a_promoted_key_fixed_after_a_flag_reloads_and_can_be_ruled_fixed(
+    client, pool, practice_page
+) -> None:
+    """#154 review: once a promoted page is a practice page its final text is its key, so
+    a reload of a fixed key rests on the verdicts and --rechecked, not the final text;
+    then key-fixed can be ruled. Here the set failed at once (the page's one line) and the
+    ruling clears it, so it counts as no try."""
+    folder = _promoted_521(client, pool, practice_page)
+    with pool.connection() as c:  # PAGE practised already, so 521 is dora's next page
+        c.execute("UPDATE practice_page SET ord = -1 WHERE page = 521")
+    pkg = start(client)
+    assert pkg["attempt"]["page"] == 521
+    aid, reg = pkg["attempt"]["id"], region(521, 1)
+    assert not put(client, aid, reg, text="Բ․").json()["feedback"]["correct"]
+    assert dispute(client, aid, reg).status_code == 200
+    recs = json.loads((folder / "page_521.json").read_text())
+    recs[reg]["text"] = "Բ․"  # the fix
+    (folder / "page_521.json").write_text(json.dumps(recs, ensure_ascii=False))
+    write_verify(folder, 521, recs)
+    assert set_state(pool, aid) == "failed"  # p521's one line: the page ended, the set failed
+    with pool.connection() as c:
+        assert cli.load_practice(c, practice_page, [521], add=True, rechecked="fixed")["keys"] == 1
+        (d,) = practice.disputes(c)
+        # failed before its second page began, and the ruling clears its new error: no try
+        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "stopped"
+    st = me(client)
+    assert (st["state"], st["failed_sets"], st["next"]) == ("todo", 0, PAGE)
+
+
+def test_load_practice_refuses_dropping_a_key_from_a_tried_page_and_mixed_records(
+    client, pool, practice_page, seeded
+) -> None:
+    aid = start(client)["attempt"]["id"]
+    put(client, aid, REGS[0], text=KEYS[REGS[0]])
+    illegible = {"text": None, "status": "illegible", "prefill": None}
+    root = key_files(seeded / "drop", records={REGS[1]: illegible})
+    with (
+        pool.connection() as c,
+        pytest.raises(SeedError, match=re.escape("p530: 1 key(s) would be dropped")),
+    ):
+        cli.load_practice(c, root, [PAGE])
+    mixed = {"text": KEYS[REGS[2]], "status": "done", "prefill": None, "promoted": {}}
+    mixed["promoted"] = {"final_status": "single"}
+    root = key_files(seeded / "mixed", records={REGS[2]: mixed})
+    with (
+        pool.connection() as c,
+        pytest.raises(SeedError, match="p530: some records promoted and some typed"),
+    ):
+        cli.load_practice(c, root, [PAGE], rechecked="x")
+
+
+def test_promote_practice_leaves_gold_out_and_refuses_a_typed_key_or_a_known_item(
+    client, pool, practice_page
+) -> None:
+    _reviewed_521(client)
+    with pool.connection() as c:
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, 'Ա')", (region(521, 1),))
+        (got,) = cli.promote_practice(c, None, [521])
+    assert (got["keys"], got["left_out"], got["problems"]) == (0, {"gold": 1, "illegible": 1}, [])
+    (practice_page / "practice" / "page_521.json").write_text(
+        json.dumps({region(521, 1): {"text": "Ա", "status": "done", "prefill": None}})
+    )
+    with pool.connection() as c:
+        alice = contributor(pool, "alice")["id"]
+        c.execute(
+            "INSERT INTO known_item (region, contributor, type, at, original, planted) "
+            "VALUES (%s, %s, 'confusable', '{}', 'Ա', 'Բ')",
+            (region(521, 1), alice),
+        )
+        (got,) = cli.promote_practice(c, practice_page, [521])
+    assert got["problems"] == ["1 unanswered known-answer item(s)", "page_521.json holds a key typed blank"]
+    assert got["written"] is None
 
 
 def test_promote_practice_writes_outside_this_repo_only(pool, practice_page) -> None:

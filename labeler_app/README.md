@@ -277,8 +277,9 @@ Illegible, Bad crop or Unlisted. Each save is answered at once with the feedback
 not against the key (both read with `grabar_shared.text.normalize`), the key with the
 differing spans marked, each a **new error** or not, and the plant. Only a line's first
 save is judged. A new error is a difference from the key that the contributor's own text
-made: on a line shown blank, every difference; on a typed line, each where every reading
-shown agrees with the key; a reading picked as shown never makes one (`practice.marked`).
+made: on a line shown blank, every difference; on a line with readings, each at a place
+where the save differs from every reading shown too, in the save's own positions; a
+reading picked as shown never makes one (`practice.marked`).
 When every line has a first save the attempt ends (`ended`) and its set is judged: it
 **passes** with no new error and at least half its plants caught (caught × 2 ≥ scored),
 over all its pages, and makes the contributor `trained`; it **fails** as soon as a page
@@ -289,7 +290,10 @@ blocked until the maintainer sets their trust, and with no page left before then
 wait. **The key looks wrong**: a line whose first save differs from the key can be
 flagged (`practice key disputed`); it counts for neither pass nor fail until the
 maintainer rules (`practice-dispute`), and a set whose outcome turns on it waits
-(`pending`). Practice plants count neither in the plant-miss window nor in *c*. Practice
+(`pending`; judged on the flagged lines' best case, their plants caught). A flag doesn't
+reopen a set that has failed: it stays failed unless the ruling makes it pass, or, failed
+before its other pages began, clears its every new error (then it is stopped, no try). A
+set that ends stops its pages still open. Practice plants count neither in the plant-miss window nor in *c*. Practice
 work stays out of the public export; the private export has it (`practice.jsonl`) and the
 keys (`practice_keys.jsonl`). A practice page is never served for review, and its keyed
 lines are in no group of the bound: their final text is the key, `resolved`
@@ -411,8 +415,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   (`left_out`). It refuses, loading nothing, a page with another live line whose key is
   missing, typed with a prefill (a typed key), empty, or with a character outside the
   allowlist, or not marked `agree` at the key's current text (no verdict, stale,
-  `key-wrong` or `unsure`); a promoted key without `--rechecked`, or one that is no longer
-  the line's final text; a poorly printed letter that doesn't fit its key line (stale, or
+  `key-wrong` or `unsure`); a promoted key without `--rechecked`, or, on the page's first
+  load, one that is no longer the line's final text (a reload, say of a key fixed after a
+  flag, rests on the verdicts); a poorly printed letter that doesn't fit its key line (stale, or
   the key has another letter at its offset); a verify or worn file with a format error; a
   page with an active claim; a reload that would drop a key from a page someone has tried;
   and a folder inside this repo. Loading again updates the keys.
