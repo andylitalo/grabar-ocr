@@ -11,6 +11,8 @@
 <header>
   <strong>Grabar OCR labeler</strong>
   <span id="who"></span>
+  <!-- the agreement again, and the credit choice (its "settings"; app.js, agreementScreen) -->
+  <button id="agreement-link" class="link" hidden>Agreement and credit</button>
   <button id="sign-out" hidden>Sign out</button>
 </header>
 
@@ -35,6 +37,27 @@
           for the email and password the hosted labeler asks for.</p>
       </form>
       <p id="signin-msg" class="error"></p>
+    </div>
+  </section>
+
+  <!-- the contributor agreement and privacy note (GET /api/agreement): until the current
+       version is accepted, nothing else opens; later, from the header, to reread them and
+       change the credit choice -->
+  <section id="agreement" hidden>
+    <div class="card agreement-card">
+      <h1 id="agreement-title">The contributor agreement</h1>
+      <p id="agreement-lead" class="lead"></p>
+      <article id="agreement-text" class="legal"></article>
+      <article id="privacy-text" class="legal"></article>
+      <form id="agreement-form" class="agreement-form">
+        <label class="check"><input type="checkbox" id="agreement-credit">
+          <span>Credit me by name<span id="agreement-name"></span> in the credits list
+            published with each release. Unticked, you're counted as an anonymous
+            contributor.</span></label>
+        <p class="cta"><button id="agreement-ok" class="primary round big">I agree</button></p>
+        <p class="cta"><button type="button" id="agreement-home" class="ghost" hidden>Home</button></p>
+        <p id="agreement-msg" class="error"></p>
+      </form>
     </div>
   </section>
 

@@ -628,8 +628,9 @@ are in `labeler_app/README.md`, "Deploy".
   has no `init.json`, and the dev stub signs in; anywhere else a missing `init.json` is an
   error, never the dev stub. `init.json` carries the web app's keys only once the Hosting
   site is linked to the `labeler-web` app (a console step in the setup); `smoke` checks
-  for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
-  note, `LABELER_CONTACT_EMAIL`) and an invite command come before R2; for R0 the
+  for `apiKey` and `authDomain`. The agreement step after sign-in is built (2026-12-15,
+  "Accounts and licence"); the rest of the sign-up page (first name, last name) and an
+  invite command come before R2; for R0 the
   maintainer's account is made in the console and added with `add-contributor`.
 - **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the
   service, without `pinTag`. `deploy.py hosting` deploys `web/`, `firebase.json` and
@@ -1682,6 +1683,24 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   - Both texts live in `docs/labeler/` and write the contact address as `{contact_email}`.
     The app fills it in from the `LABELER_CONTACT_EMAIL` environment variable, so the
     address is shown only to invited contributors, never published in this public repo.
+  - **The agreement step: built** (maintainer, 2026-12-15; `labeler/agreement.py`), ahead of
+    R2 because a new contributor joined. After sign-in, a contributor who hasn't accepted
+    the current version sees both texts, the credit checkbox and "I agree"; every work
+    route refuses them until then (403, `code` `agreement-required`), while `/api/me`,
+    `GET`/`POST /api/agreement` and the admin routes still answer, so an admin is never
+    locked out of the admin page (the labeling screen asks admins too). The version is the
+    agreement's own "Version N" line: a new one asks everyone again. A privacy-note change
+    doesn't by itself; for one that matters, raise the agreement's version too
+    (maintainer, 2026-12-15). Each acceptance is a
+    row of `agreement_acceptance` (contributor, version, time), kept per version because
+    earlier work stays under the version accepted then ("If these terms change"); one log
+    line each, id and first name only. The texts are served as committed, rendered by the
+    module's own small Markdown renderer; without `LABELER_CONTACT_EMAIL` only a dev run
+    starts, and `deploy.py app` stops first. The header's "Agreement and credit" reopens
+    the screen to reread it and change the credit choice (the "settings" both texts
+    name). The admin page's agreement column, that reopen link and the log line are kept
+    (maintainer, 2026-12-15). The rest of the sign-up page (first name, last name) and invites still come
+    before R2.
   - The grant runs to Andy Ylitalo as maintainer, and to anyone he passes the project to,
     so the relicensing right survives a handover.
   - **Collective attribution:** contributors agree that crediting "grabar-ocr, Andy

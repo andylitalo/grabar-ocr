@@ -15,7 +15,7 @@ import psycopg
 import pytest
 from grabar_shared import practice as shared_practice
 from grabar_shared.text import fold, normalize
-from labeler_fixtures import as_, region
+from labeler_fixtures import agree, as_, region
 
 from labeler import adjudicate, admin, claims, cli, db, practice
 from labeler.bundle import SeedError
@@ -134,6 +134,8 @@ def practice_page(pool, seeded: Path) -> Path:
         c.execute("UPDATE config SET value = '0' WHERE key = 'blank_rate'")
         cli.add_contributor(c, "dora", "Dora")
         cli.add_contributor(c, "andy", "Andy", role="admin")
+        agree(c, "dora")
+        agree(c, "andy")
         c.execute("UPDATE contributor SET trust = 'trained' WHERE uid = 'andy'")
         (seeded / f"page_{PAGE}").mkdir()
         (seeded / f"page_{PAGE}" / "render.png").write_bytes(b"\x89PNG fake")

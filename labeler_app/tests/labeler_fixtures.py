@@ -7,6 +7,8 @@ import hashlib
 # page -> its lines' prefills (None: no reading). Line n of page p is p<p>.00<n>.
 PAGES = {520: ["Սկիզբն աւետա-", "Ս. Ղուկ. Բ. 8.", None], 521: ["Ա", "Բ"], 522: ["Գ"]}
 PEOPLE = ("alice", "bob", "carol")
+# A made-up contact address for apps that run without dev sign-in (labeler.agreement)
+CONTACT = "maintainer@example.invalid"
 
 
 def region(page: int, n: int) -> str:
@@ -27,3 +29,17 @@ def open_pages(client, uid: str) -> list[int]:
     ``finished``), latest first."""
     finished = client.get("/api/progress", headers=as_(uid)).json()["finished"]
     return [e["page"] for e in finished if e["editable"]]
+
+
+def agree(conn, uid: str) -> None:
+    """``uid`` accepts the current contributor agreement (``labeler.agreement``), as the
+    tests of real work need: the work routes refuse anyone who hasn't."""
+    from labeler.agreement import AGREEMENT, version
+    from labeler.config import TEXTS
+
+    n, _ = version((TEXTS / AGREEMENT).read_text(encoding="utf-8"))
+    conn.execute(
+        "INSERT INTO agreement_acceptance (contributor, version) "
+        "SELECT id, %s FROM contributor WHERE uid = %s ON CONFLICT DO NOTHING",
+        (n, uid),
+    )

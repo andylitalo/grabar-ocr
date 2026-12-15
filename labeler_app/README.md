@@ -29,6 +29,8 @@ src/labeler/
   db.py        the connection pool and the schema
   config.py    settings from the environment
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
+  agreement.py the contributor agreement: the texts rendered with the contact address, the
+               gate on work routes, each acceptance recorded
   practice.py  practice pages and trust: the gate on real work, attempts, feedback, the
                practice plants, passing, the retry and the block; the admin's report
   typos.py     typo marks: made from a save, anchored by word, carried to the final
@@ -53,11 +55,21 @@ database. The bundle format is `labeler.bundle`.
 
 ## The API
 
+**The agreement gate** (`agreement.py`; maintainer, 2026-12-15). Every route below that
+checks who is asking also refuses a contributor who hasn't accepted the current
+contributor agreement: 403 with `{"detail": …, "code": "agreement-required"}`, which the
+screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
+`/api/agreement` and every `/api/admin/` route, so an admin always reaches the admin page
+(the labeling screen asks admins to accept too). The version is the agreement's own
+`**Version N · date**` line: committing a new version asks everyone again.
+
 | route | what |
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, and a notice if my lapsed page was taken over. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
+| `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
 | `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package |
@@ -223,6 +235,25 @@ answers are never shown. A done save on a gold line that differs from the answer
 the maintainer. A page with a gold line not yet typed (`gold.answer` null) isn't served.
 A page released twice (by anyone, the same person included) writes an `alert` row and a
 log line.
+
+**The contributor agreement** (Phase 12, "Accounts and licence"; maintainer, 2026-12-15;
+`agreement.py`; its admin column, the header's reopen link and the log line kept by the
+maintainer, 2026-12-15). Before any work, each contributor, admins included, accepts the current
+version of `docs/labeler/contributor_agreement.md` on the screen after sign-in, with the
+privacy note beside it and their credit choice. What an admin does:
+- a new contributor needs nothing extra: `add-contributor` as before; they see the
+  agreement at their first sign-in, and the credit checkbox starts from `--credit`;
+- the admin page's **agreement** column shows each person's latest accepted version and
+  when, and their credit choice ("not yet" before any); `agreement_acceptance` keeps every
+  version each person accepted;
+- a new version: edit the text and raise its `**Version N · date**` line in the same PR.
+  Once deployed, everyone sees it at their next request and accepts again; work they did
+  before stays under the version they had accepted. Admins reach the admin page
+  meanwhile; the labeling screen waits for them too;
+- a privacy-note change doesn't ask anyone again by itself: for one that matters, raise
+  the agreement's version too (maintainer, 2026-12-15);
+- the deploy needs `LABELER_CONTACT_EMAIL` in the shell (see "Deploy"); the address
+  never goes in the repo.
 
 **Practice pages and trust** (Phase 12, "Contributors" and "Practice pages"; maintainer,
 2026-12-07; `practice.py`). A contributor's `trust` is `practice` (a new contributor),
@@ -455,6 +486,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   `config`'s or if `audit_share` isn't one of its rounds (copying them if a dev load skipped them), and takes the stage-0 estimates
   from it, so the group sizes and estimates can be filled in after `load`. A database made
   before E2 has no `release` table or public ids: make a new one.
+- **`LABELER_CONTACT_EMAIL`**: the maintainer's address, filled in where the agreement and
+  privacy note say `{contact_email}` (`agreement.py`). Never committed, logged or stored;
+  shown only to signed-in contributors. Without it the app refuses to start, except with
+  `LABELER_AUTH=dev`, where the texts say it isn't set. `LABELER_TEXTS` points at the
+  texts' folder (in a checkout `docs/labeler/`; `/texts` in the container).
 - **`LABELER_AUTH=dev`** takes the user id from the `X-Dev-User` header (the screen asks
   for it) and refuses to start on Cloud Run. The app serves the screen
   (`labeler_app/web/`) only with dev sign-in or `LABELER_WEB_DIR` set; Firebase Hosting
@@ -469,6 +505,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   stub; nowhere else). An account that isn't a contributor (403), or a sign-in the server
   refuses (401), is told so and signed out; any other failure keeps the sign-in and says
   the server didn't answer;
+- the agreement (maintainer, 2026-12-15): until the current version is accepted
+  (`GET /api/me`'s `agreement.agreed`), the screen after sign-in is the contributor
+  agreement and privacy note, a "Credit me by name" checkbox (ticked if `credit` is on
+  already) and "I agree"; nothing else opens. A refusal with code `agreement-required`
+  (a new version committed since sign-in) opens it too, and saves it refused stay queued
+  until "I agree" sends them. The header's "Agreement and credit" opens it again later,
+  with "Save" for the credit choice alone (the "settings" the texts name);
 - home (maintainer, 2026-12-06): "Hi <first name>", then a dashboard from
   `GET /api/progress`: the changes waiting for a decider and, for admins, "Needs your
   attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
@@ -589,7 +632,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
   (the plan's α per look by default), the **Both readings wrong** tile (R1 design, Part
   2(a): the shared plants undone of those scored, the limits and the rule's reading), a
-  row per contributor with their trust and decisions, every
+  row per contributor with their trust, the agreement version they accepted (with when
+  and their credit choice) and decisions, every
   alert and every scored plant with the planted change marked as the reveal marks it (a
   practice plant shows "practice, attempt N"). A name (in the table or an alert) shows
   only that person's alerts and plants (`#c<id>` in the URL), and their trust: the state
@@ -633,10 +677,11 @@ Cloud Run behind Firebase Hosting at `ocr.andylitalo.com` (`docs/phase_12_hosted
 
 ```sh
 D="uv run --extra dev python -m labeler_app.deploy.deploy"
+export LABELER_CONTACT_EMAIL=…   # the maintainer's address (app and all need it; never committed)
 $D check                  # the gcloud and firebase logins, and each resource the deploy reads
 $D all                    # app (Cloud Run), hosting, then the smoke checks
 $D app --dry-run          # print the gcloud command and build the folder; deploy nothing
-$D smoke                  # health, 401s (/api/me, /api/admin/stats), the CSP on / and /admin.html, their JS modules (200, a JS type, nosniff), the web config
+$D smoke                  # health, 401s (/api/me, /api/admin/stats, /api/agreement), the CSP on / and /admin.html, their JS modules (200, a JS type, nosniff), the web config
 $D images BUNDLE dev/kraken_review/data   # the bundle's page images, create-only, md5-checked
 $D db -- init-db          # any labeler.cli command on the cloud database
 $D db -- add-contributor UID Andy --role admin
@@ -658,6 +703,9 @@ $D db -- trust UID trained --note "…"
   `labeler-build`, and runs it as `labeler-run`: 1 vCPU, 512 MiB, 0–2 instances, the
   Cloud SQL connection, `PGPASSWORD` from the secret `labeler-db-password`, and the
   revision labeled with the commit. A failed deploy leaves the old revision serving.
+  It passes `LABELER_CONTACT_EMAIL` from the deploying shell to the service (in the
+  env-vars file, written to a temporary folder and never printed), and stops before
+  anything else when it is unset or not an address: the service wouldn't start without it.
 - `hosting` deploys `web/`, `firebase.json` and `.firebaserc` as committed at HEAD
   (`git archive` into a temporary folder, never the working tree); it needs the service
   to exist.

@@ -146,7 +146,12 @@ function people(d) {
     // known-answer items answered on the pick screen (admin.contributors: checks)
     const checks = num(c.checks.of ? `${c.checks.found} of ${c.checks.of}` : "–");
     if (c.checks.found < c.checks.of) checks.classList.add("bad");
-    tb.append(row(who, trust, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
+    // the contributor agreement: the latest version accepted and when, and the credit choice
+    const agreed = c.agreement
+      ? el("td", {}, `v${c.agreement.version}`,
+        el("span", { class: "role" }, `${when(c.agreement.agreed_at)}, ${c.credit ? "named" : "anonymous"}`))
+      : el("td", { class: "bad" }, "not yet");
+    tb.append(row(who, trust, agreed, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
       num(pct(c.plants.c)), recent, gold, num(c.decisions), checks, alerts, when(c.last_save)));
   }

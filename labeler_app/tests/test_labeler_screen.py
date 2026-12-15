@@ -767,7 +767,8 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     # one text box takes every line's text (label, practice, a decision), and no other
     # text input on the screen takes free text but sign-in's and a typo's intended words
     html = (WEB / "index.html").read_text()
-    ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', html)
+    # (a checkbox takes no text: the agreement's credit choice)
+    ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', html)
     assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text", "typo-meant"], ids
     admin_html = (WEB / "admin.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)

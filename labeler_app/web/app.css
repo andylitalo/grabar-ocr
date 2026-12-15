@@ -94,6 +94,21 @@ body.screen-signin header { display: none; }
 .signin-card .error { margin: 1rem 0 0; }
 .signin-card .error:empty { display: none; }
 
+/* the contributor agreement and privacy note: one readable column, then the credit choice
+   and "I agree" (maintainer, 2026-12-15) */
+#agreement { max-width: 46rem; margin: 0 auto; }
+.agreement-card h1 { font-size: 1.6rem; margin: 0 0 .4rem; }
+.legal { border-top: 1px solid var(--border); margin-top: 1.4rem; padding-top: .4rem; line-height: 1.6; }
+.legal h2 { font-size: 1.3rem; margin: 1rem 0 .6rem; }
+.legal h3 { font-size: .85rem; margin: 1.6rem 0 .4rem; }
+.legal li { margin: .3rem 0; }
+.legal table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+.legal th, .legal td { border: 1px solid var(--border); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+.agreement-form { border-top: 1px solid var(--border); margin-top: 1.6rem; padding-top: 1.2rem; }
+.agreement-form .cta { margin: 1rem 0; }
+label.check { display: flex; gap: .7rem; align-items: flex-start; cursor: pointer; }
+label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.1rem; }
+
 /* home: a greeting, the dashboard, then one way on (maintainer, 2026-12-06) */
 #home, #done { max-width: 52rem; margin: 0 auto; text-align: center; }
 #hello { font-size: clamp(2.6rem, 6vw, 4rem); margin: 2.5rem 0 2rem; }

@@ -5,8 +5,10 @@ Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
     LABELER_AUTH=dev LABELER_DATABASE_URL=postgresql://… \\
         uv run uvicorn labeler.app:create_app --factory --port 8093
 
-Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking; every
-``/api/`` response carries ``Cache-Control: no-store`` and
+Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking, and every
+work route also that they accepted the current contributor agreement (``agreement``: 403
+with ``code`` ``agreement-required``); ``/api/me``, ``/api/agreement`` and the admin
+routes don't ask for it. Every ``/api/`` response carries ``Cache-Control: no-store`` and
 ``X-Content-Type-Options: nosniff``. Saves and claims are rate-limited
 per contributor (``limits``: 429).
 """
@@ -26,7 +28,8 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, claims, db, known, practice, typo_review
+from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
+from . import typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -105,6 +108,11 @@ class RoleRequest(BaseModel):
     note: Annotated[str, Field(max_length=NOTE_MAX)]
 
 
+class AgreementRequest(BaseModel):
+    version: int  # the version the screen showed
+    credit: bool  # named in the release notes' credits
+
+
 def create_app(
     settings: Settings | None = None,
     pool: ConnectionPool | None = None,
@@ -115,6 +123,11 @@ def create_app(
     pool = pool or db.pool(settings.database_url)
     if settings.auth != "dev":
         refuse_dev_data(pool)
+    # the agreement and privacy note, rendered once; without the contact address only a
+    # dev run starts
+    texts = agreement.load(
+        settings.texts_dir(), settings.contact_email, dev=settings.auth == "dev"
+    )
     app = FastAPI(title="grabar-ocr labeler")
     app.state.pool = pool
     limiter = Limiter()
@@ -122,7 +135,10 @@ def create_app(
 
     @app.exception_handler(LabelerError)
     def _error(request: Request, e: LabelerError) -> JSONResponse:
-        return JSONResponse({"detail": str(e)}, status_code=e.status)
+        body = {"detail": str(e)}
+        if code := getattr(e, "code", None):  # what the screen acts on (agreement)
+            body["code"] = code
+        return JSONResponse(body, status_code=e.status)
 
     @app.exception_handler(RequestValidationError)
     def _invalid(request: Request, e: RequestValidationError) -> JSONResponse:
@@ -148,12 +164,28 @@ def create_app(
     # means the save is in the database (with the default scope it commits after).
     Conn = Annotated[psycopg.Connection, Depends(conn, scope="function")]
 
-    def me(request: Request, c: Conn) -> dict:
+    def signed_in(request: Request, c: Conn) -> dict:
+        """The contributor asking, with ``agreement_version``: the latest version of the
+        agreement they accepted, or None."""
         uid = auth.uid(request)
-        row = c.execute("SELECT * FROM contributor WHERE uid = %s", (uid,)).fetchone()
+        row = c.execute(
+            "SELECT contributor.*, (SELECT max(version) FROM agreement_acceptance a "
+            "WHERE a.contributor = contributor.id) AS agreement_version "
+            "FROM contributor WHERE uid = %s",
+            (uid,),
+        ).fetchone()
         if row is None or row["disabled"]:
             raise Forbidden("this account has no access")
         return row
+
+    # Signed in, agreement or not: /api/me, the agreement's routes and the admin routes
+    # (an admin is never locked out of the admin page).
+    SignedIn = Annotated[dict, Depends(signed_in)]
+
+    def me(who: SignedIn) -> dict:
+        """Signed in and past the current agreement: every work route."""
+        agreement.require(who, texts.version)
+        return who
 
     Me = Annotated[dict, Depends(me)]
 
@@ -176,7 +208,7 @@ def create_app(
         return {"char_map": tx.CHAR_MAP, "allowed": "".join(sorted(tx.ALLOWED))}
 
     @app.get("/api/me")
-    def get_me(c: Conn, who: Me) -> dict:
+    def get_me(c: Conn, who: SignedIn) -> dict:
         claim, notice = claims.current(c, who)
         return {
             "first_name": who["first_name"],
@@ -185,7 +217,26 @@ def create_app(
             "practice": practice.status(c, who),
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
+            "agreement": agreement.status(c, who, texts),
         }
+
+    @app.get("/api/agreement")
+    def get_agreement(c: Conn, who: SignedIn) -> dict:
+        """The contributor agreement and privacy note as HTML, the contact address
+        filled in, with where I stand (``agreement.status``) and my name as the credits
+        list would show it."""
+        return {
+            **agreement.status(c, who, texts),
+            "credit_name": " ".join(x for x in (who["first_name"], who["last_name"]) if x),
+            "agreement_html": texts.agreement,
+            "privacy_html": texts.privacy,
+        }
+
+    @app.post("/api/agreement")
+    def post_agreement(req: AgreementRequest, c: Conn, who: SignedIn) -> dict:
+        """I accept the version shown, with my credit choice (``agreement.accept``); again
+        later, it only changes the credit choice. 409 if the text changed since."""
+        return agreement.accept(c, who, texts, req.version, req.credit)
 
     @app.get("/api/progress")
     def get_progress(c: Conn, who: Me) -> dict:
@@ -276,21 +327,23 @@ def create_app(
         return claims.reveal(c, who, claim_id)
 
     def admin(who: dict) -> None:
+        """The admin routes take ``SignedIn``, not ``Me``: an admin reaches the admin page
+        before accepting the agreement (the labeling screen still asks them)."""
         if who["role"] != "admin":
             raise Forbidden("admins only")
 
     @app.get("/api/admin/queue")
-    def admin_queue(c: Conn, who: Me) -> list[dict]:
+    def admin_queue(c: Conn, who: SignedIn) -> list[dict]:
         admin(who)
         return claims.admin_queue(c)
 
     @app.get("/api/admin/catch-rate")
-    def catch_rate(c: Conn, who: Me, alpha: float) -> dict:
+    def catch_rate(c: Conn, who: SignedIn, alpha: float) -> dict:
         admin(who)
         return adjudicate.catch_rate(c, alpha)
 
     @app.get("/api/admin/stats")
-    def stats(c: Conn, who: Me, alpha: float | None = None) -> dict:
+    def stats(c: Conn, who: SignedIn, alpha: float | None = None) -> dict:
         """The admin page (``web/admin.html``): the catch rate at ``alpha`` (default:
         the audit plan's α per look), each contributor's numbers, every alert and every
         scored plant (labeler.admin). Never a gold answer."""
@@ -321,7 +374,7 @@ def create_app(
             accuracy_lock.release()
 
     @app.get("/api/admin/accuracy")
-    def get_accuracy(c: Conn, who: Me) -> dict:
+    def get_accuracy(c: Conn, who: SignedIn) -> dict:
         """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
         book's estimate as the export computes it, the kinds of line, and the team's lines
         to each release bar; aggregates only."""
@@ -337,21 +390,21 @@ def create_app(
         return accuracy.team_view(view, accuracy.held(c, view))
 
     @app.get("/api/admin/typos")
-    def get_typos(c: Conn, who: Me) -> list[dict]:
+    def get_typos(c: Conn, who: SignedIn) -> list[dict]:
         """Admins: the typo queue (``typo_review.queue``): each place of a final text
         marked as a typo or judged, unjudged first. Never a gold answer."""
         admin(who)
         return typo_review.queue(c)
 
     @app.get("/api/admin/typos/lines/{line_id}")
-    def get_typo_line(line_id: str, c: Conn, who: Me) -> dict:
+    def get_typo_line(line_id: str, c: Conn, who: SignedIn) -> dict:
         """Admins: a live line for a verdict on a place nobody marked
         (``typo_review.line``): its final text, its geometry and its places."""
         admin(who)
         return typo_review.line(c, line_id)
 
     @app.get("/api/admin/pages/{page}/image")
-    def get_admin_image(page: int, c: Conn, who: Me) -> Response:
+    def get_admin_image(page: int, c: Conn, who: SignedIn) -> Response:
         """Admins: a page's image, as ``/api/claims/{id}/image`` sends it, for the line
         images on the admin page."""
         admin(who)
@@ -360,7 +413,7 @@ def create_app(
         return _image(c, page)
 
     @app.post("/api/admin/typos")
-    def post_typo(req: TypoVerdictRequest, c: Conn, who: Me) -> dict:
+    def post_typo(req: TypoVerdictRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: a verdict on a typo (``typo_review.judge``): typo (with its class),
         not-typo, or misread (corrects the line by a decision)."""
         admin(who)
@@ -378,7 +431,7 @@ def create_app(
         )
 
     @app.post("/api/admin/contributors/{contributor}/trust")
-    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: Me) -> dict:
+    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: set a contributor's trust (``practice.set_trust``): practice, trained
         or paused, with an optional note; recorded in ``trust_change``."""
         admin(who)
@@ -392,7 +445,7 @@ def create_app(
         }
 
     @app.post("/api/admin/contributors/{contributor}/role")
-    def post_role(contributor: int, req: RoleRequest, c: Conn, who: Me) -> dict:
+    def post_role(contributor: int, req: RoleRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: make a contributor a trusted labeler or set them back
         (``admin.set_role``: ``trusted`` or ``contributor``, with a required note;
         recorded in ``role_change``). 409 on an admin's row."""
@@ -400,7 +453,7 @@ def create_app(
         return admin_stats.set_role(c, contributor, req.role, admin=who["id"], note=req.note)
 
     @app.get("/api/admin/contributors/{contributor}/practice")
-    def get_practice_report(contributor: int, c: Conn, who: Me) -> dict:
+    def get_practice_report(contributor: int, c: Conn, who: SignedIn) -> dict:
         """Admins: a contributor's trust, its changes and every practice attempt, each
         line's first save against the key and its plant (``practice.report``), and their
         role with its changes (``admin.role_report``)."""
