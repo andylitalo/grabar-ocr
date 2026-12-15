@@ -12,10 +12,11 @@ Jerusalem, 1915, which is in the public domain. This license covers the
 digitization: the transcription, corrections, translation and apparatus, not
 the 1915 text itself.
 
-How the text was produced, and attribution. Two pipelines are described
-below. The `source` block of each pages/page_NNNN.lines.json says which one
-produced that page, and is authoritative; per-line provenance records the
-producing model where a page mixes them.
+How the text was produced, and attribution. Three pipelines are described
+below. For pages/, the `source` block of each pages/page_NNNN.lines.json says
+which of A and B produced that page, and is authoritative; per-line provenance
+records the producing model where a page mixes them. book.grabar.draft.md is
+produced by C alone.
 
 A. Original corpus (pages promoted before the Phase 11 re-run):
 
@@ -47,6 +48,17 @@ B. Phase 11 pipeline (pages re-OCR'd from the Phase 9 line review onward):
     verified in their provenance.
   - English: machine translation by Google Gemini, not a human translation.
     The model is recorded per page.
+
+C. Machine draft (book.grabar.draft.md; Phase 12's book-wide run):
+
+  - Line segmentation and Grabar transcription (ocr_raw): as in B, on every
+    line of the book.
+  - Grabar correction: three correctors each reconcile the two readings --
+    Google Gemini (gemini-4-argon, prompt v4), Anthropic Claude Opus 5.5
+    (prompt v4-all) and OpenAI GPT 6.2 Sol (gpt-6.2-sol, prompt v4) -- followed
+    by the ՚ի rule. A line's text is their shared reading where all three
+    agree, else the majority's, else Gemini's.
+  - No human review yet, and no English.
 
 Credit for the OCR: "OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)."
 
