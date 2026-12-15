@@ -37,6 +37,17 @@ PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/bible_check
     --arak29 ../../../../docs/versification-tools
 ```
 
+Typed lines: 150, picked by `sample.py` at random in two strata (100 the trio reads alike,
+50 it doesn't), typed blank at `/transcribe?set=ceiling`. The answers stay out of this
+public repo, in a `chashots-pilot/` folder of the private checkout:
+
+```bash
+export GRABAR_OCR_PRIVATE=../../../../grabar-ocr-private/chashots-pilot   # from the pilot root
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/sample.py
+PYTHONPATH=. $M/.venv/bin/python -m dev.line_review.app --port 8093           # then type
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/score_typed.py
+```
+
 The pilot is not checked by drop caps (no `--drop-caps`: this book has no drop-cap list
 yet), nor by the `՚ի` rule (`bible_check.py` compares letters only).
 
