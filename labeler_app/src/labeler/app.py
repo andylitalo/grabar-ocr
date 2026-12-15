@@ -17,10 +17,10 @@ per contributor (``limits``: 429).
 # defined inside create_app.
 import threading
 import time
-from typing import Annotated, Iterator
+from typing import Annotated, Iterator, Literal
 
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -29,7 +29,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
-from . import typo_review
+from . import snapshot, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -388,6 +388,50 @@ def create_app(
         held per look in ``config`` (``accuracy.held``), the same on every instance."""
         view = accuracy_view()
         return accuracy.team_view(view, accuracy.held(c, view))
+
+    snapshot_cache: dict = {}
+    snapshot_lock = threading.Lock()  # one snapshot taken at a time
+
+    def snapshot_now() -> snapshot.Snapshot:
+        """``snapshot.take``, reused for ``snapshot.TTL`` seconds, as ``accuracy_view``:
+        while another request takes one, a request gets the one before (waiting only when
+        there is none yet, and holding no connection while it waits)."""
+        hit = snapshot_cache.get("snap")
+        if hit is not None and time.monotonic() - hit[0] < snapshot.TTL:
+            return hit[1]
+        if not snapshot_lock.acquire(blocking=hit is None):
+            return hit[1]
+        try:
+            hit = snapshot_cache.get("snap")  # taken while this one waited
+            if hit is not None and time.monotonic() - hit[0] < snapshot.TTL:
+                return hit[1]
+            with pool.connection() as c:  # its own transaction, read only
+                taken = snapshot.take(c)
+            snapshot_cache["snap"] = (time.monotonic(), taken)
+            return taken
+        finally:
+            snapshot_lock.release()
+
+    @app.get("/api/admin/snapshot")
+    def admin_snapshot(
+        request: Request, fmt: Annotated[Literal["txt", "jsonl"], Query(alias="format")] = "txt"
+    ) -> Response:
+        """The working snapshot, for admins only (``labeler.snapshot``; maintainer,
+        2026-12-15): every line's final text as the export has it, and in ``jsonl`` its
+        status, as a download. Read only: no release, no lock. Contributors get none for
+        now: their file would point to the plants and give away the checks' answers
+        (Phase 12, "Download a snapshot")."""
+        # a connection only for the check: a snapshot can take seconds, and the request
+        # mustn't hold one of the pool's meanwhile; signed in, agreement or not, as every
+        # admin route
+        with pool.connection() as c:
+            admin(signed_in(request, c))
+        s = snapshot_now()
+        return Response(
+            snapshot.render(s, fmt),
+            media_type=snapshot.MEDIA[fmt],
+            headers={"Content-Disposition": f'attachment; filename="{snapshot.filename(s, fmt)}"'},
+        )
 
     @app.get("/api/admin/typos")
     def get_typos(c: Conn, who: SignedIn) -> list[dict]:
