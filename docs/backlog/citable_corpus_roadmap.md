@@ -411,7 +411,7 @@ beside every corrected line, and no VLM pass treated as self-certifying.
 defines NonCommercial as "not primarily intended for or directed towards commercial
 advantage or monetary compensation." Neither `grabar-ocr` nor `armenian-lectionary` will
 ever receive money; both are free scholarly/ecclesial publications of a public-domain
-(1915) book. That is squarely within NC. Complying with Calfa's licence does **not**
+book (a 1915 printing). That is squarely within NC. Complying with Calfa's licence does **not**
 require making either project NC — whether to licence the corpus NC is a separate choice
 about how others may reuse it.
 
@@ -447,7 +447,7 @@ design — just the rules to build it under:
 | Service code | Apache-2.0 | Same as the other repos. |
 | Grabar OCR transcription (`ocr_raw` and corrected) | **CC BY-NC 4.0** | Produced with Calfa's CC BY-NC models. Licensing it CC BY-NC is the conservative match to Calfa's terms, whether or not model output is legally a derivative. Applies to `corpus/` in this repo too. |
 | English translation (Gemini) | Label as **machine translation**; ship under the same CC BY-NC notice for simplicity | Gemini API terms permit publishing output; likely not copyrightable in the US absent human authorship, so the licence is a notice, not a strong claim. Human-corrected overlays (`*.corrected.md`) are ours and are covered. |
-| Page images | 1915 book is public domain; scans used with **full permission from the person who scanned them**, no contract terms | Keep a private record that permission was given (who, when). The scanner need not be named in public provenance; "used with the scanner's permission" is enough. Faithful scans of a public-domain page are generally not copyrightable (*Bridgeman v. Corel*; EU DSM Directive Art. 14). |
+| Page images | The 1915 printing is public domain; scans used with **full permission from the person who scanned them**, no contract terms | Keep a private record that permission was given (who, when). The scanner need not be named in public provenance; "used with the scanner's permission" is enough. Faithful scans of a public-domain page are generally not copyrightable (*Bridgeman v. Corel*; EU DSM Directive Art. 14). |
 
 **Build rules:**
 

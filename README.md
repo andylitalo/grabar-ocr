@@ -5,6 +5,28 @@ pp.453–643, two volumes, Bolorgir type), from page scans into a line-by-line, 
 with an English translation. Everything runs locally on a Mac, with paid LLM calls for
 correction and translation.
 
+## The book and its date
+
+**1915 is the date of this printing, not of the text.** The scan is the fourth Jerusalem
+printing (St James press, August 1915) of a volume holding the Psalter, the *Ժամագիրք
+Ատենի* and the Տօնացոյց; the Տօնացոյց is pp.453–643. What is known:
+
+- **The text is Catholicos Simeon I of Yerevan's arrangement**, printed at Etchmiadzin
+  in 1774–75 and binding from 1777 (Ormanian, *Azgapatum* vol. 2, §§2124–2128). The 1915
+  colophon (pp.642–643) says what has been in use "since the days of Lord Simēon of
+  Yerevan" was kept unchanged.
+- **The 1915 editors changed the form, not the order.** They changed spelling, rubrics,
+  numerals and the form of reading references; set Volume II's tables as prose; and split
+  merged saints' feasts. That is the colophon's own list; the editors are not named.
+- **An earlier Jerusalem printing is dated 1868** (Simeon's arrangement, 2 vols). It is
+  not known which number it is.
+- **The tradition Simeon reworked is older.** The book attributes it to Sahak Partʻew,
+  Giwt, Yovhannēs Mandakuni and Nersēs Šnorhali. How much of the 1915 text goes back
+  before 1774 is open.
+
+Sources, quotes and the open questions:
+[`docs/backlog/edition_date.md`](docs/backlog/edition_date.md).
+
 ## Where things stand (2026-11-25)
 
 **1. A first corpus has shipped.** [`corpus/`](corpus/README.md) holds all 191 pages
