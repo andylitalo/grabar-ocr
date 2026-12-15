@@ -5,6 +5,56 @@ pp.453–643, two volumes, Bolorgir type), from page scans into a line-by-line, 
 with an English translation. Everything runs locally on a Mac, with paid LLM calls for
 correction and translation.
 
+## The book and its date
+
+The scan is one bound volume of 646 pages. Its title page (scan p.5) reads *Ժամակարգութիւն
+Հայաստանեայց Սուրբ Եկեղեցւոյ, յորում պարունակին Սաղմոս Դաւթի, Ժամագիրք Ատենի եւ
+Տօնացոյց*: "the Order of Hours of the Holy Armenian Church, containing the Psalms of
+David, the Ateni Book of Hours and the Tōnacʻoycʻ". Page numbers here are scan pages, the
+numbers this project uses throughout.
+
+| Scan pages | Part | Digitized here? |
+|---|---|---|
+| 1–6 | Cover and half-title (modern), the volume's title page (p.5), dedication (p.6) | no |
+| 7–178 | **Psalter** (Սաղմոսարան; title page *Գիրք Սաղմոսաց Դաւթի*, p.7) | no |
+| 179–452 | **Ժամագիրք Ատենի** (Book of Hours), "the order of the common prayer and the hours of the Holy Armenian Church" (title page, p.179) | no |
+| 453–643 | **Տօնացոյց**, two volumes and a colophon | **yes** |
+| 644–646 | blank | no |
+
+The Տօնացոյց is the Church's calendar and directory of services
+([`corpus/STRUCTURE.md`](corpus/STRUCTURE.md) has the full index):
+
+- **Volume I (pp.453–551)** holds the feasts of the year, grouped by season into canons:
+  Theophany and Nativity, Resurrection, Pentecost, Ascension, Transfiguration, Assumption
+  and the Exaltation of the Cross. For each feast it gives the rubrics (how the service is
+  done), the hymns, and the readings: psalm, prophet, apostle, Gospel, alleluia, litany
+  and prayer.
+- **Volume II (pp.553–641)** is the calendar. A short preface comes first. Then there is
+  one section for each of the 36 year-types (*taregir*, by the date of Easter), giving
+  each day's weekday, tone, Sunday number and saint or feast. It has no readings: its
+  entries refer back to Volume I.
+- **p.641** is the 532-year Great Paschal table: each year's *taregir* and epact.
+- **pp.642–643** are the colophon of the 1915 printing.
+
+**1915 is the date of this printing, not of the text.** This is the fourth Jerusalem
+printing (St James press, August 1915). What is known:
+
+- **The text is Catholicos Simeon I of Yerevan's arrangement**, printed at Etchmiadzin
+  in 1774–75 and binding from 1777 (Ormanian, *Azgapatum* vol. 2, §§2124–2128). The 1915
+  colophon (pp.642–643) says what has been in use "since the days of Lord Simēon of
+  Yerevan" was kept unchanged.
+- **The 1915 editors changed the form, not the order.** They changed spelling, rubrics,
+  numerals and the form of reading references; set Volume II's tables as prose; and split
+  merged saints' feasts. That is the colophon's own list; the editors are not named.
+- **An earlier Jerusalem printing is dated 1868** (Simeon's arrangement, 2 vols). It is
+  not known which number it is.
+- **The tradition Simeon reworked is older.** The book attributes it to Sahak Partʻew,
+  Giwt, Yovhannēs Mandakuni and Nersēs Šnorhali. How much of the 1915 text goes back
+  before 1774 is open.
+
+Sources, quotes and the open questions:
+[`docs/backlog/edition_date.md`](docs/backlog/edition_date.md).
+
 ## Where things stand (2026-11-25)
 
 **1. A first corpus has shipped.** [`corpus/`](corpus/README.md) holds all 191 pages
@@ -38,8 +88,10 @@ Next, in order:
 5. Build sections, entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
 
 Phases 0–7 (TrOCR and Tesseract fine-tuning, LLM post-correction, column detection, vision
-correction) were tested on another book, *Ժամագիրք Ատենի*. Their docs are in `docs/` and
-their results are in `reports/`.
+correction) were tested on other pages of this same 1915 volume: the Psalter, the
+*Ժամագիրք Ատենի*, and partly the Տօնացոյց itself (e.g. the frozen set's pp.499, 543 and
+559, and Phase 6's column work). Their docs are in `docs/` and their results are in
+`reports/`.
 
 ## How the work is run
 

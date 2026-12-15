@@ -5,6 +5,11 @@ Grabar transcription or English translation is **wrong relative to what the prin
 actually says**. Causes: OCR error/garble, LLM mistranslation, cropping/column/margin
 bleed, dropped lines, or untranslated Armenian.
 
+> **This corpus is known to have many errors** (maintainer, 2026-12-15). It is expected to
+> be superseded soon by a better transcription and translation: `corpus/` rebuilt from the
+> hosted labeler's export (`docs/phase_12_hosted_labeler.md`, "Order of work", step 11).
+> The entries here record what has been found, not everything that is wrong.
+
 > **This is NOT [`TYPOS.md`](TYPOS.md).** `TYPOS.md` records errors in the *printed source*
 > (which the corpus faithfully reproduces). `ERRATA.md` records errors *we* introduced,
 > where the corpus diverges from the source. If the page prints it correctly but our text is
@@ -78,10 +83,12 @@ Reviewed in batches by section/page range. For each candidate defect:
   **`hye-calfa-n`** traineddata (Classical/Western/Eastern Armenian, incl. historical fonts),
   zero-shot. It is *not* baseline Tesseract; the run-config `tag: "tesseract"` is a label.
   (Corrected 2026-09-30; see `pipeline/registry.py` `OCR_ENGINES["tesseract"]` and
-  `DEFAULT_LANG` in `ml_vision/scripts/predict_lines_tesseract.py`.) On the *Ժամագիրք Ատենի*
+  `DEFAULT_LANG` in `ml_vision/scripts/predict_lines_tesseract.py`.) On the early
   eval sets it scores 4.9% (frozen) / 4.6% (page_0400) line CER
-  (`docs/phase_2_alternatives.md`). That is a different book; this corpus has no measured CER
-  yet. Even so, it (a) hallucinates on no-text slices and (b) mangles real display/heading text. The
+  (`docs/phase_2_alternatives.md`). Those are lines cut from this same 1915 volume,
+  partly from Տօնացոյց pages (499, 543, 559), not this corpus's own slices. This corpus's
+  output has no measured CER yet. Even so, it (a) hallucinates on no-text slices and
+  (b) mangles real display/heading text. The
   fine-tuned **TrOCR (`scale_500`)** already does better on both: on p458 it read the real
   line_003 correctly where Tesseract stuttered, and emitted **empty** on the true-noise
   line_016/017. Project Phase 4 (`reports/phase_4_results.md`): TrOCR fine-tune reaches 17.6%
@@ -148,6 +155,29 @@ Reviewed in batches by section/page range. For each candidate defect:
   against the (correct) English on the page. Two ornamental dividers (lines 20, 24) dropped as
   genuine non-character.
 - This is the canonical example of E2 class (b): real text, bad OCR → recover, not drop.
+
+### E5. p453 English year 1350 = 1901, page reads 1364 = 1915 — page 0453 [translation]
+- **Status: CONFIRMED** by maintainer (2026-12-15); not yet applied to an overlay.
+- Location: `pages/page_0453.md:67–68` and `book.english.md ## page_0453` (lines 25–26):
+  "[In the Year of the Armenians] 1350 [= 1901]" / "1901".
+- Prints (source): «ՌՅԿԴ = 1364» / «1915» (Armenian Era 1364 = AD 1915).
+- Corpus has: "[In the Year of the Armenians] 1350 [= 1901]" / "1901".
+- Cause: the translation read the year from the garbled OCR, `ոոո19011IеՏ5`
+  (`pages/page_0453.md:41`; E4). E4's cross-check of this page against "the (correct)
+  English" did not cover the date. The Grabar overlay already has `ՌՅԿԴ = 1364` / `1915`.
+- Correction: "1364 [Armenian Era] = 1915" / "1915", for `book.english.corrected.md`.
+- Evidence: `data/columns/page_0453_human_region_01_single.png`; the same date is on the
+  volume's title page (scan p.5) and p.553. See `docs/backlog/edition_date.md`.
+
+### E6. p643 English "August 15", page has August 1915, no day — page 0643 [translation]
+- **Status: CONFIRMED** by maintainer (2026-12-15); not yet applied to an overlay.
+- Location: `pages/page_0643.md:43` and `book.english.md ## page_0643` (line 8612):
+  "August 15, ՌՅԿԴ [1364 Armenian Era / AD 1915]...".
+- Prints (source): «1915 Օգոստոս. ՌՅԿԴ.» ("1915 August. 1364"). There is no day; the "15"
+  probably comes from the OCR `ո9797915`, the tail of the year 1915.
+- Correction: "August 1915, ՌՅԿԴ [1364 Armenian Era]", for `book.english.corrected.md`.
+- Evidence: `data/columns/page_0643_human_region_02_header.png`. See
+  `docs/backlog/edition_date.md`.
 
 ## Candidate defects (from the QA pass — FROZEN 2026-09-30)
 > **Frozen, out of scope.** Almost every candidate below is an OCR, segmentation or column

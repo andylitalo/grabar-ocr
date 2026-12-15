@@ -130,8 +130,11 @@ step 11, and `docs/phase_9_line_segmentation_review.md`, "The Great Paschal tabl
 
 **CC BY-NC 4.0** — see [`LICENSE`](LICENSE), which also records how the text was produced.
 The Grabar was OCR'd with Calfa's `hye-calfa-n` (CC BY-NC 4.0); credit both this corpus and
-Calfa when reusing it. The English is machine translation (Gemini). The 1915 printed book
-itself is public domain; the licence covers the digitization. The repository's code is
+Calfa when reusing it. The English is machine translation (Gemini). The printed book itself
+(a 1915 Jerusalem printing of Simeon of Yerevan's arrangement, first printed at
+Etchmiadzin in 1774–75; see
+[`../docs/backlog/edition_date.md`](../docs/backlog/edition_date.md)) is public domain; the
+licence covers the digitization. The repository's code is
 Apache 2.0 (root [`LICENSE`](../LICENSE)); that licence does not apply here.
 
 If the corpus is regenerated with different OCR models, update `LICENSE` to match: the

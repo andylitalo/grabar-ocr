@@ -86,8 +86,9 @@ label, not a model name. Replacement for E2's first sentence under "Root cause":
 > **Root cause is OCR quality.** The corpus was transcribed with Tesseract running Calfa's
 > **`hye-calfa-n`** traineddata (Classical/Western/Eastern Armenian, including historical
 > fonts), zero-shot. It is not baseline Tesseract; the run-config `tag: "tesseract"` is a
-> label. On the *Ժամագիրք Ատենի* evaluation sets it scores 4.9% (frozen) / 4.6%
-> (page_0400) line CER (`docs/phase_2_alternatives.md`). That is a different book, so this
+> label. On the early evaluation sets it scores 4.9% (frozen) / 4.6% (page_0400) line CER
+> (`docs/phase_2_alternatives.md`). Those are lines from other pages of this same 1915
+> volume (41 of the frozen 100 are Տօնացոյց lines), not this corpus's own output, so this
 > corpus has no measured CER yet. Even so, it (a) hallucinates on no-text slices and
 > (b) mangles display and heading text.
 
@@ -104,7 +105,8 @@ The verdict already exists: `docs/phase_2_alternatives.md` → "fine-tuning foll
 > `hye-calfa-n`**, not TrOCR. **No re-OCR will happen until line segmentation is verified**
 > (Phases 8–9). OCR engines (`hye-grabar`, `paddle-calfa-tiny`, `hye-open-ocr`, a
 > Qwen-VL fine-tune) will be compared on verified lines from *this* book. Both evals above
-> come from a different book, so they rank engines but do not describe the corpus.
+> come from other pages of this volume (41 of the frozen 100 are Տօնացոյց lines), not the
+> corpus's own output, so they rank engines but do not describe the corpus.
 
 ### A6. Vol II pp.642–643 — ✅ promoted 2026-09-30
 
