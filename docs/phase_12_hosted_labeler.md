@@ -1960,7 +1960,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-11)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-15)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -1974,7 +1974,7 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 11). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 15). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -2011,13 +2011,16 @@ of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value
   - R1, designed and built ("R1 design", decided 2026-12-11; #139): trusted labelers set
     on the admin page, with the "Both readings wrong" tile (#140); blind known-answer
     checks in the trusted queue (#141); the whole-line confirm on the pick screen (#142,
-    live 2026-12-11 21:09 UTC, the split point for measuring it).
+    live 2026-12-11 21:09 UTC, the split point for measuring it);
+  - the empty box's prompt at the typed size (#144);
+  - the machine draft, published during R0 ahead of R2 ("Order of work", step 9; #145,
+    #147, 2026-12-15): `machine-draft-1` as `corpus/book.grabar.draft.md`.
 
   The practice keys for p497 and p610 are typed, verified and loaded (`load-practice`,
   136 keys, 2026-12-08; the poorly printed letters added 2026-12-09), and the maintainer
   has tried the practice flow with a test account. The live revision is
-  `labeler-00027-qlz`, at `6fa5c85`. Cloud SQL `init-db` runs, each after a backup, added
-  the practice schema (2026-12-07), the practice keys' poorly printed letters and the
+  `labeler-00028-7ng`, at `de7387c` (#144). Cloud SQL `init-db` runs, each after a backup,
+  added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens
   (2026-12-11).
 - **Next:** R0 goes on ("Order of work", step 6): the maintainer labels about 12 more
