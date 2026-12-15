@@ -123,6 +123,7 @@ const S = {
   typoText: "",         // the box's text the marks stand on
   typoAt: null,         // {word, count, printed, cursor}: the place the typo field is open
                         // on, and the box's selection [start, end] to give back on closing
+  agreementNote: null,  // home's notice after "I agree", when it cut a practice save off
   done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
                         // plants, loaded after it, land on it and not on a later one
 };
@@ -347,7 +348,7 @@ async function agreementScreen() {
       ? `Version ${a.version} replaces the version you accepted. `
       : "Thank you for helping! ")
       + "Please read the contributor agreement and the privacy note below. Press "
-      + "\u201cI agree\u201d to start labeling.";
+      + "\u201cI agree\u201d to start labeling. Anything you've already saved is kept.";
     $("agreement-ok").textContent = "I agree";
   }
   window.scrollTo(0, 0);
@@ -382,6 +383,8 @@ async function agreementSubmit(e) {
   flush(); // saves held back by the agreement go now
   await goHome();
   if (was) $("notice").textContent = "Your credit choice is saved.";
+  else if (S.agreementNote) $("notice").textContent = S.agreementNote;
+  S.agreementNote = null;
   $("notice").hidden = !$("notice").textContent;
 }
 
@@ -1846,6 +1849,15 @@ async function practiceSave(body) {
     if (r && r.status === 401) banner(SIGNED_OUT);
     const why = !r ? "no connection" : r.status === 401 ? "sign in again" : detail(r);
     if (line() === l) $("line-error").textContent = `Not saved (${why}): save again to retry.`;
+    return;
+  }
+  if (needsAgreement(r)) {
+    // the agreement screen is open (api): this line alone is unsaved, and S.unsent keeps
+    // its client_id for the save again after "I agree"
+    S.agreementNote = "Agreement accepted. On your practice page, the line you were on "
+      + "wasn't saved; the lines before it are. Open the page and save that line again.";
+    if (line() === l) $("line-error").textContent = "Not saved: accept the agreement, then "
+      + "save this line again.";
     return;
   }
   S.unsent = null;

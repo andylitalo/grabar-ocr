@@ -369,3 +369,16 @@ def test_the_screen_opens_the_agreement_before_anything_and_keeps_refused_saves(
     submit = js.split("\nasync function agreementSubmit(e) {")[1].split("\n}\n")[0]
     assert 'body: { version: AGREEMENT.version, credit: $("agreement-credit").checked }' in submit
     assert submit.index("flush();") < submit.index("await goHome();")
+
+
+def test_the_refusal_says_only_this_line_is_unsaved_and_what_to_do() -> None:
+    """A tab opened before the agreement's deploy shows the reason as is, after "Not
+    saved: ", on the line it refused (maintainer, 2026-12-15): it says the lines already
+    saved are kept, and to reload, accept and save the line again."""
+    for accepted, what in ((None, "is new"), (1, "has changed")):
+        with pytest.raises(agreement.AgreementRequired) as e:
+            agreement.require({"agreement_version": accepted}, 2)
+        reason = str(e.value)
+        assert f"agreement {what}" in reason
+        assert "Only this line is unsaved; lines already saved are kept" in reason
+        assert "Reload the page" in reason and "save this line again" in reason
