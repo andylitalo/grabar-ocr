@@ -1,51 +1,70 @@
 """Practice pages and trust (docs/phase_12_hosted_labeler.md, "Contributors" and
-"Practice pages"; maintainer, 2026-12-07). Every function runs inside the caller's
-transaction (``conn``).
+"Practice pages"; maintainer, 2026-12-07, and the rules of 2026-12-15). Every function
+runs inside the caller's transaction (``conn``).
 
 **Trust.** A contributor is ``practice`` (new), ``trained`` or ``paused``
 (``contributor.trust``). Only ``trained`` contributors and admins do real work: claims,
-saves on them, reports and decisions (``gate``). Passing every practice page makes a
+saves on them, reports and decisions (``gate``). Passing a practice set makes a
 contributor ``trained``; every other change is the maintainer's (``set_trust``: the CLI
 or the admin route), and each is recorded in ``trust_change``. A change away from
 ``trained`` releases the person's active claim, without counting toward "released
 twice", and lets go any adjudication item they hold; any change stops an active practice
-attempt (``stopped``). Setting
-``practice`` again starts the practice pages afresh: tries count from ``trust_at``.
+attempt and an open set (``stopped``). Setting ``practice`` again starts the sets afresh:
+failed sets count from ``trust_at``. A page someone has practised is never theirs again.
 
-**Practice.** The practice pages (``practice_page``, loaded with their keys by
-``labeler.cli load-practice``) are taken in order, one attempt at a time. An attempt
-shows every keyed line of its page as pass A shows a package line: the line's options
-(``readings.compose``), or an empty box for about ``blank_rate`` of them. Saves are
+**Sets.** The practice pages (``practice_page``, loaded with their keys by ``labeler.cli
+load-practice``) are taken in sets of ``SET_PAGES``: the first pages in the order that
+the contributor has never practised (any attempt with a save, ever), fewer when fewer
+are left. A set is judged as one (``_judge``): it passes with **no new error** in its
+first saves and **at least half its plants caught** (caught × 2 ≥ scored), over all its
+pages. It fails as soon as one of its pages ends with a new error: its pages not yet
+started stay unpractised and lead the next set. Each failed set alerts the maintainer
+(``practice set failed``). After ``MAX_SETS`` failed sets since ``trust_at`` the
+contributor is blocked (they can do nothing until the maintainer sets their trust);
+with no page left before that, they wait (``waiting``) for the maintainer to add pages.
+
+**An attempt** is one page of a set. It shows every keyed line of its page as pass A
+shows a package line: the line's options (``readings.compose``), or an empty box for
+about ``blank_rate`` of them. Every save is ``done``: practice pages have no Illegible,
+Bad crop or Unlisted (maintainer, 2026-12-15; a key never holds such a line). Saves are
 answered at once with feedback: whether the line matches the key (both read with
 ``grabar_shared.text.normalize``), the key itself with every place they differ
-(``differences``), and the plant on the line, if any, found or slipped by. Only a
-line's first save is judged (``judged``); later saves get feedback but change nothing.
-A difference at one of the key's poorly printed letters (``practice_key.worn``), where
-the save has the letter the print looks like, carries it (``worn``), so the screen can
-explain the convention: type the letter the context makes clear (maintainer,
-2026-12-08). Such a line still differs from the key. Once every line has a first save
-the attempt ends: ``passed`` when every first save matched and every plant was
-caught, else ``failed``. A line counts only while its region is live and keyed
-(``_COUNTED``): a line a bad-crop fix retires during an attempt drops out of it, its
-saves and plant kept but no longer judged, so the attempt still ends (``start`` ends one
-whose every remaining line has a first save). A failed page is tried again with the
-plants moved to other lines; a page failed twice since ``trust_at`` blocks the
-contributor (they can do nothing until the maintainer sets their trust) and alerts the
-maintainer (``practice failed twice``). Passing the last page sets ``trained``.
+(``differences``), each marked ``new`` or not (``new_errors``), and the plant on the
+line, if any, found or slipped by. Only a line's first save is judged (``judged``);
+later saves get feedback but change nothing. A difference at one of the key's poorly
+printed letters (``practice_key.worn``), where the save has the letter the print looks
+like, carries it (``worn``), so the screen can explain the convention: type the letter
+the context makes clear (maintainer, 2026-12-08). Once every line has a first save the
+attempt ends (``ended``) and its set is judged. A line counts only while its region is
+live and keyed (``_COUNTED``): a line a bad-crop fix retires during an attempt drops out
+of it, its saves and plant kept but no longer judged, so the attempt still ends
+(``start`` ends one whose every remaining line has a first save).
 
-**Plants** (``PLANTS`` per attempt, not the rate): drawn on distinct types where the
-page allows (the types the contributor's latest attempt on another page didn't use come
-first), each where every shown option and the key agree (``plants.draw_shared`` with
-the key as an unshown last option), so undoing the plant gives the key. A retry draws on
-lines that carried no plant in the contributor's earlier tries of the page when it can.
-A plant is scored on its line's first save; a miss counts in the plant-miss alert's
-window (``claims.recent_plants``), never in *c* (``adjudicate.catch_rate`` counts only
-plants drawn at the rate).
+**New errors** (maintainer, 2026-12-15). Picking a reading as shown is never a new
+error: a reading the contributor leaves wrong is a missed OCR error, which doesn't fail
+them; plants test catching. A new error is a difference from the key where the
+contributor's own text is wrong: every difference on a line shown blank (or with no
+reading at all), and, on a line typed with readings shown, each difference at a place
+where every reading shown agrees with the key there (``new_errors``).
+
+**The key looks wrong** (``dispute``): a line whose first save differs from the key can
+be flagged, which alerts the maintainer (``practice key disputed``). The line and its
+plant then count for neither pass nor fail until the maintainer rules (``rule``:
+``key-right``, or ``key-fixed`` once the fixed key is loaded, which judges the line's
+saves again). A set whose outcome turns on such a line waits (``pending``).
+
+**Plants** (``PLANTS`` per page, so the rate stays no higher than in real work): drawn
+on distinct types where the page allows (the types the contributor's latest attempt on
+another page didn't use come first), each where every shown option and the key agree
+(``plants.draw_shared`` with the key as an unshown last option), so undoing the plant
+gives the key. A plant is scored on its line's first save. Practice plants count
+neither in the plant-miss alert's window (``claims.PERSON_PLANTS``) nor in *c*
+(``adjudicate.catch_rate`` counts only plants drawn at the rate).
 
 **Removal** (``remove``, ``labeler.cli remove-practice``): a practice page no
-contributor has tried leaves the practice pages with its keys, back to an ordinary page;
-anyone in practice who has now passed every remaining page becomes ``trained``. A page
-with any attempt is refused, so no one's practice history is discarded.
+contributor has tried, and in no open set, leaves the practice pages with its keys, back
+to an ordinary page. A page with any attempt is refused, so no one's practice history is
+discarded.
 
 **Private.** A line's key leaves the server only in the feedback on that line, after its
 first save (maintainer, 2026-12-07), and, as the page's final text, in the export.
@@ -60,6 +79,7 @@ import re
 import uuid
 
 import psycopg
+from grabar_shared import practice as shared_practice
 from grabar_shared import text as tx
 
 from . import claims, plants
@@ -68,8 +88,10 @@ from .errors import Conflict, Forbidden, Invalid, NotFound
 
 TRUSTS = ("practice", "trained", "paused")
 SOURCES = ("cli", "admin", "practice")
-PLANTS = 3  # per practice attempt ("Contributors": ~3 each)
-TRIES = 2  # a page failed this many times since trust_at blocks the contributor
+PLANTS = 2  # per practice page: no higher a rate than real work (maintainer, 2026-12-15)
+SET_PAGES = 2  # pages in a practice set
+MAX_SETS = 3  # failed sets since trust_at that block the contributor (no more pages)
+RULINGS = ("key-right", "key-fixed")
 _RNG = random.SystemRandom()
 # An attempt's lines that count (module docstring): live and keyed. ``{t}``: the alias of
 # a table with ``region``. ``_COUNTED_AT``: as they stood at ``{at}`` (an attempt's
@@ -81,6 +103,12 @@ _COUNTED = (
 _COUNTED_AT = (
     "EXISTS (SELECT 1 FROM region cr JOIN practice_key ck ON ck.region = cr.region "
     "WHERE cr.region = {t}.region AND (cr.state = 'live' OR cr.retired_at > {at}))"
+)
+# A line flagged "the key looks wrong" and not yet ruled on (``{t}``: a table with
+# ``attempt`` and ``region``): it counts for neither pass nor fail.
+_DISPUTED = (
+    "EXISTS (SELECT 1 FROM practice_dispute d WHERE d.attempt = {t}.attempt "
+    "AND d.region = {t}.region AND d.ruling IS NULL)"
 )
 
 
@@ -108,7 +136,7 @@ def set_trust(
 ) -> dict:
     """Set a contributor's trust (module docstring), record the change, release their
     active claim and let go any pick item they hold when they leave ``trained`` (``gate``
-    refuses them both), and stop an active practice attempt."""
+    refuses them both), and stop an active practice attempt and an open set."""
     if trust not in TRUSTS:
         raise Invalid(f"unknown trust {trust!r}; expected one of {TRUSTS}")
     if source not in SOURCES:
@@ -127,6 +155,11 @@ def set_trust(
     conn.execute(
         "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
         "WHERE contributor = %s AND state = 'active'",
+        (contributor,),
+    )
+    conn.execute(
+        "UPDATE practice_set SET state = 'stopped', ended_at = now() "
+        "WHERE contributor = %s AND state IN ('active', 'pending')",
         (contributor,),
     )
     if trust != "trained":
@@ -165,59 +198,128 @@ def is_practice_page(conn: psycopg.Connection, page: int) -> bool:
     )
 
 
+def practised(conn: psycopg.Connection, contributor: int) -> set[int]:
+    """The pages a contributor has practised, ever: any attempt with a save (its
+    feedback showed them the key). Never theirs again."""
+    return {
+        r["page"]
+        for r in conn.execute(
+            "SELECT DISTINCT a.page FROM practice_attempt a WHERE a.contributor = %s "
+            "AND EXISTS (SELECT 1 FROM practice_save s WHERE s.attempt = a.id)",
+            (contributor,),
+        )
+    }
+
+
+def _open_set(conn: psycopg.Connection, contributor: int) -> dict | None:
+    return conn.execute(
+        "SELECT * FROM practice_set WHERE contributor = %s AND state IN ('active', 'pending')",
+        (contributor,),
+    ).fetchone()
+
+
+def _numbers(conn: psycopg.Connection, page_list: list[int]) -> dict[int, str | None]:
+    return {
+        r["page"]: r["page_number"]
+        for r in conn.execute(
+            "SELECT page, page_number FROM page WHERE page = ANY(%s)", (page_list,)
+        )
+    }
+
+
 def status(conn: psycopg.Connection, me: dict) -> dict | None:
-    """Where a ``practice`` contributor stands (None for anyone else): ``state``
-    ``active`` (an attempt open: ``attempt``), ``todo`` (``next`` is the page to try),
-    ``blocked`` (a page failed ``TRIES`` times), ``passed`` (every page passed; trust is
-    ``trained`` by then) or ``none`` (no practice pages loaded yet); and per page its
-    tries since ``trust_at``, failed and passed. Admins never practise."""
+    """Where a ``practice`` contributor stands (None for anyone else). ``state``:
+    ``active`` (an attempt open: ``attempt``), ``todo`` (``next`` is the page to start:
+    in the open set, or the first of the set a start makes), ``pending`` (the open set's
+    outcome waits on the maintainer's ruling on a key they flagged), ``waiting`` (no page
+    left they haven't practised), ``blocked`` (``MAX_SETS`` sets failed), ``passed`` (a
+    set passed; trust is ``trained`` by then) or ``none`` (no practice pages loaded).
+    ``set``: the open set (``{id, n}``), or None; ``pages``: its pages, or the next
+    set's, each ``{page, page_number, done}``; ``failed_sets`` since ``trust_at``, with
+    ``max_sets``, ``set_pages`` and ``plants`` (per page). ``last``: the verdict of the
+    latest set judged since ``trust_at`` (``{n, state, new_errors, plants, caught}``), or
+    None. Admins never practise."""
     if me["trust"] != "practice" or me["role"] == "admin":
         return None
-    rows = conn.execute(
-        """SELECT pp.page, p.page_number,
-                  count(a.id) FILTER (WHERE a.state IN ('passed', 'failed')) AS tries,
-                  count(a.id) FILTER (WHERE a.state = 'failed') AS failed,
-                  bool_or(a.state = 'passed') AS passed,
-                  max(a.id) FILTER (WHERE a.state = 'active') AS active
-           FROM practice_page pp JOIN page p ON p.page = pp.page
-           LEFT JOIN practice_attempt a ON a.page = pp.page AND a.contributor = %s
-                AND a.started_at >= %s
-           GROUP BY pp.page, pp.ord, p.page_number ORDER BY pp.ord, pp.page""",
+    order = pages(conn)
+    sets = conn.execute(
+        "SELECT * FROM practice_set WHERE contributor = %s AND started_at >= %s "
+        "AND state <> 'stopped' ORDER BY id",
         (me["id"], me["trust_at"]),
     ).fetchall()
-    out = [
-        {
-            "page": r["page"],
-            "page_number": r["page_number"],
-            "tries": r["tries"],
-            "failed": r["failed"],
-            "passed": bool(r["passed"]),
+    failed = sum(1 for s in sets if s["state"] == "failed")
+    judged = [s for s in sets if s["state"] in ("passed", "failed")]
+    last = (
+        None
+        if not judged
+        else {"n": judged[-1]["n"], "state": judged[-1]["state"], **(judged[-1]["verdict"] or {})}
+    )
+    out = {
+        "state": "none",
+        "attempt": None,
+        "next": None,
+        "set": None,
+        "pages": [],
+        "failed_sets": failed,
+        "max_sets": MAX_SETS,
+        "set_pages": SET_PAGES,
+        "plants": PLANTS,
+        "last": last,
+    }
+    if not order:
+        return out
+    open_ = _open_set(conn, me["id"])
+    if open_ is not None:
+        tries = {
+            r["page"]: r
+            for r in conn.execute(
+                "SELECT DISTINCT ON (page) * FROM practice_attempt WHERE set_id = %s "
+                "AND state <> 'stopped' ORDER BY page, id DESC",
+                (open_["id"],),
+            )
         }
-        for r in rows
-    ]
-    active = next((r["active"] for r in rows if r["active"] is not None), None)
-    nxt = next((p["page"] for p in out if not p["passed"]), None)
-    if not out:
-        state = "none"
-    elif active is not None:
-        state = "active"
-    elif any(p["failed"] >= TRIES and not p["passed"] for p in out):
-        state = "blocked"
-    elif nxt is None:
-        state = "passed"
-    else:
-        state = "todo"
-    return {"state": state, "attempt": active, "next": nxt, "pages": out, "tries": TRIES}
+        numbers = _numbers(conn, open_["pages"])
+        out["set"] = {"id": open_["id"], "n": open_["n"]}
+        out["pages"] = [
+            {
+                "page": p,
+                "page_number": numbers.get(p),
+                "done": p in tries and tries[p]["state"] != "active",
+            }
+            for p in open_["pages"]
+        ]
+        active = next((a["id"] for a in tries.values() if a["state"] == "active"), None)
+        out["next"] = next((p["page"] for p in out["pages"] if not p["done"]), None)
+        if open_["state"] == "pending":
+            out["state"] = "pending"
+        elif active is not None:
+            out["state"], out["attempt"] = "active", active
+        else:
+            out["state"] = "todo"
+        return out
+    if any(s["state"] == "passed" for s in sets):
+        out["state"] = "passed"
+        return out
+    if failed >= MAX_SETS:
+        out["state"] = "blocked"
+        return out
+    done = practised(conn, me["id"])
+    fresh = [p for p in order if p not in done][:SET_PAGES]
+    if not fresh:
+        out["state"] = "waiting"
+        return out
+    numbers = _numbers(conn, fresh)
+    out["state"], out["next"] = "todo", fresh[0]
+    out["pages"] = [{"page": p, "page_number": numbers.get(p), "done": False} for p in fresh]
+    return out
 
 
 def remove(conn: psycopg.Connection, page: int) -> dict:
     """Take practice page ``page`` out of the practice pages, with its keys (module
     docstring): its lines become ordinary lines again, served for review and in their
-    groups. Refused when the page isn't a practice page, or when anyone has tried it
-    (any attempt, in any state), so no practice history is discarded. Then everyone in
-    practice who has passed every remaining page becomes ``trained`` (``source``
-    ``practice``), as passing the last page does. Counts: ``keys`` removed, and the
-    contributors made ``trained`` (``trained``: their ids)."""
+    groups. Refused when the page isn't a practice page, when anyone has tried it (any
+    attempt, in any state), so no practice history is discarded, or when it is in an
+    open set. Counts: ``keys`` removed."""
     if (
         conn.execute("SELECT 1 FROM practice_page WHERE page = %s FOR UPDATE", (page,)).fetchone()
         is None
@@ -233,31 +335,24 @@ def remove(conn: psycopg.Connection, page: int) -> dict:
             f"practice page {page} has {tried['n']} attempt(s) by {tried['people']} "
             "contributor(s): removing it would discard their practice history"
         )
+    held = conn.execute(
+        "SELECT count(*) AS n FROM practice_set WHERE %s = ANY(pages) "
+        "AND state IN ('active', 'pending')",
+        (page,),
+    ).fetchone()["n"]
+    if held:
+        raise Conflict(f"practice page {page} is in {held} open practice set(s)")
     keys = conn.execute("DELETE FROM practice_key WHERE page = %s", (page,)).rowcount
     conn.execute("DELETE FROM practice_page WHERE page = %s", (page,))
-    trained = []
-    for who in conn.execute(
-        "SELECT * FROM contributor WHERE trust = 'practice' AND role <> 'admin' ORDER BY id"
-    ).fetchall():
-        st = status(conn, who)
-        if st is not None and st["state"] == "passed":
-            set_trust(
-                conn,
-                who["id"],
-                "trained",
-                "practice",
-                note=f"practice page {page} removed: every other practice page passed",
-            )
-            trained.append(who["id"])
-    return {"page": page, "keys": keys, "trained": trained}
+    return {"page": page, "keys": keys}
 
 
 # ------------------------------------------------------------------ an attempt
 
 
 def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) -> dict:
-    """My active attempt (its activity renewed), else a new one on the next page
-    (module docstring)."""
+    """My active attempt (its activity renewed), else a new one on the next page of my
+    open set, or of a new set (module docstring)."""
     if me["trust"] != "practice" or me["role"] == "admin":
         raise Forbidden("practice is for contributors in practice")
     st = status(conn, me)
@@ -267,21 +362,45 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
             (st["attempt"],),
         ).fetchone()
         # a bad-crop fix may have retired its last unsaved line: then it ends here
-        return _finish(conn, me, a)
+        return _finish(conn, a)
     if st["state"] == "none":
         raise NotFound("no practice pages yet: the maintainer will let you know")
+    if st["state"] == "waiting":
+        raise NotFound("no new practice pages are ready yet: the maintainer will let you know")
     if st["state"] == "blocked":
         raise Forbidden(
             "thank you for your work on the practice pages: the maintainer will "
             "be in touch about next steps"
         )
+    if st["state"] == "pending":
+        raise Conflict(
+            "your practice result waits for the maintainer to check a key you flagged"
+        )
     if st["state"] == "passed":
         raise Conflict("you have passed the practice pages")
-    page = next(p for p in st["pages"] if p["page"] == st["next"])
     try:
+        if st["set"] is None:
+            n = 1 + conn.execute(
+                "SELECT count(*) AS n FROM practice_set WHERE contributor = %s "
+                "AND started_at >= %s AND state <> 'stopped'",
+                (me["id"], me["trust_at"]),
+            ).fetchone()["n"]
+            set_id = conn.execute(
+                "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
+                "RETURNING id",
+                (me["id"], n, [p["page"] for p in st["pages"]]),
+            ).fetchone()["id"]
+        else:
+            set_id = st["set"]["id"]
+        tries = conn.execute(
+            "SELECT count(*) AS n FROM practice_attempt WHERE contributor = %s AND page = %s "
+            "AND started_at >= %s AND state <> 'stopped'",
+            (me["id"], st["next"], me["trust_at"]),
+        ).fetchone()["n"]
         new = conn.execute(
-            "INSERT INTO practice_attempt (contributor, page, n) VALUES (%s, %s, %s) RETURNING *",
-            (me["id"], page["page"], page["tries"] + 1),
+            "INSERT INTO practice_attempt (contributor, page, n, set_id) "
+            "VALUES (%s, %s, %s, %s) RETURNING *",
+            (me["id"], st["next"], tries + 1, set_id),
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own start from another tab, at the same time
         raise Conflict("you already have a practice page open: reload") from None
@@ -409,6 +528,7 @@ def summary(a: dict) -> dict:
         "page": a["page"],
         "try": a["n"],
         "state": a["state"],
+        "set": a.get("set_id"),
     }
 
 
@@ -416,7 +536,8 @@ def package(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
     """What the practice screen shows: the page, and its lines in reading order. Each
     practice line carries its options (``[{key, text, marks}]``, shuffled, none for a
     blank line) and its latest save, with the feedback on it once it has a first save;
-    a line with no key (none, today) shows its machine text in grey."""
+    a line with no key (a gold line, or one left out of a promoted page's key) shows its
+    machine text in grey. ``set``: the attempt's set, ``{id, n, pages}``."""
     a = own(conn, me, attempt_id)
     p = conn.execute("SELECT * FROM page WHERE page = %s", (a["page"],)).fetchone()
     rows = conn.execute(
@@ -447,8 +568,16 @@ def package(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
         else:
             line["text"] = claims.machine(r["machine"])
         lines.append(line)
+    s = (
+        None
+        if a["set_id"] is None
+        else conn.execute(
+            "SELECT id, n, pages FROM practice_set WHERE id = %s", (a["set_id"],)
+        ).fetchone()
+    )
     return {
         "attempt": summary(a),
+        "set": None if s is None else dict(s),
         "page": {
             "page": p["page"],
             "page_number": p["page_number"],
@@ -481,15 +610,17 @@ def save(
 ) -> dict:
     """Save one line of my active attempt, as ``claims.save`` takes it (an option
     ``key`` picked, or ``text`` typed; a line with a character outside the allowlist is
-    refused, 422), and answer with the feedback (module docstring). A retry with the same
-    ``client_id`` returns the first answer. The line's first save is judged, and its plant
-    scored; when it is the attempt's last line to get one, the attempt ends."""
-    if status not in claims.STATUSES:
-        raise Invalid(f"unknown status {status!r}; expected one of {claims.STATUSES}")
+    refused, 422), and answer with the feedback (module docstring). Every practice save
+    is ``done``: another status is refused (422), and so is picking a reading with a
+    character outside the allowlist. A retry with the same ``client_id`` returns the
+    first answer. The line's first save is judged, and its plant scored; when it is the
+    attempt's last line to get one, the attempt ends and its set is judged."""
+    if status != "done":
+        raise Invalid(
+            "practice lines are saved as done: every line of a practice page can be read"
+        )
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
-    if key is not None and status != "done":
-        raise Invalid("a picked option is saved as done")
     try:
         client_id = str(uuid.UUID(client_id))
     except ValueError:
@@ -507,9 +638,9 @@ def save(
             raise Conflict("client_id already used for another line")
         return _answer(conn, a, first)
     if a["state"] != "active":
-        raise Conflict(f"this practice page is {a['state']}: reload")
+        raise Conflict(f"this practice page has {_ENDED.get(a['state'], a['state'])}: reload")
     pl = conn.execute(
-        "SELECT options FROM practice_line WHERE attempt = %s AND region = %s",
+        "SELECT options, blank FROM practice_line WHERE attempt = %s AND region = %s",
         (attempt_id, region),
     ).fetchone()
     if pl is None:
@@ -524,23 +655,23 @@ def save(
         text = next((o["text"] for o in pl["options"] if o["key"] == key), None)
         if text is None:
             raise Invalid(f"no option {key!r} on this line")
-        if tx.unlisted(tx.fold(text)):
-            status = "invalid"
     folded = tx.normalize(text)
-    if status == "done" and not folded:
-        raise Invalid("the line is empty: type it, or mark it Illegible or Bad crop")
+    if not folded:
+        raise Invalid("the line is empty: type it")
     bad = tx.unlisted(folded)
-    if status == "done" and bad:
+    if bad:
         chars = ", ".join(tx.describe(ch) for ch in dict.fromkeys(ch for _, ch in bad))
-        raise Invalid(f"not in the allowlist: {chars}. Fix it, or mark the line Unlisted character")
-    answer = conn.execute(
-        "SELECT answer FROM practice_key WHERE region = %s", (region,)
-    ).fetchone()["answer"]
+        raise Invalid(f"not in the allowlist: {chars}. Type the line without it")
+    keyed = tx.normalize(
+        conn.execute("SELECT answer FROM practice_key WHERE region = %s", (region,)).fetchone()[
+            "answer"
+        ]
+    )
     judged = _latest(conn, attempt_id, region) is None
     row = conn.execute(
         "INSERT INTO practice_save (client_id, attempt, region, contributor, text, raw_text, "
-        "status, pick, judged, correct, seconds) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+        "status, pick, judged, correct, seconds, new_errors) "
+        "VALUES (%s, %s, %s, %s, %s, %s, 'done', %s, %s, %s, %s, %s) RETURNING *",
         (
             client_id,
             attempt_id,
@@ -548,25 +679,59 @@ def save(
             me["id"],
             folded,
             text,
-            status,
             key,
             judged,
-            status == "done" and folded == tx.normalize(answer),
+            folded == keyed,
             seconds,
+            new_errors(folded, keyed, _starts(pl), picked=key is not None),
         ),
     ).fetchone()
     conn.execute("UPDATE practice_attempt SET last_active_at = now() WHERE id = %s", (attempt_id,))
     if judged:
         _score(conn, a, row, pl["options"])
-        a = _finish(conn, me, a)
+        a = _finish(conn, a)
     return _answer(conn, a, row)
+
+
+_ENDED = {"ended": "ended", "stopped": "been stopped", "passed": "ended", "failed": "ended"}
+
+
+def _starts(pl: dict) -> list[str]:
+    """The readings a line showed, as shown (a plant included), read with today's rules:
+    none on a line shown blank."""
+    return [] if pl["blank"] else [tx.normalize(o["text"]) for o in pl["options"]]
+
+
+def marked(saved: str, key: str, starts: list[str], *, picked: bool = False) -> list[dict]:
+    """``differences(saved, key)``, each with ``new``: whether it is a new error (module
+    docstring). A difference is no new error where some reading in ``starts`` also
+    differs from the key: their spans in the key overlap (touching counts where either is
+    a gap). With no reading (a line shown blank, or none to show), every difference is
+    new; a reading picked as shown (``picked``) makes none."""
+    taken = [d["key"] for s in starts for d in differences(s, key)]
+
+    def overlaps(j: list[int]) -> bool:
+        for a, b in taken:
+            if a < b and j[0] < j[1]:
+                if a < j[1] and j[0] < b:
+                    return True
+            elif a <= j[1] and j[0] <= b:
+                return True
+        return False
+
+    return [{**d, "new": not picked and not overlaps(d["key"])} for d in differences(saved, key)]
+
+
+def new_errors(saved: str, key: str, starts: list[str], *, picked: bool = False) -> int:
+    """The new errors in ``saved`` against ``key`` (``marked``)."""
+    return sum(d["new"] for d in marked(saved, key, starts, picked=picked))
 
 
 def _score(conn: psycopg.Connection, a: dict, s: dict, options: list[dict]) -> None:
     """The plant on a line, scored on its first save as ``claims.score_plants`` scores
     one (against the option picked or, typed, the closest; the save folded, before the
-    ``՚ի`` rule), and caught whenever the save matches the key; a miss may alert the
-    maintainer."""
+    ``՚ի`` rule), and caught whenever the save matches the key. A practice miss alerts no
+    one: it counts in the person's set, not in the plant-miss window."""
     p = conn.execute(
         "SELECT * FROM practice_plant WHERE attempt = %s AND region = %s",
         (a["id"], s["region"]),
@@ -577,22 +742,17 @@ def _score(conn: psycopg.Connection, a: dict, s: dict, options: list[dict]) -> N
     o = next((o for o in options if o["key"] == s["pick"]), None) or rd.closest(options, submitted)
     pos = p["at"][o["key"]]
     plant = plants.Plant(p["type"], pos, p["original"], p["planted"])
-    got = None  # a line marked illegible, bad crop or unlisted wasn't checked
-    if s["status"] == "done":  # the key itself always undoes the plant
-        got = s["correct"] or plants.caught(o["text"], plant, submitted)
+    got = s["correct"] or plants.caught(o["text"], plant, submitted)
     conn.execute(
         "UPDATE practice_plant SET caught = %s, shown = %s, shown_pos = %s, scored_at = now() "
         "WHERE attempt = %s AND region = %s",
         (got, o["text"], pos, a["id"], s["region"]),
     )
-    if got is False:
-        claims.plant_misses(conn, a["contributor"], a["page"], {"practice_attempt": a["id"]})
 
 
-def _finish(conn: psycopg.Connection, me: dict, a: dict) -> dict:
+def _finish(conn: psycopg.Connection, a: dict) -> dict:
     """End an active attempt once every line that counts (``_COUNTED``) has a first
-    save: passed or failed (module docstring). Passing the last page makes the
-    contributor ``trained``; a page failed ``TRIES`` times alerts the maintainer."""
+    save, and judge its set (``_judge``)."""
     if a["state"] != "active":
         return a
     left = conn.execute(
@@ -604,45 +764,122 @@ def _finish(conn: psycopg.Connection, me: dict, a: dict) -> dict:
     ).fetchone()["n"]
     if left:
         return a
-    t = conn.execute(
-        f"""SELECT count(*) FILTER (WHERE NOT s.correct) AS wrong,
-                  (SELECT count(*) FROM practice_plant p WHERE p.attempt = %(a)s
-                     AND p.caught IS NOT TRUE AND {_COUNTED.format(t="p")}) AS missed
-           FROM practice_save s WHERE s.attempt = %(a)s AND s.judged
-             AND {_COUNTED.format(t="s")}""",
-        {"a": a["id"]},
-    ).fetchone()
-    passed = t["wrong"] == 0 and t["missed"] == 0
     a = conn.execute(
-        "UPDATE practice_attempt SET state = %s, ended_at = now() WHERE id = %s RETURNING *",
-        ("passed" if passed else "failed", a["id"]),
+        "UPDATE practice_attempt SET state = 'ended', ended_at = now() WHERE id = %s RETURNING *",
+        (a["id"],),
     ).fetchone()
-    me = conn.execute("SELECT * FROM contributor WHERE id = %s", (me["id"],)).fetchone()
-    st = status(conn, me)
-    if st["state"] == "passed":
-        set_trust(conn, me["id"], "trained", "practice")
-    elif st["state"] == "blocked":
+    if a["set_id"] is not None:
+        _judge(conn, a["set_id"])
+    return a
+
+
+def _tally(conn: psycopg.Connection, set_id: int, *, disputed: bool) -> dict:
+    """A set's counts over its ended attempts, the lines that counted when each ended:
+    new errors in first saves, plants scored and caught. ``disputed``: with the lines
+    flagged and not ruled on (their plants too), else without."""
+    skip = "" if disputed else " AND NOT " + _DISPUTED.format(t="x")
+    new = conn.execute(
+        f"""SELECT coalesce(sum(x.new_errors), 0) AS n FROM practice_save x
+            JOIN practice_attempt a ON a.id = x.attempt
+            WHERE a.set_id = %s AND a.state = 'ended' AND x.judged
+              AND {_COUNTED_AT.format(t="x", at="a.ended_at")}{skip}""",
+        (set_id,),
+    ).fetchone()["n"]
+    p = conn.execute(
+        f"""SELECT count(*) AS scored, count(*) FILTER (WHERE x.caught) AS caught
+            FROM practice_plant x JOIN practice_attempt a ON a.id = x.attempt
+            WHERE a.set_id = %s AND a.state = 'ended' AND x.scored_at IS NOT NULL
+              AND {_COUNTED_AT.format(t="x", at="a.ended_at")}{skip}""",
+        (set_id,),
+    ).fetchone()
+    return {"new_errors": int(new), "plants": p["scored"], "caught": p["caught"]}
+
+
+def passes(t: dict) -> bool:
+    """A set's rule (maintainer, 2026-12-15): no new error, and at least half the plants
+    caught over the set (caught × 2 ≥ scored)."""
+    return t["new_errors"] == 0 and 2 * t["caught"] >= t["plants"]
+
+
+def _judge(conn: psycopg.Connection, set_id: int) -> dict:
+    """Judge a set on what it holds now (module docstring): ``failed`` as soon as a new
+    error not in dispute is in it; else ``active`` while a page of it hasn't ended; else
+    ``passed`` when it passes even with the disputed lines as they are, ``failed`` when
+    it fails even without them, and ``pending`` (the maintainer's ruling decides)
+    otherwise. Passing makes the contributor ``trained``; the first time a set fails, the
+    maintainer is alerted (``practice set failed``, saying whether it blocks them or no
+    page is left). A set passed or stopped stays so."""
+    s = conn.execute("SELECT * FROM practice_set WHERE id = %s FOR UPDATE", (set_id,)).fetchone()
+    if s["state"] in ("passed", "stopped"):
+        return s
+    ended = {
+        r["page"]
+        for r in conn.execute(
+            "SELECT page FROM practice_attempt WHERE set_id = %s AND state = 'ended'", (set_id,)
+        )
+    }
+    strict, lenient = _tally(conn, set_id, disputed=True), _tally(conn, set_id, disputed=False)
+    if lenient["new_errors"]:
+        state = "failed"
+    elif not set(s["pages"]) <= ended:
+        state = "active"
+    elif passes(strict):
+        state = "passed"
+    elif not passes(lenient):
+        state = "failed"
+    else:
+        state = "pending"
+    verdict = {**strict, "pages": sorted(ended)}  # the counts with every line as it is
+    s = conn.execute(
+        "UPDATE practice_set SET state = %s, verdict = %s, "
+        "ended_at = CASE WHEN %s = 'active' THEN NULL ELSE coalesce(ended_at, now()) END "
+        "WHERE id = %s RETURNING *",
+        (state, json.dumps(verdict), state, set_id),
+    ).fetchone()
+    if state == "passed":
+        set_trust(conn, s["contributor"], "trained", "practice")
+    elif state == "failed" and not s["alerted"]:
+        me = conn.execute("SELECT * FROM contributor WHERE id = %s", (s["contributor"],)).fetchone()
+        st = status(conn, me)
         claims.alert(
             conn,
-            "practice failed twice",
+            "practice set failed",
             me["id"],
-            a["page"],
-            {"practice_attempt": a["id"], "lines_wrong": t["wrong"], "plants_missed": t["missed"]},
+            None,
+            {
+                "practice_set": s["id"],
+                "n": s["n"],
+                **{k: strict[k] for k in ("new_errors", "plants", "caught")},
+                "blocked": st["state"] == "blocked",
+                "no_pages_left": st["state"] == "waiting",
+            },
         )
-    return a
+        s = conn.execute(
+            "UPDATE practice_set SET alerted = true WHERE id = %s RETURNING *", (set_id,)
+        ).fetchone()
+    return s
 
 
 def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
     """A save as the screen gets it, with the feedback: whether it matches the key, the
-    key (read with today's rules), every place a done save differs from it
-    (``differences``, each with its poorly printed letter: ``worn``), and the line's plant
-    once scored."""
+    key (read with today's rules), every place the save differs from it (``diffs``,
+    each with ``new``, a new error, and its poorly printed letter: ``worn``), the new
+    errors counted (``new_errors``), the line's plant once scored, and the line's dispute
+    (``dispute``: ``{ruling}``, or None; ``can_dispute``: its first save differs from the
+    key and it can still be flagged)."""
     k = conn.execute(
         "SELECT answer, worn FROM practice_key WHERE region = %s", (s["region"],)
     ).fetchone()
     keyed = tx.normalize(k["answer"])
     saved = claims.saved_text(s)
     correct = s["status"] == "done" and saved == keyed
+    pl = conn.execute(
+        "SELECT options, blank FROM practice_line WHERE attempt = %s AND region = %s",
+        (s["attempt"], s["region"]),
+    ).fetchone()
+    diffs = worn(
+        marked(saved, keyed, _starts(pl), picked=s["pick"] is not None), saved, keyed, k["worn"]
+    )
     p = conn.execute(
         "SELECT p.*, r.line_id, %s::text AS status FROM practice_plant p "
         "JOIN region r ON r.region = p.region "
@@ -651,6 +888,10 @@ def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
     ).fetchone()
     first = conn.execute(
         "SELECT correct FROM practice_save WHERE attempt = %s AND region = %s AND judged",
+        (s["attempt"], s["region"]),
+    ).fetchone()
+    d = conn.execute(
+        "SELECT ruling FROM practice_dispute WHERE attempt = %s AND region = %s",
         (s["attempt"], s["region"]),
     ).fetchone()
     return {
@@ -666,10 +907,11 @@ def _answer(conn: psycopg.Connection, a: dict, s: dict) -> dict:
             "correct": correct,
             "first_correct": first["correct"],
             "key": keyed,
-            "diffs": worn(differences(saved, keyed), saved, keyed, k["worn"])
-            if s["status"] == "done"
-            else [],
+            "diffs": diffs,
+            "new_errors": sum(x["new"] for x in diffs),
             "plant": None if p is None else claims.plant_view(p),
+            "dispute": None if d is None else {"ruling": d["ruling"]},
+            "can_dispute": d is None and not first["correct"] and _open_to(conn, a),
         },
         "attempt": summary(a),
     }
@@ -722,16 +964,173 @@ def _word(text: str, i: int) -> int:
     return max(1, sum(1 for m in re.finditer(r"\S+", text) if m.start() <= i))
 
 
+# ------------------------------------------------------------------ "the key looks wrong"
+
+
+def _open_to(conn: psycopg.Connection, a: dict) -> bool:
+    """Whether a line of attempt ``a`` can still be flagged: its set is the contributor's
+    latest, not passed or stopped, and they are still in practice."""
+    if a["set_id"] is None:
+        return False
+    row = conn.execute(
+        """SELECT s.state, s.id = (SELECT max(id) FROM practice_set
+                                   WHERE contributor = s.contributor) AS latest,
+                  c.trust
+           FROM practice_set s JOIN contributor c ON c.id = s.contributor
+           WHERE s.id = %s""",
+        (a["set_id"],),
+    ).fetchone()
+    return row["latest"] and row["trust"] == "practice" and row["state"] in (
+        "active",
+        "pending",
+        "failed",
+    )
+
+
+def dispute(conn: psycopg.Connection, me: dict, attempt_id: int, region: str) -> dict:
+    """Flag a line's key as looking wrong (module docstring): only a line whose first
+    save differs from the key, while its set is still open to it (``_open_to``); again,
+    the same answer. The maintainer is alerted (``practice key disputed``), and the set is
+    judged again: the line counts for neither pass nor fail until the ruling. Answers
+    with the line's latest save and its feedback."""
+    a = own(conn, me, attempt_id, for_update=True)
+    first = conn.execute(
+        "SELECT * FROM practice_save WHERE attempt = %s AND region = %s AND judged",
+        (attempt_id, region),
+    ).fetchone()
+    if first is None:
+        raise NotFound(f"{region} has no save on this practice page")
+    had = conn.execute(
+        "SELECT 1 FROM practice_dispute WHERE attempt = %s AND region = %s", (attempt_id, region)
+    ).fetchone()
+    if had is None:
+        if first["correct"]:
+            raise Invalid("your first save of this line matches the key")
+        if not _open_to(conn, a):
+            raise Conflict("this practice set has ended: its keys can't be flagged any more")
+        raw = conn.execute(
+            "SELECT raw FROM practice_key WHERE region = %s", (region,)
+        ).fetchone()["raw"]
+        d = conn.execute(
+            "INSERT INTO practice_dispute (attempt, region, contributor, key_sha256) "
+            "VALUES (%s, %s, %s, %s) RETURNING id",
+            (attempt_id, region, me["id"], shared_practice.key_version(raw)),
+        ).fetchone()
+        claims.alert(
+            conn,
+            "practice key disputed",
+            me["id"],
+            a["page"],
+            {"practice_attempt": attempt_id, "region": region, "dispute": d["id"]},
+        )
+        if a["state"] == "ended":
+            _judge(conn, a["set_id"])
+    return _answer(conn, a, _latest(conn, attempt_id, region))
+
+
+def disputes(conn: psycopg.Connection, *, open_only: bool = True) -> list[dict]:
+    """The flagged keys, oldest first (``open_only``: not yet ruled on): ``{id, line_id,
+    page, contributor, attempt, set, at, ruling, note, key_changed}`` (``key_changed``:
+    the key has been reloaded with another text since it was flagged). No key text."""
+    out = []
+    for r in conn.execute(
+        """SELECT d.*, r.line_id, r.page, a.set_id, k.raw FROM practice_dispute d
+           JOIN region r ON r.region = d.region
+           JOIN practice_attempt a ON a.id = d.attempt
+           LEFT JOIN practice_key k ON k.region = d.region
+           WHERE NOT %s OR d.ruling IS NULL ORDER BY d.id""",
+        (open_only,),
+    ):
+        out.append(
+            {
+                "id": r["id"],
+                "line_id": r["line_id"],
+                "page": r["page"],
+                "contributor": r["contributor"],
+                "attempt": r["attempt"],
+                "set": r["set_id"],
+                "at": r["at"].isoformat(),
+                "ruling": r["ruling"],
+                "note": r["note"],
+                "key_changed": r["raw"] is not None
+                and shared_practice.key_version(r["raw"]) != r["key_sha256"],
+            }
+        )
+    return out
+
+
+def rule(conn: psycopg.Connection, dispute_id: int, ruling: str, note: str | None = None) -> dict:
+    """The maintainer's ruling on a flagged key: ``key-right`` (the line counts as it
+    was judged), or ``key-fixed``, refused until the key has been reloaded with another
+    text (``load-practice``), which judges the line's saves in that attempt again against
+    the key as it is now (right or not, the new errors, its plant). Then the set is judged
+    again, while it is still the contributor's latest and they are in practice."""
+    if ruling not in RULINGS:
+        raise Invalid(f"unknown ruling {ruling!r}; expected one of {RULINGS}")
+    d = conn.execute(
+        "SELECT * FROM practice_dispute WHERE id = %s FOR UPDATE", (dispute_id,)
+    ).fetchone()
+    if d is None:
+        raise NotFound(f"no practice dispute {dispute_id}")
+    if d["ruling"] is not None:
+        raise Conflict(f"dispute {dispute_id} was ruled {d['ruling']} already")
+    a = conn.execute("SELECT * FROM practice_attempt WHERE id = %s", (d["attempt"],)).fetchone()
+    if ruling == "key-fixed":
+        k = conn.execute(
+            "SELECT answer, raw FROM practice_key WHERE region = %s", (d["region"],)
+        ).fetchone()
+        if k is None or shared_practice.key_version(k["raw"]) == d["key_sha256"]:
+            raise Conflict(
+                "the key is the one flagged: fix it in the private key file, verify it and "
+                "load it again (load-practice), then rule key-fixed"
+            )
+        keyed = tx.normalize(k["answer"])
+        pl = conn.execute(
+            "SELECT options, blank FROM practice_line WHERE attempt = %s AND region = %s",
+            (d["attempt"], d["region"]),
+        ).fetchone()
+        for s in conn.execute(
+            "SELECT * FROM practice_save WHERE attempt = %s AND region = %s ORDER BY id",
+            (d["attempt"], d["region"]),
+        ).fetchall():
+            saved = claims.saved_text(s)
+            s = conn.execute(
+                "UPDATE practice_save SET correct = %s, new_errors = %s WHERE id = %s "
+                "RETURNING *",
+                (
+                    saved == keyed,
+                    new_errors(saved, keyed, _starts(pl), picked=s["pick"] is not None),
+                    s["id"],
+                ),
+            ).fetchone()
+            if s["judged"]:
+                _score(conn, a, s, pl["options"])
+    conn.execute(
+        "UPDATE practice_dispute SET ruling = %s, note = %s, ruled_at = now() WHERE id = %s",
+        (ruling, note, dispute_id),
+    )
+    out = {"dispute": dispute_id, "ruling": ruling, "set": a["set_id"], "set_state": None}
+    if a["set_id"] is not None and _open_to(conn, a):
+        out["set_state"] = _judge(conn, a["set_id"])["state"]
+    return out
+
+
+# ------------------------------------------------------------------ the end of a page
+
+
 def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
     """The end of a practice page, once its attempt has ended: its lines that counted
-    when it ended (``_COUNTED_AT``, as ``_finish`` judged it) right on the first save,
-    their plants found or slipped by, and where the contributor stands now (``status``;
-    None once trained)."""
+    when it ended (``_COUNTED_AT``, as its set was judged) right on the first save, its
+    new errors, their plants found or slipped by, its set (``{id, n, state, pages,
+    new_errors, plants, caught, needed}``: ``needed``, the plants to catch for half of
+    the set's, counting ``PLANTS`` for each page not yet ended), and where the
+    contributor stands now (``status``; None once trained)."""
     a = own(conn, me, attempt_id)
     if a["state"] == "active":
         raise Conflict("the practice page isn't done yet")
     t = conn.execute(
         f"""SELECT count(*) AS lines, count(*) FILTER (WHERE correct) AS n_right,
+                  coalesce(sum(new_errors), 0) AS new_errors,
                   coalesce(sum(seconds), 0) AS seconds
            FROM practice_save s WHERE attempt = %(a)s AND judged
              AND {_COUNTED_AT.format(t="s", at="%(ended)s")}""",
@@ -750,13 +1149,35 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
             {"a": attempt_id, "ended": a["ended_at"]},
         )
     ]
+    s = None
+    if a["set_id"] is not None:
+        row = conn.execute("SELECT * FROM practice_set WHERE id = %s", (a["set_id"],)).fetchone()
+        tally = _tally(conn, row["id"], disputed=True)
+        ended = {
+            r["page"]
+            for r in conn.execute(
+                "SELECT page FROM practice_attempt WHERE set_id = %s AND state = 'ended'",
+                (row["id"],),
+            )
+        }
+        planned = tally["plants"] + PLANTS * len(set(row["pages"]) - ended)
+        s = {
+            "id": row["id"],
+            "n": row["n"],
+            "state": row["state"],
+            "pages": row["pages"],
+            **tally,
+            "needed": (planned + 1) // 2,
+        }
     me = conn.execute("SELECT * FROM contributor WHERE id = %s", (me["id"],)).fetchone()
     return {
         "attempt": summary(a),
         "lines": t["lines"],
         "right": t["n_right"],
+        "new_errors": int(t["new_errors"]),
         "seconds": t["seconds"],
         "plants": found,
+        "set": s,
         "trust": me["trust"],
         "practice": status(conn, me),
     }
@@ -765,8 +1186,9 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
 def report(conn: psycopg.Connection, contributor: int) -> dict:
     """Admins: a contributor's trust, its changes, the claim a change away from
     ``trained`` would release (``claim``: their active one, or None; the admin page asks
-    before such a change), and every practice attempt with each line's first save against
-    the key and its plant (the admin may see keys)."""
+    before such a change), their practice sets with their verdicts, every practice
+    attempt with each line's first save against the key (its new errors, and whether its
+    key was flagged) and its plant (the admin may see keys), and their flagged keys."""
     me = conn.execute("SELECT * FROM contributor WHERE id = %s", (contributor,)).fetchone()
     if me is None:
         raise NotFound(f"no contributor {contributor}")
@@ -787,17 +1209,33 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
             "SELECT * FROM trust_change WHERE contributor = %s ORDER BY id", (contributor,)
         )
     ]
+    sets = [
+        {
+            "id": s["id"],
+            "n": s["n"],
+            "pages": s["pages"],
+            "state": s["state"],
+            "verdict": s["verdict"],
+            "started_at": s["started_at"].isoformat(),
+            "ended_at": None if s["ended_at"] is None else s["ended_at"].isoformat(),
+        }
+        for s in conn.execute(
+            "SELECT * FROM practice_set WHERE contributor = %s ORDER BY id", (contributor,)
+        )
+    ]
     attempts = []
     for a in conn.execute(
         "SELECT * FROM practice_attempt WHERE contributor = %s ORDER BY id", (contributor,)
     ).fetchall():
         lines = []
         for r in conn.execute(
-            """SELECT r.line_id, k.answer, s.raw_text, s.status, s.correct, s.seconds
+            """SELECT r.line_id, k.answer, s.raw_text, s.status, s.correct, s.new_errors,
+                      s.seconds, d.id IS NOT NULL AS disputed, d.ruling
                FROM practice_line pl JOIN region r ON r.region = pl.region
                JOIN practice_key k ON k.region = pl.region
                LEFT JOIN practice_save s ON s.attempt = pl.attempt AND s.region = pl.region
                     AND s.judged
+               LEFT JOIN practice_dispute d ON d.attempt = pl.attempt AND d.region = pl.region
                WHERE pl.attempt = %s ORDER BY pl.ord""",
             (a["id"],),
         ):
@@ -808,7 +1246,10 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
                     "first": None if r["raw_text"] is None else tx.normalize(r["raw_text"]),
                     "status": r["status"],
                     "correct": r["correct"],
+                    "new_errors": r["new_errors"],
                     "seconds": r["seconds"],
+                    "disputed": r["disputed"],
+                    "ruling": r["ruling"],
                 }
             )
         plants_ = [
@@ -841,7 +1282,11 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
         "practice": status(conn, me),
         "claim": None if held is None else dict(held),
         "changes": changes,
+        "sets": sets,
         "attempts": attempts,
+        "disputes": [
+            d for d in disputes(conn, open_only=False) if d["contributor"] == contributor
+        ],
     }
 
 

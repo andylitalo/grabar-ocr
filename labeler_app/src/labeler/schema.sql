@@ -485,3 +485,67 @@ CREATE TABLE IF NOT EXISTS agreement_acceptance (
     agreed_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (contributor, version)
 );
+
+-- ------------------------------------------------------------------ practice sets
+-- (docs/phase_12_hosted_labeler.md, "Practice pages"; maintainer, 2026-12-15.) New tables
+-- and new columns with defaults, one widened check (an attempt may end `ended`), and one
+-- idempotent update: an attempt still open from before sets is stopped (it counts as no
+-- try), so everyone in practice starts a set afresh.
+
+-- A practice set: the pages a contributor takes together (labeler.practice: `SET_PAGES`,
+-- each page never one they have practised before), judged as one: no new error, and at
+-- least half its plants caught. `n`: the set's number since the contributor's
+-- `trust_at`. `pending`: the outcome waits on the maintainer's ruling on a disputed key;
+-- `stopped`: a change of trust ended it. `verdict`: the counts it was judged on.
+CREATE TABLE IF NOT EXISTS practice_set (
+    id           bigserial PRIMARY KEY,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    n            integer NOT NULL,
+    pages        integer[] NOT NULL,
+    state        text NOT NULL DEFAULT 'active'
+                 CHECK (state IN ('active', 'pending', 'passed', 'failed', 'stopped')),
+    started_at   timestamptz NOT NULL DEFAULT now(),
+    ended_at     timestamptz,
+    verdict      jsonb,
+    alerted      boolean NOT NULL DEFAULT false
+);
+CREATE UNIQUE INDEX IF NOT EXISTS practice_set_one_open ON practice_set (contributor)
+    WHERE state IN ('active', 'pending');
+
+-- An attempt's set (null: an attempt from before sets). Such an attempt ends `ended`: the
+-- set holds the verdict.
+ALTER TABLE practice_attempt ADD COLUMN IF NOT EXISTS set_id bigint REFERENCES practice_set;
+ALTER TABLE practice_attempt DROP CONSTRAINT IF EXISTS practice_attempt_state_check;
+ALTER TABLE practice_attempt ADD CONSTRAINT practice_attempt_state_check
+    CHECK (state IN ('active', 'ended', 'passed', 'failed', 'stopped'));
+UPDATE practice_attempt SET state = 'stopped', ended_at = now()
+    WHERE state = 'active' AND set_id IS NULL;
+
+-- The new errors in a save (labeler.practice.new_errors): differences from the key where
+-- the readings shown agreed with the key (a blank line: every difference). Null on saves
+-- from before sets.
+ALTER TABLE practice_save ADD COLUMN IF NOT EXISTS new_errors integer;
+
+-- Where a practice page's key came from: `typed` (typed blank, p497 and p610) or
+-- `promoted` (a page reviewed in R0, its final text rechecked line by line by the
+-- maintainer: `rechecked` holds their note and when).
+ALTER TABLE practice_page ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'typed'
+    CHECK (source IN ('typed', 'promoted'));
+ALTER TABLE practice_page ADD COLUMN IF NOT EXISTS rechecked jsonb;
+
+-- "The key looks wrong" on a practice line's feedback: the line counts for neither pass
+-- nor fail until the maintainer rules (`labeler.cli practice-dispute`): `key-right`, or
+-- `key-fixed` once the key is reloaded with the fix. `key_sha256`: the key's version
+-- disputed (grabar_shared.practice.key_version of its raw text), never its text.
+CREATE TABLE IF NOT EXISTS practice_dispute (
+    id           bigserial PRIMARY KEY,
+    attempt      bigint NOT NULL REFERENCES practice_attempt,
+    region       text NOT NULL REFERENCES region,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    key_sha256   text NOT NULL,
+    at           timestamptz NOT NULL DEFAULT now(),
+    ruling       text CHECK (ruling IN ('key-right', 'key-fixed')),
+    note         text,
+    ruled_at     timestamptz,
+    UNIQUE (attempt, region)
+);

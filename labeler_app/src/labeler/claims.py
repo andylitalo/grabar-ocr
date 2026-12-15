@@ -536,7 +536,7 @@ def alert_summary(
     """One plain sentence for an alert's email subject (maintainer, 2026-12-08): the
     person's first name and id (never an email), the page as the admin page shows it (the
     PDF page, with its printed number), and the counts from ``detail``. For example
-    ``Andy (contributor 1) missed 2 of the last 20 plants — p521 (printed 517)``."""
+    ``Andy (contributor 1) missed 3 of the last 6 plants — p521 (printed 517)``."""
     name = " ".join((first_name or "").split())[:NAME_CHARS].rstrip()
     who = (
         "Someone" if contributor is None
@@ -548,14 +548,10 @@ def alert_summary(
         where += f" (printed {page_number})"
     at = f" — {where}" if where else ""
     if kind == "plant misses":
-        practice = (
-            ", practice" if "practice_attempt" in detail
-            else ", a check in the queue" if "known_item" in detail
-            else ""
-        )
+        check = ", a check in the queue" if "known_item" in detail else ""
         return (
             f"{who} missed {detail['misses']} of the last {_count(detail['of'], 'plant')}"
-            f"{at}{practice}"
+            f"{at}{check}"
         )
     if kind == "gold disagreement":
         line = f", line {line_id}" if line_id else ""
@@ -564,12 +560,20 @@ def alert_summary(
         n = detail["releases"]
         times = "twice" if n == 2 else f"{n} times"
         return f"{who} released {where or 'a page'}, now released {times} in pass {detail['pass']}"
-    if kind == "practice failed twice":
-        return (
-            f"{who} failed practice page {where or '?'} twice and is blocked (last try: "
-            f"{_count(detail['lines_wrong'], 'line')} wrong, "
-            f"{_count(detail['plants_missed'], 'plant')} missed)"
+    if kind == "practice set failed":
+        then = (
+            f"; blocked after {_count(detail['n'], 'set')}" if detail.get("blocked")
+            else "; no practice pages left for a new set" if detail.get("no_pages_left")
+            else "; a new set comes next"
         )
+        return (
+            f"{who} didn't pass practice set {detail['n']} "
+            f"({_count(detail['new_errors'], 'new error')}, "
+            f"{detail['caught']} of {_count(detail['plants'], 'planted mistake')} found){then}"
+        )
+    if kind == "practice key disputed":
+        line = f", line {line_id}" if line_id else ""
+        return f"{who} flagged a practice key as wrong{at}{line}"
     return f"{who}: {kind}{at}"
 
 
@@ -743,29 +747,31 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         plant_misses(conn, missed, page["page"], {"claim": claim_id})
 
 
-# Plant-miss alert (maintainer, 2026-12-04): 2 or more misses among a person's last 20
-# scored plants (caught not null, every source), on each new miss while that holds.
-MISS_WINDOW, MISS_ALERT = 20, 2
+# Plant-miss alert (maintainer, 2026-12-04; window and threshold 2026-12-15): 3 or more
+# misses among a person's last 6 scored plants (half of them; 2 in 20 asked for a 90%
+# catch rate, too hard), on each new miss while that holds.
+MISS_WINDOW, MISS_ALERT = 6, 3
 
-# Every plant a person had, from claims, from practice pages and from known-answer items
-# on the pick screen ("Contributors": practice plants count for the person's alerts, not
-# for c; "R1 design": so does a known-answer item's): ``contributor, caught, scored_at``,
-# and ``claim, region`` to break ties on the time (a practice attempt's id negated; a
-# known-answer item, answered alone in its transaction, has none).
+# Every plant a person had in real work, from claims and from known-answer items on the
+# pick screen ("R1 design": a known-answer item's counts): ``contributor, caught,
+# scored_at``, and ``claim, region`` to break ties on the time (a known-answer item,
+# answered alone in its transaction, has none). Practice plants are left out (maintainer,
+# 2026-12-15): practice lets half of them slip, and has its own alert.
 PERSON_PLANTS = """(SELECT c.contributor, p.caught, p.scored_at, p.claim, p.region
                     FROM plant p JOIN claim c ON c.id = p.claim
                     UNION ALL
-                    SELECT a.contributor, pp.caught, pp.scored_at, -pp.attempt, pp.region
-                    FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt
-                    UNION ALL
                     SELECT k.contributor, k.caught, k.answered_at, NULL::bigint, k.region
                     FROM known_item k WHERE k.answered_at IS NOT NULL)"""
+# The same columns for practice plants (a practice attempt's id negated as ``claim``),
+# which the admin page's per-person totals add to ``PERSON_PLANTS``.
+PRACTICE_PLANTS = """(SELECT a.contributor, pp.caught, pp.scored_at, -pp.attempt, pp.region
+                      FROM practice_plant pp JOIN practice_attempt a ON a.id = pp.attempt)"""
 
 
 def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
-    """Whether each of a person's last ``MISS_WINDOW`` checked plants (``caught`` not
-    null, every source, practice plants included) was caught, newest first: the
-    plant-miss alert's window."""
+    """Whether each of a person's last ``MISS_WINDOW`` checked plants in real work
+    (``caught`` not null; claims and known-answer items, not practice) was caught, newest
+    first: the plant-miss alert's window."""
     return [
         r["caught"]
         for r in conn.execute(
@@ -779,7 +785,7 @@ def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
 
 def plant_misses(conn: psycopg.Connection, contributor: int, page: int, detail: dict) -> None:
     """After a miss: alert the maintainer when the person's window holds ``MISS_ALERT``
-    misses or more. ``detail`` names the claim (or practice attempt)."""
+    misses or more. ``detail`` names the claim (or known-answer item)."""
     last = recent_plants(conn, contributor)
     misses = last.count(False)
     if misses >= MISS_ALERT:
