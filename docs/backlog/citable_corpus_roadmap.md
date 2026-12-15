@@ -200,8 +200,9 @@ breaks on the next re-run.
 
 **(f) Zero measured accuracy on this book.** All 161 pages carry `cer: null`. Every CER
 number in the repo (4.4%/1.0% TrOCR, 4.9%/4.6% hye-calfa-n, 17.6% Phase 4) was measured
-on *Ժամագիրք Ատենի* — a different book, different printing. There is no evidence base
-for the phrase "true to the original."
+on *Ժամագիրք Ատենի*: a different book, but the same 1915 printing. Scan pp.1–452 of the
+same volume hold the Psalter (Սաղմոսարան) and the Ժամագիրք (`docs/backlog/edition_date.md`).
+There is no evidence base for the phrase "true to the original."
 
 **(g) English.** 25 of 154 content pages carry untranslated Armenian (3,291 chars);
 13 explicit `[corrupt…]` markers (p568 alone has 6).

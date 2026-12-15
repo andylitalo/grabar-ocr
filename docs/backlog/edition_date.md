@@ -63,9 +63,11 @@ OCR of pp.453–643 (`corpus/pages/`).
   - signed "Jerusalem, Apostolic See of St James, 1915 August, ՌՅԿԴ" (p.643). The editors
     are not named.
 
-The volume has 646 scan pages, and the Տօնացոյց is pp.453–643. So the *Ժամագիրք Ատենի*
-that Phases 0–7 measured on (`data/pages/N.pdf` for N < 453) is the same 1915 printing:
-it is another book of the same volume.
+The volume has 646 scan pages: front matter (pp.1–6), the Psalter (pp.7–178, title page
+*Գիրք Սաղմոսաց Դաւթի* on p.7), the Ժամագիրք (pp.179–452, with its own 1915 title page on
+p.179), the Տօնացոյց (pp.453–643) and three blank pages. So the *Ժամագիրք Ատենի* that
+Phases 0–7 measured on (`data/pages/N.pdf` for N < 453) is the same 1915 printing: it is
+another book of the same volume.
 
 ## Simeon's Տօնացոյց (1774–75)
 
@@ -158,7 +160,7 @@ Two date readings in the first corpus's English are wrong:
 - p.643's English gives "August 15"; the page reads *1915 Օգոստոս. ՌՅԿԴ.*, August 1915
   with no day.
 
-Both files are machine-written. The fix goes through `corpus/ERRATA.md`.
+Both are logged in `corpus/ERRATA.md` as E5 and E6; the machine-written files stay as they are.
 
 [azg]: https://digilib.aua.am/book/3201/3751/24409/%D4%B1%D5%A6%D5%A3%D5%A1%D5%BA%D5%A1%D5%BF%D5%B8%D6%82%D5%B4.%20%D5%B0%D5%A1%D5%BF%D5%B8%D6%80%20%D4%B2
 [azg-index]: https://digilib.aua.am/book/3252/3802/24548/

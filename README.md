@@ -7,9 +7,37 @@ correction and translation.
 
 ## The book and its date
 
-**1915 is the date of this printing, not of the text.** The scan is the fourth Jerusalem
-printing (St James press, August 1915) of a volume holding the Psalter, the *Ժամագիրք
-Ատենի* and the Տօնացոյց; the Տօնացոյց is pp.453–643. What is known:
+The scan is one bound volume of 646 pages. Its title page (scan p.5) reads *Ժամակարգութիւն
+Հայաստանեայց Սուրբ Եկեղեցւոյ, յորում պարունակին Սաղմոս Դաւթի, Ժամագիրք Ատենի եւ
+Տօնացոյց*: "the Order of Hours of the Holy Armenian Church, containing the Psalms of
+David, the Ateni Book of Hours and the Tōnacʻoycʻ". Page numbers here are scan pages, the
+numbers this project uses throughout.
+
+| Scan pages | Part | Digitized here? |
+|---|---|---|
+| 1–6 | Cover and half-title (modern), the volume's title page (p.5), dedication (p.6) | no |
+| 7–178 | **Psalter** (Սաղմոսարան; title page *Գիրք Սաղմոսաց Դաւթի*, p.7) | no |
+| 179–452 | **Ժամագիրք Ատենի** (Book of Hours), "the order of the common prayer and the hours of the Holy Armenian Church" (title page, p.179) | no |
+| 453–643 | **Տօնացոյց**, two volumes and a colophon | **yes** |
+| 644–646 | blank | no |
+
+The Տօնացոյց is the Church's calendar and directory of services
+([`corpus/STRUCTURE.md`](corpus/STRUCTURE.md) has the full index):
+
+- **Volume I (pp.453–551)** holds the feasts of the year, grouped by season into canons:
+  Theophany and Nativity, Resurrection, Pentecost, Ascension, Transfiguration, Assumption
+  and the Exaltation of the Cross. For each feast it gives the rubrics (how the service is
+  done), the hymns, and the readings: psalm, prophet, apostle, Gospel, alleluia, litany
+  and prayer.
+- **Volume II (pp.553–641)** is the calendar. A short preface comes first. Then there is
+  one section for each of the 36 year-types (*taregir*, by the date of Easter), giving
+  each day's weekday, tone, Sunday number and saint or feast. It has no readings: its
+  entries refer back to Volume I.
+- **p.641** is the 532-year Great Paschal table: each year's *taregir* and epact.
+- **pp.642–643** are the colophon of the 1915 printing.
+
+**1915 is the date of this printing, not of the text.** This is the fourth Jerusalem
+printing (St James press, August 1915). What is known:
 
 - **The text is Catholicos Simeon I of Yerevan's arrangement**, printed at Etchmiadzin
   in 1774–75 and binding from 1777 (Ormanian, *Azgapatum* vol. 2, §§2124–2128). The 1915

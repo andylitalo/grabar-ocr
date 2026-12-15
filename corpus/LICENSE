@@ -8,9 +8,9 @@ book.*.corrected.md). The source-code license in the repository root (Apache
 2.0) does not apply to this directory.
 
 Source. The printed text transcribed here is the Տօնացոյց (Tonatsoyts),
-Jerusalem, 1915, which is in the public domain. This license covers the
-digitization: the transcription, corrections, translation and apparatus, not
-the 1915 text itself.
+Jerusalem, 1915 (the 4th Jerusalem printing), which is in the public domain.
+This license covers the digitization: the transcription, corrections,
+translation and apparatus, not the printed text itself.
 
 How the text was produced, and attribution. Three pipelines are described
 below. For pages/, the `source` block of each pages/page_NNNN.lines.json says
