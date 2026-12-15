@@ -1690,7 +1690,9 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   they end up getting their score updated to correct"). It may pass; or, failed before
   its other pages began, it reopens and the person carries on with its next page, with no
   new alert and no longer counted as a failed set, while a newer set they began
-  meanwhile stops. Failing again alerts again. A set that ends stops its pages still
+  meanwhile stops. If that next page was practised in the newer set meanwhile, it is
+  swapped for the next page they have never practised, and with none left they wait
+  (decision 3: never a page again). Failing again alerts again. A set that ends stops its pages still
   open (#154 review). Practice work is kept for internal analysis only. Admins never
   practise (maintainer, 2026-12-07).
   - **Built** (#154; `labeler_app/src/labeler/practice.py`, `cli.py`

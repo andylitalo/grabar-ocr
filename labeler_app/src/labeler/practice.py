@@ -216,6 +216,27 @@ def practised(conn: psycopg.Connection, contributor: int) -> set[int]:
     }
 
 
+def _set_pages(conn: psycopg.Connection, s: dict) -> list[int | None]:
+    """Set ``s``'s pages as the person takes them now: a page they haven't begun in the
+    set (no save in it, no attempt open) but have practised since, in a newer set (a set
+    reopened by a ruling), is swapped for the next page they have never practised, in the
+    pages' order; None where none is left (maintainer, 2026-12-15: never a page again)."""
+    done = practised(conn, s["contributor"])
+    mine = {
+        r["page"]
+        for r in conn.execute(
+            "SELECT a.page FROM practice_attempt a WHERE a.set_id = %s AND (a.state = "
+            "'active' OR EXISTS (SELECT 1 FROM practice_save x WHERE x.attempt = a.id))",
+            (s["id"],),
+        )
+    }
+    fresh = [p for p in pages(conn) if p not in done and p not in s["pages"]]
+    return [
+        (fresh.pop(0) if fresh else None) if p in done and p not in mine else p
+        for p in s["pages"]
+    ]
+
+
 def _open_set(conn: psycopg.Connection, contributor: int) -> dict | None:
     return conn.execute(
         "SELECT * FROM practice_set WHERE contributor = %s AND state IN ('active', 'pending')",
@@ -283,7 +304,8 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
                 (open_["id"],),
             )
         }
-        numbers = _numbers(conn, open_["pages"])
+        taken = [p for p in _set_pages(conn, open_) if p is not None]
+        numbers = _numbers(conn, taken)
         out["set"] = {"id": open_["id"], "n": open_["n"]}
         out["pages"] = [
             {
@@ -291,7 +313,7 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
                 "page_number": numbers.get(p),
                 "done": p in tries and tries[p]["state"] != "active",
             }
-            for p in open_["pages"]
+            for p in taken
         ]
         active = next((a["id"] for a in tries.values() if a["state"] == "active"), None)
         out["next"] = next((p["page"] for p in out["pages"] if not p["done"]), None)
@@ -299,6 +321,8 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
             out["state"] = "pending"
         elif active is not None:
             out["state"], out["attempt"] = "active", active
+        elif out["next"] is None:  # its page left to take was practised since: none left
+            out["state"] = "waiting"
         else:
             out["state"] = "todo"
         return out
@@ -408,6 +432,10 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
             ).fetchone()["id"]
         else:
             set_id = st["set"]["id"]
+            s = conn.execute("SELECT * FROM practice_set WHERE id = %s", (set_id,)).fetchone()
+            now = [p if q is None else q for p, q in zip(s["pages"], _set_pages(conn, s))]
+            if now != s["pages"]:  # a page practised since swapped for a fresh one
+                conn.execute("UPDATE practice_set SET pages = %s WHERE id = %s", (now, set_id))
         tries = conn.execute(
             "SELECT count(*) AS n FROM practice_attempt WHERE contributor = %s AND page = %s "
             "AND started_at >= %s AND state <> 'stopped'",

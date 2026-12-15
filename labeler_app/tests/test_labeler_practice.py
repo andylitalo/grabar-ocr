@@ -1140,6 +1140,56 @@ def test_a_ruling_reopens_a_set_that_failed_early_and_stops_the_newer_one(
     assert start(client)["set"]["n"] == 3  # after the stopped set 2
 
 
+def _reopen_after_page_two_practised(client, pool, seeded) -> None:
+    """Set 1 ([PAGE, 531]) fails at PAGE's last line, flagged; set 2 begins on 531 and a
+    line of it is saved (531 practised); key-fixed reopens set 1."""
+    one = start(client)
+    aid = one["attempt"]["id"]
+    bad = clean(pool, one)
+    for x in one["lines"]:
+        if x["in_package"] and x["region"] != bad:
+            put(client, aid, x["region"], text=key_of(x["region"]))
+    put(client, aid, bad, text=broken(bad))
+    assert dispute(client, aid, bad).status_code == 200
+    newer = start(client)
+    assert newer["attempt"]["page"] == 531
+    first = newer["lines"][0]["region"]
+    put(client, newer["attempt"]["id"], first, text=key_of(first))
+    fixed = {"text": broken(bad), "status": "done", "prefill": None}
+    with pool.connection() as c:
+        cli.load_practice(c, key_files(seeded / "fix530", records={bad: fixed}), [PAGE])
+        (d,) = practice.disputes(c)
+        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "active"
+
+
+def test_a_reopened_sets_page_practised_since_is_swapped_for_a_fresh_one(
+    client, pool, practice_page, seeded
+) -> None:
+    """Never a page again (maintainer, 2026-12-15): 531, set 1's page not begun, was
+    practised in set 2 meanwhile, so the reopened set takes 532 instead."""
+    more_pages(pool, seeded, 531, 532)
+    _reopen_after_page_two_practised(client, pool, seeded)
+    st = me(client)
+    assert (st["state"], st["set"]["n"], st["next"]) == ("todo", 1, 532)
+    assert [p["page"] for p in st["pages"]] == [PAGE, 532]
+    pkg = start(client)
+    assert (pkg["set"]["n"], pkg["attempt"]["page"], pkg["set"]["pages"]) == (1, 532, [PAGE, 532])
+    all_right(client, pkg)
+    assert set_state(pool, pkg["attempt"]["id"]) == "passed"
+
+
+def test_a_reopened_set_with_no_fresh_page_waits(client, pool, practice_page, seeded) -> None:
+    more_pages(pool, seeded, 531)
+    _reopen_after_page_two_practised(client, pool, seeded)
+    st = me(client)
+    assert (st["state"], st["set"]["n"], st["next"]) == ("waiting", 1, None)
+    r = client.post("/api/practice", headers=as_("dora"))
+    assert r.status_code == 404 and "maintainer will let you know" in r.json()["detail"]
+    more_pages(pool, seeded, 532)  # new pages loaded: the set takes one
+    assert me(client)["state"] == "todo"
+    assert start(client)["attempt"]["page"] == 532
+
+
 def test_a_new_set_is_numbered_after_a_stopped_one(client, pool, practice_page, seeded) -> None:
     """Numbers follow the highest since the trust was set, stopped sets included."""
     more_pages(pool, seeded, 531)
