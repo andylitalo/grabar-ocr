@@ -26,12 +26,13 @@ are available now (maintainer, 2026-11-30). The v4 output is about 95% of lines
 (about 99.8% of characters) correct, so the work is finding the ~710 wrong lines without
 breaking the right ones.
 
-The first deliverable is the **machine draft**: every line, published together with a
-measured accuracy estimate at step 9 of "Order of work", after R0, R1 and R2, through a
-draft-only export: the machine text only, exported as kind `draft`, locking no page
-(maintainer, 2026-12-04). Each later release (the release bars under "Progressive review") publishes the text with
-its estimate, which improves as people review. A second, blind pass covers what is still
-short of the target.
+The first deliverable is the **machine draft**: every line, published together with the
+stage-0 accuracy estimates (step 9 of "Order of work"), through a draft-only export: the
+machine text only, exported as kind `draft`, locking no page (maintainer, 2026-12-04).
+It was published during R0, ahead of R2 (maintainer, 2026-12-15), so the machine
+transcription can be read while the review goes on. Each later release (the release bars
+under "Progressive review") publishes the text with its estimate, which improves as
+people review. A second, blind pass covers what is still short of the target.
 
 ## Decisions (maintainer, 2026-10-11 → 2026-11-17)
 
@@ -115,12 +116,13 @@ Every line also has a **certainty score**, the estimated chance its text is righ
 
 **Stages:**
 
-0. **Machine draft, published after R0–R2.** The text only: every line's corrector
-   reading, marked "machine text", with the per-group point estimate from the ceiling
-   lines in aggregate. It goes out at step 9 of "Order of work", after R0, R1 and R2,
-   through a draft-only export: the machine text only, exported as kind `draft`, locking
-   no page (maintainer, 2026-12-04). Each line's group and score stay private until the
-   final release, since they would show which lines in a package are audit lines.
+0. **Machine draft, published during R0** (maintainer, 2026-12-15; planned for after
+   R0–R2 until then). The text only: every line's corrector reading, marked "machine
+   text", with the per-group point estimate from the ceiling lines in aggregate. It goes
+   out at step 9 of "Order of work", through a draft-only export: the machine text only,
+   exported as kind `draft`, locking no page (maintainer, 2026-12-04). Each line's group
+   and score stay private until the final release, since they would show which lines in
+   a package are audit lines.
 1. **Flagged lines, worst pages first.** Pass A claims pages in order of expected wrong
    lines (the sum of 1 − score over the page's flagged lines). The reviewer works through
    the page's **package** (below), not every line.
@@ -2378,9 +2380,16 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    known-answer items, R1-3 the whole-line confirm. **Built and live** (#140, #141, #142,
    2026-12-11).
 8. **R2:** invites.
-9. The machine draft (text only) is published with its point estimate, after R0, R1 and
-   R2, through a draft-only export: the machine text only, exported as kind `draft`,
-   locking no page (maintainer, 2026-12-04). The reason: a finished page stays editable
+9. The machine draft (text only) is published with its point estimate, through a
+   draft-only export: the machine text only, exported as kind `draft`, locking no page
+   (maintainer, 2026-12-04). **Moved ahead of R2 and done during R0** (maintainer,
+   2026-12-15: the machine transcription should be readable while labelers correct it):
+   `machine-draft-1`, exported to scratch, not committed (its per-page files feed nothing
+   until a release), and published as one file for reading and for LLM agents,
+   `corpus/book.grabar.draft.md` (`python -m pipeline.draft_book EXPORT OUT`), with the
+   stage-0 point estimates in its intro; p.641 waits for step 11. Showing labelers the
+   text with the latest corrections is a separate feature, planned in a session the
+   maintainer starts. The reason for the draft-only mode: a finished page stays editable
    by its reviewer until pass B or a release of human-corrected text ("A finished page",
    under "Claims"). E2 as built marks an export `release` once any page has human text,
    so the draft-only mode is a small labeler PR, built before this step (#101,
