@@ -205,7 +205,7 @@ def test_the_service_settings_name_no_password() -> None:
     assert env["LABELER_CONTACT_EMAIL"] == CONTACT  # from the deploying shell
 
 
-@pytest.mark.parametrize("value", [None, "", "  ", "not an address", "a@b@c", "<a@b.c>"])
+@pytest.mark.parametrize("value", [None, "", "  ", "not an address", "a@b", "a@b@c", "<a@b.c>"])
 def test_the_deploy_stops_without_a_contact_address(value, monkeypatch, capsys) -> None:
     environ = {} if value is None else {"LABELER_CONTACT_EMAIL": value}
     with pytest.raises(dp.DeployError, match="LABELER_CONTACT_EMAIL isn't"):

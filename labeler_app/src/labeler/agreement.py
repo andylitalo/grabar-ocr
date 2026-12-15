@@ -37,7 +37,9 @@ PLACEHOLDER = "{contact_email}"
 # Where a link between the two texts goes on the screen: each text's element id.
 ANCHORS = {AGREEMENT: "#agreement-text", PRIVACY: "#privacy-text"}
 VERSION_LINE = re.compile(r"^\*\*Version (\d+) · (\d{4}-\d{2}-\d{2})\*\*$", re.MULTILINE)
-# An address, loosely: one @, no spaces or markup characters.
+# An address, loosely: one @, no spaces or markup characters, a dot after the @. Its twin
+# is deploy.py's ADDRESS, which must stay the same so a deploy never passes an address the
+# app then refuses at start.
 ADDRESS = re.compile(r"^[^@\s<>\"'&]+@[^@\s<>\"'&]+\.[^@\s<>\"'&]+$")
 CODE = "agreement-required"
 # A local run without LABELER_CONTACT_EMAIL (dev sign-in only) shows this instead.
@@ -182,6 +184,9 @@ def accept(
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _HEADING = re.compile(r"^(#{1,3}) +(.*)$")
 _ITEM = re.compile(r"^( *)(-|\d+\.) +(.*)$")
+# A list starts only at a bullet: numbered items only nest under one, so a paragraph line
+# such as "1915. …" stays a paragraph.
+_BULLET = re.compile(r"^- +")
 _INLINE = re.compile(
     r"`([^`]+)`"  # code
     r"|\[([^\]]+)\]\(([^)\s]+)\)"  # [text](target)
@@ -214,12 +219,12 @@ def render(md: str) -> str:
                 j += 1
             out.append(_table(lines[i:j]))
             i = j
-        elif _ITEM.match(line) and not _ITEM.match(line).group(1):
+        elif _BULLET.match(line):
             j = i + 1
             while (
                 j < len(lines)
                 and lines[j].strip()
-                and (lines[j].startswith(" ") or _ITEM.match(lines[j]))
+                and (lines[j].startswith(" ") or _BULLET.match(lines[j]))
             ):
                 j += 1
             out.append(_list(lines[i:j]))
@@ -230,7 +235,7 @@ def render(md: str) -> str:
                 j < len(lines)
                 and lines[j].strip()
                 and not (
-                    _HEADING.match(lines[j]) or lines[j].startswith("|") or _ITEM.match(lines[j])
+                    _HEADING.match(lines[j]) or lines[j].startswith("|") or _BULLET.match(lines[j])
                 )
             ):
                 j += 1
@@ -280,22 +285,32 @@ def _table(block: list[str]) -> str:
 
 
 def _inline(text: str) -> str:
+    """Escaped, then code, links and bare URLs; bold only in the text outside them, so a
+    ``**`` in a URL or a code span stays as it is."""
     text = html.escape(text, quote=True)
+
+    def bold(part: str) -> str:
+        return _BOLD.sub(r"<strong>\1</strong>", part)
 
     def one(m: re.Match) -> str:
         if m.group(1) is not None:
             return f"<code>{m.group(1)}</code>"
         if m.group(2) is not None:
+            label = bold(m.group(2))
             target = html.unescape(m.group(3))
             if target in ANCHORS:
-                return f'<a href="{ANCHORS[target]}">{m.group(2)}</a>'
+                return f'<a href="{ANCHORS[target]}">{label}</a>'
             if target.startswith(("https://", "http://")):
-                return _external(m.group(3), m.group(2))
-            return m.group(2)  # a repo path: no link on the screen
+                return _external(m.group(3), label)
+            return label  # a repo path: no link on the screen
         return _external(m.group(4), m.group(4))
 
-    text = _INLINE.sub(one, text)
-    return _BOLD.sub(r"<strong>\1</strong>", text)
+    out, at = [], 0
+    for m in _INLINE.finditer(text):
+        out += [bold(text[at : m.start()]), one(m)]
+        at = m.end()
+    out.append(bold(text[at:]))
+    return "".join(out)
 
 
 def _external(href: str, label: str) -> str:

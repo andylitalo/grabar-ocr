@@ -247,8 +247,7 @@ def test_the_contact_address_comes_from_the_environment(pool, monkeypatch) -> No
     assert "{contact_email}" not in texts.agreement + texts.privacy
 
 
-def test_a_deploy_without_the_address_refuses_to_start(pool, monkeypatch) -> None:
-    monkeypatch.delenv("K_SERVICE", raising=False)
+def test_a_deploy_without_the_address_refuses_to_start(pool) -> None:
     with pytest.raises(RuntimeError, match="LABELER_CONTACT_EMAIL isn't set"):
         create_app(Settings(database_url="unused"), pool=pool)
     with pytest.raises(RuntimeError, match="isn't an email address"):
@@ -320,6 +319,26 @@ def test_render_escapes_and_keeps_the_forms_the_texts_use() -> None:
     ) in html
     assert "<table><thead><tr><th>who</th><th>sees</th></tr></thead>" in html
     assert "<td><strong>yours</strong></td>" in html
+
+
+def test_bold_stays_out_of_urls_and_code_and_a_numbered_line_is_a_paragraph() -> None:
+    html = agreement.render(
+        "See https://example.org/a**b**c and `x**y**z`, **bold** [**l**](https://e.org/).\n\n"
+        "1915. A year, not a list.\n"
+    )
+    assert '<a href="https://example.org/a**b**c"' in html
+    assert "<code>x**y**z</code>" in html and "<strong>bold</strong>" in html
+    assert (
+        '<a href="https://e.org/" target="_blank" rel="noopener noreferrer"><strong>l</strong></a>'
+        in html
+    )
+    assert "<p>1915. A year, not a list.</p>" in html and "<ol>" not in html
+
+
+def test_the_deploy_checks_the_address_as_the_app_does() -> None:
+    from labeler_app.deploy import deploy as dp
+
+    assert dp.ADDRESS.pattern == agreement.ADDRESS.pattern  # twins: keep them the same
 
 
 def test_a_text_without_the_placeholder_is_refused(tmp_path: Path) -> None:

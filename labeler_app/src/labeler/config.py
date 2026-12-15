@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,7 +35,7 @@ class Settings:
     accuracy_ttl: float = 60.0  # seconds the accuracy panel's numbers are reused
     # LABELER_CONTACT_EMAIL: the maintainer's address in the agreement and privacy note
     # (labeler.agreement); required unless auth is "dev". Never committed or logged.
-    contact_email: str | None = None
+    contact_email: str | None = field(default=None, repr=False)
     texts: Path | None = None  # LABELER_TEXTS; TEXTS by default
 
     def texts_dir(self) -> Path:

@@ -87,6 +87,9 @@ CONTEXT_PATHS = (
 # The maintainer's address in the agreement and privacy note: passed from the deploying
 # shell to the service, never committed or printed (labeler.agreement).
 CONTACT_VAR = "LABELER_CONTACT_EMAIL"
+# The same rule as labeler.agreement.ADDRESS (its twin; keep them the same), so an address
+# the deploy passes is one the service accepts at start.
+ADDRESS = re.compile(r"^[^@\s<>\"'&]+@[^@\s<>\"'&]+\.[^@\s<>\"'&]+$")
 
 # What Firebase Hosting serves, and its config.
 HOSTING_PATHS = ("labeler_app/web", "labeler_app/firebase.json", "labeler_app/.firebaserc")
@@ -231,7 +234,7 @@ def contact_email(environ: Mapping[str, str] | None = None) -> str:
             f"{CONTACT_VAR} isn't set: export the maintainer's contact address in this shell "
             "(the agreement and privacy note show it to contributors; it is never committed)"
         )
-    if value.count("@") != 1 or any(ch.isspace() or ch in "<>\"'&" for ch in value):
+    if not ADDRESS.match(value):
         raise DeployError(f"{CONTACT_VAR} isn't an email address")
     return value
 
