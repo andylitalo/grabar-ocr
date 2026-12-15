@@ -118,12 +118,15 @@ def accepted(who: dict) -> int | None:
 
 def require(who: dict, current: int) -> None:
     """Refuse a contributor who hasn't accepted ``current`` (admins too: the admin routes
-    don't call this)."""
+    don't call this). The reason says what was lost and what to do, because a tab opened
+    before the agreement's deploy shows it as is, after "Not saved: ", on the one line
+    it refused (maintainer, 2026-12-15)."""
     if (accepted(who) or 0) < current:
+        what = "is new" if accepted(who) is None else "has changed"
         raise AgreementRequired(
-            "please read and accept the contributor agreement first"
-            if accepted(who) is None
-            else "the contributor agreement has changed: please read and accept it again"
+            f"the contributor agreement {what}. Only this line is unsaved; lines already "
+            "saved are kept. Reload the page to read and accept the agreement, then save "
+            "this line again"
         )
 
 
