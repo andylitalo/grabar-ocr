@@ -898,31 +898,73 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   its readings above the box (the pick screen, below; maintainer, 2026-12-04).
 - **Layout** (maintainer, 2026-12-05, after the first R0 session; 2026-12-06): a dark
   theme, the local tools' (`dev/line_review/static/styles.css`), for contrast with the
-  white scans. Top to bottom: the line image, its readings with the directions under
-  them, the box, the palette (left) and Illegible / Bad crop / Unlisted character
-  (right), Save as a large centred button between Back and Next, then the context view
-  as a reference. There is no link to report a line outside the package (below). The
-  line image is the line's box alone: its bbox and 6 px, the pixels outside its polygon
-  white, as the engines' crops are cut (`dev/line_review/crops.py`). The readings and
-  the box are set about the size of the line image's text, smaller when a reading
-  wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
-  Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
-  ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
+  white scans. Top to bottom: the line image, its readings with a caption above them
+  (below), the box, the palette (left, labelled "Insert a character:") and Illegible /
+  Bad crop / Unlisted character (right, under "Having trouble?"), Save as a large centred
+  button between Back and Next, then the context view as a reference. There is no link
+  to report a line outside the package (below). The line image is the line's box alone:
+  its bbox and 6 px, the pixels outside its polygon white, as the engines' crops are cut
+  (`dev/line_review/crops.py`). The readings and the box are set about the size of the
+  line image's text, smaller when a reading wouldn't otherwise fit on one line, so they
+  can be compared letter by letter, in Noto Sans Armenian bundled with the screen
+  (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
+  letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
   below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
   admin page mark a change with the same code (`web/marks.js`).
+  - **Words and colours on the screen** (maintainer, 2026-12-15), word for word:
+    - the header's title, "Grabar OCR labeler", is a link home that goes as the Home
+      button does (saves still queued stay queued); the bar shows "Line 8 of 64" (the
+      line's place among the package's lines, as "N of M saved" counts them), the line id
+      on hover;
+    - the caption above the readings replaces the directions that stood under them ("Put
+      the reading that matches the page in the box (its number), check the whole line
+      against the page, then Enter saves it. Or type the line."), in small grey text,
+      only when the line has readings, practice and the pick screen too: "**Machine
+      readings.** Press 1 or 2 (or click one) to copy it into the box. Highlights show
+      where the readings disagree, but mistakes can be anywhere. Check the whole line
+      against the image before saving." The keys follow the readings shown ("Press 1, 2
+      or 3"); on a touch screen, "Tap one to copy it into the box." instead of the first
+      sentence. One reading has no highlights, so its caption is "**Machine reading.**
+      Press 1 (or click it) to copy it into the box. Mistakes can be anywhere. Check the
+      whole line against the image before saving." ("Tap it to copy it into the box." on
+      a touch screen);
+    - the box's placeholder: "Press 1 or 2, or type the line, then Enter to save" on a
+      line with readings (its keys as the caption's), "Type the line, then Enter to save"
+      on one without and on a touch screen (which has no number keys, so the "Press N"
+      part is dropped); at the typed size, ending in an ellipsis where the box is too
+      narrow;
+    - each reading has one colour, by its number: 1 blue, 2 purple, 3 cyan, 4 pink, 5
+      lime (never green, red or amber, which mean saved, an error and a difference), on
+      its number badge, its prefill button, and its row and the box's border while it is
+      in the box, unedited; the digit always shows. The row of the reading in the box is
+      tinted in its colour, and the badges are filled with their colours while the
+      readings list has the focus. Each is at least 5.6:1 on the panel (WCAG contrast;
+      3:1 asked); there is no light theme;
+    - the palette's label, "Insert a character:" ("Tap to insert a character:" on a touch
+      screen);
+    - "Having trouble?" before Illegible, Bad crop and Unlisted character, quiet grey
+      outlines; one turns red only when the line's latest save has its status (Bad crop
+      was always red before; like the others, it saves the line with its status). "Typo
+      in print", a note about the book and not a problem, stands apart after them, in the
+      same quiet grey and never red;
+    - the readings are set at 0.8 of the box's size, at least 12 px (the box keeps its
+      size, and the fit is measured at the box's size), so the line image, the readings
+      and the box fit a laptop's screen: at 1280 × 800 px with two readings the box ends
+      about 565 px down.
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
     screen being up to 1800 px wide, nor above 3 times the page image's size; a wider
-    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.7 of the
-    page's typical line height at that line's scale, rounded down to a 2 px step from 12
-    to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
-    reading fits on one line with 4% to spare ("better a little small than a little
+    line, or one over 200 px tall, is shrunk to fit. The box's size is 0.7 of the page's
+    typical line height at that line's scale, rounded down to a 2 px step from 12 to 88
+    px, so a shrunk line's box is smaller too, and lowered until the widest reading, at
+    that size, fits on one line with 4% to spare ("better a little small than a little
     big", maintainer, 2026-12-07); the box types at that size, and at least 16 px on a
-    phone, where iOS zooms into a smaller field. Empty, its prompt is ordinary 16 px text
-    (at most 16 px on a desktop), padded so the box keeps its typed height. It is recomputed for each line and when
-    the window is resized, as is the context view: it opens on the whole line fitted to
-    its width, and after + / − it keeps its zoom relative to that fit.
+    phone, where iOS zooms into a smaller field. The readings are set at 0.8 of it, at
+    least 12 px (maintainer, 2026-12-15). Empty, its prompt is ordinary text at the typed
+    size (maintainer, 2026-12-11). It is recomputed for each line and when the window is
+    resized, as is the context view: it opens on the whole line fitted to its width, and
+    after + / − it keeps its zoom relative to that fit.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
     in the middle of the screen, "Welcome to the Grabar OCR Labeler"; email and password
     on the hosted labeler (a contributor id only in the local dev stub). Home greets the
@@ -951,7 +993,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     2026-12-07).
   - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
     and a small numbered button per reading, on the label screen and the pick screen;
-    none on a line shown blank. A button puts that reading's text, as the readings show
+    none on a line shown blank. On a touch screen only, each button in its reading's
+    colour (maintainer, 2026-12-15): with a keyboard, a number key or a click on a reading
+    fills the box. A button puts that reading's text, as the readings show
     it, in the box, the cursor at its end, to fix a letter or two; the box shows nothing
     new until one is pressed. The button stays lit until the box is edited, and another
     button switches the text and the light, edited or not. Saved unedited, the line
@@ -1000,8 +1044,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     - no practice pages loaded: "The practice pages aren't ready yet: the maintainer
       will let you know.";
     - the banner: "Practice page 1 of 2", then " · second try: the planted mistakes have
-      moved" on a retry, and "Each line's first save is judged against the answer key;
-      after it you see the key.";
+      moved" on a retry, and "Your first save on each line is scored. Then you'll see the
+      answer." (maintainer, 2026-12-15; before, "Each line's first save is judged against
+      the answer key; after it you see the key.");
     - the feedback: "Right ✓ Your line matches the key." or "Not right: your line
       differs from the key."; a later save, "Saved again, not judged: it matches (differs
       from) the key. Your first save, the one that counts, was right (not right)."; and
@@ -1038,7 +1083,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   and pick screens) and the admin page's trust note at 2000, the server's caps (#120,
   which refuses longer text with a 422); the numbers are kept in `web/limits.js`.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
-  `invalid` instead of submitting).
+  `invalid` instead of submitting), under "Having trouble?", quiet until the line is
+  saved with one (maintainer, 2026-12-15).
 - **Typo in print** (maintainer, 2026-12-08): with the cursor in a word, or
   letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
   (last in the line statuses, after Unlisted character, and low-key: it is for the rare
