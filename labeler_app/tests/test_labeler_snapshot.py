@@ -11,10 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from labeler_fixtures import as_, region
 from test_labeler_export import P1, P2, R1, R2, R3, _audit_page, claim, put, set_config
 
 from labeler import snapshot as snap
+from labeler.app import create_app
+from labeler.config import Settings
 
 R522 = region(522, 1)
 KEY = "Գայ"  # a made-up key for the fixture's practice page
@@ -28,9 +31,12 @@ def admin(pool, seeded: Path) -> None:
 
 
 @pytest.fixture
-def fresh(monkeypatch) -> None:
-    """No reuse: every download takes a new snapshot."""
-    monkeypatch.setattr(snap, "TTL", 0.0)
+def fresh(client, pool, seeded: Path) -> TestClient:
+    """An app that doesn't reuse snapshots: every download takes a new one."""
+    settings = Settings(
+        database_url="unused", auth="dev", images_dir=seeded, rate_limits=False, snapshot_ttl=0
+    )
+    return TestClient(create_app(settings, pool=pool))
 
 
 def _practice_page(pool) -> None:
@@ -67,6 +73,14 @@ def test_the_snapshot_is_for_admins_only(client, admin) -> None:
     assert get(client, "alice").status_code == 403  # a trained contributor
     assert get(client, "nobody").status_code == 403
     assert get(client).status_code == 200
+
+
+def test_the_admin_check_holds_on_a_warm_cache(client, admin) -> None:
+    """A snapshot already taken for an admin is never served to anyone else."""
+    assert P1 in get(client).text
+    for r in (get(client, "alice"), client.get(URL, params={"format": "txt"})):
+        assert r.status_code in (401, 403) and P1 not in r.text, (r.status_code, r.text)
+    assert get(client, "alice", "csv").status_code == 403  # the admin check comes first
 
 
 def test_contributors_have_no_snapshot_route(client, admin) -> None:
@@ -188,8 +202,15 @@ def test_a_snapshot_writes_nothing_and_never_blocks_a_save(client, pool, admin) 
         t.start()
         assert done.wait(10), "the save waited for the snapshot"
         t.join()
+        level = c.execute("SHOW transaction_isolation").fetchone()["transaction_isolation"]
+        ro = c.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
+        assert (level, ro) == ("repeatable read", "on")
+        # the save is committed, and the snapshot doesn't see it
+        assert c.execute("SELECT count(*) AS n FROM submission").fetchone()["n"] == 0
         with pytest.raises(Exception, match="read-only"):
             c.execute("INSERT INTO release (name, kind, pages) VALUES ('x', 'draft', '{}')")
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM submission").fetchone()["n"] == 1
     assert next(ln for ln in s.lines if ln.line_id == "p520.001").text == P1
     with pool.connection() as c:
         assert c.execute("SELECT count(*) AS n FROM release").fetchone()["n"] == 0
@@ -202,11 +223,11 @@ def test_a_snapshot_is_reused_within_its_ttl(client, admin) -> None:
     assert again["as_of"] == head["as_of"] and rows["p521.001"]["text"] == "Ա"
 
 
-def test_a_snapshot_past_its_ttl_is_taken_again(client, admin, fresh) -> None:
-    _, rows = jsonl(client)
+def test_a_snapshot_past_its_ttl_is_taken_again(fresh, admin) -> None:
+    _, rows = jsonl(fresh)
     assert rows["p521.001"]["text"] == "Ա"
-    _done_page_521(client)
-    _, rows = jsonl(client)
+    _done_page_521(fresh)
+    _, rows = jsonl(fresh)
     assert rows["p521.001"] == {
         "page": 521,
         "line_id": "p521.001",

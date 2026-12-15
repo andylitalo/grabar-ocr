@@ -29,7 +29,6 @@ import os
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path
 
 import psycopg
@@ -38,9 +37,8 @@ from . import export as ex
 
 FORMAT = "grabar-ocr snapshot"
 VERSION = 1
-FORMATS = ("txt", "jsonl")
-TTL = 60.0  # seconds an instance reuses a snapshot (the app's cache), as the accuracy view
 MEDIA = {"txt": "text/plain; charset=utf-8", "jsonl": "application/x-ndjson; charset=utf-8"}
+FORMATS = tuple(MEDIA)
 
 
 @dataclass(frozen=True)
@@ -59,9 +57,10 @@ class Snapshot:
     lines: list[Line]  # live lines, in reading order
 
 
-def take(conn: psycopg.Connection) -> Snapshot:
+def take(conn: psycopg.Connection, code: str | None = None) -> Snapshot:
     """Every live line's final text and status from one snapshot: ``conn`` must be at the
-    start of its transaction (this sets it REPEATABLE READ, READ ONLY)."""
+    start of its transaction (this sets it REPEATABLE READ, READ ONLY). ``code``: what
+    the header names (``code()``, taken once by the app)."""
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     as_of = conn.execute("SELECT now() AS t").fetchone()["t"]
     st = ex.read_state(conn)
@@ -77,10 +76,9 @@ def take(conn: psycopg.Connection) -> Snapshot:
         if r["state"] == "live"
     ]
     pages = [{"page": p["page"], "page_number": p["page_number"]} for p in st.pages]
-    return Snapshot(as_of.astimezone(UTC), code(), pages, lines)
+    return Snapshot(as_of.astimezone(UTC), code, pages, lines)
 
 
-@lru_cache(maxsize=1)
 def code() -> str | None:
     """The code the snapshot ran from, if known: the checkout's commit (local runs), else
     the Cloud Run revision (``K_REVISION``), whose ``commit`` label names the commit."""
@@ -112,9 +110,7 @@ def filename(snap: Snapshot, fmt: str) -> str:
 
 
 def render(snap: Snapshot, fmt: str) -> str:
-    """The file for ``fmt`` (``FORMATS``; module docstring)."""
-    if fmt not in FORMATS:
-        raise ValueError(f"unknown format {fmt!r}; expected one of {FORMATS}")
+    """The file for ``fmt``, one of ``FORMATS`` (module docstring)."""
     return _jsonl(snap) if fmt == "jsonl" else _txt(snap)
 
 

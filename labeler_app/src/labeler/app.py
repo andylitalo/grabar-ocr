@@ -17,7 +17,7 @@ per contributor (``limits``: 429).
 # defined inside create_app.
 import threading
 import time
-from typing import Annotated, Iterator, Literal
+from typing import Annotated, Callable, Iterator, TypeVar
 
 import psycopg
 from fastapi import Depends, FastAPI, Query, Request
@@ -37,6 +37,8 @@ from .errors import Forbidden, Invalid, LabelerError, NotFound
 from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
+
+T = TypeVar("T")
 
 # Caps on the free text a client sends (422 over them): ``plants.lev`` and difflib are
 # quadratic in its length, so an unbounded line could stall a request. A line: 4× the
@@ -350,28 +352,37 @@ def create_app(
         admin(who)
         return admin_stats.stats(c, alpha)
 
-    accuracy_cache: dict = {}
-    accuracy_lock = threading.Lock()  # one computation at a time
+    def reusing(ttl: float, compute: Callable[[], T]) -> Callable[[], T]:
+        """``compute``, reused for ``ttl`` seconds on this instance (it reads every line
+        and save). One computation at a time: while another request computes it, a request
+        gets the value before (waiting only when there is none yet), so requests don't
+        pile up on the pool."""
+        cache: dict = {}
+        lock = threading.Lock()
 
-    def accuracy_view() -> dict:
-        """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
-        line and save. While another request computes it, a request gets the view before
-        (waiting only when there is none yet), so requests don't pile up on the pool."""
-        hit = accuracy_cache.get("view")
-        if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
-            return hit[1]
-        if not accuracy_lock.acquire(blocking=hit is None):
-            return hit[1]
-        try:
-            hit = accuracy_cache.get("view")  # computed while this one waited
-            if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+        def get() -> T:
+            hit = cache.get("v")
+            if hit is not None and time.monotonic() - hit[0] < ttl:
                 return hit[1]
-            with pool.connection() as snap:  # its own snapshot, read only
-                view = accuracy.admin_view(snap, settings.plans_dir())
-            accuracy_cache["view"] = (time.monotonic(), view)
-            return view
-        finally:
-            accuracy_lock.release()
+            if not lock.acquire(blocking=hit is None):
+                return hit[1]
+            try:
+                hit = cache.get("v")  # computed while this one waited
+                if hit is not None and time.monotonic() - hit[0] < ttl:
+                    return hit[1]
+                value = compute()
+                cache["v"] = (time.monotonic(), value)
+                return value
+            finally:
+                lock.release()
+
+        return get
+
+    def compute_accuracy() -> dict:
+        with pool.connection() as snap:  # its own snapshot, read only
+            return accuracy.admin_view(snap, settings.plans_dir())
+
+    accuracy_view = reusing(settings.accuracy_ttl, compute_accuracy)  # ``accuracy.admin_view``
 
     @app.get("/api/admin/accuracy")
     def get_accuracy(c: Conn, who: SignedIn) -> dict:
@@ -389,32 +400,17 @@ def create_app(
         view = accuracy_view()
         return accuracy.team_view(view, accuracy.held(c, view))
 
-    snapshot_cache: dict = {}
-    snapshot_lock = threading.Lock()  # one snapshot taken at a time
+    code = snapshot.code()  # once: the code this instance runs
 
-    def snapshot_now() -> snapshot.Snapshot:
-        """``snapshot.take``, reused for ``snapshot.TTL`` seconds, as ``accuracy_view``:
-        while another request takes one, a request gets the one before (waiting only when
-        there is none yet, and holding no connection while it waits)."""
-        hit = snapshot_cache.get("snap")
-        if hit is not None and time.monotonic() - hit[0] < snapshot.TTL:
-            return hit[1]
-        if not snapshot_lock.acquire(blocking=hit is None):
-            return hit[1]
-        try:
-            hit = snapshot_cache.get("snap")  # taken while this one waited
-            if hit is not None and time.monotonic() - hit[0] < snapshot.TTL:
-                return hit[1]
-            with pool.connection() as c:  # its own transaction, read only
-                taken = snapshot.take(c)
-            snapshot_cache["snap"] = (time.monotonic(), taken)
-            return taken
-        finally:
-            snapshot_lock.release()
+    def take_snapshot() -> snapshot.Snapshot:
+        with pool.connection() as c:  # its own transaction, read only
+            return snapshot.take(c, code)
+
+    snapshot_now = reusing(settings.snapshot_ttl, take_snapshot)  # ``snapshot.take``
 
     @app.get("/api/admin/snapshot")
     def admin_snapshot(
-        request: Request, fmt: Annotated[Literal["txt", "jsonl"], Query(alias="format")] = "txt"
+        request: Request, fmt: Annotated[str, Query(alias="format")] = "txt"
     ) -> Response:
         """The working snapshot, for admins only (``labeler.snapshot``; maintainer,
         2026-12-15): every line's final text as the export has it, and in ``jsonl`` its
@@ -426,6 +422,8 @@ def create_app(
         # admin route
         with pool.connection() as c:
             admin(signed_in(request, c))
+        if fmt not in snapshot.FORMATS:
+            raise Invalid(f"format: one of {', '.join(snapshot.FORMATS)}")
         s = snapshot_now()
         return Response(
             snapshot.render(s, fmt),

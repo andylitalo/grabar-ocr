@@ -1988,10 +1988,9 @@ corrections. Decided:
   each line's `status` from `final` (machine, single, verified, resolved, invalid); the
   text file has none. Practice pages come out as their keys.
 - **A button**: "Download current text", in both formats, on the admin page, served as a
-  file download (`Content-Disposition: attachment`, the date in the name). Reused for
-  60 s per instance, as the accuracy view.
-- **No contributor download for now** (maintainer, 2026-12-15, option c of the question
-  below). The design first gave contributors the text alone, with no status. But a
+  file download (`Content-Disposition: attachment`, the UTC date in the name). Reused
+  for 60 s per instance (`snapshot_ttl`), as the accuracy view.
+- **No contributor download for now** (maintainer, 2026-12-15). The design first gave contributors the text alone, with no status. But a
   contributor's file can be compared with what they see, and it would point to the plants
   and give away the known-answer checks' answers, which would make *c* and the checks
   meaningless:
@@ -2011,13 +2010,13 @@ corrections. Decided:
   4. **Pass B** (step 12): the file would show pass A's text to a pass-B reviewer, whose
      pass is meant to be blind. Releases will publish the same, for released pages.
 
-  The other options weighed: accept the file under the trust rule; show each contributor
-  their own latest saves (which closes 3 only); the last release's text only (none yet).
-  The choice was made for "now", while the machine draft was planned for after R2; the
-  draft has since been published during R0, so when a contributor download comes back
-  is the maintainer's to set (2 and 4 don't depend on the draft).
+  The options weighed: (a) accept the file under the trust rule; (b) show each
+  contributor their own latest saves, which closes 3 only; (c) admins only for now,
+  chosen; (d) the last release's text only (none yet). The machine draft is already
+  public (published during R0), and the checks' answers are still the reason to wait:
+  when contributors get a download is the maintainer's to set (2026-12-15).
 
-**Built** (`labeler.snapshot`; `labeler_app/README.md`): the admin route and the admin
+**Built** (#146; `labeler.snapshot`; `labeler_app/README.md`): the admin route and the admin
 page's buttons; there is no contributor route. The header names the checkout's commit,
 else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commit.
 
