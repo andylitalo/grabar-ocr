@@ -1036,14 +1036,14 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     "paused" for a paused contributor). A page that ended before its result showed (a
     reload, say) is offered on home until its result is seen. A save refused because the
     page was stopped (a trust change) goes home and says why. Admins never see it,
-    whatever their trust. The screen's texts, word for word (**proposed** 2026-12-15,
-    awaiting the maintainer's approval):
+    whatever their trust. The screen's texts, word for word (maintainer, 2026-12-15):
     - the home card, first set: "Before real pages, you'll label a set of 2 practice
       pages. After each line you save, you'll see whether it matches the answer key, with
-      the differences marked, and any planted mistake on it." then the rule, "To pass: add
-      no new errors (a new error makes text that was already right wrong), and find at
-      least half of the planted mistakes across the set's pages. A mistake already in the
-      text that slips past you doesn't fail practice, but fix every one you see.", then
+      the differences marked, and any planted mistake on it." then the rule, "To pass:
+      don't change any text that was already right, and type lines shown blank exactly.
+      Find at least half of the planted mistakes across the set's pages. A mistake
+      already in the text that slips past you won't fail you, but fix every one you
+      see.", then
       "If a set isn't passed, you'll get new pages." and the poorly printed letter's
       convention (the count is the set's pages);
     - home between a set's pages: "Next: practice page 2 of 2." and the rule; after a
@@ -1058,7 +1058,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
       scored. Then you'll see the answer." (maintainer, 2026-12-15; before, "Each line's
       first save is judged against the answer key; after it you see the key.");
     - the feedback: "Right ✓ Your line matches the key.", "New error: you changed text
-      that was already right." ("2 new errors: …"), or "Not right, but no new error: each
+      that was already right, or typed a line shown blank wrong." (on a line shown blank,
+      which has no readings: "New error: a line shown blank must be typed exactly."; "2
+      new errors: …" for more), or "Not right, but no new error: each
       difference was already in the text you started from."; a later save, "Saved again,
       not judged: it matches (differs from) the key. Your first save, the one that counts,
       was right (not right)."; and the hint "Only a line's first save counts. You can
@@ -1683,9 +1685,13 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   fixed key is loaded, which judges that line again. A set whose outcome turns on a flag
   waits (`pending`), judged on the flagged lines' best case (their new errors left out,
   their plants caught). A flag on a set that has already failed (and alerted) doesn't
-  reopen it: it stays failed unless the ruling makes it pass, or, where it failed before
-  its other pages began, clears its every new error, which stops it as no try. A set
-  that ends stops its pages still open (#154 review). Practice work is kept for internal analysis only. Admins never
+  reopen it; the ruling re-scores it as if the key had been right from the start
+  (maintainer, 2026-12-15: "if someone gets docked for a wrong key and it gets fixed,
+  they end up getting their score updated to correct"). It may pass; or, failed before
+  its other pages began, it reopens and the person carries on with its next page, with no
+  new alert and no longer counted as a failed set, while a newer set they began
+  meanwhile stops. Failing again alerts again. A set that ends stops its pages still
+  open (#154 review). Practice work is kept for internal analysis only. Admins never
   practise (maintainer, 2026-12-07).
   - **Built** (#154; `labeler_app/src/labeler/practice.py`, `cli.py`
     `promote-practice` and `practice-dispute`, `schema.sql` "practice sets"): the sets,

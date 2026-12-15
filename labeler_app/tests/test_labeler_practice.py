@@ -1065,6 +1065,96 @@ def test_a_ruling_that_ends_a_set_stops_its_open_page(client, pool, practice_pag
     assert start(client)["set"]["n"] == 2
 
 
+def test_a_ruling_can_pass_an_older_failed_set_and_stops_the_newer_one(
+    client, pool, practice_page, seeded
+) -> None:
+    """#154 review: set 1 fails at its last page's last line, which is then flagged (the
+    set stays failed); set 2 begins. The key is fixed and ruled key-fixed: set 1 passes,
+    the person is trained, and set 2 and its open page are stopped. A stopped set's
+    number is never given again."""
+    more_pages(pool, seeded, 531, 532, 533)
+    one = start(client)
+    all_right(client, one)
+    two = start(client)
+    assert (two["set"]["n"], two["attempt"]["page"]) == (1, 531)
+    aid = two["attempt"]["id"]
+    bad = clean(pool, two)
+    for x in two["lines"]:
+        if x["in_package"] and x["region"] != bad:
+            put(client, aid, x["region"], text=key_of(x["region"]))
+    put(client, aid, bad, text=broken(bad))
+    assert set_state(pool, aid) == "failed"
+    assert dispute(client, aid, bad).status_code == 200
+    assert set_state(pool, aid) == "failed"  # a flag doesn't reopen it
+    newer = start(client)
+    assert (newer["set"]["n"], newer["attempt"]["page"]) == (2, 532)
+    fixed = {"text": broken(bad), "status": "done", "prefill": None}
+    with pool.connection() as c:
+        cli.load_practice(c, key_files(seeded / "fix531", page=531, records={bad: fixed}), [531])
+        (d,) = practice.disputes(c)
+        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "passed"
+        state = c.execute(
+            "SELECT state FROM practice_attempt WHERE id = %s", (newer["attempt"]["id"],)
+        ).fetchone()["state"]
+    assert contributor(pool, "dora")["trust"] == "trained"
+    assert (set_state(pool, newer["attempt"]["id"]), state) == ("stopped", "stopped")
+    assert len(alerts(pool, "practice set failed")) == 1
+
+
+def test_a_ruling_reopens_a_set_that_failed_early_and_stops_the_newer_one(
+    client, pool, practice_page, seeded
+) -> None:
+    """Maintainer, 2026-12-15: a ruling re-scores a set as if the key had been right from
+    the start. Set 1 fails at its first page's last line, which is flagged; set 2 begins.
+    key-fixed reopens set 1 (no new alert, no longer a failed set), stops set 2, and the
+    person carries on with set 1's second page. Failing it again alerts again."""
+    more_pages(pool, seeded, 531, 532)
+    one = start(client)
+    aid = one["attempt"]["id"]
+    bad = clean(pool, one)
+    for x in one["lines"]:
+        if x["in_package"] and x["region"] != bad:
+            put(client, aid, x["region"], text=key_of(x["region"]))
+    put(client, aid, bad, text=broken(bad))
+    assert set_state(pool, aid) == "failed"
+    assert dispute(client, aid, bad).status_code == 200
+    newer = start(client)
+    assert (newer["set"]["n"], newer["attempt"]["page"]) == (2, 531)
+    fixed = {"text": broken(bad), "status": "done", "prefill": None}
+    with pool.connection() as c:
+        cli.load_practice(c, key_files(seeded / "fix530", records={bad: fixed}), [PAGE])
+        (d,) = practice.disputes(c)
+        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "active"
+        state = c.execute(
+            "SELECT state FROM practice_attempt WHERE id = %s", (newer["attempt"]["id"],)
+        ).fetchone()["state"]
+    assert (set_state(pool, newer["attempt"]["id"]), state) == ("stopped", "stopped")
+    assert len(alerts(pool, "practice set failed")) == 1
+    st = me(client)
+    assert (st["state"], st["set"]["n"], st["next"], st["failed_sets"]) == ("todo", 1, 531, 0)
+    again = start(client)
+    assert (again["set"]["n"], again["attempt"]["page"]) == (1, 531)
+    with_new_error(client, pool, again)
+    assert set_state(pool, again["attempt"]["id"]) == "failed"
+    assert [a["detail"]["n"] for a in alerts(pool, "practice set failed")] == [1, 1]
+    assert start(client)["set"]["n"] == 3  # after the stopped set 2
+
+
+def test_a_new_set_is_numbered_after_a_stopped_one(client, pool, practice_page, seeded) -> None:
+    """Numbers follow the highest since the trust was set, stopped sets included."""
+    more_pages(pool, seeded, 531)
+    first = start(client)
+    with pool.connection() as c:
+        c.execute(
+            "UPDATE practice_set SET state = 'stopped' WHERE id = %s", (first["set"]["id"],)
+        )
+        c.execute(
+            "UPDATE practice_attempt SET state = 'stopped' WHERE id = %s",
+            (first["attempt"]["id"],),
+        )
+    assert start(client)["set"]["n"] == 2
+
+
 def test_a_flagged_plant_counts_as_caught_in_the_best_case(client, pool, practice_page) -> None:
     """#154 review: whether a set fails even without its flagged lines counts their plants
     caught, as key-fixed could make them. Both plants kept, one of them on a flagged line:
@@ -1388,8 +1478,8 @@ def test_a_promoted_key_fixed_after_a_flag_reloads_and_can_be_ruled_fixed(
 ) -> None:
     """#154 review: once a promoted page is a practice page its final text is its key, so
     a reload of a fixed key rests on the verdicts and --rechecked, not the final text;
-    then key-fixed can be ruled. Here the set failed at once (the page's one line) and the
-    ruling clears it, so it counts as no try."""
+    then key-fixed can be ruled. Here the set failed at once (the page's one line); the
+    ruling re-scores it and it reopens."""
     folder = _promoted_521(client, pool, practice_page)
     with pool.connection() as c:  # PAGE practised already, so 521 is dora's next page
         c.execute("UPDATE practice_page SET ord = -1 WHERE page = 521")
@@ -1406,10 +1496,10 @@ def test_a_promoted_key_fixed_after_a_flag_reloads_and_can_be_ruled_fixed(
     with pool.connection() as c:
         assert cli.load_practice(c, practice_page, [521], add=True, rechecked="fixed")["keys"] == 1
         (d,) = practice.disputes(c)
-        # failed before its second page began, and the ruling clears its new error: no try
-        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "stopped"
+        # failed before its second page began; re-scored, it reopens (maintainer, 2026-12-15)
+        assert practice.rule(c, d["id"], "key-fixed")["set_state"] == "active"
     st = me(client)
-    assert (st["state"], st["failed_sets"], st["next"]) == ("todo", 0, PAGE)
+    assert (st["state"], st["failed_sets"], st["next"], st["set"]["n"]) == ("todo", 0, PAGE, 1)
 
 
 def test_load_practice_refuses_dropping_a_key_from_a_tried_page_and_mixed_records(

@@ -291,9 +291,10 @@ wait. **The key looks wrong**: a line whose first save differs from the key can 
 flagged (`practice key disputed`); it counts for neither pass nor fail until the
 maintainer rules (`practice-dispute`), and a set whose outcome turns on it waits
 (`pending`; judged on the flagged lines' best case, their plants caught). A flag doesn't
-reopen a set that has failed: it stays failed unless the ruling makes it pass, or, failed
-before its other pages began, clears its every new error (then it is stopped, no try). A
-set that ends stops its pages still open. Practice plants count neither in the plant-miss window nor in *c*. Practice
+reopen a set that has failed; the ruling re-scores it as if the key had been right from
+the start: it may pass, or reopen (no new alert, no longer a failed set; a newer set the
+person began stops), and failing again alerts again. A set that ends stops its pages
+still open. A new set is numbered after the highest since the trust was last set. Practice plants count neither in the plant-miss window nor in *c*. Practice
 work stays out of the public export; the private export has it (`practice.jsonl`) and the
 keys (`practice_keys.jsonl`). A practice page is never served for review, and its keyed
 lines are in no group of the bound: their final text is the key, `resolved`

@@ -810,7 +810,8 @@ def test_the_practice_feedback_tells_a_new_error_from_one_left_in() -> None:
     server's ``new``; practice.marked): the verdict and the list in words say which."""
     js = (WEB / "app.js").read_text()
     fb = _function(js, "feedback")
-    assert "f.new_errors" in fb and "you changed text that was already right" in fb
+    assert "f.new_errors" in fb and "you changed text that was already right, or typed" in fb
+    assert "a line shown blank must be typed exactly." in fb and "l.options.length" in fb
     assert "no new error: each difference was already in the text you started from" in fb
     assert 'if (d.new) out.append(" (a new error)");' in _function(js, "differenceList")
 

@@ -54,9 +54,9 @@ be flagged, which alerts the maintainer (``practice key disputed``). The line an
 plant then count for neither pass nor fail until the maintainer rules (``rule``:
 ``key-right``, or ``key-fixed`` once the fixed key is loaded, which judges the line's
 saves again). A set whose outcome turns on such a line waits (``pending``). A flag on a
-set that has failed (and alerted) doesn't reopen it: it stays failed unless the ruling
-makes it pass, or, where it failed before its other pages began, clears its every new
-error, which stops it as no try.
+set that has failed (and alerted) doesn't reopen it; the ruling re-scores it as if the
+key had been right from the start (maintainer, 2026-12-15): it may pass, or reopen and
+go on, no longer a failed set, while a newer set the person began stops.
 
 **Plants** (``PLANTS`` per page, so the rate stays no higher than in real work): drawn
 on distinct types where the page allows (the types the contributor's latest attempt on
@@ -394,9 +394,11 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
         raise Conflict("you have passed the practice pages")
     try:
         if st["set"] is None:
+            # after the highest since the trust was set, stopped sets included, so a set
+            # stopped while a newer one exists never makes a number repeat
             n = 1 + conn.execute(
-                "SELECT count(*) AS n FROM practice_set WHERE contributor = %s "
-                "AND started_at >= %s AND state <> 'stopped'",
+                "SELECT coalesce(max(n), 0) AS n FROM practice_set WHERE contributor = %s "
+                "AND started_at >= %s",
                 (me["id"], me["trust_at"]),
             ).fetchone()["n"]
             set_id = conn.execute(
@@ -826,18 +828,20 @@ def passes(t: dict) -> bool:
     return t["new_errors"] == 0 and 2 * t["caught"] >= t["plants"]
 
 
-def _judge(conn: psycopg.Connection, set_id: int) -> dict:
+def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dict:
     """Judge a set on what it holds now (module docstring): ``failed`` as soon as a new
     error not in dispute is in it; else ``active`` while a page of it hasn't ended; else
     ``passed`` when it passes with the disputed lines as they are, ``failed`` when it
     fails even in their best case (their new errors left out, their plants caught), and
-    ``pending`` (the maintainer's ruling decides) otherwise. A set that has failed stays
-    failed unless it now passes (a ruling), or, failed before its other pages began, a
-    ruling clears its every new error: then it is ``stopped``, no try. Passing makes the contributor ``trained``;
-    the first time a set fails, the maintainer is alerted (``practice set failed``,
+    ``pending`` (the maintainer's ruling decides) otherwise. A flag never reopens a set
+    that has failed; a ruling (``ruled``) re-scores it as if the key had been right from
+    the start (maintainer, 2026-12-15): it may pass, or reopen (``active``, or
+    ``pending``), with no alert, the person's newer open set stopped, and it no longer
+    counts as failed; failing again alerts again. Passing makes the contributor
+    ``trained``; a set failing alerts the maintainer once (``practice set failed``,
     saying whether it blocks them or no page is left). A set that ends stops its pages
     still open (a ruling can end it while the next page is open). A set passed or stopped
-    stays so."""
+    (an admin's trust change) stays so."""
     s = conn.execute("SELECT * FROM practice_set WHERE id = %s FOR UPDATE", (set_id,)).fetchone()
     if s["state"] in ("passed", "stopped"):
         return s
@@ -858,21 +862,32 @@ def _judge(conn: psycopg.Connection, set_id: int) -> dict:
         state = "failed"
     else:
         state = "pending"
-    if s["state"] == "failed" and state == "active" and not strict["new_errors"]:
-        # it failed at a page's new error before its other pages began, and a ruling has
-        # cleared every new error: it counts as no try (its pages not begun stay
-        # unpractised), never reopened
-        state = "stopped"
-    elif s["state"] == "failed" and state != "passed":
-        state = "failed"  # alerted already: only a pass reopens it
+    reopened = s["state"] == "failed" and state in ("active", "pending")
+    if s["state"] == "failed" and state != "failed" and not ruled:
+        state, reopened = "failed", False  # a flag doesn't reopen it: the ruling decides
+    if reopened:
+        # re-scored as if the key had been right: the person carries on with this set,
+        # and a newer one they began meanwhile stops (no try), as a pass stops it
+        conn.execute(
+            "UPDATE practice_attempt SET state = 'stopped', ended_at = now() WHERE state = "
+            "'active' AND set_id IN (SELECT id FROM practice_set WHERE contributor = %s "
+            "AND id <> %s AND state IN ('active', 'pending'))",
+            (s["contributor"], set_id),
+        )
+        conn.execute(
+            "UPDATE practice_set SET state = 'stopped', ended_at = now() "
+            "WHERE contributor = %s AND id <> %s AND state IN ('active', 'pending')",
+            (s["contributor"], set_id),
+        )
     verdict = {**strict, "pages": sorted(ended)}  # the counts with every line as it is
     s = conn.execute(
         "UPDATE practice_set SET state = %s, verdict = %s, "
-        "ended_at = CASE WHEN %s = 'active' THEN NULL ELSE coalesce(ended_at, now()) END "
+        "ended_at = CASE WHEN %s = 'active' THEN NULL "
+        "ELSE coalesce(ended_at, now()) END, alerted = alerted AND NOT %s "
         "WHERE id = %s RETURNING *",
-        (state, json.dumps(verdict), state, set_id),
+        (state, json.dumps(verdict), state, reopened, set_id),
     ).fetchone()
-    if state in ("passed", "failed", "stopped"):
+    if state in ("passed", "failed"):
         conn.execute(
             "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
             "WHERE set_id = %s AND state = 'active'",
@@ -1159,7 +1174,7 @@ def rule(conn: psycopg.Connection, dispute_id: int, ruling: str, note: str | Non
     )
     out = {"dispute": dispute_id, "ruling": ruling, "set": a["set_id"], "set_state": None}
     if a["set_id"] is not None and _judged_now(conn, a["set_id"]):
-        out["set_state"] = _judge(conn, a["set_id"])["state"]
+        out["set_state"] = _judge(conn, a["set_id"], ruled=True)["state"]
     return out
 
 

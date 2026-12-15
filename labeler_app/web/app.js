@@ -448,10 +448,10 @@ const CONVENTION = "Where a letter is faded or poorly printed and looks like ano
 
 // The practice rule, as home's intro and a set's end state it (maintainer, 2026-12-15;
 // Phase 12, "Contributors").
-const PRACTICE_RULE = "To pass: add no new errors (a new error makes text that was already "
-  + "right wrong), and find at least half of the planted mistakes across the set's pages. "
-  + "A mistake already in the text that slips past you doesn't fail practice, but fix every "
-  + "one you see.";
+const PRACTICE_RULE = "To pass: don't change any text that was already right, and type lines "
+  + "shown blank exactly. Find at least half of the planted mistakes across the set's pages. "
+  + "A mistake already in the text that slips past you won't fail you, but fix every one you "
+  + "see.";
 const WAITING = "No new practice pages are ready yet: the maintainer will let you know.";
 const PENDING = "Your result waits on a key you flagged: the maintainer will check it and "
   + "let you know.";
@@ -2032,8 +2032,10 @@ function feedback(l) {
     ? `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
       + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`
     : f.correct ? "Right ✓ Your line matches the key."
+    // a line shown blank has no readings: its own wording (maintainer, 2026-12-15)
     : f.new_errors ? `${f.new_errors === 1 ? "New error" : `${f.new_errors} new errors`}: `
-      + "you changed text that was already right."
+      + (l.options.length ? "you changed text that was already right, or typed a line shown "
+        + "blank wrong." : "a line shown blank must be typed exactly.")
     : "Not right, but no new error: each difference was already in the text you started from.";
   const rows = $("fb-lines");
   rows.innerHTML = "";
@@ -2064,8 +2066,7 @@ function feedback(l) {
 function disputeRow(l) {
   // "The key looks wrong" (practice.dispute): offered on a line whose first save differs
   // from the key while its set is open or failed (the feedback's `can_dispute`); once
-  // sent, what became of it. A set not yet failed doesn't count it until the ruling; a
-  // failed one stays failed unless the ruling makes it pass.
+  // sent, what became of it. The ruling re-scores the set as if the key had been right.
   const f = l.saved.feedback;
   const btn = $("fb-dispute");
   const msg = $("fb-dispute-msg");
