@@ -19,7 +19,7 @@ correct  → enumerate entries, link entry → [line ids]   (the hosted labeler,
 derive   armenian-lectionary cites entries (by reference + content hash)
 ```
 
-**Where it stands (2026-12-08).** The book-wide OCR run is done and published
+**Where it stands (2026-12-15).** The book-wide OCR run is done and published
 (`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Its audit numbers are
 recorded (#93, Phase 11 "Fixed at the book-wide run"), and labeler E is merged: E1, the
 capital check and the per-stratum bound (#94), and E2, the release export (#95).
@@ -31,19 +31,19 @@ and the gold lines, 2026-12-05. The draft-only export is merged (#101). R0 is un
 the practice pages, the admin page and its accuracy panel are built, with the screen,
 text-rule and plant fixes from the first sessions, typo marks, the contributors' accuracy panel and R1's trusted queue (#103–#142; Phase 12,
 "Where this stands"). The practice keys are typed, verified and loaded (2026-12-08). p.641's text is complete (#113, #117) and reaches the published text through
-the corpus build (#122).
+the corpus build (#122). The machine draft is published, moved ahead of R2 so the text can
+be read while labelers correct it (maintainer, 2026-12-15; Phase 12's step 9): release
+`machine-draft-1`, recorded in the labeler as a `draft` release that locks no page, and
+published as `corpus/book.grabar.draft.md` (183 pages, 14,127 lines; no p.641) with its
+`certainty.json` (#145, #147). Showing labelers the text with the latest corrections is a
+separate feature: to be planned (maintainer).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
 1. R0, step 6: the maintainer labels real pages, about 12 more (Phase 12, "R1 design", R9).
 2. R1 is built (#139–#142, 2026-12-11); next R2 (invites).
-3. The machine draft, at step 9 of Phase 12's order of work, after R0, R1 and R2, through
-   the draft-only export (`labeler.cli export OUT --private DIR --draft NAME`): the
-   machine text only, exported as kind `draft`, locking no page (maintainer,
-   2026-12-04). A finished page stays editable by its reviewer until pass B or a release
-   of human-corrected text (Phase 12, "A finished page").
-4. Pass A over the flagged lines with the round-1 audit lines → E and F → the first
+3. Pass A over the flagged lines with the round-1 audit lines → E and F → the first
    consensus bound (step 10).
-5. Build `corpus/` from the release export, with p.641 merged from
+4. Build `corpus/` from the release export, with p.641 merged from
    `data/paschal_table/page_641.jsonl`, covering every verified line exactly once
    (14,127 + 582 = 14,709 lines on 184 pages; maintainer, 2026-12-08): step 11, which
    the Draft gate needs.
