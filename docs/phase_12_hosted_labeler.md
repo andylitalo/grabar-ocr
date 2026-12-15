@@ -1058,9 +1058,8 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
       scored. Then you'll see the answer." (maintainer, 2026-12-15; before, "Each line's
       first save is judged against the answer key; after it you see the key.");
     - the feedback: "Right ✓ Your line matches the key.", "New error: you changed text
-      that was already right, or typed a line shown blank wrong." (on a line shown blank,
-      which has no readings: "New error: a line shown blank must be typed exactly."; "2
-      new errors: …" for more), or "Not right, but no new error: each
+      that was already right." on a line with readings, "New error: a line shown blank
+      must be typed exactly." on a line shown blank ("2 new errors: …" for more), or "Not right, but no new error: each
       difference was already in the text you started from."; a later save, "Saved again,
       not judged: it matches (differs from) the key. Your first save, the one that counts,
       was right (not right)."; and the hint "Only a line's first save counts. You can
@@ -1690,7 +1689,9 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   they end up getting their score updated to correct"). It may pass; or, failed before
   its other pages began, it reopens and the person carries on with its next page, with no
   new alert and no longer counted as a failed set, while a newer set they began
-  meanwhile stops. If that next page was practised in the newer set meanwhile, it is
+  meanwhile stops. It reopens only with no new error left even counting every flag
+  still unruled as judged: a set whose result still turns on an unruled flag stays
+  failed until that flag is ruled (#154 review). If that next page was practised in the newer set meanwhile, it is
   swapped for the next page they have never practised, and with none left they wait
   (decision 3: never a page again). Failing again alerts again. A set that ends stops its pages still
   open (#154 review). Practice work is kept for internal analysis only. Admins never

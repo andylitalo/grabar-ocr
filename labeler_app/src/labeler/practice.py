@@ -863,8 +863,8 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
     fails even in their best case (their new errors left out, their plants caught), and
     ``pending`` (the maintainer's ruling decides) otherwise. A flag never reopens a set
     that has failed; a ruling (``ruled``) re-scores it as if the key had been right from
-    the start (maintainer, 2026-12-15): it may pass, or reopen (``active``, or
-    ``pending``), with no alert, the person's newer open set stopped, and it no longer
+    the start (maintainer, 2026-12-15): it may pass, or, with no new error left even
+    counting the flags still unruled as judged, reopen (``active``), with no alert, the person's newer open set stopped, and it no longer
     counts as failed; failing again alerts again. Passing makes the contributor
     ``trained``; a set failing alerts the maintainer once (``practice set failed``,
     saying whether it blocks them or no page is left). A set that ends stops its pages
@@ -890,9 +890,13 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
         state = "failed"
     else:
         state = "pending"
-    reopened = s["state"] == "failed" and state in ("active", "pending")
-    if s["state"] == "failed" and state != "failed" and not ruled:
-        state, reopened = "failed", False  # a flag doesn't reopen it: the ruling decides
+    # a failed set reopens only on a ruling, and only when it holds no new error with every
+    # flag still unruled counted as judged (``strict``): one whose result still turns on
+    # an unruled flag stays failed until that flag is ruled (#154 review). A flag alone
+    # never reopens it. It may also pass, which ``strict`` decides too.
+    reopened = ruled and s["state"] == "failed" and state == "active" and not strict["new_errors"]
+    if s["state"] == "failed" and state != "passed" and not reopened:
+        state = "failed"
     if reopened:
         # re-scored as if the key had been right: the person carries on with this set,
         # and a newer one they began meanwhile stops (no try), as a pass stops it

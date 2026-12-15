@@ -1140,6 +1140,39 @@ def test_a_ruling_reopens_a_set_that_failed_early_and_stops_the_newer_one(
     assert start(client)["set"]["n"] == 3  # after the stopped set 2
 
 
+def test_a_ruling_on_one_flag_never_reopens_a_set_another_flag_still_fails(
+    client, pool, practice_page, seeded
+) -> None:
+    """#154 review: line X has a new error and line Y keeps an OCR error; both flagged on
+    the failed set, and set 2 begins. Ruling Y key-right leaves set 1 failed (X, unruled,
+    counts as judged) and set 2 open; ruling X key-fixed then reopens set 1."""
+    more_pages(pool, seeded, 531, 532, 533)
+    one = start(client)
+    aid = one["attempt"]["id"]
+    x, y = clean(pool, one), REGS[4]  # y's reading has է where the key has աց
+    put(client, aid, x, text=broken(x))
+    assert put(client, aid, y, text="Եւ ասէ զայս։").json()["feedback"]["new_errors"] == 0
+    for line in one["lines"]:
+        if line["in_package"] and line["region"] not in (x, y):
+            put(client, aid, line["region"], text=key_of(line["region"]))
+    assert set_state(pool, aid) == "failed"
+    assert dispute(client, aid, x).status_code == 200
+    assert dispute(client, aid, y).status_code == 200
+    two = start(client)
+    with pool.connection() as c:
+        flags = {d["line_id"]: d for d in practice.disputes(c)}
+        dx, dy = (flags[f"p530.{REGS.index(r) + 1:03d}"] for r in (x, y))
+        assert practice.rule(c, dy["id"], "key-right")["set_state"] == "failed"
+    assert set_state(pool, two["attempt"]["id"]) == "active"
+    assert me(client)["failed_sets"] == 1
+    fixed = {"text": broken(x), "status": "done", "prefill": None}
+    with pool.connection() as c:
+        cli.load_practice(c, key_files(seeded / "fixx", records={x: fixed}), [PAGE])
+        assert practice.rule(c, dx["id"], "key-fixed")["set_state"] == "active"
+    assert set_state(pool, two["attempt"]["id"]) == "stopped"
+    assert me(client)["failed_sets"] == 0
+
+
 def _reopen_after_page_two_practised(client, pool, seeded) -> None:
     """Set 1 ([PAGE, 531]) fails at PAGE's last line, flagged; set 2 begins on 531 and a
     line of it is saved (531 practised); key-fixed reopens set 1."""

@@ -2034,8 +2034,8 @@ function feedback(l) {
     : f.correct ? "Right ✓ Your line matches the key."
     // a line shown blank has no readings: its own wording (maintainer, 2026-12-15)
     : f.new_errors ? `${f.new_errors === 1 ? "New error" : `${f.new_errors} new errors`}: `
-      + (l.options.length ? "you changed text that was already right, or typed a line shown "
-        + "blank wrong." : "a line shown blank must be typed exactly.")
+      + (l.options.length ? "you changed text that was already right."
+        : "a line shown blank must be typed exactly.")
     : "Not right, but no new error: each difference was already in the text you started from.";
   const rows = $("fb-lines");
   rows.innerHTML = "";

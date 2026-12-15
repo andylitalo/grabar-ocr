@@ -292,7 +292,8 @@ flagged (`practice key disputed`); it counts for neither pass nor fail until the
 maintainer rules (`practice-dispute`), and a set whose outcome turns on it waits
 (`pending`; judged on the flagged lines' best case, their plants caught). A flag doesn't
 reopen a set that has failed; the ruling re-scores it as if the key had been right from
-the start: it may pass, or reopen (no new alert, no longer a failed set; a newer set the
+the start: it may pass, or, with no new error left counting every flag still unruled as
+judged, reopen (no new alert, no longer a failed set; a newer set the
 person began stops; a page of it practised meanwhile is swapped for a fresh one, or with
 none left they wait), and failing again alerts again. A set that ends stops its pages
 still open. A new set is numbered after the highest since the trust was last set. Practice plants count neither in the plant-miss window nor in *c*. Practice
