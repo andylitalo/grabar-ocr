@@ -48,6 +48,7 @@ def _write_export(root: Path, pages: Pages, release: dict = RELEASE, lines: int 
         "release": release,
         "book": {"lines": live if lines < 0 else lines, "point": 1.0},
         "groups": {"consensus": {"lines": 3, "point": 0.5}, "flagged": {"lines": 1, "point": 0.5}},
+        "config": {"stage0": {"consensus": {"upper95": 0.046}, "flagged": {"upper95": 0.205}}},
     }
     (out / "certainty.json").write_text(json.dumps(certainty), encoding="utf-8")
     return out
@@ -69,7 +70,8 @@ def test_pages_come_in_page_order_with_lines_in_reading_order(tmp_path: Path) ->
         "## page 1000 (printed 996)\n\np1000.001\tգ\np1000.002\tդ\n"
     )
     assert "about 1 of 4 (25.0%)" in text
-    assert "16.7% of the 3 lines" in text and "50.0% of the other 1" in text
+    assert "16.7% of the 3 lines the correctors agree on (95% upper bound 4.6%)" in text
+    assert "50.0% of the other 1 (95% upper bound 20.5%)" in text
     assert draft_book.LICENSE in text
 
 

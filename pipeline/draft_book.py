@@ -44,6 +44,11 @@ def _percent(part: float, whole: int) -> str:
     return f"{100 * part / whole:.1f}%" if whole else "n/a"
 
 
+def _upper(stage0: dict, group: str) -> str:
+    """A group's stage-0 one-sided 95% upper bound on its wrong-line rate."""
+    return f"{100 * stage0[group]['upper95']:.1f}%"
+
+
 def _live(records: list[dict]) -> list[dict]:
     """A page's live lines: a retired region (a bad crop's fix) has a ``successor`` and no
     ``final``, and ``certainty.json`` doesn't count it."""
@@ -69,6 +74,7 @@ def render(certainty: dict, pages: list[tuple[dict, list[dict]]]) -> str:
     if sum(len(records) for _, records in pages) != lines:
         raise DraftBookError("the pages' line count differs from certainty.json's")
     agreed, flagged = groups["consensus"], groups["flagged"]
+    stage0 = certainty["config"]["stage0"]
     first, last = pages[0][0]["page"], pages[-1][0]["page"]
     out = [
         f"# Տօնացոյց, pages {first}–{last}: machine draft",
@@ -81,10 +87,11 @@ def render(certainty: dict, pages: list[tuple[dict, list[dict]]]) -> str:
         "else the majority's, else Gemini's (`corpus/LICENSE`, part C). "
         f"Wrong lines, a point estimate: about {round(book['point'])} of {lines:,} "
         f"({_percent(book['point'], lines)}): {_percent(agreed['point'], agreed['lines'])} "
-        f"of the {agreed['lines']:,} lines the correctors agree on and "
-        f"{_percent(flagged['point'], flagged['lines'])} of the other {flagged['lines']:,}. "
-        "It comes from a small sample of typed lines (`docs/phase_11_ocr_comparison.md`, "
-        "stage 0), with no error bound yet, so the true rate may be higher. Contributors "
+        f"of the {agreed['lines']:,} lines the correctors agree on (95% upper bound "
+        f"{_upper(stage0, 'consensus')}) and {_percent(flagged['point'], flagged['lines'])} "
+        f"of the other {flagged['lines']:,} (95% upper bound {_upper(stage0, 'flagged')}), "
+        "from a small sample of typed lines (`docs/phase_11_ocr_comparison.md`, stage 0; "
+        "`book.grabar.draft.certainty.json`). No audit bound for the book yet. Contributors "
         f"are correcting the text at {LABELER_URL}; later releases replace this one.",
         "",
         "Each page is `## page N`: N is the project's page number, as in the line ids and "

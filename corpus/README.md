@@ -11,10 +11,10 @@ relative repo path for traceability.
 
 > **Newer text: [`book.grabar.draft.md`](book.grabar.draft.md).** The machine draft of the
 > book-wide run (2026-12-15): every line's Grabar, corrected by three LLM correctors and
-> not yet reviewed (about 3.4% of lines wrong, a point estimate from a small typed sample,
-> with no error bound yet), one file with line ids, made for reading and for handing to
-> an LLM. It is expected to be more accurate than `book.grabar.md` below, which stays
-> until `corpus/` is rebuilt from the labeler's export
+> not yet reviewed (about 3.4% of lines wrong, a point estimate from a small typed sample;
+> 95% upper bounds 4.6% of agreed lines and 20.5% of the rest), one file with line ids,
+> made for reading and for handing to an LLM. It is expected to be more accurate than
+> `book.grabar.md` below, which stays until `corpus/` is rebuilt from the labeler's export
 > (`docs/phase_12_hosted_labeler.md`, "Order of work", step 11). No English yet, and no
 > p.641.
 
