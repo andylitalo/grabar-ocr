@@ -21,7 +21,7 @@ OCR of pp.453–643 (`corpus/pages/`).
 - **Title page of the whole volume (scan p.5, before the digitized range).**
   *Ժամակարգութիւն Հայաստանեայց Սուրբ Եկեղեցւոյ, յորում պարունակին Սաղմոս Դաւթի,
   Ժամագիրք Ատենի եւ Տօնացոյց. Դ. տպագրութիւն. Տպարան Առաքելական Աթոռոյ Սրբոց
-  Յակոբեանց, Երուսաղէմ, ՌՅԿԴ = 1364, 1915.* That is: "The Order of Hours of the Holy
+  Յակոբեանց, Յերուսաղէմ, ՌՅԿԴ = 1364, 1915.* That is: "The Order of Hours of the Holy
   Armenian Church, containing the Psalms of David, the Ateni Book of Hours and the
   Tōnacʻoycʻ. **Fourth printing.** Press of the Apostolic See of St James, Jerusalem, 1364
   [Armenian Era] = 1915."
@@ -65,9 +65,14 @@ OCR of pp.453–643 (`corpus/pages/`).
 
 The volume has 646 scan pages: front matter (pp.1–6), the Psalter (pp.7–178, title page
 *Գիրք Սաղմոսաց Դաւթի* on p.7), the Ժամագիրք (pp.179–452, with its own 1915 title page on
-p.179), the Տօնացոյց (pp.453–643) and three blank pages. So the *Ժամագիրք Ատենի* that
-Phases 0–7 measured on (`data/pages/N.pdf` for N < 453) is the same 1915 printing: it is
-another book of the same volume.
+p.179), the Տօնացոյց (pp.453–643) and three blank pages. Phases 0–7 measured on this
+same volume, not on another book (the source PDF's name, `Ժամագիրք ԱՏԵՆԻ.pdf`, suggested
+otherwise). Part of their data is Տօնացոյց pages. In the frozen 100-line test set, 41 lines
+come from pp.499, 543 and 559, and the others from the Psalter (p.51) and the Ժամագիրք
+(pp.200, 251, 300, 335, 451). The Phase 4 scaling splits use the same nine pages, and the
+Phase 2 and Phase 5 evals used page_0499. Sources: `data/frozen_test_set/manifest.json` and
+`data/phase4_scaling/splits_*.json` (local, gitignored); `docs/phase_2_alternatives.md`;
+`reports/phase5_correction_summary.md`.
 
 ## Simeon's Տօնացոյց (1774–75)
 
@@ -160,7 +165,8 @@ Two date readings in the first corpus's English are wrong:
 - p.643's English gives "August 15"; the page reads *1915 Օգոստոս. ՌՅԿԴ.*, August 1915
   with no day.
 
-Both are logged in `corpus/ERRATA.md` as E5 and E6; the machine-written files stay as they are.
+Both are logged in `corpus/ERRATA.md` as E5 and E6; the machine-written files stay as
+they are.
 
 [azg]: https://digilib.aua.am/book/3201/3751/24409/%D4%B1%D5%A6%D5%A3%D5%A1%D5%BA%D5%A1%D5%BF%D5%B8%D6%82%D5%B4.%20%D5%B0%D5%A1%D5%BF%D5%B8%D6%80%20%D4%B2
 [azg-index]: https://digilib.aua.am/book/3252/3802/24548/

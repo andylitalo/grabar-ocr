@@ -88,7 +88,8 @@ Next, in order:
 5. Build sections, entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
 
 Phases 0–7 (TrOCR and Tesseract fine-tuning, LLM post-correction, column detection, vision
-correction) were tested on another book, *Ժամագիրք Ատենի*. Their docs are in `docs/` and
+correction) were tested on other pages of this same 1915 volume: mostly the Psalter and
+the *Ժամագիրք Ատենի*, and partly Տօնացոյց pp.499, 543 and 559. Their docs are in `docs/` and
 their results are in `reports/`.
 
 ## How the work is run
