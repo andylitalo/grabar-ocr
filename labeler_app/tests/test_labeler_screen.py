@@ -53,9 +53,12 @@ def test_every_font_step_has_its_class() -> None:
     # them at the box's size, so typed text still fits the box
     rule = re.search(r"\n#options \.reading \{([^}]*)\}", css)
     assert rule and "font-size: max(12px, calc(var(--line-font) * var(--reading-scale)))" in rule[1]
-    scale = float(re.search(r"--reading-scale: ([\d.]+);", css)[1])
-    assert scale == float(re.search(r"const READING_SCALE = ([\d.]+);", js)[1]) == 0.8
-    assert "/ READING_SCALE / t.clientWidth" in _function(js, "textSize")
+    assert float(re.search(r"--reading-scale: ([\d.]+);", css)[1]) == 0.8
+    # the fit takes each reading at the box's size: its drawn size over the step, exact at
+    # the 12 px floor too, and the step follows every step down
+    size = _function(js, "textSize")
+    assert "const drawn = parseFloat(getComputedStyle(t).fontSize) / step;" in size
+    assert "width / drawn / t.clientWidth" in size and "setStep(step = FONT_STEPS[i - 1]);" in size
 
 
 def _function(js: str, name: str) -> str:
@@ -291,7 +294,7 @@ def test_the_caption_and_the_prompt_name_the_keys_of_the_readings_shown() -> Non
     assert 'k.slice(0, -1).join(", ")} or ${k[k.length - 1]}' in keys
     p = _function(js, "prompts")
     assert "const [title, rest] = caption(n, touch);" in p
-    assert "strong.textContent = title;" in p and '$("caption").replaceChildren(strong, ` ${rest}`);' in p
+    assert "strong.textContent = title;" in p and '$("caption").replaceChildren(...(n ? [strong, ` ${rest}`] : []));' in p
     assert ("(n && !touch ? `Press ${keyList(n)}, or type the line` : \"Type the line\")\n"
             '    + ", then Enter to save";') in p
     assert '"Tap to insert a character:" : "Insert a character:"' in p
@@ -357,6 +360,14 @@ def test_each_reading_has_one_colour_on_its_badge_its_button_and_the_box() -> No
         hi, lo = sorted((lum(a), lum(b)), reverse=True)
         return (hi + 0.05) / (lo + 0.05)
 
+    # in the decided order: 1 blue, 2 purple, 3 cyan, 4 pink, 5 lime (hue in degrees)
+    import colorsys
+
+    hues = {"1": (200, 235), "2": (255, 290), "3": (175, 200), "4": (310, 340), "5": (70, 100)}
+    for n, c in colours.items():
+        r, g, b = (int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        hue = 360 * colorsys.rgb_to_hsv(r, g, b)[0]
+        assert hues[n][0] <= hue <= hues[n][1], (n, c, hue)
     root = dict(re.findall(r"--(bg|panel): (#[0-9a-f]{6});", css))
     for n, c in colours.items():
         for bg in root.values():
@@ -406,11 +417,17 @@ def test_the_trouble_buttons_are_quiet_until_set_and_the_typo_stands_apart() -> 
     assert 'const STATUS_BUTTONS = { illegible: "illegible", "bad-crop": "bad-crop", invalid: "unlisted" };' in js
     assert "const on = !!last && last.status === st;" in marks
     assert '$(id).classList.toggle("set", on);' in marks
+    assert '$(id).setAttribute("aria-pressed", `${on}`);' in marks
+    # the save may still be queued or refused: never "saved"
+    assert '$(id).title = on ? `Marked ${STATUS_NAMES[st]}` : "";' in marks
     assert _function(js, "pills").startswith(") {\n  statusMarks();")
     # a saved line's status reaches latest() from the server's package
     assert "status: l.saved.status" in _function(js, "latest")
     css = (WEB / "app.css").read_text()
     assert "button.quiet.set { color: var(--danger); border-color: var(--danger); }" in css
+    # "Typo in print": quiet grey as they are, never red
+    assert "#typo { background: transparent; color: var(--muted); border-color: var(--border); }" in css
+    assert "#typo.set" not in css and "button.danger" not in css
     assert '"trouble", "typo"' in _function(js, "lineButtons")
 
 

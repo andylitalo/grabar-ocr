@@ -901,7 +901,16 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   white scans. Top to bottom: the line image, its readings with a caption above them
   (below), the box, the palette (left, labelled "Insert a character:") and Illegible /
   Bad crop / Unlisted character (right, under "Having trouble?"), Save as a large centred
-  button between Back and Next, then the context view as a reference.
+  button between Back and Next, then the context view as a reference. There is no link
+  to report a line outside the package (below). The line image is the line's box alone:
+  its bbox and 6 px, the pixels outside its polygon white, as the engines' crops are cut
+  (`dev/line_review/crops.py`). The readings and the box are set about the size of the
+  line image's text, smaller when a reading wouldn't otherwise fit on one line, so they
+  can be compared letter by letter, in Noto Sans Armenian bundled with the screen
+  (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
+  letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
+  below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
+  admin page mark a change with the same code (`web/marks.js`).
   - **Words and colours on the screen** (maintainer, 2026-12-15), word for word:
     - the header's title, "Grabar OCR labeler", is a link home that goes as the Home
       button does (saves still queued stay queued); the bar shows "Line 8 of 64" (the
@@ -921,46 +930,41 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
       a touch screen);
     - the box's placeholder: "Press 1 or 2, or type the line, then Enter to save" on a
       line with readings (its keys as the caption's), "Type the line, then Enter to save"
-      on one without and on a touch screen; at the typed size, ending in an ellipsis
-      where the box is too narrow;
+      on one without and on a touch screen (which has no number keys, so the "Press N"
+      part is dropped); at the typed size, ending in an ellipsis where the box is too
+      narrow;
     - each reading has one colour, by its number: 1 blue, 2 purple, 3 cyan, 4 pink, 5
       lime (never green, red or amber, which mean saved, an error and a difference), on
       its number badge, its prefill button, and its row and the box's border while it is
-      in the box, unedited; the digit always shows. Each is at least 5.6:1 on the panel
-      (WCAG contrast; 3:1 asked); there is no light theme;
+      in the box, unedited; the digit always shows. The row of the reading in the box is
+      tinted in its colour, and the badges are filled with their colours while the
+      readings list has the focus. Each is at least 5.6:1 on the panel (WCAG contrast;
+      3:1 asked); there is no light theme;
     - the palette's label, "Insert a character:" ("Tap to insert a character:" on a touch
       screen);
     - "Having trouble?" before Illegible, Bad crop and Unlisted character, quiet grey
       outlines; one turns red only when the line's latest save has its status (Bad crop
       was always red before; like the others, it saves the line with its status). "Typo
-      in print", a note about the book and not a problem, stands apart after them,
-      neutral;
+      in print", a note about the book and not a problem, stands apart after them, in the
+      same quiet grey and never red;
     - the readings are set at 0.8 of the box's size, at least 12 px (the box keeps its
       size, and the fit is measured at the box's size), so the line image, the readings
       and the box fit a laptop's screen: at 1280 × 800 px with two readings the box ends
-      about 565 px down. There is no link to report a line outside the package (below). The
-  line image is the line's box alone: its bbox and 6 px, the pixels outside its polygon
-  white, as the engines' crops are cut (`dev/line_review/crops.py`). The readings and
-  the box are set about the size of the line image's text, smaller when a reading
-  wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
-  Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
-  ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
-  below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
-  admin page mark a change with the same code (`web/marks.js`).
+      about 565 px down.
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
     screen being up to 1800 px wide, nor above 3 times the page image's size; a wider
-    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.7 of the
-    page's typical line height at that line's scale, rounded down to a 2 px step from 12
-    to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
-    reading fits on one line with 4% to spare ("better a little small than a little
+    line, or one over 200 px tall, is shrunk to fit. The box's size is 0.7 of the page's
+    typical line height at that line's scale, rounded down to a 2 px step from 12 to 88
+    px, so a shrunk line's box is smaller too, and lowered until the widest reading, at
+    that size, fits on one line with 4% to spare ("better a little small than a little
     big", maintainer, 2026-12-07); the box types at that size, and at least 16 px on a
-    phone, where iOS zooms into a smaller field, and the readings at 0.8 of it
-    (maintainer, 2026-12-15). Empty, its prompt is ordinary text at the typed size
-    (maintainer, 2026-12-11). It is recomputed for each line and when
-    the window is resized, as is the context view: it opens on the whole line fitted to
-    its width, and after + / − it keeps its zoom relative to that fit.
+    phone, where iOS zooms into a smaller field. The readings are set at 0.8 of it, at
+    least 12 px (maintainer, 2026-12-15). Empty, its prompt is ordinary text at the typed
+    size (maintainer, 2026-12-11). It is recomputed for each line and when the window is
+    resized, as is the context view: it opens on the whole line fitted to its width, and
+    after + / − it keeps its zoom relative to that fit.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
     in the middle of the screen, "Welcome to the Grabar OCR Labeler"; email and password
     on the hosted labeler (a contributor id only in the local dev stub). Home greets the

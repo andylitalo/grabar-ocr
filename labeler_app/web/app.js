@@ -86,10 +86,6 @@ const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
   48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
 const TEXT_PER_LINE = 0.7;
 const FIT_MARGIN = 0.96;
-// The readings are set at READING_SCALE of the box's size (app.css, --reading-scale;
-// maintainer, 2026-12-15: so the line, its readings and the box fit a laptop's screen),
-// and the fit is measured as if they were at the box's size, so typed text fits the box.
-const READING_SCALE = 0.8;
 // Each reading's colour, by its number (app.css, .rc1 to .rc5): its badge, its prefill
 // button, and its row and the box's border while it is in the box (maintainer, 2026-12-15).
 const READING_COLOURS = 5;
@@ -1185,7 +1181,8 @@ function prompts() {
   const [title, rest] = caption(n, touch);
   const strong = document.createElement("strong");
   strong.textContent = title;
-  $("caption").replaceChildren(strong, ` ${rest}`);
+  // none without readings (their list, and the caption with it, is hidden then)
+  $("caption").replaceChildren(...(n ? [strong, ` ${rest}`] : []));
   $("text").placeholder = (n && !touch ? `Press ${keyList(n)}, or type the line` : "Type the line")
     + ", then Enter to save";
   $("palette-label").textContent = touch ? "Tap to insert a character:" : "Insert a character:";
@@ -1202,7 +1199,9 @@ function statusMarks() {
   for (const [st, id] of Object.entries(STATUS_BUTTONS)) {
     const on = !!last && last.status === st;
     $(id).classList.toggle("set", on);
-    $(id).title = on ? `This line is saved as ${STATUS_NAMES[st]}` : "";
+    $(id).setAttribute("aria-pressed", `${on}`);
+    // the latest save may still be queued, or refused: "marked", not "saved"
+    $(id).title = on ? `Marked ${STATUS_NAMES[st]}` : "";
   }
 }
 
@@ -2350,25 +2349,29 @@ function setStep(n) {
 }
 
 function textSize(px) {
-  // The readings' and the box's size: the step at or below px, lowered until the widest
-  // reading, at the box's size, takes at most FIT_MARGIN of its row. One size for all, so their letters line
-  // up. Text width scales with the font size, so one measure gives the size, and a check
-  // steps down while any still overflows (rounding, kerning).
+  // The box's size (the step), and the readings' with it (app.css: --reading-scale of it,
+  // at least 12 px): the step at or below px, lowered until the widest reading, as it would
+  // be at the box's size, takes at most FIT_MARGIN of its row, so typed text fits the box.
+  // One size for all, so their letters line up. Text width scales with the font size, so
+  // one measure gives the size, and a check steps down while any still overflows
+  // (rounding, kerning).
   let step = stepAtMost(px);
   setStep(step);
   const spans = $("options-wrap").hidden ? [] : [...$("options").querySelectorAll(".reading")];
   const room = spans.filter((t) => t.clientWidth > 0);
   if (!room.length) return;
   const widths = () => room.map((t) => {
-    // the text's own width, on one line (app.css: white-space: nowrap), over its row's
+    // the text's own width, on one line (app.css: white-space: nowrap), at the box's size
+    // (its drawn size over the step), over its row's
     const r = document.createRange();
     r.selectNodeContents(t);
-    return r.getBoundingClientRect().width / READING_SCALE / t.clientWidth;
+    const drawn = parseFloat(getComputedStyle(t).fontSize) / step;
+    return r.getBoundingClientRect().width / drawn / t.clientWidth;
   });
   const need = Math.max(...widths());
   if (need > FIT_MARGIN) setStep(step = stepAtMost((step * FIT_MARGIN) / need));
   for (let i = FONT_STEPS.indexOf(step); i > 0 && Math.max(...widths()) > FIT_MARGIN; i--) {
-    setStep(FONT_STEPS[i - 1]);
+    setStep(step = FONT_STEPS[i - 1]);
   }
 }
 

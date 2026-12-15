@@ -535,19 +535,19 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   marked, under the caption "Machine readings. Press 1 or 2 (or click one) to copy it
   into the box. Highlights show …" (its keys following the readings shown; "Tap one" on
   a touch screen; for one reading, "Machine reading. Press 1 (or click it) to copy it
-  into the box. Mistakes can be anywhere. …"), at 0.8 of the box's size; the box's placeholder is "Press 1 or 2, or
-  type the line, then Enter to save" ("Type the line, then Enter to save" without
-  readings or on a touch screen). Each reading has a colour (1 to 5 blue, purple, cyan,
-  pink, lime) on its badge, its prefill button, and its row and the box's border while
-  it is in the box (maintainer, 2026-12-15). **The whole-line confirm** (R1 design; maintainer, 2026-12-11; the rule of
-  Part 2(a) said it is needed): a number key, a click on a reading, a prefill button (on
-  a touch screen only) or ⌥/Alt + its number puts that reading in the box and saves
-  nothing; the reading is lit
-  in the list and its prefill button until the box is edited, and Enter (or Save) saves
-  the line. Saved unedited it is that reading picked (`key`); edited, it is typed `text`
-  (scored as any typed line). Enter on the readings saves the box too, and with the box
-  empty says to put a reading there first. Any other key on the readings goes to the
-  box, where the line is typed and Enter saves it. In the box a number key types its
+  into the box. Mistakes can be anywhere. …"), at 0.8 of the box's size; the box's
+  placeholder is "Press 1 or 2, or type the line, then Enter to save" ("Type the line,
+  then Enter to save" without readings or on a touch screen). Each reading has a colour
+  (1 to 5 blue, purple, cyan, pink, lime) on its badge, its prefill button, and its row
+  and the box's border while it is in the box (maintainer, 2026-12-15).
+  **The whole-line confirm** (R1 design; maintainer, 2026-12-11; the rule of Part 2(a)
+  said it is needed): a number key, a click on a reading, a prefill button (on a touch
+  screen only) or ⌥/Alt + its number puts that reading in the box and saves nothing; the
+  reading is lit in the list and its prefill button until the box is edited, and Enter
+  (or Save) saves the line. Saved unedited it is that reading picked (`key`); edited, it
+  is typed `text` (scored as any typed line). Enter on the readings saves the box too, and
+  with the box empty says to put a reading there first. Any other key on the readings goes
+  to the box, where the line is typed and Enter saves it. In the box a number key types its
   digit, except that a plain 1..n switches the reading in the box, as a click would,
   while the box holds a reading unedited, the caret at its end and nothing selected
   (maintainer, 2026-12-11): so `1`, `2`, Enter saves reading 2. An edited box, the caret
@@ -586,8 +586,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
   text in the box stays. Illegible, Bad crop and Unlisted character, under "Having
   trouble?", save the line with that status, and are grey until the line's latest save
-  has theirs, then red (maintainer, 2026-12-15); Can't finish waits for pending saves, then releases the page. A 429 is
-  retried like a 5xx;
+  has theirs, then red (maintainer, 2026-12-15); Can't finish waits for pending saves,
+  then releases the page. A 429 is retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
   92") and image, the planted change and what to look for; on one I marked as a typo in
