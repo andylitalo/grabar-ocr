@@ -199,8 +199,8 @@ def render(md: str) -> str:
     """The texts' Markdown as HTML: headings (``#`` as ``h2``, ``##`` as ``h3``),
     paragraphs, bullet and numbered lists one level deep under a bullet, a table, and
     inline ``**bold**``, code, links and bare URLs. Everything is escaped first; HTML
-    comments are dropped. Not a general Markdown renderer: a form these texts don't use
-    comes out as a paragraph."""
+    comments are dropped; bold can't span code or a link. Not a general Markdown renderer:
+    a form these texts don't use comes out as a paragraph."""
     lines = _COMMENT.sub("", md).splitlines()
     out: list[str] = []
     i = 0

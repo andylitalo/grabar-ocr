@@ -237,7 +237,8 @@ A page released twice (by anyone, the same person included) writes an `alert` ro
 log line.
 
 **The contributor agreement** (Phase 12, "Accounts and licence"; maintainer, 2026-12-15;
-`agreement.py`). Before any work, each contributor, admins included, accepts the current
+`agreement.py`; its admin column, the header's reopen link and the log line kept by the
+maintainer, 2026-12-15). Before any work, each contributor, admins included, accepts the current
 version of `docs/labeler/contributor_agreement.md` on the screen after sign-in, with the
 privacy note beside it and their credit choice. What an admin does:
 - a new contributor needs nothing extra: `add-contributor` as before; they see the
@@ -249,6 +250,8 @@ privacy note beside it and their credit choice. What an admin does:
   Once deployed, everyone sees it at their next request and accepts again; work they did
   before stays under the version they had accepted. Admins reach the admin page
   meanwhile; the labeling screen waits for them too;
+- a privacy-note change doesn't ask anyone again by itself: for one that matters, raise
+  the agreement's version too (maintainer, 2026-12-15);
 - the deploy needs `LABELER_CONTACT_EMAIL` in the shell (see "Deploy"); the address
   never goes in the repo.
 

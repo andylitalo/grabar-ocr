@@ -1687,14 +1687,17 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     route refuses them until then (403, `code` `agreement-required`), while `/api/me`,
     `GET`/`POST /api/agreement` and the admin routes still answer, so an admin is never
     locked out of the admin page (the labeling screen asks admins too). The version is the
-    agreement's own "Version N" line: a new one asks everyone again. Each acceptance is a
+    agreement's own "Version N" line: a new one asks everyone again. A privacy-note change
+    doesn't by itself; for one that matters, raise the agreement's version too
+    (maintainer, 2026-12-15). Each acceptance is a
     row of `agreement_acceptance` (contributor, version, time), kept per version because
     earlier work stays under the version accepted then ("If these terms change"); one log
     line each, id and first name only. The texts are served as committed, rendered by the
     module's own small Markdown renderer; without `LABELER_CONTACT_EMAIL` only a dev run
     starts, and `deploy.py app` stops first. The header's "Agreement and credit" reopens
     the screen to reread it and change the credit choice (the "settings" both texts
-    name). The rest of the sign-up page (first name, last name) and invites still come
+    name). The admin page's agreement column, that reopen link and the log line are kept
+    (maintainer, 2026-12-15). The rest of the sign-up page (first name, last name) and invites still come
     before R2.
   - The grant runs to Andy Ylitalo as maintainer, and to anyone he passes the project to,
     so the relicensing right survives a handover.
