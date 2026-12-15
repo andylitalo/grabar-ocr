@@ -1861,7 +1861,19 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     it would show contributors which lines are checks), each line's group until the final
     release, gold answers, alert history, the public id → credit name map, the practice
     keys (`practice_keys.jsonl`), the practice attempts (`practice.jsonl`), and every typo
-    mark on a save and every verdict (`typo_marks.jsonl`). It never
+    mark on a save and every verdict (`typo_marks.jsonl`). **Who accepted the contributor
+    agreement** (maintainer, 2026-12-15; built): `agreements.jsonl`, one record per
+    acceptance, `{contributor, first_name, last_name, version, agreed_at}` under the public
+    id, so the licence's provenance doesn't live only in the database and its backups. The
+    names are filled only for contributors credited by name, as `contributors.json` carries
+    them (maintainer, 2026-12-15: the private repo's history can't erase a name when an
+    account is deleted). Its header's `work_before_acceptance` flags each contributor whose
+    saves, decisions or reports on real pages include some made before their first
+    acceptance of any version, or who has none on record (R0's work predates the agreement
+    step): the count of each, the first and last, and when they first accepted. A flag,
+    never a refusal; an admin's decisions are flagged too, until they accept. The machine
+    draft writes the file too, with public ids only, since it names nobody (maintainer,
+    2026-12-15). It never
     writes the audit seed (`audit/.../seed.json`). The certainty score joins it when it is
     built. Emails are never exported.
 
