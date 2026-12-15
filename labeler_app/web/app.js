@@ -86,6 +86,17 @@ const FONT_STEPS = [12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 
   48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88];
 const TEXT_PER_LINE = 0.7;
 const FIT_MARGIN = 0.96;
+// The readings are set at READING_SCALE of the box's size (app.css, --reading-scale;
+// maintainer, 2026-12-15: so the line, its readings and the box fit a laptop's screen),
+// and the fit is measured as if they were at the box's size, so typed text fits the box.
+const READING_SCALE = 0.8;
+// Each reading's colour, by its number (app.css, .rc1 to .rc5): its badge, its prefill
+// button, and its row and the box's border while it is in the box (maintainer, 2026-12-15).
+const READING_COLOURS = 5;
+const readingClass = (i) => (i >= 0 && i < READING_COLOURS ? `rc${i + 1}` : "");
+// A touch screen (app.css's coarse-pointer block): no number keys to name, and the prefill
+// row instead (maintainer, 2026-12-15).
+const TOUCH = window.matchMedia("(hover: none) and (pointer: coarse)");
 const $ = (id) => document.getElementById(id);
 // Enter with nothing in the box, on a line that has readings (the whole-line confirm)
 const BOX_FIRST = "Put a reading in the box first (its number, or a click), or type the line.";
@@ -974,6 +985,14 @@ async function goHome() {
   home((await api("/api/me")).data);
 }
 
+function toHome() {
+  // The label screen's Home button, and the header's title on any screen (maintainer,
+  // 2026-12-15): saves still queued stay queued, and are sent from home as from anywhere.
+  if (!S.uid) return;
+  S.mode = "label";
+  goHome();
+}
+
 async function claim(page) {
   // No page: my page in progress, else the next free one (POST /api/claims).
   const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
@@ -1058,14 +1077,18 @@ function status(l) {
 }
 
 function latest(l) {
-  // The line's latest save as {text, key, typos}: unsent, else refused, else saved; or null.
-  if (S.mode === "practice") return l.saved ? { text: l.saved.text, key: l.saved.pick } : null;
+  // The line's latest save as {text, key, typos, status}: unsent, else refused, else saved;
+  // or null.
+  if (S.mode === "practice") {
+    return l.saved ? { text: l.saved.text, key: l.saved.pick, status: l.saved.status } : null;
+  }
   const id = S.pkg.claim.id;
   const pending = queue().filter((q) => q.claim === id && q.region === l.region);
   if (pending.length) return pending[pending.length - 1];
   const rej = rejected()[lineKey(id, l.region)];
   if (rej) return rej;
-  if (l.saved) return { text: l.saved.text, key: l.saved.pick, typos: l.saved.typos };
+  if (l.saved) return { text: l.saved.text, key: l.saved.pick, typos: l.saved.typos,
+    status: l.saved.status };
   return null;
 }
 
@@ -1085,7 +1108,7 @@ function options(opts, picked) {
   ol.innerHTML = "";
   opts.forEach((o, i) => {
     const li = document.createElement("li");
-    li.className = o.key === picked ? "picked" : "";
+    li.className = [readingClass(i), o.key === picked ? "picked" : ""].join(" ").trim();
     li.dataset.key = o.key;
     const n = document.createElement("span");
     n.className = "n";
@@ -1105,7 +1128,10 @@ function go(i) {
   if (S.mode === "pick" || !S.lines.length) return;
   S.idx = Math.max(0, Math.min(S.lines.length - 1, i));
   const l = line();
-  $("line-id").textContent = l.line_id;
+  // its place among the package's lines, as "N of M saved" counts them; the id on hover
+  // (maintainer, 2026-12-15)
+  $("line-id").textContent = `Line ${S.idx + 1} of ${S.lines.length}`;
+  $("line-id").title = l.line_id;
   const box = $("text");
   box.value = textFor(l);
   const last = latest(l);
@@ -1116,7 +1142,7 @@ function go(i) {
   const keyed = marks.length && last.key ? l.options.find((o) => o.key === last.key) : null;
   if (keyed) prefill(keyed, false); // a reading picked with marks: back in the box, marked
   typoRestore(marks);
-  box.placeholder = l.options.length ? "or type the line if none is right" : "type the line";
+  prompts();
   $("line-error").textContent = "";
   feedback(l);
   focusLine();
@@ -1125,6 +1151,46 @@ function go(i) {
   resetView();
   hint();
   pills();
+}
+
+function keyList(n) {
+  // The number keys of n readings: "1", "1 or 2", "1, 2 or 3".
+  const k = Array.from({ length: n }, (_, i) => `${i + 1}`);
+  return k.length < 2 ? k.join("") : `${k.slice(0, -1).join(", ")} or ${k[k.length - 1]}`;
+}
+
+function prompts() {
+  // The words that follow the readings shown and the device (maintainer, 2026-12-15): the
+  // caption above the readings, the box's placeholder and the palette's label. A touch
+  // screen has no number keys to name.
+  const item = S.mode === "pick" ? S.item : line();
+  const n = item ? item.options.length : 0;
+  const touch = TOUCH.matches;
+  const copy = touch ? "Tap one to copy it into the box."
+    : `Press ${keyList(n)} (or click one) to copy it into the box.`;
+  const strong = document.createElement("strong");
+  strong.textContent = "Machine readings.";
+  $("caption").replaceChildren(strong, ` ${copy} Highlights show where the readings `
+    + "disagree, but mistakes can be anywhere. Check the whole line against the image "
+    + "before saving.");
+  $("text").placeholder = (n && !touch ? `Press ${keyList(n)}, or type the line` : "Type the line")
+    + ", then Enter to save";
+  $("palette-label").textContent = touch ? "Tap to insert a character:" : "Insert a character:";
+}
+
+// The line statuses' buttons and the status each saves (STATUS_NAMES names them).
+const STATUS_BUTTONS = { illegible: "illegible", "bad-crop": "bad-crop", invalid: "unlisted" };
+
+function statusMarks() {
+  // Illegible, Bad crop and Unlisted character are quiet until the line's latest save has
+  // that status: then that one is red (maintainer, 2026-12-15).
+  const l = S.mode === "pick" ? null : line();
+  const last = l ? latest(l) : null;
+  for (const [st, id] of Object.entries(STATUS_BUTTONS)) {
+    const on = !!last && last.status === st;
+    $(id).classList.toggle("set", on);
+    $(id).title = on ? `This line is saved as ${STATUS_NAMES[st]}` : "";
+  }
 }
 
 function step(d) {
@@ -1154,7 +1220,8 @@ function shown() {
 function prefillButtons(opts) {
   // "Prefill with: 1 2" above the box (maintainer, 2026-12-07): a button per reading puts
   // its text in the box, to fix a letter or two. None on a line shown blank. Kept out of
-  // the Tab order, so Enter and the number keys never land on one.
+  // the Tab order, so Enter and the number keys never land on one. Shown on a touch screen
+  // only (app.css), where no number key fills the box (maintainer, 2026-12-15).
   const div = $("prefill");
   for (const b of div.querySelectorAll("button")) b.remove();
   S.prefill = null;
@@ -1163,6 +1230,7 @@ function prefillButtons(opts) {
     b.type = "button";
     b.tabIndex = -1;
     b.dataset.key = o.key;
+    if (readingClass(i)) b.className = readingClass(i);
     b.textContent = `${i + 1}`;
     b.title = `Put reading ${i + 1} in the box to edit it (Alt/⌥+${i + 1})`;
     b.onclick = () => prefill(o);
@@ -1194,7 +1262,8 @@ function edited() {
 }
 
 function prefillMarks() {
-  // The reading in the box, unedited: its prefill button lit, and its row in the readings.
+  // The reading in the box, unedited: its prefill button lit, its row in the readings, and
+  // the box's border, in its colour.
   for (const b of $("prefill").querySelectorAll("button")) {
     const on = !!S.prefill && b.dataset.key === S.prefill.key;
     b.classList.toggle("on", on);
@@ -1206,6 +1275,11 @@ function prefillMarks() {
     if (boxed) li.setAttribute("aria-current", "true");
     else li.removeAttribute("aria-current");
   }
+  // the box's border in the reading's colour while it holds that reading unedited
+  const box = $("text");
+  const rows = [...$("options").children];
+  const at = S.prefill ? rows.findIndex((li) => li.classList.contains("boxed")) : -1;
+  for (let i = 0; i < READING_COLOURS; i++) box.classList.toggle(readingClass(i), i === at);
 }
 
 function prefilled() {
@@ -1264,6 +1338,7 @@ function behind(inert) {
 }
 
 function pills() {
+  statusMarks();
   const div = $("pills");
   div.innerHTML = "";
   S.lines.forEach((l, i) => {
@@ -2165,12 +2240,13 @@ async function nextItem() {
   $("progress").textContent = "";
   $("pills").innerHTML = "";
   $("line-id").textContent = it.line_id;
+  $("line-id").title = "";
   $("line-error").textContent = "";
   lineButtons(false);
   $("text").value = "";
-  $("text").placeholder = "or type the line if neither is right";
   options(it.options, null);
   prefillButtons(it.options);
+  prompts();
   typoRestore([]);
   pickTypos(it.options);
   $("options").focus();
@@ -2214,7 +2290,9 @@ async function decide(choice) {
 function lineButtons(on) {
   // Back, Next, the line statuses and Can't finish belong to a claim, not to a decision;
   // nor do a practice page's banner and feedback.
-  for (const id of ["release", "back", "next", "typo", "illegible", "bad-crop", "unlisted"]) $(id).hidden = !on;
+  for (const id of ["release", "back", "next", "trouble", "typo", "illegible", "bad-crop", "unlisted"]) {
+    $(id).hidden = !on;
+  }
   if (!on) for (const id of ["practice-banner", "feedback"]) $(id).hidden = true;
 }
 
@@ -2260,7 +2338,7 @@ function setStep(n) {
 
 function textSize(px) {
   // The readings' and the box's size: the step at or below px, lowered until the widest
-  // reading takes at most FIT_MARGIN of its row. One size for all, so their letters line
+  // reading, at the box's size, takes at most FIT_MARGIN of its row. One size for all, so their letters line
   // up. Text width scales with the font size, so one measure gives the size, and a check
   // steps down while any still overflows (rounding, kerning).
   let step = stepAtMost(px);
@@ -2272,7 +2350,7 @@ function textSize(px) {
     // the text's own width, on one line (app.css: white-space: nowrap), over its row's
     const r = document.createRange();
     r.selectNodeContents(t);
-    return r.getBoundingClientRect().width / t.clientWidth;
+    return r.getBoundingClientRect().width / READING_SCALE / t.clientWidth;
   });
   const need = Math.max(...widths());
   if (need > FIT_MARGIN) setStep(step = stepAtMost((step * FIT_MARGIN) / need));
@@ -2427,7 +2505,15 @@ function wire() {
   $("continue").onclick = () => claim(null);
   $("practice-go").onclick = practiceGo;
   $("fb-next").onclick = practiceNext;
-  $("home-btn").onclick = () => { S.mode = "label"; goHome(); };
+  $("home-btn").onclick = toHome;
+  $("title-home").onclick = (e) => {
+    // a plain click goes home in the page; ⌘/ctrl/shift + click, or the middle button,
+    // opens it as a link does
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    toHome();
+  };
+  TOUCH.addEventListener("change", prompts);
   $("done-home").onclick = goHome;
   $("release").onclick = release;
   // the one box for a label, a practice line and a decision: the server's cap (limits.js)

@@ -5,7 +5,11 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 REPO = WEB.parents[1]
@@ -25,10 +29,12 @@ def test_the_line_comes_first_then_its_readings_the_box_the_actions_and_the_page
              'id="view"']
     at = [section.index(s) for s in order]
     assert at == sorted(at), dict(zip(order, at))
-    # nothing sits between the line image and the readings
-    between = section[section.index('id="line-wrap"'):section.index('id="options-wrap"')]
-    assert re.findall(r'id="([^"]+)"', between) == ["line-wrap", "line"], between
-    assert "<p" not in between and "<button" not in between, between
+    # nothing sits between the line image and the readings but their caption (maintainer,
+    # 2026-12-15)
+    between = section[section.index('id="line-wrap"'):section.index('id="options"')]
+    ids = re.findall(r'id="([^"]+)"', between)
+    assert ids == ["line-wrap", "line", "options-wrap", "caption"], between
+    assert "<button" not in between, between
 
 
 def test_every_font_step_has_its_class() -> None:
@@ -40,9 +46,16 @@ def test_every_font_step_has_its_class() -> None:
     css = (WEB / "app.css").read_text()
     for n in steps:
         assert f"#label.fs-{n} {{ --line-font: {n}px; }}" in css, n
-    for sel in ("#options .reading", "#text"):
-        rule = re.search(rf"\n{re.escape(sel)} \{{([^}}]*)\}}", css)
-        assert rule and "font-size: var(--line-font)" in rule[1], sel
+    rule = re.search(r"\n#text \{([^}]*)\}", css)
+    assert rule and "font-size: var(--line-font)" in rule[1]
+    # the readings at a share of the box's size (maintainer, 2026-12-15: about 20% smaller,
+    # so the line, its readings and the box fit a laptop's screen); app.js's fit measures
+    # them at the box's size, so typed text still fits the box
+    rule = re.search(r"\n#options \.reading \{([^}]*)\}", css)
+    assert rule and "font-size: max(12px, calc(var(--line-font) * var(--reading-scale)))" in rule[1]
+    scale = float(re.search(r"--reading-scale: ([\d.]+);", css)[1])
+    assert scale == float(re.search(r"const READING_SCALE = ([\d.]+);", js)[1]) == 0.8
+    assert "/ READING_SCALE / t.clientWidth" in _function(js, "textSize")
 
 
 def _function(js: str, name: str) -> str:
@@ -100,10 +113,11 @@ def test_the_box_stays_at_16px_on_a_phone() -> None:
     assert css.index("\n#text:placeholder-shown {") < css.index("@media (hover: none)")
 
 
-def test_prefill_buttons_sit_above_the_box_one_per_reading() -> None:
+def test_prefill_buttons_sit_above_the_box_one_per_reading_on_a_touch_screen() -> None:
     """"Prefill with: 1 2" above the box (maintainer, 2026-12-07): one small button per
-    reading, none on a line shown blank, the same on the pick screen. Its own row, so the
-    box keeps its height."""
+    reading, in its colour, none on a line shown blank, the same on the pick screen. Its
+    own row, so the box keeps its height. Shown on a touch screen only (maintainer,
+    2026-12-15): with a keyboard a number key or a click on a reading fills the box."""
     section = _label_section()
     assert section.index('id="options-wrap"') < section.index('id="prefill"') < section.index(
         'id="text"')
@@ -111,13 +125,19 @@ def test_prefill_buttons_sit_above_the_box_one_per_reading() -> None:
     js = (WEB / "app.js").read_text()
     buttons = _function(js, "prefillButtons")
     assert "opts.forEach(" in buttons and "div.hidden = !opts.length;" in buttons
+    assert "b.className = readingClass(i);" in buttons
     # out of the Tab order: Enter and the number keys never land on a button
     assert "b.tabIndex = -1;" in buttons and 'b.type = "button";' in buttons
     for fn in ("go", "nextItem"):
         assert "prefillButtons(" in _function(js, fn), fn
     css = (WEB / "app.css").read_text()
     assert "#prefill button.on {" in css
-    assert "height" not in re.search(r"\n#prefill \{([^}]*)\}", css)[1]
+    row = re.search(r"\n#prefill \{([^}]*)\}", css)[1]
+    assert "display: none;" in row and "height" not in row
+    phone = css.split("@media (hover: none) and (pointer: coarse) {")[1].split("\n}")[0]
+    assert "#prefill { display: flex; }" in phone
+    # `hidden` (a line shown blank) still wins over the touch screen's display
+    assert "[hidden] { display: none !important; }" in css
 
 
 def test_a_prefill_puts_the_shown_reading_in_the_box_lit_until_an_edit() -> None:
@@ -257,10 +277,136 @@ def test_enter_on_the_readings_saves_the_box_or_says_to_fill_it() -> None:
     assert "prefill the reading (⌥/Alt + its number)" not in js
 
 
-def test_the_directions_say_enter_saves_the_line_in_the_box() -> None:
+def test_the_caption_and_the_prompt_name_the_keys_of_the_readings_shown() -> None:
+    """The caption above the readings and the box's placeholder (maintainer, 2026-12-15),
+    word for word, their keys following the readings shown ("1", "1 or 2", "1, 2 or 3");
+    a touch screen names no key. They replace the old directions under the readings."""
     section = _label_section()
-    directions = " ".join(section.split('<p class="directions">')[1].split("</p>")[0].split())
-    assert "in the box" in directions and "Enter saves it" in directions
+    assert 'class="directions"' not in section and "Put the reading that matches" not in section
+    assert '<p id="caption" class="caption"></p>' in section
+    js = (WEB / "app.js").read_text()
+    assert 'class="directions"' not in js
+    keys = _function(js, "keyList")
+    assert 'k.slice(0, -1).join(", ")} or ${k[k.length - 1]}' in keys
+    p = _function(js, "prompts")
+    assert 'strong.textContent = "Machine readings.";' in p
+    assert '"Tap one to copy it into the box."' in p
+    assert "`Press ${keyList(n)} (or click one) to copy it into the box.`" in p
+    assert ("` ${copy} Highlights show where the readings `\n"
+            '    + "disagree, but mistakes can be anywhere. Check the whole line against the image "\n'
+            '    + "before saving.");') in p
+    assert ("(n && !touch ? `Press ${keyList(n)}, or type the line` : \"Type the line\")\n"
+            '    + ", then Enter to save";') in p
+    assert '"Tap to insert a character:" : "Insert a character:"' in p
+    for fn in ("go", "nextItem"):
+        assert "prompts();" in _function(js, fn), fn
+    # a touch screen is app.css's coarse-pointer block, and the words follow a change
+    assert 'window.matchMedia("(hover: none) and (pointer: coarse)")' in js
+    assert '@media (hover: none) and (pointer: coarse) {' in (WEB / "app.css").read_text()
+    assert 'TOUCH.addEventListener("change", prompts);' in _function(js, "wire")
+    # the long prompt never wraps: an input is one line, and it ends in an ellipsis
+    css = (WEB / "app.css").read_text()
+    assert "text-overflow: ellipsis" in re.search(r"\n#text:placeholder-shown \{([^}]*)\}", css)[1]
+
+
+def test_the_caption_s_keys_in_words() -> None:
+    """keyList, run: the keys of one, two and three readings."""
+    js = (WEB / "app.js").read_text()
+    src = "function keyList(" + _function(js, "keyList")
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node")
+    out = subprocess.run(
+        [node, "-e", src + "console.log(JSON.stringify([1, 2, 3].map(keyList)));"],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    assert json.loads(out) == ["1", "1 or 2", "1, 2 or 3"]
+
+
+def test_each_reading_has_one_colour_on_its_badge_its_button_and_the_box() -> None:
+    """Maintainer, 2026-12-15: reading 1 to 5 blue, purple, cyan, pink, lime, on its number
+    badge, its prefill button, and its row and the box's border while it is in the box
+    (the lit state). The digit always shows."""
+    js = (WEB / "app.js").read_text()
+    assert "const READING_COLOURS = 5;" in js
+    assert "li.className = [readingClass(i)," in _function(js, "options")
+    assert "n.textContent = `${i + 1}`;" in _function(js, "options")
+    marks = _function(js, "prefillMarks")
+    assert "box.classList.toggle(readingClass(i), i === at);" in marks
+    css = (WEB / "app.css").read_text()
+    colours = dict(re.findall(r"\n\.rc(\d) \{ --rc: (#[0-9a-f]{6}); \}", css))
+    assert sorted(colours) == ["1", "2", "3", "4", "5"]
+
+    def lum(h: str) -> float:
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    def contrast(a: str, b: str) -> float:
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    root = dict(re.findall(r"--(bg|panel): (#[0-9a-f]{6});", css))
+    for n, c in colours.items():
+        for bg in root.values():
+            assert contrast(c, bg) >= 4.5, (n, c, bg)  # 3:1 asked; text needs 4.5
+        # never green, red or amber (saved, an error, a difference): the hue
+        r, g, b = (int(c[i:i + 2], 16) for i in (1, 3, 5))
+        assert not (g > r and g > b and r < 0.6 * g), (n, c)  # green
+        assert not (r > g and r > b and b < 0.6 * r and g < 0.9 * r), (n, c)  # red or amber
+    for sel in ("#options .n", "#options li.boxed", "#prefill button"):
+        assert "var(--rc" in re.search(rf"\n{re.escape(sel)} \{{([^}}]*)\}}", css)[1], sel
+    assert "#text.rc1, #text.rc2, #text.rc3, #text.rc4, #text.rc5 { border-color: var(--rc);" in css
+
+
+def test_the_line_shows_its_place_and_the_title_goes_home() -> None:
+    """Maintainer, 2026-12-15: "Line 8 of 64" (its place among the package's lines, as "N
+    of M saved" counts them) with the line id on hover; and the header's title is a link
+    home that goes as the Home button does."""
+    js = (WEB / "app.js").read_text()
+    go = _function(js, "go")
+    assert '$("line-id").textContent = `Line ${S.idx + 1} of ${S.lines.length}`;' in go
+    assert '$("line-id").title = l.line_id;' in go
+    assert "${S.lines.length} saved" in _function(js, "pills")
+    html = (WEB / "index.html").read_text()
+    header = html.split("<header>")[1].split("</header>")[0]
+    assert '<a id="title-home" class="title" href="/">Grabar OCR labeler</a>' in header
+    wire = _function(js, "wire")
+    assert '$("home-btn").onclick = toHome;' in wire
+    title = wire.split('$("title-home").onclick = (e) => {')[1].split("};")[0]
+    assert "e.preventDefault();" in title and "toHome();" in title
+    assert 'S.mode = "label";' in _function(js, "toHome") and "goHome();" in _function(js, "toHome")
+
+
+def test_the_trouble_buttons_are_quiet_until_set_and_the_typo_stands_apart() -> None:
+    """Maintainer, 2026-12-15: Illegible, Bad crop and Unlisted character under "Having
+    trouble?", grey outlines, one red only once the line's latest save has its status;
+    "Typo in print" after them, apart and neutral. The palette is labelled."""
+    section = _label_section()
+    status = section.split('class="line-status"')[1].split("</div>")[0]
+    group = status.split('id="trouble"')[1].split('id="typo"')[0]
+    assert 'id="trouble-label" class="row-label">Having trouble?</span>' in status
+    assert re.findall(r'<button id="([^"]+)" class="quiet"', group) == [
+        "illegible", "bad-crop", "unlisted"]
+    assert 'class="danger"' not in section
+    assert '<span id="palette-label" class="row-label">Insert a character:</span>' in section
+    js = (WEB / "app.js").read_text()
+    marks = _function(js, "statusMarks")
+    assert 'const STATUS_BUTTONS = { illegible: "illegible", "bad-crop": "bad-crop", invalid: "unlisted" };' in js
+    assert "const on = !!last && last.status === st;" in marks
+    assert '$(id).classList.toggle("set", on);' in marks
+    assert _function(js, "pills").startswith(") {\n  statusMarks();")
+    # a saved line's status reaches latest() from the server's package
+    assert "status: l.saved.status" in _function(js, "latest")
+    css = (WEB / "app.css").read_text()
+    assert "button.quiet.set { color: var(--danger); border-color: var(--danger); }" in css
+    assert '"trouble", "typo"' in _function(js, "lineButtons")
+
+
+def test_the_practice_banner_says_the_first_save_is_scored() -> None:
+    """The banner's rule (maintainer, 2026-12-15)."""
+    banner = " ".join(_label_section().split('class="practice-rule">')[1].split("</span>")[0].split())
+    assert banner == "Your first save on each line is scored. Then you'll see the answer."
 
 
 def test_in_the_box_a_number_switches_an_unedited_reading_with_the_caret_at_its_end() -> None:

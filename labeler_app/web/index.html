@@ -9,7 +9,8 @@
 </head>
 <body>
 <header>
-  <strong>Grabar OCR labeler</strong>
+  <!-- home, as the label screen's Home button goes (app.js, toHome) -->
+  <a id="title-home" class="title" href="/">Grabar OCR labeler</a>
   <span id="who"></span>
   <!-- the agreement again, and the credit choice (its "settings"; app.js, agreementScreen) -->
   <button id="agreement-link" class="link" hidden>Agreement and credit</button>
@@ -217,15 +218,16 @@
       <button id="release">Can't finish</button>
     </div>
     <p id="practice-banner" class="practice-banner" hidden><strong id="practice-at"></strong><span
-      id="practice-try"></span><span class="practice-rule">Each line's first save is judged
-      against the answer key; after it you see the key.</span></p>
+      id="practice-try"></span><span class="practice-rule">Your first save on each line is
+      scored. Then you'll see the answer.</span></p>
     <div id="pills"></div>
     <p id="banner" class="error banner" hidden></p>
     <div id="line-wrap"><canvas id="line" width="1200" height="80"></canvas></div>
     <div id="options-wrap" hidden>
+      <!-- "Machine readings. Press 1 or 2 …", its keys following the readings shown
+           (app.js, caption; maintainer, 2026-12-15) -->
+      <p id="caption" class="caption"></p>
       <ol id="options" tabindex="0"></ol>
-      <p class="directions">Put the reading that matches the page in the box (its number),
-        check the whole line against the page, then Enter saves it. Or type the line.</p>
     </div>
     <div id="prefill" hidden>Prefill with:</div>
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
@@ -255,13 +257,21 @@
       <p class="fb-next-row"><button id="fb-next" class="primary round">Next line ⏎</button></p>
     </div>
     <div class="buttons tools-row">
-      <div id="palette"></div>
+      <div class="palette-row">
+        <span id="palette-label" class="row-label">Insert a character:</span>
+        <div id="palette"></div>
+      </div>
       <div class="line-status">
-        <button id="illegible">Illegible</button>
-        <button id="bad-crop" class="danger">Bad crop</button>
-        <button id="unlisted">Unlisted character</button>
-        <!-- last and low-key: for the rare line whose print clearly has a typo, not a faded
-             letter or the scan (maintainer, 2026-12-09) -->
+        <!-- quiet until the line is saved with one of them, then red (app.js, statusMarks;
+             maintainer, 2026-12-15) -->
+        <span id="trouble" class="trouble" role="group" aria-labelledby="trouble-label"><span
+          id="trouble-label" class="row-label">Having trouble?</span>
+          <button id="illegible" class="quiet">Illegible</button>
+          <button id="bad-crop" class="quiet">Bad crop</button>
+          <button id="unlisted" class="quiet">Unlisted character</button></span>
+        <!-- last, apart and neutral: a note about the book, for the rare line whose print
+             clearly has a typo, not a faded letter or the scan (maintainer, 2026-12-09,
+             2026-12-15) -->
         <button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
       </div>
     </div>
