@@ -303,11 +303,11 @@ CREATE TABLE IF NOT EXISTS practice_key (
 -- where a save has the look-alike there. Private, as the key.
 ALTER TABLE practice_key ADD COLUMN IF NOT EXISTS worn jsonb NOT NULL DEFAULT '[]';
 
--- One try at one practice page (maintainer, 2026-12-07: a page failed once is tried
--- again with the plants moved; a page failed twice blocks). `n`: the page's tries since
--- the contributor's `trust_at`. Ends `passed` (every line right on its first save and
--- every plant caught) or `failed` once every line has a first save; `stopped` when a
--- change of trust ends it first (it counts as no try).
+-- One try at one practice page. `n`: the page's tries since the contributor's
+-- `trust_at`. Since practice sets (below; maintainer, 2026-12-15) an attempt belongs to
+-- a set and ends `ended` once every line has a first save, its set judged then;
+-- `passed` and `failed` are attempts from before sets (a page judged alone). `stopped`
+-- when a change of trust ends it first (it counts as no try).
 CREATE TABLE IF NOT EXISTS practice_attempt (
     id              bigserial PRIMARY KEY,
     contributor     bigint NOT NULL REFERENCES contributor,
@@ -354,9 +354,11 @@ CREATE TABLE IF NOT EXISTS practice_save (
 );
 CREATE INDEX IF NOT EXISTS practice_save_attempt ON practice_save (attempt, region, id);
 
--- A practice plant (as plant): 3 per attempt, on distinct types where it can, each
--- where the shown options and the key agree, so undoing it gives the key. Scored on the
--- line's first save. They count for the person's plant-miss alert, never for *c*.
+-- A practice plant (as plant): `labeler.practice.PLANTS` per attempt (2 since
+-- 2026-12-15; 3 before), on distinct types where it can, each where the shown options
+-- and the key agree, so undoing it gives the key. Scored on the line's first save. They
+-- count for the set's pass, and in the admin's totals; never in the plant-miss alert's
+-- window (since 2026-12-15) nor in *c*.
 CREATE TABLE IF NOT EXISTS practice_plant (
     attempt    bigint NOT NULL REFERENCES practice_attempt,
     region     text NOT NULL REFERENCES region,

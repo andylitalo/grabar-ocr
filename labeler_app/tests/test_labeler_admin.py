@@ -42,8 +42,8 @@ def _put(client, cid: int, reg: str, who: str, **body) -> dict:
 @pytest.fixture
 def worked(client, pool):
     """Every line reads AGREED and carries a plant (one option each). Alice does p521
-    (one plant caught, one missed: no alert yet) then p522 (missed: the plant-miss
-    alert); her p521.1 is gold, answered AGREED, which she types. Bob does p520, whose
+    (one plant caught, one missed) then p522 (missed: 2 of her last 3, under the
+    plant-miss alert's 3 of 6); her p521.1 is gold, answered AGREED, which she types. Bob does p520, whose
     first line is gold with the answer GOLD: he types AGREED there (caught, and a gold
     disagreement), marks the second illegible (not checked), and picks the third as shown
     (missed). Carol is the admin."""
@@ -87,9 +87,9 @@ def test_each_contributors_work_plants_and_gold(client, pool, worked) -> None:
     assert alice["plants"] == {
         "scored": 3, "caught": 1, "missed": 2, "not_checked": 0, "c": pytest.approx(1 / 3)
     }
-    assert alice["recent"] == {"window": 20, "plants": 3, "misses": 2, "alert_at": 2}
+    assert alice["recent"] == {"window": 6, "plants": 3, "misses": 2, "alert_at": 3}
     assert alice["gold"] == {"lines": 1, "agree": 1}
-    assert alice["alerts"] == 1
+    assert alice["alerts"] == 0
     assert bob["plants"] == {"scored": 3, "caught": 1, "missed": 1, "not_checked": 1, "c": 0.5}
     assert bob["recent"]["plants"] == 2 and bob["recent"]["misses"] == 1
     assert bob["gold"] == {"lines": 1, "agree": 0}
@@ -101,10 +101,8 @@ def test_every_alert_newest_first(client, pool, worked) -> None:
     alerts = _stats(client)["alerts"]
     assert [(a["kind"], a["first_name"], a["page"]) for a in alerts] == [
         ("gold disagreement", "Bob", 520),
-        ("plant misses", "Alice", 522),
     ]
     assert alerts[0]["line_id"] == "p520.001" and alerts[0]["page_number"] == "516"
-    assert alerts[1]["detail"]["misses"] == 2 and alerts[1]["line_id"] is None
 
 
 def test_every_scored_plant_newest_first_as_the_reveal_shows_it(client, pool, worked) -> None:

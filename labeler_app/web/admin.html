@@ -74,8 +74,9 @@
     <section>
       <h2>Contributors</h2>
       <p class="hint">Trust: practice (a new contributor, on the practice pages), trained
-        (real pages) or paused. Plants of every source count here. “Recent”: misses among the person's
-        last checked plants, the plant-miss alert's window; red once they reach its
+        (real pages) or paused. Plants of every source count here, practice plants
+        too. “Recent”: misses among the person's last checked plants in real work (no
+        practice plants), the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
         that match the answer (the answers stay on the server). Click a name to show only
         their alerts and plants. Decisions: changes they decided on the pick screen.</p>
@@ -131,10 +132,19 @@
         <thead><tr><th>when</th><th>role</th><th>by</th><th>note</th></tr></thead>
         <tbody></tbody>
       </table>
+      <h3>Practice sets</h3>
+      <p class="hint">A set passes with no new error and at least half its planted mistakes
+        found; it waits (pending) on a key flagged as wrong whose ruling decides it. Rule
+        with <code>labeler.cli practice-dispute rule ID key-right|key-fixed</code>.</p>
+      <table id="sets">
+        <thead><tr><th>started</th><th class="num">set</th><th>pages</th><th>state</th>
+          <th class="num">new errors</th><th class="num">plants found</th><th>keys flagged</th></tr></thead>
+        <tbody></tbody>
+      </table>
       <h3>Practice attempts</h3>
       <p class="hint">Each line's first save against the key, and the planted mistakes.</p>
       <table id="attempts">
-        <thead><tr><th>started</th><th>page</th><th class="num">try</th><th>state</th>
+        <thead><tr><th>started</th><th>page</th><th class="num">set</th><th>state</th>
           <th class="num">right first time</th><th class="num">plants found</th><th>lines not right, plants</th></tr></thead>
         <tbody></tbody>
       </table>

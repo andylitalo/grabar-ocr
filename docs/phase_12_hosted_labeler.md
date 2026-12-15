@@ -1006,60 +1006,80 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     "R1 design", R1-3); in the box a number key types the digit unless the box holds an
     unedited reading with the caret at its end, when it switches the reading. The buttons
     stay out of the Tab order, so Enter and the number keys never land on one.
-  - **Practice** (maintainer, 2026-12-07; "Contributors"): a contributor in practice
-    gets, on home, a card instead of the dashboard and Continue labeling: start,
-    continue or retry "practice page k of n". The page opens on the label screen (its
-    readings, prefill buttons, box, palette and context view; a line shown blank has no
-    readings) with a "Practice page 1 of 2" banner ("second try" on a retry) and no
-    Can't finish. Saves wait for the server. A first save judged right (it matches the
-    key, no plant slipped by) goes straight on to the next line, or the page's result
-    after the last, with a tick beside the progress that fades, no click (maintainer,
-    2026-12-08). Any other save keeps the line, with its feedback under the box, right or
-    not, the save and the key with every difference marked (2026-12-08: a substitution on
-    both sides, a letter left out as a caret ‸ at its place, a letter extra struck
-    through, never a letter both have; from `practice.differences`, difflib's opcodes as
-    the readings' marks use), a line listing them in words ("2 differences: word 2, ղ
-    where the key has զ; word 3, ո missing."), and the line's planted mistake, found or
-    slipped by, with the change and its note. A line can be saved again; the screen says
-    that save isn't judged. A pill is green when the first save was right, outlined red
-    when not. "Next line", or Enter on the line left as it is, goes to the next line
-    without a save. At the page's end: "N of M lines
-    right the first time; planted mistakes found X of Y", Y being the page's scored
-    plants (3, or fewer on a page without places for 3), the plants as the reveal shows
-    them, then real pages ("real pages are open to you now"; Start labeling claims a page
-    as Continue labeling does) once the last page is passed, the next practice page, a
-    retry of the failed page with the plants moved, or after a second fail the message
-    that the maintainer will be in touch, which is then all home shows (and "paused" for
-    a paused contributor). A page that ended before its result showed (a reload, say) is
-    offered on home until its result is seen. A save refused because the page was
-    stopped (a trust change) goes home and says why. Admins never see it, whatever their
-    trust. The screen's texts, word for word, kept as worded (maintainer, 2026-12-07):
-    - the home card, first page: "Before real pages, you'll label 2 practice pages. After
-      each line you save, you'll see whether it matches the answer key, with the
-      differences marked, and any planted mistake on it. To pass a page, every line's
-      first save must match the key and every planted mistake must be found. A page not
-      passed can be tried once more." (the count is the number of practice pages);
-    - a retry on home: "This page wasn't passed last time. Try it once more: the
-      planted mistakes are in new places.";
+  - **Practice** (maintainer, 2026-12-07, and the sets of 2026-12-15; "Contributors"): a
+    contributor in practice gets, on home, a card instead of the dashboard and Continue
+    labeling: start or continue "practice page k of n" of their set. The page opens on
+    the label screen (its readings, prefill buttons, box, palette and context view; a line
+    shown blank has no readings) with a "Practice set N: page k of n" banner, and no Can't
+    finish, Typo in print, Illegible, Bad crop or Unlisted character (every practice save
+    is done; maintainer, 2026-12-15). Saves wait for the server. A first save judged right
+    (it matches the key, no plant slipped by) goes straight on to the next line, or the
+    page's result after the last, with a tick beside the progress that fades, no click
+    (maintainer, 2026-12-08): "✓ Line 7 right", the line named by its place, as the
+    header, the pills' tooltips and a refused save's banner name it (#153's review). Any
+    other save keeps the line, with its feedback under the box, right or not, the save and
+    the key with every difference marked (2026-12-08: a substitution on both sides, a
+    letter left out as a caret ‸ at its place, a letter extra struck through, never a
+    letter both have; from `practice.differences`, difflib's opcodes as the readings' marks
+    use), a line listing them in words, each new error said so ("2 differences: word 2, ղ
+    where the key has զ (a new error); word 3, ո missing."), the line's planted mistake,
+    found or slipped by, with the change and its note, and "The key looks wrong" while it
+    can be flagged. A line can be saved again; the screen says that save isn't judged. A
+    pill is green when the first save was right, outlined red when not. "Next line", or
+    Enter on the line left as it is, goes to the next line without a save. At the page's
+    end: "N of M lines right the first time, K new errors; planted mistakes found X of Y",
+    the plants as the reveal shows them, then where the set stands: its next page, with
+    the plants it still needs; real pages ("real pages are open to you now"; Start
+    labeling claims a page as Continue labeling does) once the set is passed; a failed
+    set's reason and a new set; or the message that ends practice for now (waiting for a
+    ruling, for pages, or blocked after 3 failed sets), which is then all home shows (and
+    "paused" for a paused contributor). A page that ended before its result showed (a
+    reload, say) is offered on home until its result is seen. A save refused because the
+    page was stopped (a trust change) goes home and says why. Admins never see it,
+    whatever their trust. The screen's texts, word for word (maintainer, 2026-12-15, as
+    designed):
+    - the home card, first set: "Before real pages, you'll label a set of 2 practice
+      pages. After each line you save, you'll see whether it matches the answer key, with
+      the differences marked, and any planted mistake on it." then the rule, "To pass: add
+      no new errors (a new error makes text that was already right wrong), and find at
+      least half of the planted mistakes across the set's pages. A mistake already in the
+      text that slips past you doesn't fail practice, but fix every one you see.", then
+      "If a set isn't passed, you'll get new pages." and the poorly printed letter's
+      convention (the count is the set's pages);
+    - home between a set's pages: "Next: practice page 2 of 2." and the rule; after a
+      failed set: "Your last practice set wasn't passed. Here are 2 new practice pages,
+      with the same rules." and the rule;
     - no practice pages loaded: "The practice pages aren't ready yet: the maintainer
-      will let you know.";
-    - the banner: "Practice page 1 of 2", then " · second try: the planted mistakes have
-      moved" on a retry, and "Your first save on each line is scored. Then you'll see the
-      answer." (maintainer, 2026-12-15; before, "Each line's first save is judged against
-      the answer key; after it you see the key.");
-    - the feedback: "Right ✓ Your line matches the key." or "Not right: your line
-      differs from the key."; a later save, "Saved again, not judged: it matches (differs
-      from) the key. Your first save, the one that counts, was right (not right)."; and
-      the hint "Only a line's first save counts. You can save the line again to try it,
-      but that save isn't judged.";
-    - a failed page's end: "To pass, every line's first save must match the key and
-      every planted mistake must be found. You get one more try at this page, with the
-      planted mistakes in new places.";
+      will let you know."; none left the person hasn't practised: "No new practice pages
+      are ready yet: the maintainer will let you know.";
+    - waiting on a flag: "Your result waits on a key you flagged: the maintainer will
+      check it and let you know.";
+    - the banner: "Practice set 1: page 1 of 2", and "Your first save on each line is
+      scored. Then you'll see the answer." (maintainer, 2026-12-15; before, "Each line's
+      first save is judged against the answer key; after it you see the key.");
+    - the feedback: "Right ✓ Your line matches the key.", "New error: you changed text
+      that was already right." ("2 new errors: …"), or "Not right, but no new error: each
+      difference was already in the text you started from."; a later save, "Saved again,
+      not judged: it matches (differs from) the key. Your first save, the one that counts,
+      was right (not right)."; and the hint "Only a line's first save counts. You can
+      save the line again to try it, but that save isn't judged.";
+    - the flag: "The key looks wrong"; once sent, "You flagged this key: the maintainer
+      will check it. Until then this line doesn't count for or against you.", then "the
+      key is right" or "the maintainer fixed it" once ruled;
+    - a page's end within a set: "Next: practice page 2 of 2. To pass, find at least 2 of
+      the planted mistakes over both pages, with no new errors."; a failed set's end:
+      "This set had 1 new error: text that was already right was changed." or "Planted
+      mistakes found: 1 of 4; at least 2 were needed.", then "You'll get 2 new practice
+      pages." and the rule, with "Start the next set";
     - blocked: "Thank you for your work on the practice pages. The maintainer will be in
       touch about next steps.";
     - paused: "Your labeling is paused: the maintainer will be in touch.";
     - a result not yet seen, on home: "A practice page ended before its result showed.
       See the result".
+    Walked through on the dev labeler with made-up keys in headless Chrome (2026-12-15):
+    a set failed at a new error on its first page, a new set with a flagged key, its
+    second page leaving the set pending, the ruling `key-right` failing it with no page
+    left (waiting), and the admin page's sets and attempts; no console errors.
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom with ctrl/⌘ + wheel, a trackpad pinch or ±
   (a plain wheel scrolls the page; maintainer, 2026-12-06), pan (drag), and one click
@@ -1615,16 +1635,19 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   - **4% of checked lines** (maintainer, 2026-12-04; 1% from 2026-11-30): every
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
-    have none or several, so there is no count per page to rely on. About 3 per practice
-    page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that is
+    have none or several, so there is no count per page to rely on. A practice page has
+    its own count, 2 (maintainer, 2026-12-15; "Practice pages"). Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that is
     ~775 plants, ~577 on single-option and ~198 on multi-option lines, and at a 90% catch
     rate the strata's limits reach 0.85 and 0.82 (0.74 and 0.76 by the first consensus
     bound; strata recounted 2026-12-06, Phase 11 "Plant count"). The rate may change later
     for workload, never because of what the plants showed.
   - Planted prefills are kept out of the engine's own error figures.
-  - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last
-    20 scored plants (every source) alert the maintainer, again on each new miss while
-    the window holds 2 or more. A done save on a gold line that differs from its answer
+  - **Plant-miss alert** (maintainer, 2026-12-15; before, 2 or more of the last 20 from
+    2026-12-04): 3 or more misses among a person's last 6 scored plants in real work
+    (claims and known-answer items; practice plants left out, since a practice set is
+    judged on its own plants) alert the maintainer, again on each new miss while the
+    window holds 3 or more. The maintainer wrote "more than 3 in 6"; 3 or more is the 50%
+    figure, as built. A done save on a gold line that differs from its answer
     alerts too; the answer is never shown.
 - **Every miss** sends that page for an extra pass, even during pass A. So the draft
   has some `verified` pages.
@@ -1637,14 +1660,31 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
 
 ### Contributors
 
-- **Practice first:** two fixed practice pages ("Practice pages"), with 3 plants each and
-  feedback after every line. **Passing means 100%:** every line matches the key exactly
-  as saves are stored (`text.normalize`: folded, then the `՚ի` rule), and every plant is caught, judged on each line's first submission
-  (before its feedback). A fail allows one retry with the plants moved, of the failed
-  page only (maintainer, 2026-12-07: a page passed once isn't redone). A page failed
-  twice blocks the contributor and alerts the maintainer, and the contributor is told
-  the maintainer will check in about next steps. Practice work is kept for internal
-  analysis only. Admins never practise (maintainer, 2026-12-07).
+- **Practice first** (maintainer, 2026-12-15; before, two fixed pages each passed at 100%
+  with one retry, from 2026-12-07): practice pages in **sets of two** ("Practice pages"),
+  with 2 plants a page and feedback after every line. Every save is `done`: practice pages
+  have no Illegible, Bad crop or Unlisted. **A set passes** with no new error and at least
+  half its plants caught (caught × 2 ≥ scored, over the whole set), each line judged on
+  its first save, as saves are stored (`text.normalize`). A **new error** is a difference
+  from the key the contributor made: on a line shown blank, any; on a line with readings,
+  one where every reading shown agrees with the key there. Picking or keeping a reading
+  as shown is never one: an OCR error left in is a missed error, and only the plants test
+  catching. **A set fails** as soon as a page ends with a new error (its untouched page
+  leads the next set), or at its end with fewer than half its plants caught. Every
+  failed set alerts the maintainer; the next set takes pages the contributor has never
+  practised, never a page again. After 3 failed sets (`MAX_SETS`) the contributor is
+  blocked, with an alert, and told the maintainer will be in touch; with no page left
+  before that, they wait for new practice pages. **The key looks wrong:** a line whose
+  first save differs from the key can be flagged; it counts for neither pass nor fail
+  until the maintainer rules (`practice-dispute`): `key-right`, or `key-fixed` once the
+  fixed key is loaded, which judges that line again. A set whose outcome turns on a flag
+  waits (`pending`). Practice work is kept for internal analysis only. Admins never
+  practise (maintainer, 2026-12-07).
+  - **Built** (#this PR's sets; `labeler_app/src/labeler/practice.py`, `cli.py`
+    `promote-practice` and `practice-dispute`, `schema.sql` "practice sets"): the sets,
+    new errors, the 2 plants, the failed set's alert and the block after 3, the flag and
+    its ruling, promoted pages; open attempts from before sets stopped by the schema
+    (counted as no try), the trained untouched.
   - **The feedback** (maintainer, 2026-12-07), at once after each save: right or not,
     the key line with the spans where it differs from the save marked, and the line's
     plant, found or slipped by, with its "what to look for" note. Exact match fails
@@ -1679,8 +1719,9 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   states were added are trained. Only trained contributors and admins claim pages, save
   on them, report and decide. Leaving trained releases the person's active claim
   (not counted as a Can't Finish); setting practice again starts the practice pages
-  afresh. The block after a second fail is not a state of its own: the contributor stays
-  in practice, blocked, until the maintainer sets their trust. The maintainer makes
+  afresh. The block after 3 failed sets is not a state of its own: the contributor stays
+  in practice, blocked, until the maintainer sets their trust (which starts the sets
+  afresh, on pages not yet practised). The maintainer makes
   contributors trusted labelers.
 - **Recalibration** (dropped, maintainer, 2026-12-11; "R1 design", "Considered and not
   chosen"): a real page with ~3 extra plants (it counts as real work), after 25 pages,
@@ -1688,11 +1729,13 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   interval to 25. These extra plants, like practice plants, would have counted for the
   person's alerts and schedule but not toward the bound's *c* (Phase 11, "Catch rate").
 - **Alerts** (to the maintainer only; nothing happens automatically to the person):
-  - 2 or more misses in the person's last 20 plants. With about a dozen contributors, a
-    person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
-    means 2 misses at all;
+  - 3 or more misses in the person's last 6 plants in real work (maintainer, 2026-12-15:
+    half the window; practice plants left out). Before, 2 or more of the last 20, which
+    with about 7 plants a person in pass A meant 2 misses at all;
   - any gold-line disagreement;
-  - a practice page failed twice (`practice failed twice`);
+  - every failed practice set (`practice set failed`, saying whether a new set comes
+    next, no page is left, or the person is blocked after 3 sets);
+  - a practice key flagged as wrong (`practice key disputed`);
   - a page released twice.
 
   Each alert links to the person's report (pages, lines, time, catch rate, gold
@@ -1700,12 +1743,12 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   something that needs a conversation. Thresholds are adjusted if they prove noisy.
   Each alert's email says what happened in its subject, one sentence naming the person
   by **first name and id, never an email** (maintainer, 2026-12-08), the page and the
-  counts: "Andy (contributor 1) missed 2 of the last 20 plants — p521 (printed 517)"
+  counts: "Andy (contributor 1) missed 3 of the last 6 plants — p521 (printed 517)"
   (`claims.alert_summary`; "Cloud", "Alerts").
   **Built** as the admin page (maintainer, 2026-12-07; `labeler_app/web/admin.html`,
   `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
-  Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
-  the alert's window of 20, gold lines agreeing out of those saved, alerts), every alert
+  Finish, lines, time, plants scored, caught, missed and not checked with ĉ (practice
+  plants included), misses in the alert's window of 6 (real work only), gold lines agreeing out of those saved, alerts), every alert
   newest first, every scored plant newest first as the reveal shows it, with its note on
   what to look for (2026-12-07), and the catch
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
@@ -2399,12 +2442,33 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
   audit stays a random sample of the lines that remain. `certainty.json` counts them under
   `practice`. The machine draft publishes their machine text, so there they stay in their
   groups. Adjudication raises no item on a keyed line.
-- **Plants** (maintainer, 2026-12-07): 3 per attempt, not the rate, on distinct types
-  where the page allows, the types the contributor's latest attempt on the other page
-  didn't use first; each where every shown option and the key agree, so undoing it gives
-  the key. A retry draws them on lines that carried none in the earlier tries when it
-  can. Their count isn't told. They count in the plant-miss alert's window, never in *c*;
-  two misses in practice already put a person at the alert's threshold.
+- **Plants** (maintainer, 2026-12-15; 3 per attempt from 2026-12-07): 2 per page, not
+  the rate, so 4 in a set of two, on distinct types where the page allows, the types the
+  contributor's latest attempt didn't use first; each where every shown option and the
+  key agree, so undoing it gives the key. Their count isn't told. They count for the set's
+  pass (half of them caught) and in the admin page's totals; never in the plant-miss
+  alert's window nor in *c*.
+- **Sets** (maintainer, 2026-12-15): a contributor takes the pages in their order, two at
+  a time, the first two they have never practised (a page saved on, ever), fewer when
+  fewer are left. A set is judged once all its pages have ended, or at once when a page
+  ends with a new error. A page is never practised twice by the same person, so the
+  pages run out: p497 and p610 make one set, and promoted pages make the rest. The
+  maintainer will promote 4 pages, giving 3 sets.
+- **Promoted pages** (maintainer, 2026-12-15): a page reviewed in R0 becomes a practice
+  page. `labeler.cli promote-practice N --transcriptions …` writes its key from each
+  line's final text, as the export reads it (`--check` writes nothing); a gold line and a
+  line marked other than done are left out of the key, and it refuses a page with an
+  open adjudication item, an unanswered known-answer item, an active claim, or a line
+  without final text. The key is then rechecked line by line on its crop (`practice
+  check`, verdicts in `verify_<N>.jsonl`, and the maintainer's look) and loaded with
+  `load-practice --add --rechecked NOTE`, which refuses a key no longer equal to the
+  line's final text. The consequences, accepted: a promoted page leaves the review's
+  groups and the bound as the typed pages do, its known-answer checks drop out with it,
+  and home's count of pages done drops by one per page.
+- **Lines left out of a key** (maintainer, 2026-12-15): with no Illegible, Bad crop or
+  Unlisted on practice pages, a key line marked so is left out of the key by
+  `load-practice`, as gold lines are, in the p497/p610 keys and in promoted pages alike.
+  Such a line shows as machine text, outside the practice.
 
 ## Order of work
 
