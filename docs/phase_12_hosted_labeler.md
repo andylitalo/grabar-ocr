@@ -1680,7 +1680,7 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   fixed key is loaded, which judges that line again. A set whose outcome turns on a flag
   waits (`pending`). Practice work is kept for internal analysis only. Admins never
   practise (maintainer, 2026-12-07).
-  - **Built** (#this PR's sets; `labeler_app/src/labeler/practice.py`, `cli.py`
+  - **Built** (#154; `labeler_app/src/labeler/practice.py`, `cli.py`
     `promote-practice` and `practice-dispute`, `schema.sql` "practice sets"): the sets,
     new errors, the 2 plants, the failed set's alert and the block after 3, the flag and
     its ruling, promoted pages; open attempts from before sets stopped by the schema
