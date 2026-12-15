@@ -83,8 +83,9 @@ in rank order, which mixes strata.
   mostly from bad line slicing, which verified lines remove.
 - **Gemini's errors are mostly spacing** (`Բ . 11 .` for `Բ. 11.`), plus a few case slips
   (`եբր` for `Եբր`). With spaces ignored, both score 0.9%.
-- **TrOCR (trained on the other book) breaks on display capitals** (p.453: `ՍԿԶԲՆԱՒՈՐԵԱԼ` →
-  `Սէ Ձ բչ ս Լ Լ ո Ո է սւ`) and drops or swaps letters at line ends.
+- **TrOCR (trained on 500 lines of this volume, 223 of them Տօնացոյց lines) breaks on
+  display capitals** (p.453: `ՍԿԶԲՆԱՒՈՐԵԱԼ` → `Սէ Ձ բչ ս Լ Լ ո Ո է սւ`) and drops or swaps
+  letters at line ends.
 - **Surya hallucinates across scripts**: Armenian read as look-alike Latin
   (`Քանզի երեւեցաւ` → `Pwńgh hpbcbgmc`), the failure GlotOCR Bench reports for most open
   VLMs on Armenian. Full-page mode on a line crop was worse (it returned a table), so it

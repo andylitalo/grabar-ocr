@@ -9,8 +9,10 @@ rest of Phase 9's verification and only ever samples from pages already verified
 ## Goal
 
 A human-transcribed test set of about **300 lines** from the Տօնացոյց, keyed by stable
-line id, so OCR engines can be ranked by CER on this book rather than on *Ժամագիրք Ատենի*
-(every CER in the repo so far is from that other book; roadmap §3.2(f)).
+line id, so OCR engines can be ranked by CER on this book rather than on the early eval
+sets. Every CER in the repo so far comes from those sets: other pages of this same 1915
+volume, with 41 of the frozen set's 100 lines from the Տօնացոյց, and none of it this
+corpus's own output (roadmap §3.2(f)).
 
 ## Decisions (maintainer, 2026-10-04)
 
