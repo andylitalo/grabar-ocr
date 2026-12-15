@@ -32,6 +32,7 @@ corpus/book.grabar.md linguist-generated=true
 corpus/book.english.md linguist-generated=true
 # The machine draft as one file (python -m pipeline.draft_book)
 corpus/book.grabar.draft.md linguist-generated=true
+corpus/book.grabar.draft.certainty.json linguist-generated=true
 corpus/manifest.json linguist-generated=true
 corpus/pages/** linguist-generated=true
 

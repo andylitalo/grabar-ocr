@@ -2387,7 +2387,8 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
    `machine-draft-1`, exported to scratch, not committed (its per-page files feed nothing
    until a release), and published as one file for reading and for LLM agents,
    `corpus/book.grabar.draft.md` (`python -m pipeline.draft_book EXPORT OUT`), with the
-   stage-0 point estimates in its intro; p.641 waits for step 11. Showing labelers the
+   stage-0 point estimates in its intro and the export's `certainty.json` beside it as
+   `corpus/book.grabar.draft.certainty.json`; p.641 waits for step 11. Showing labelers the
    text with the latest corrections is a separate feature, planned in a session the
    maintainer starts. The reason for the draft-only mode: a finished page stays editable
    by its reviewer until pass B or a release of human-corrected text ("A finished page",

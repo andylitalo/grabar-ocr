@@ -11,9 +11,10 @@ relative repo path for traceability.
 
 > **Newer text: [`book.grabar.draft.md`](book.grabar.draft.md).** The machine draft of the
 > book-wide run (2026-12-15): every line's Grabar, corrected by three LLM correctors and
-> not yet reviewed, about 3.4% of lines estimated wrong, one file with line ids, made for
-> reading and for handing to an LLM. It is more accurate than `book.grabar.md` below,
-> which stays until `corpus/` is rebuilt from the labeler's export
+> not yet reviewed (about 3.4% of lines wrong, a point estimate from a small typed sample,
+> with no error bound yet), one file with line ids, made for reading and for handing to
+> an LLM. It is expected to be more accurate than `book.grabar.md` below, which stays
+> until `corpus/` is rebuilt from the labeler's export
 > (`docs/phase_12_hosted_labeler.md`, "Order of work", step 11). No English yet, and no
 > p.641.
 
@@ -34,6 +35,8 @@ corpus/
   manifest.json              book index: page range, source-run config, per-page rows, gaps
   book.grabar.md             all Grabar, "## <page_id>" headers, ascending page order
   book.english.md            all English, "## <page_id>" headers, ascending page order
+  book.grabar.draft.md       the machine draft: all Grabar, one "<line id><TAB><text>" per line
+  book.grabar.draft.certainty.json   the draft export's certainty.json (its estimates)
   pages/
     page_NNNN.md             per-page: YAML frontmatter + "## Grabar" + "## English"
     page_NNNN.lines.json     per-line Grabar + provenance pointers + page-level English

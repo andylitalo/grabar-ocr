@@ -17,6 +17,10 @@ import json
 from pathlib import Path
 
 LABELER_URL = "https://ocr.andylitalo.com"
+LICENSE = (
+    "CC BY-NC 4.0 (`corpus/LICENSE`, part C). Credit grabar-ocr (Andy Ylitalo) and "
+    '"OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)."'
+)
 
 
 class DraftBookError(Exception):
@@ -37,7 +41,17 @@ def read_export(export: Path) -> tuple[dict, list[tuple[dict, list[dict]]]]:
 
 
 def _percent(part: float, whole: int) -> str:
-    return f"{100 * part / whole:.1f}%"
+    return f"{100 * part / whole:.1f}%" if whole else "n/a"
+
+
+def _live(records: list[dict]) -> list[dict]:
+    """A page's live lines: a retired region (a bad crop's fix) has a ``successor`` and no
+    ``final``, and ``certainty.json`` doesn't count it."""
+    live = [r for r in records if "final" in r]
+    for r in live:
+        if not isinstance(r["final"].get("text"), str):
+            raise DraftBookError(f"line {r['line_id']} has no text")
+    return live
 
 
 def render(certainty: dict, pages: list[tuple[dict, list[dict]]]) -> str:
@@ -51,6 +65,7 @@ def render(certainty: dict, pages: list[tuple[dict, list[dict]]]) -> str:
     book = certainty["book"]
     groups = certainty["groups"]
     lines = book["lines"]
+    pages = [(header, _live(records)) for header, records in pages]
     if sum(len(records) for _, records in pages) != lines:
         raise DraftBookError("the pages' line count differs from certainty.json's")
     agreed, flagged = groups["consensus"], groups["flagged"]
@@ -62,18 +77,22 @@ def render(certainty: dict, pages: list[tuple[dict, list[dict]]]) -> str:
         "`python -m pipeline.draft_book` from the labeler's draft export; don't edit it.",
         "",
         "**Unreviewed machine text.** Each line is the OCR as corrected by three LLM "
-        "correctors, before any human review: their shared reading where they agree, else "
-        "the majority's or one corrector's (`docs/phase_12_hosted_labeler.md`). "
-        f"Estimated wrong lines: about {round(book['point'])} of {lines:,} "
+        "correctors, before any human review: their shared reading where all three agree, "
+        "else the majority's, else Gemini's (`corpus/LICENSE`, part C). "
+        f"Wrong lines, a point estimate: about {round(book['point'])} of {lines:,} "
         f"({_percent(book['point'], lines)}): {_percent(agreed['point'], agreed['lines'])} "
         f"of the {agreed['lines']:,} lines the correctors agree on and "
         f"{_percent(flagged['point'], flagged['lines'])} of the other {flagged['lines']:,}. "
-        "Contributors are correcting the text "
-        f"at {LABELER_URL}; later releases replace this one.",
+        "It comes from a small sample of typed lines (`docs/phase_11_ocr_comparison.md`, "
+        "stage 0), with no error bound yet, so the true rate may be higher. Contributors "
+        f"are correcting the text at {LABELER_URL}; later releases replace this one.",
         "",
-        "Each page is `## page N`, with its printed page number when it has one. Each line "
-        "is its line id (`p<page>.<line>`, stable for citing), a tab, then its text, in "
+        "Each page is `## page N`: N is the project's page number, as in the line ids and "
+        "`corpus/pages/`, then the number printed on the page when it has one. Each line is "
+        "its line id (`p<page>.<line>`, stable for citing), a tab, then its text, in "
         "reading order. Page 641 (the Great Paschal table) is not in this file.",
+        "",
+        f"License: {LICENSE}",
     ]
     for header, records in pages:
         printed = header["page_number"]
@@ -88,7 +107,11 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("export", type=Path, help="the draft export's folder (OUT)")
     ap.add_argument("out", type=Path, help="the book file to write")
     args = ap.parse_args(argv)
-    args.out.write_text(render(*read_export(args.export)), encoding="utf-8")
+    try:
+        text = render(*read_export(args.export))
+    except DraftBookError as e:
+        raise SystemExit(f"error: {e}") from None
+    args.out.write_text(text, encoding="utf-8")
     print(f"wrote {args.out}")
 
 
