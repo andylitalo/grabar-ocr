@@ -1,0 +1,111 @@
+# Ճաշոց Գիրք pilot
+
+Can the Տօնացոյց pipeline read a second book, the Ճաշոց Գիրք (Jerusalem, St. James press,
+1967), and what would a book-wide run cost? Ten pages, through every step up to the hosted
+labeler. The book has 828 PDF pages, about 810 of them text, in two paginations (part 2
+restarts at printed p.1 on PDF p.428). It is set in two columns in a slanted cursive type,
+not the Տօնացոյց's upright Bolorgir.
+
+Nothing here touches this repo's data. `setup_root.py` copies the code into its own root
+(`runs/chashots_pilot/root/`, gitignored), where page 101 is the Ճաշոց's PDF page 101. The
+tools find their data relative to their own files, so they run there unchanged. The copied
+corrector gets the pilot's prompts (`prompts.py`: v4 and v4-all with the book's own
+description, without the Տօնացոյց's tone and weekday codes).
+
+## Steps
+
+Venvs are the main checkout's (`M=../grabar-ocr`, relative to this worktree).
+
+```bash
+$M/.venv/bin/python experiments/chashots_pilot/setup_root.py --pdf "../resources/Ճաշոց Գիրք.pdf" --main $M
+cd runs/chashots_pilot/root
+P=13,101,180,260,340,428,520,610,701,790
+$M/dev/venv-grabar/bin/python dev/kraken_segment.py --pages $P            # 300-DPI renders + kraken
+python3 dev/lineseg_survey/run_kraken.py --pages $P
+$M/dev/lineseg_survey/.venv-hyocr/bin/python dev/lineseg_survey/run_hyocr.py --config paddle --pages $P
+$M/dev/lineseg_survey/.venv-surya/bin/python dev/lineseg_survey/run_surya.py --pages $P
+$M/.venv/bin/python dev/lineseg_survey/ensemble.py --write --pages $P      # paddle-filled
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/accept_layout.py   # no review
+PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.ceiling export
+PYTHONPATH=. $M/.venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book
+PYTHONPATH=. $M/dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book
+PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.bookwide estimate
+PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt jv4
+PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt jv4-all
+PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gpt-6.2 --prompt jv4
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/bible_check.py \
+    --arak29 ../../../../docs/versification-tools
+```
+
+Typed lines: 150, picked by `sample.py` at random in two strata (100 the trio reads alike,
+50 it doesn't), typed blank at `/transcribe?set=ceiling`. The answers stay out of this
+public repo, in a `chashots-pilot/` folder of the private checkout:
+
+```bash
+export GRABAR_OCR_PRIVATE=../../../../grabar-ocr-private/chashots-pilot   # from the pilot root
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/sample.py
+PYTHONPATH=. $M/.venv/bin/python -m dev.line_review.app --port 8093           # then type
+PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/score_typed.py
+```
+
+The pilot is not checked by drop caps (no `--drop-caps`: this book has no drop-cap list
+yet), nor by the `՚ի` rule (`bible_check.py` compares letters only).
+
+## Findings (2026-12-15)
+
+Ten pages, 906 lines, no layout review and no typed answers. The rates below come from
+engine agreement and from the Bible check, so they are signals, not error rates.
+
+**Line segmentation works unchanged.** `paddle-filled` found 88–94 lines a page (25 filled
+from kraken and surya), and the drop capitals were boxed on their own, as in the Տօնացոյց.
+Only 2 boxes read as nearly empty, and both are real: a short line (`են։`) and a drop
+capital. Overlays of pp.340 and 428 looked right by eye. Not measured: clipped ink and
+missed lines, which only a review finds.
+
+**The Calfa engines read the slanted type about as well as the Bolorgir.**
+
+| | Ճաշոց pilot | Տօնացոյց |
+|---|---|---|
+| engines disagree, lines | 45.1% | 36.6% |
+| engines disagree, characters | 2.4% | 2.2% |
+| the trio agrees (would skip first review) | 80.0% | 79.5% (11,235 of 14,127) |
+
+The engines' confusions, compared with Gemini's correction, are mostly:
+- the `՚` of `՚ի`, dropped (the `՚ի` rule's job);
+- spaces dropped;
+- `ղ→զ` and `դ→գ`;
+- punctuation;
+- `ա/տ/ս` and `բ/ք`;
+- paddle drops the hyphen at a line's end.
+
+`ղ/զ` and `գ/դ` would go in this book's common-errors list.
+
+**The Bible check.**
+- 690 of the 906 lines (76%) matched a passage of the 1895 Bible (arak29).
+- Scored on letters and word breaks, the engines are 2.7% (tesseract) and 2.1% (paddle) off
+  the Bible. The correctors are 1.05% (Gemini argon), 1.14% (GPT) and 1.25% (Opus).
+- The two printings often differ: on 100 lines all five streams agree with each other and
+  not with the Bible (`եօթներորդ`, `վաղորդեայն`, `սիովն`). By eye, some of those are errors
+  both engines share (`դայ` for `գայ`).
+- So the Bible is evidence to route lines by, never an answer key.
+- The trio agrees on 548 of the matched lines. 37 of those differ from the Bible but are not
+  among the 100. By eye most are one of these, and only a handful could be trio mistakes:
+  - matched to a similar wrong passage (Gen 1's refrains);
+  - words printed abbreviated (`զօրութբ`);
+  - this printing's spelling.
+
+**Cost and time.** The trio cost $4.63 at list prices ($2.61 Gemini, $1.70 Opus, $0.32
+GPT), against the $3.72 estimate. That is $0.46 a page, against the Տօնացոյց's $0.30.
+Gemini's input was 0.53M tokens, not 0.39M, because this scan's 300-DPI renders are wider
+(2,580 px, not 2,190). About 810 text pages come to roughly $375 at list prices, less with
+Gemini on batch. Local time for 10 pages: kraken 2.3 min, paddle 5 min, surya 35 s, each
+engine 15 s.
+
+**Not measured yet:**
+- punctuation, case and `՚ի` (the check compares letters);
+- the 24% of lines that are not Scripture (headings, rubrics, small print), where the trio
+  agrees on 81.9%;
+- missing or clipped lines.
+
+Typing about 150 lines of these pages would give real error rates for each stream, and for
+the trio's consensus.
