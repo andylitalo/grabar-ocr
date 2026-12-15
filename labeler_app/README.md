@@ -452,8 +452,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
     `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
     release), `gold.jsonl`, `alerts.jsonl`, `typo_marks.jsonl` (every typo mark on a save
-    of a claim not in progress, released and lapsed claims' too, then every verdict) and `contributors.json` (public id →
-    credit name, null for those not credited). It never writes the audit seed;
+    of a claim not in progress, released and lapsed claims' too, then every verdict),
+    `agreements.jsonl` (one record per acceptance of the contributor agreement,
+    `{contributor, first_name, last_name, version, agreed_at}`, names only for those
+    credited; its header's `work_before_acceptance` lists each contributor with saves or
+    decisions made before their first acceptance or with none, a flag and not a refusal)
+    and `contributors.json` (public id → credit name, null for those not credited). It
+    never writes the audit seed or an email;
   - with `--credits FILE` (outside this repo), the credits list: the names of those who
     opted in and a count of the anonymous ones, among the contributors in the export.
 
@@ -471,7 +476,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   and no plant, look or review counts (`catch_rate` with no plants). It records a
   `release` of kind `draft` that locks no page, so finished pages stay editable. The
   private export is written as usual without `contributors.json` (an earlier one in `DIR`
-  is removed), and there is no credits list. It is refused with `--release`, `--final` or
+  is removed) and with no names in `agreements.jsonl`, and there is no credits list. It is refused with `--release`, `--final` or
   `--credits`, on a dev load, when `OUT` holds human text (a release, or a dry run with a
   submission or a reviewed line), and when `DIR` holds a release's private export (an
   earlier draft's or dry run's is replaced). It is refused once the database has a

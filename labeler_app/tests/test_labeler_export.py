@@ -526,6 +526,108 @@ def test_the_private_export_and_the_credits_never_go_into_the_public_repo(
             ex.export(c, planned / "out", planned / "out" / "p", plan, repo=repo)
 
 
+def private_rows(private: Path, name: str) -> tuple[dict, list[dict]]:
+    header, *rows = (json.loads(ln) for ln in (private / name).read_text().splitlines())
+    return header, rows
+
+
+def test_the_private_export_records_each_agreement_acceptance(client, pool, planned: Path) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET credit = true, last_name = 'Smith' WHERE uid = 'alice'")
+        c.execute(
+            "INSERT INTO agreement_acceptance (contributor, version, agreed_at) "
+            "SELECT id, 99, now() + interval '1 day' FROM contributor WHERE uid = 'alice'"
+        )
+        public = {
+            r["uid"]: r["public_id"] for r in c.execute("SELECT uid, public_id FROM contributor")
+        }
+    done_page_520(client, pool)
+    _, out, private = run(pool, planned)
+    header, rows = private_rows(private, "agreements.jsonl")
+    assert header["format"] == ex.PRIVATE_FORMAT and header["release"] is None
+    assert header["work_before_acceptance"] == []  # everyone agreed before working
+    current = rows[0]["version"]
+    # in the order they were made: the seed's three at once (by contributor), then v99
+    assert [(r["contributor"], r["version"]) for r in rows] == [
+        *((public[u], current) for u in ("alice", "bob", "carol")),
+        (public["alice"], 99),
+    ]
+    named = {(r["first_name"], r["last_name"]) for r in rows if r["contributor"] == public["alice"]}
+    assert named == {("Alice", "Smith")}  # credited: named, as in contributors.json
+    assert all(
+        (r["first_name"], r["last_name"]) == (None, None)
+        for r in rows
+        if r["contributor"] != public["alice"]
+    )
+    fields = {"contributor", "first_name", "last_name", "version", "agreed_at"}
+    assert all(set(r) == fields for r in rows)
+    assert "@" not in (private / "agreements.jsonl").read_text()  # no email, ever
+    # the public folder gets nothing new: no file, no acceptance, no name
+    assert sorted(f.name for f in out.iterdir()) == sorted(
+        ["certainty.json", "typos.jsonl", *(f"page_{n}.jsonl" for n in (520, 521, 522))]
+    )
+    text = "".join(f.read_text() for f in out.iterdir())
+    assert "agreed_at" not in text and "agreement" not in text and "Smith" not in text
+
+
+def test_work_before_any_acceptance_is_flagged_not_refused(client, pool, planned: Path) -> None:
+    done_page_520(client, pool)  # alice, after agreeing
+    cid = claim(client, "bob", 521)["claim"]["id"]
+    put(client, cid, region(521, 1), who="bob", text="Ա")
+    put(client, cid, region(521, 2), who="bob", text="Բ")
+    with pool.connection() as c:
+        public = {
+            r["uid"]: r["public_id"] for r in c.execute("SELECT uid, public_id FROM contributor")
+        }
+        # bob's acceptance is gone (R0 work predates the agreement step); alice's came
+        # after her first two saves
+        c.execute(
+            "DELETE FROM agreement_acceptance WHERE contributor = "
+            "(SELECT id FROM contributor WHERE uid = 'bob')"
+        )
+        alice = "(SELECT id FROM contributor WHERE uid = 'alice')"
+        c.execute(
+            "UPDATE submission SET at = now() - interval '2 hours' WHERE id IN "
+            f"(SELECT id FROM submission WHERE contributor = {alice} ORDER BY id LIMIT 2)"
+        )
+        c.execute(
+            "UPDATE agreement_acceptance SET agreed_at = now() - interval '1 hour' "
+            f"WHERE contributor = {alice}"
+        )
+    summary, _, private = run(pool, planned)  # the export runs: a flag, not a refusal
+    assert summary["contributors"] == 2
+    header, rows = private_rows(private, "agreements.jsonl")
+    flags = {f["contributor"]: f for f in header["work_before_acceptance"]}
+    assert set(flags) == {public["alice"], public["bob"]}  # carol has no work
+    assert flags[public["bob"]]["saves"] == 2 and flags[public["bob"]]["accepted_at"] is None
+    assert flags[public["alice"]]["saves"] == 2 and flags[public["alice"]]["accepted_at"]
+    assert public["bob"] not in {r["contributor"] for r in rows}
+
+
+def test_the_machine_draft_records_the_acceptances_under_public_ids_only(
+    client, pool, planned: Path
+) -> None:
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET credit = true")
+    done_page_520(client, pool)
+    _, _, private = run(pool, planned, draft="machine-draft")
+    _, rows = private_rows(private, "agreements.jsonl")
+    assert len(rows) == 3
+    assert all(r["first_name"] is None and r["last_name"] is None for r in rows)
+    text = (private / "agreements.jsonl").read_text()
+    assert "Alice" not in text and "Bob" not in text
+
+
+def test_a_refused_private_export_writes_no_agreements(pool, planned: Path) -> None:
+    repo, plan = Path(__file__).resolve().parents[2], planned / "plan.json"
+    for private in (repo / "runs" / "private-agreements", planned / "out" / "p"):
+        with pool.connection() as c:
+            with pytest.raises(ExportError, match="public"):
+                ex.export(c, planned / "out", private, plan, repo=repo)
+        assert not private.exists()
+    assert not (planned / "out").exists()
+
+
 def test_the_credits_list_names_who_opted_in_and_counts_the_rest(
     client, pool, planned: Path
 ) -> None:

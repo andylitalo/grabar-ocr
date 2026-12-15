@@ -40,8 +40,10 @@ answers are folded again the same way (``claims.machine``), and compared so.
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
 release), gold answers, alerts, the map from public id to credit name, the practice
-keys and the practice attempts (internal analysis only). It never writes the audit
-seed. The certainty score isn't built yet.
+keys and the practice attempts (internal analysis only), and who accepted which version
+of the contributor agreement (``agreements.jsonl``; maintainer, 2026-12-15), the licence's
+provenance outside the database. It never writes the audit seed or an email (the labeler
+stores none). The certainty score isn't built yet.
 
 **A release** (``--release NAME``) records a ``release`` row with the pages whose human
 text it includes (a done claim): a save on such a page's done claim is refused (409) and
@@ -54,7 +56,8 @@ run and locks nothing.
 reviewed it, recorded as a ``release`` row of kind ``draft`` that locks no page, even once
 pages have human text. Each record's final text is its prefill (``machine``) and it has
 no submissions; ``certainty.json`` has the stage-0 point estimates and no plant, audit or
-review counts; the private export has no credit names and there is no credits list. It
+review counts; the private export has no credit names (``agreements.jsonl`` keeps the
+acceptances, under public ids only) and there is no credits list. It
 refuses a database with a ``release`` or ``final`` row (a later machine draft is a new
 review with its own database), a public folder whose export holds human text or a
 release of it, and a private folder that holds a release's private export.
@@ -128,6 +131,16 @@ PRIVATE_FILES = (
     "practice_keys.jsonl",
     "practice.jsonl",
     "typo_marks.jsonl",
+    "agreements.jsonl",
+)
+AGREEMENTS_FILE = "agreements.jsonl"
+AGREEMENTS_NOTE = (
+    "One record per acceptance of a version of the contributor agreement, under the "
+    "contributor's public id; first_name and last_name only for those credited by name "
+    "(as contributors.json), else null. work_before_acceptance: each contributor with "
+    "saves or decisions on real pages (not practice) made before their first acceptance, "
+    "or with none on record (accepted_at null): the agreement covers what is contributed "
+    "after accepting it."
 )
 
 
@@ -1126,6 +1139,16 @@ def _private(
         {**head, "what": "typo marks on saves, and the maintainer's verdicts"},
         typos.private_rows(conn, line_id, public, _iso),
     )
+    _write_jsonl(
+        private / AGREEMENTS_FILE,
+        {
+            **head,
+            "what": "contributor agreement acceptances",
+            "note": AGREEMENTS_NOTE,
+            "work_before_acceptance": _work_before_acceptance(conn, public),
+        },
+        _agreement_rows(conn, st, credit_names=credit_names),
+    )
     if not credit_names:  # the machine draft names nobody
         (private / "contributors.json").unlink(missing_ok=True)
         return
@@ -1134,3 +1157,56 @@ def _private(
         json.dumps({**head, "credit_names": names}, ensure_ascii=False, indent=1) + "\n",
         encoding="utf-8",
     )
+
+
+def _agreement_rows(conn: psycopg.Connection, st: State, *, credit_names: bool) -> list[dict]:
+    """One record per acceptance (``agreement_acceptance``), in the order they were made.
+    Names only where ``contributors.json`` carries them: credited contributors, and none
+    in the machine draft."""
+    who = {c["id"]: c for c in st.contributors}
+    rows = []
+    for a in conn.execute(
+        "SELECT contributor, version, agreed_at FROM agreement_acceptance "
+        "ORDER BY agreed_at, contributor, version"
+    ):
+        c = who[a["contributor"]]
+        named = credit_names and c["credit"]
+        rows.append(
+            {
+                "contributor": c["public_id"],
+                "first_name": c["first_name"] if named else None,
+                "last_name": c["last_name"] if named else None,
+                "version": a["version"],
+                "agreed_at": _iso(a["agreed_at"]),
+            }
+        )
+    return rows
+
+
+def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict]:
+    """Each contributor whose saves or decisions on real pages (any claim; practice saves
+    are another table) include some made before their first acceptance of any version, or
+    who has none on record: how many, the first and last, and when they first accepted
+    (null: never). A flag for the maintainer, not a refusal: R0's work began before the
+    agreement step (maintainer, 2026-12-15)."""
+    return [
+        {
+            "contributor": public[r["contributor"]],
+            "saves": r["saves"],
+            "first": _iso(r["first"]),
+            "last": _iso(r["last"]),
+            "accepted_at": None if r["accepted_at"] is None else _iso(r["accepted_at"]),
+        }
+        for r in conn.execute(
+            """WITH work AS (SELECT contributor, at FROM submission
+                             UNION ALL SELECT contributor, at FROM decision),
+                    accepted AS (SELECT contributor, min(agreed_at) AS at
+                                 FROM agreement_acceptance GROUP BY contributor)
+               SELECT w.contributor, count(*) AS saves, min(w.at) AS first,
+                      max(w.at) AS last, a.at AS accepted_at
+               FROM work w LEFT JOIN accepted a USING (contributor)
+               WHERE a.at IS NULL OR w.at < a.at
+               GROUP BY w.contributor, a.at
+               ORDER BY w.contributor"""
+        )
+    ]
