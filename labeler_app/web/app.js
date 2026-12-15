@@ -446,10 +446,24 @@ const TYPO_RULE = "Type a letter as printed only when the print clearly has a ty
 const CONVENTION = "Where a letter is faded or poorly printed and looks like another letter, "
   + "type the letter the word clearly needs. " + TYPO_RULE;
 
+// The practice rule, as home's intro and a set's end state it (maintainer, 2026-12-15;
+// Phase 12, "Contributors").
+const PRACTICE_RULE = "To pass: don't change any text that was already right, and type lines "
+  + "shown blank exactly. Find at least half of the planted mistakes across the set's pages. "
+  + "A mistake already in the text that slips past you won't fail you, but fix every one you "
+  + "see.";
+const WAITING = "No new practice pages are ready yet: the maintainer will let you know.";
+const PENDING = "Your result waits on a key you flagged: the maintainer will check it and "
+  + "let you know.";
+const BLOCKED = "Thank you for your work on the practice pages. The maintainer will be in "
+  + "touch about next steps.";
+
+const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 function practiceHome(me) {
   // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
-  // on: start, continue or retry a practice page. Blocked after a page failed twice, or
-  // paused by the maintainer, home shows only that message.
+  // on: start or continue a practice page of a set. Blocked after 3 failed sets, waiting
+  // for pages or for a ruling, or paused by the maintainer, home shows only that message.
   const st = me.practice;
   const go = $("practice-go");
   $("practice-cta").hidden = true;
@@ -457,30 +471,36 @@ function practiceHome(me) {
   if (!st) {
     text = "Your labeling is paused: the maintainer will be in touch.";
   } else if (st.state === "blocked") {
-    text = "Thank you for your work on the practice pages. The maintainer will be in "
-      + "touch about next steps.";
+    text = BLOCKED;
   } else if (st.state === "none" || st.state === "passed") {
     text = "The practice pages aren't ready yet: the maintainer will let you know.";
+  } else if (st.state === "waiting") {
+    text = WAITING;
+  } else if (st.state === "pending") {
+    title = "Practice";
+    text = PENDING;
   } else {
-    const at = practiceAt(st.next); // an open page is the next one not passed
-    const p = st.pages.find((x) => x.page === st.next);
+    const at = practiceAt(st.next);
     $("practice-cta").hidden = false;
     if (st.state === "active") {
       title = "Practice";
       text = "You have a practice page open.";
       go.textContent = `Continue practice page ${at}`;
-    } else if (p && p.failed) {
-      title = `Practice page ${at}: one more try`;
-      text = "This page wasn't passed last time. Try it once more: the planted mistakes "
-        + "are in new places.";
-      go.textContent = `Try practice page ${at} again`;
+    } else if (st.set) {
+      title = `Practice set ${st.set.n}`;
+      text = `Next: practice page ${at}. ${PRACTICE_RULE}`;
+      go.textContent = `Start practice page ${at}`;
+    } else if (st.last) {
+      title = `Practice set ${st.last.n + 1}`;
+      text = `Your last practice set wasn't passed. Here are ${count(st.pages.length, "new "
+        + "practice page")}, with the same rules. ${PRACTICE_RULE}`;
+      go.textContent = `Start practice page ${at}`;
     } else {
-      title = at.startsWith("1 ") ? "Practice first" : `Practice page ${at}`;
-      text = `Before real pages, you'll label ${st.pages.length} practice pages. After each `
-        + "line you save, you'll see whether it matches the answer key, with the "
-        + "differences marked, and any planted mistake on it. To pass a page, every line's "
-        + "first save must match the key and every planted mistake must be found. A page "
-        + "not passed can be tried once more. " + CONVENTION;
+      title = "Practice first";
+      text = `Before real pages, you'll label a set of ${count(st.pages.length, "practice page")}. `
+        + "After each line you save, you'll see whether it matches the answer key, with the "
+        + `differences marked, and any planted mistake on it. ${PRACTICE_RULE} If a set isn't `
+        + "passed, you'll get new pages. " + CONVENTION;
       go.textContent = `Start practice page ${at}`;
     }
   }
@@ -499,20 +519,20 @@ function unseenResult() {
   $("practice-result").onclick = id ? () => practiceResult(Number(id)) : null;
 }
 
-function practiceAt(page) {
-  // "k of n": the practice page's place in the order.
-  const st = S.practice;
-  if (!st) return "";
-  const i = st.pages.findIndex((x) => x.page === page);
-  return `${i < 0 ? "?" : i + 1} of ${st.pages.length}`;
+function practiceAt(page, pages = (S.practice?.pages || []).map((x) => x.page)) {
+  // "k of n": the practice page's place in its set (`pages`, by default the open set's or
+  // the next set's).
+  const i = pages.indexOf(page);
+  return `${i < 0 ? "?" : i + 1} of ${pages.length}`;
 }
 
 async function practiceGo() {
-  // My open practice page, else my next one (POST /api/practice).
+  // My open practice page, else my set's next one, else a new set's first (POST
+  // /api/practice).
   $("home-error").textContent = "";
   const r = await api("/api/practice", { method: "POST" });
   if (r.status !== 200) {
-    // from home, or from a practice page's end (its Next and Try again)
+    // from home, or from a practice page's end (its Next)
     const out = $("done").hidden ? $("home-error") : $("done-outcome");
     out.hidden = false;
     out.textContent = detail(r);
@@ -1023,11 +1043,13 @@ async function enter(pkg, mode = "label") {
   const practice = mode === "practice";
   $("release").hidden = practice;
   $("typo").hidden = practice; // practice takes no marks (the server refuses them)
+  // nor Illegible, Bad crop or Unlisted: every practice save is done (maintainer,
+  // 2026-12-15; the server refuses the others)
+  $("trouble").hidden = practice;
   $("practice-banner").hidden = !practice;
   if (practice) {
-    $("practice-at").textContent = `Practice page ${practiceAt(pkg.attempt.page)}`;
-    $("practice-try").textContent = pkg.attempt.try > 1
-      ? " · second try: the planted mistakes have moved" : "";
+    $("practice-at").textContent = `Practice set ${pkg.set.n}: page `
+      + practiceAt(pkg.attempt.page, pkg.set.pages);
   }
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
@@ -1357,7 +1379,7 @@ function pills() {
     const st = status(l);
     const b = document.createElement("span");
     b.className = `pill ${st} ${i === S.idx ? "current" : ""}`;
-    b.title = `${l.line_id}${{ pending: " (unsaved)", error: " (refused)",
+    b.title = `Line ${i + 1}${{ pending: " (unsaved)", error: " (refused)",
       wrong: " (not right the first time)" }[st] || ""}`;
     b.onclick = () => { if (i !== S.idx) go(i); }; // the line shown: nothing, as step()
     div.appendChild(b);
@@ -1746,6 +1768,7 @@ async function submit(status_) {
   if (S.mode === "label" && status_ === "done" && typoStale()) return;
   if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
+  if (S.mode === "practice" && status_ !== "done") return; // no line statuses in practice
   if (S.mode === "practice" && status_ === "done" && line().saved
       && $("text").value === textFor(line())) {
     // Enter on a saved practice line left as it is moves on; edited, it is saved again
@@ -1759,7 +1782,7 @@ async function submit(status_) {
     $("line-error").textContent = "This line has characters outside the allowlist (above).";
     return;
   }
-  if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });
+  if (S.mode === "practice") return practiceSave({ text: $("text").value });
   const l = line();
   const seconds = (Date.now() - S.shownAt) / 1000;
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
@@ -1779,7 +1802,7 @@ function answered(item, r) {
   const l = S.lines.find((x) => x.region === item.region);
   if (!l) return;
   if (r.status === 200) l.saved = r.data;
-  else if (r.status === 409) banner(`${detail(r)} (${l.line_id})`);
+  else if (r.status === 409) banner(`${detail(r)} (Line ${S.lines.indexOf(l) + 1})`);
   if ($("label").hidden) return;
   pills();
   if (r.status === 200 && r.data.claim_state === "done" && !pendingFor(item.claim).length
@@ -1956,12 +1979,12 @@ async function practiceSave(body) {
     return;
   }
   if (r.status !== 200) {
-    // refused: an unlisted character (422)
+    // refused: an unlisted character, or a status other than done (422)
     if (line() === l) $("line-error").textContent = `Not saved: ${detail(r)}`;
     return;
   }
   l.saved = r.data;
-  S.pkg.attempt = r.data.attempt; // passed or failed once every line has a first save
+  S.pkg.attempt = r.data.attempt; // ended once every line has a first save
   if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);
   pills();
   if (line() !== l) return;
@@ -1982,10 +2005,10 @@ async function practiceSave(body) {
 }
 
 function flashRight(l) {
-  // "✓ p530.007 right" beside the progress for a moment (app.css, .fb-flash), as the
+  // "✓ Line 7 right" beside the progress for a moment (app.css, .fb-flash), as the
   // screen moves on from a line right the first time.
   const flash = $("fb-flash");
-  flash.textContent = `✓ ${l.line_id} right`
+  flash.textContent = `✓ Line ${S.lines.indexOf(l) + 1} right`
     + (l.saved.feedback.plant ? ", planted mistake found" : "");
   flash.classList.remove("on");
   void flash.offsetWidth; // restart the fade when two lines are right in a row
@@ -2002,11 +2025,18 @@ function feedback(l) {
   if (!s) return;
   const f = s.feedback;
   const verdict = $("fb-verdict");
+  // a difference is a new error only where the text started from was right
+  // (practice.marked): a mistake left in from the readings is not one
   verdict.className = `fb-verdict ${!s.judged ? "again" : f.correct ? "ok" : "bad"}`;
-  verdict.textContent = s.judged
-    ? (f.correct ? "Right ✓ Your line matches the key." : "Not right: your line differs from the key.")
-    : `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
-      + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`;
+  verdict.textContent = !s.judged
+    ? `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
+      + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`
+    : f.correct ? "Right ✓ Your line matches the key."
+    // a line shown blank has no readings: its own wording (maintainer, 2026-12-15)
+    : f.new_errors ? `${f.new_errors === 1 ? "New error" : `${f.new_errors} new errors`}: `
+      + (l.options.length ? "you changed text that was already right."
+        : "a line shown blank must be typed exactly.")
+    : "Not right, but no new error: each difference was already in the text you started from.";
   const rows = $("fb-lines");
   rows.innerHTML = "";
   const row = (label, ...nodes) => {
@@ -2029,7 +2059,46 @@ function feedback(l) {
   plant.innerHTML = "";
   if (f.plant) plant.appendChild(plantItem(f.plant, true));
   plant.hidden = !f.plant;
+  disputeRow(l);
   $("fb-next").textContent = S.pkg.attempt.state === "active" ? "Next line ⏎" : "See the result ⏎";
+}
+
+function disputeRow(l) {
+  // "The key looks wrong" (practice.dispute): offered on a line whose first save differs
+  // from the key while its set is open or failed (the feedback's `can_dispute`); once
+  // sent, what became of it. The ruling re-scores the set as if the key had been right.
+  const f = l.saved.feedback;
+  const btn = $("fb-dispute");
+  const msg = $("fb-dispute-msg");
+  btn.hidden = !f.can_dispute;
+  msg.textContent = !f.dispute ? ""
+    : f.dispute.ruling === "key-right" ? "You flagged this key; the maintainer checked it: "
+      + "the key is right."
+    : f.dispute.ruling === "key-fixed" ? "You flagged this key; the maintainer fixed it."
+    : "You flagged this key: the maintainer will check it. If the key is wrong, this line "
+      + "won't count against you.";
+  $("fb-dispute-row").hidden = btn.hidden && !msg.textContent;
+  btn.onclick = () => practiceDispute(l);
+}
+
+async function practiceDispute(l) {
+  // POST …/dispute: the line's latest save comes back with its feedback.
+  const a = S.pkg.attempt;
+  $("fb-dispute").disabled = true;
+  let r;
+  try {
+    r = await api(`/api/practice/${a.id}/lines/${l.region}/dispute`, { method: "POST" });
+  } catch (e) {
+    r = null;
+  }
+  $("fb-dispute").disabled = false;
+  if (S.mode !== "practice" || !S.pkg || S.pkg.attempt.id !== a.id) return;
+  if (!r || r.status !== 200) {
+    $("fb-dispute-msg").textContent = `Not sent (${r ? detail(r) : "no connection"}).`;
+    return;
+  }
+  l.saved = { ...l.saved, ...r.data };
+  if (line() === l) disputeRow(l);
 }
 
 function differenceList(saved, key, diffs) {
@@ -2051,6 +2120,7 @@ function differenceList(saved, key, diffs) {
     if (yours && keyed) out.append(chars(yours), " where the key has ", chars(keyed));
     else if (keyed) out.append(chars(keyed), " missing");
     else out.append(chars(yours), " extra");
+    if (d.new) out.append(" (a new error)");
   });
   out.append(".");
   return out;
@@ -2093,9 +2163,10 @@ function practiceNext() {
 
 async function practiceResult(attemptId) {
   // The end of a practice page (GET /api/practice/{id}/result): its lines right the first
-  // time and its planted mistakes found, then the way on: real pages once every practice
-  // page is passed, the next practice page, one retry of a failed page with the plants
-  // moved, or after a second fail the maintainer's message (home then shows only that).
+  // time, its new errors and its planted mistakes found, then where its set stands and
+  // the way on: the set's next page, real pages once the set is passed, a new set after a
+  // failed one, or the message that ends practice for now (waiting for pages or for a
+  // ruling, or blocked after 3 failed sets).
   doneScreen("Practice page");
   const seq = S.done;
   const r = await api(`/api/practice/${attemptId}/result`);
@@ -2106,14 +2177,21 @@ async function practiceResult(attemptId) {
   }
   localStorage.removeItem(resultKey());
   const d = r.data;
-  const at = practiceAt(d.attempt.page);
-  const passed = d.attempt.state === "passed";
-  $("done-title").textContent = `Practice page ${at}: ${passed ? "passed" : "not passed"}`;
+  const set = d.set; // null only for a page from before sets
+  const at = set ? practiceAt(d.attempt.page, set.pages) : "";
   const found = d.plants.filter((p) => p.found === true).length;
-  $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time; `
-    + `planted mistakes found ${found} of ${d.plants.length}.`;
+  // a set not failed with a new error has it on a key flagged and not yet ruled on
+  const flagged = d.new_errors && set && set.state !== "failed" ? " (on a key you flagged)" : "";
+  $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time, `
+    + `${count(d.new_errors, "new error")}${flagged}; planted mistakes found ${found} of `
+    + `${d.plants.length}.`;
   S.practice = d.practice; // null once trained (or paused meanwhile)
   const st = d.practice;
+  const state = set ? set.state : d.attempt.state;
+  $("done-title").textContent = !set ? "Practice page" : state === "active"
+    ? `Practice page ${at}: done`
+    : `Practice set ${set.n}: ${{ passed: "passed", failed: "not passed",
+      pending: "waiting on a flagged key" }[state] || state}`;
   const button = $("done-home");
   let text;
   if (d.trust === "trained") {
@@ -2122,19 +2200,26 @@ async function practiceResult(attemptId) {
     button.onclick = async () => { await goHome(); claim(null); }; // as Continue labeling
   } else if (!st) {
     text = "Your labeling is paused: the maintainer will be in touch.";
-  } else if (st.state === "blocked") {
-    text = "Thank you for your work on the practice pages. The maintainer will be in touch "
-      + "about next steps.";
-  } else if (passed) {
-    text = `Next: practice page ${practiceAt(st.next)}.`;
-    button.textContent = `Start practice page ${practiceAt(st.next)}`;
+  } else if (state === "pending" || st.state === "pending") {
+    text = PENDING;
+  } else if (state === "active" && st.state === "todo") {
+    const left = set.pages.length > 1 ? ` To pass, find at least ${set.needed} `
+      + `of the planted mistakes over ${set.pages.length === 2 ? "both" : `its ${set.pages.length}`} `
+      + "pages, with no new errors." : "";
+    text = `Next: practice page ${practiceAt(st.next, set.pages)}.${left}`;
+    button.textContent = `Start practice page ${practiceAt(st.next, set.pages)}`;
     button.onclick = practiceGo;
   } else {
-    text = "To pass, every line's first save must match the key and every planted mistake "
-      + "must be found. You get one more try at this page, with the planted mistakes in "
-      + "new places.";
-    button.textContent = "Try again";
-    button.onclick = practiceGo;
+    const why = !set ? "" : set.new_errors
+      ? `This set had ${count(set.new_errors, "new error")}: text that was already right was changed. `
+      : `Planted mistakes found: ${set.caught} of ${set.plants}; at least ${set.needed} were needed. `;
+    if (st.state === "blocked") text = why + BLOCKED;
+    else if (st.state === "waiting") text = why + WAITING;
+    else {
+      text = `${why}You'll get ${count(st.pages.length, "new practice page")}. ${PRACTICE_RULE}`;
+      button.textContent = "Start the next set";
+      button.onclick = practiceGo;
+    }
   }
   $("done-outcome").textContent = text;
   $("done-outcome").hidden = false;

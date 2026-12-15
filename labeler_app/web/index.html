@@ -218,7 +218,7 @@
       <button id="release">Can't finish</button>
     </div>
     <p id="practice-banner" class="practice-banner" hidden><strong id="practice-at"></strong><span
-      id="practice-try"></span><span class="practice-rule">Your first save on each line is
+      class="practice-rule">Your first save on each line is
       scored. Then you'll see the answer.</span></p>
     <div id="pills"></div>
     <p id="banner" class="error banner" hidden></p>
@@ -252,6 +252,9 @@
       <div id="fb-verdict" class="fb-verdict"></div>
       <div id="fb-lines"></div>
       <ul id="fb-plant" class="plants" hidden></ul>
+      <!-- the key looks wrong (app.js, disputeRow): a flag the maintainer rules on -->
+      <p id="fb-dispute-row" class="hint" hidden><button id="fb-dispute" class="link"
+        type="button">The key looks wrong</button> <span id="fb-dispute-msg"></span></p>
       <p class="hint">Only a line's first save counts. You can save the line again to try
         it, but that save isn't judged.</p>
       <p class="fb-next-row"><button id="fb-next" class="primary round">Next line ⏎</button></p>

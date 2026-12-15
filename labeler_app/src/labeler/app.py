@@ -534,6 +534,14 @@ def create_app(
             seconds=req.seconds,
         )
 
+    @app.post("/api/practice/{attempt_id}/lines/{page_key}/{geom}/dispute")
+    def post_practice_dispute(attempt_id: int, page_key: str, geom: str, c: Conn, who: Me) -> dict:
+        """The key looks wrong: flag a line whose first save differs from it, for the
+        maintainer to rule on (``practice.dispute``). Answers with the line's feedback."""
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return practice.dispute(c, who, attempt_id, f"{page_key}/{geom}")
+
     @app.get("/api/practice/{attempt_id}/result")
     def get_practice_result(attempt_id: int, c: Conn, who: Me) -> dict:
         return practice.result(c, who, attempt_id)

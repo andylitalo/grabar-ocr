@@ -360,8 +360,13 @@ def test_an_empty_or_unlisted_answer_is_refused_and_a_retry_returns_the_first(
 
 
 def test_a_miss_enters_the_window_and_alerts_with_the_others(
-    client, pool, queue, caplog
+    client, pool, queue, caplog, monkeypatch
 ) -> None:
+    """Two checks missed: with the alert at 2 (the queue holds two checks, the alert is
+    at 3 of the last 6), they alert as claims' plants do."""
+    from labeler import claims
+
+    monkeypatch.setattr(claims, "MISS_ALERT", 2)
     _gold(pool, G2)
     with caplog.at_level(logging.WARNING, logger="labeler"):
         for _ in range(2):

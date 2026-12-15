@@ -647,7 +647,7 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     # the admin link is set before the practice card returns
     assert body.index('$("admin-link").hidden') < body.index(away)
     practice_home = _function(js, "practiceHome")
-    for state in ('"blocked"', '"active"', '"none"'):
+    for state in ('"blocked"', '"active"', '"none"', '"waiting"', '"pending"'):
         assert state in practice_home, state
     assert "will be in touch" in practice_home
     assert '$("practice-go").onclick = practiceGo;' in js
@@ -660,7 +660,11 @@ def test_practice_reuses_the_label_screen_with_a_banner_and_no_cant_finish() -> 
     assert "S.lines = pkg.lines.filter((l) => l.in_package);" in body
     assert '$("release").hidden = practice;' in body
     assert '$("practice-banner").hidden = !practice;' in body
-    assert "`Practice page ${practiceAt(pkg.attempt.page)}`" in body
+    assert "`Practice set ${pkg.set.n}: page `" in body
+    assert "practiceAt(pkg.attempt.page, pkg.set.pages)" in body
+    # practice pages have no Illegible, Bad crop or Unlisted (maintainer, 2026-12-15)
+    assert '$("trouble").hidden = practice;' in body
+    assert body.index("lineButtons(true);") < body.index('$("trouble").hidden = practice;')
     assert "`/api/practice/${pkg.attempt.id}/image`" in body
     assert 'enter(r.data, "practice")' in js
     section = _label_section()
@@ -673,8 +677,10 @@ def test_practice_saves_wait_for_the_server_and_are_never_queued() -> None:
     js = (WEB / "app.js").read_text()
     assert 'if (S.mode === "practice") return practiceSave({ key: o.key });' in _function(js, "pick")
     submit = js.split("async function submit(")[1].split("\nasync function ")[0]
-    to_save = 'if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });'
+    to_save = 'if (S.mode === "practice") return practiceSave({ text: $("text").value });'
     assert to_save in submit
+    # no line status is sent from practice (the server refuses one: 422)
+    assert 'if (S.mode === "practice" && status_ !== "done") return;' in submit
     assert submit.index(to_save) < submit.index("enqueue(")
     save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
     assert "enqueue(" not in save and "flush(" not in save
@@ -778,19 +784,60 @@ def test_a_practice_line_shown_blank_shows_no_reading() -> None:
     assert 'const s = S.mode === "practice" ? l.saved : null;' in fb
 
 
-def test_the_practice_page_end_has_its_three_outcomes() -> None:
-    """The end of a practice page: lines right the first time and planted mistakes
-    found; then real pages, the next page, a retry with the plants moved, or after a
-    second fail the maintainer's message."""
+def test_the_practice_page_end_says_where_its_set_stands() -> None:
+    """The end of a practice page (maintainer, 2026-12-15): lines right the first time,
+    new errors and planted mistakes found; then the set's next page, real pages once the
+    set is passed, a new set after a failed one, or the message that ends practice for
+    now: waiting for pages or a ruling, or blocked after 3 failed sets."""
     js = (WEB / "app.js").read_text()
     res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
     assert "`/api/practice/${attemptId}/result`" in res
-    assert "lines right the first time; " in res and "planted mistakes found ${found} of" in res
+    assert "lines right the first time, " in res and "planted mistakes found ${found} of" in res
+    assert 'count(d.new_errors, "new error")' in res
     assert "real pages are open to you now" in res
-    assert '"Try again"' in res and "new places" in res
-    assert 'st.state === "blocked"' in res and "will be in touch" in res
+    assert '"Start the next set"' in res and "new practice page" in res
+    assert "set.needed" in res  # how many plants the set still needs
+    for t in ("BLOCKED", "WAITING", "PENDING", 'st.state === "blocked"'):
+        assert t in res, t
+    assert "will be in touch" in js and "will check it" in js
+    assert "Try again" not in res and "second try" not in js  # no retries of a page
     assert "S.practice = d.practice;" in res
     assert "practiceResult(S.pkg.attempt.id)" in _function(js, "practiceNext")
+
+
+def test_the_practice_feedback_tells_a_new_error_from_one_left_in() -> None:
+    """A difference is a new error only where the text started from was right (the
+    server's ``new``; practice.marked): the verdict and the list in words say which."""
+    js = (WEB / "app.js").read_text()
+    fb = _function(js, "feedback")
+    assert "f.new_errors" in fb and '"you changed text that was already right."' in fb
+    assert "or typed a line shown blank wrong" not in fb
+    assert "a line shown blank must be typed exactly." in fb and "l.options.length" in fb
+    assert "no new error: each difference was already in the text you started from" in fb
+    assert 'if (d.new) out.append(" (a new error)");' in _function(js, "differenceList")
+
+
+def test_the_key_looks_wrong_is_offered_on_the_feedback() -> None:
+    """Maintainer, 2026-12-15: a line whose first save differs from the key can be
+    flagged (the feedback's ``can_dispute``), POST …/dispute; once sent, the feedback says
+    the line counts for neither pass nor fail until the maintainer rules."""
+    js = (WEB / "app.js").read_text()
+    assert "disputeRow(l);" in _function(js, "feedback")
+    row = _function(js, "disputeRow")
+    assert "f.can_dispute" in row and "f.dispute.ruling" in row
+    assert "/dispute`, { method: \"POST\" }" in _function(js, "practiceDispute")
+    feedback = _label_section().split('<div id="feedback"')[1].split('id="fb-next"')[0]
+    assert 'id="fb-dispute"' in feedback and "The key looks wrong" in feedback
+
+
+def test_a_line_is_named_by_its_place_not_its_id() -> None:
+    """#153's review: the practice flash, the pills' tooltips and a refused save's banner
+    say "Line N", as the header does; the id stays the header's tooltip."""
+    js = (WEB / "app.js").read_text()
+    assert "`✓ Line ${S.lines.indexOf(l) + 1} right`" in _function(js, "flashRight")
+    assert "b.title = `Line ${i + 1}" in _function(js, "pills")
+    assert "(Line ${S.lines.indexOf(l) + 1})" in _function(js, "answered")
+    assert "l.line_id" not in _function(js, "pills") + _function(js, "flashRight")
 
 
 def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> None:
