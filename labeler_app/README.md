@@ -534,7 +534,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - each line's readings show above the box, numbered and shuffled, every differing span
   marked, under the caption "Machine readings. Press 1 or 2 (or click one) to copy it
   into the box. Highlights show …" (its keys following the readings shown; "Tap one" on
-  a touch screen), at 0.8 of the box's size; the box's placeholder is "Press 1 or 2, or
+  a touch screen; for one reading, "Machine reading. Press 1 (or click it) to copy it
+  into the box. Mistakes can be anywhere. …"), at 0.8 of the box's size; the box's placeholder is "Press 1 or 2, or
   type the line, then Enter to save" ("Type the line, then Enter to save" without
   readings or on a touch screen). Each reading has a colour (1 to 5 blue, purple, cyan,
   pink, lime) on its badge, its prefill button, and its row and the box's border while

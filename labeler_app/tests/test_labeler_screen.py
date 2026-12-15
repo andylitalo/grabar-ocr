@@ -279,8 +279,9 @@ def test_enter_on_the_readings_saves_the_box_or_says_to_fill_it() -> None:
 
 def test_the_caption_and_the_prompt_name_the_keys_of_the_readings_shown() -> None:
     """The caption above the readings and the box's placeholder (maintainer, 2026-12-15),
-    word for word, their keys following the readings shown ("1", "1 or 2", "1, 2 or 3");
-    a touch screen names no key. They replace the old directions under the readings."""
+    their keys following the readings shown ("1", "1 or 2", "1, 2 or 3"; the caption's
+    words are run in test_the_caption_s_words_run); a touch screen names no key. They
+    replace the old directions under the readings."""
     section = _label_section()
     assert 'class="directions"' not in section and "Put the reading that matches" not in section
     assert '<p id="caption" class="caption"></p>' in section
@@ -289,12 +290,8 @@ def test_the_caption_and_the_prompt_name_the_keys_of_the_readings_shown() -> Non
     keys = _function(js, "keyList")
     assert 'k.slice(0, -1).join(", ")} or ${k[k.length - 1]}' in keys
     p = _function(js, "prompts")
-    assert 'strong.textContent = "Machine readings.";' in p
-    assert '"Tap one to copy it into the box."' in p
-    assert "`Press ${keyList(n)} (or click one) to copy it into the box.`" in p
-    assert ("` ${copy} Highlights show where the readings `\n"
-            '    + "disagree, but mistakes can be anywhere. Check the whole line against the image "\n'
-            '    + "before saving.");') in p
+    assert "const [title, rest] = caption(n, touch);" in p
+    assert "strong.textContent = title;" in p and '$("caption").replaceChildren(strong, ` ${rest}`);' in p
     assert ("(n && !touch ? `Press ${keyList(n)}, or type the line` : \"Type the line\")\n"
             '    + ", then Enter to save";') in p
     assert '"Tap to insert a character:" : "Insert a character:"' in p
@@ -309,18 +306,32 @@ def test_the_caption_and_the_prompt_name_the_keys_of_the_readings_shown() -> Non
     assert "text-overflow: ellipsis" in re.search(r"\n#text:placeholder-shown \{([^}]*)\}", css)[1]
 
 
-def test_the_caption_s_keys_in_words() -> None:
-    """keyList, run: the keys of one, two and three readings."""
+def test_the_caption_s_words_run() -> None:
+    """keyList and caption, run: the keys of one, two and three readings, and the caption
+    word for word with a keyboard and on a touch screen; one reading has its own caption,
+    with no highlights to speak of (maintainer, 2026-12-15)."""
     js = (WEB / "app.js").read_text()
-    src = "function keyList(" + _function(js, "keyList")
+    src = "function keyList(" + _function(js, "keyList") + "function caption(" + _function(js, "caption")
     node = shutil.which("node")
     if node is None:
         pytest.skip("no node")
-    out = subprocess.run(
-        [node, "-e", src + "console.log(JSON.stringify([1, 2, 3].map(keyList)));"],
-        capture_output=True, text=True, check=True,
-    ).stdout
-    assert json.loads(out) == ["1", "1 or 2", "1, 2 or 3"]
+    run = ("console.log(JSON.stringify({keys: [1, 2, 3].map(keyList), "
+           "captions: [1, 2, 3].flatMap((n) => [false, true].map((t) => caption(n, t)))}));")
+    out = json.loads(subprocess.run(
+        [node, "-e", src + run], capture_output=True, text=True, check=True,
+    ).stdout)
+    assert out["keys"] == ["1", "1 or 2", "1, 2 or 3"]
+    many = (" Highlights show where the readings disagree, but mistakes can be anywhere. Check "
+            "the whole line against the image before saving.")
+    one = " Mistakes can be anywhere. Check the whole line against the image before saving."
+    assert out["captions"] == [
+        ["Machine reading.", "Press 1 (or click it) to copy it into the box." + one],
+        ["Machine reading.", "Tap it to copy it into the box." + one],
+        ["Machine readings.", "Press 1 or 2 (or click one) to copy it into the box." + many],
+        ["Machine readings.", "Tap one to copy it into the box." + many],
+        ["Machine readings.", "Press 1, 2 or 3 (or click one) to copy it into the box." + many],
+        ["Machine readings.", "Tap one to copy it into the box." + many],
+    ]
 
 
 def test_each_reading_has_one_colour_on_its_badge_its_button_and_the_box() -> None:

@@ -913,9 +913,12 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
       only when the line has readings, practice and the pick screen too: "**Machine
       readings.** Press 1 or 2 (or click one) to copy it into the box. Highlights show
       where the readings disagree, but mistakes can be anywhere. Check the whole line
-      against the image before saving." The keys follow the readings shown ("Press 1",
-      "Press 1, 2 or 3"); on a touch screen, "Tap one to copy it into the box." instead
-      of the first sentence;
+      against the image before saving." The keys follow the readings shown ("Press 1, 2
+      or 3"); on a touch screen, "Tap one to copy it into the box." instead of the first
+      sentence. One reading has no highlights, so its caption is "**Machine reading.**
+      Press 1 (or click it) to copy it into the box. Mistakes can be anywhere. Check the
+      whole line against the image before saving." ("Tap it to copy it into the box." on
+      a touch screen);
     - the box's placeholder: "Press 1 or 2, or type the line, then Enter to save" on a
       line with readings (its keys as the caption's), "Type the line, then Enter to save"
       on one without and on a touch screen; at the typed size, ending in an ellipsis

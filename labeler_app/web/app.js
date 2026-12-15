@@ -1159,6 +1159,22 @@ function keyList(n) {
   return k.length < 2 ? k.join("") : `${k.slice(0, -1).join(", ")} or ${k[k.length - 1]}`;
 }
 
+function caption(n, touch) {
+  // The caption above n readings, [its bold start, the rest] (maintainer, 2026-12-15); one
+  // reading has no highlights, so its caption says nothing of them (orchestrator, with the
+  // maintainer's approval, 2026-12-15).
+  const check = "Check the whole line against the image before saving.";
+  if (n === 1) {
+    const copy = touch ? "Tap it to copy it into the box."
+      : "Press 1 (or click it) to copy it into the box.";
+    return ["Machine reading.", `${copy} Mistakes can be anywhere. ${check}`];
+  }
+  const copy = touch ? "Tap one to copy it into the box."
+    : `Press ${keyList(n)} (or click one) to copy it into the box.`;
+  return ["Machine readings.", `${copy} Highlights show where the readings disagree, but `
+    + `mistakes can be anywhere. ${check}`];
+}
+
 function prompts() {
   // The words that follow the readings shown and the device (maintainer, 2026-12-15): the
   // caption above the readings, the box's placeholder and the palette's label. A touch
@@ -1166,13 +1182,10 @@ function prompts() {
   const item = S.mode === "pick" ? S.item : line();
   const n = item ? item.options.length : 0;
   const touch = TOUCH.matches;
-  const copy = touch ? "Tap one to copy it into the box."
-    : `Press ${keyList(n)} (or click one) to copy it into the box.`;
+  const [title, rest] = caption(n, touch);
   const strong = document.createElement("strong");
-  strong.textContent = "Machine readings.";
-  $("caption").replaceChildren(strong, ` ${copy} Highlights show where the readings `
-    + "disagree, but mistakes can be anywhere. Check the whole line against the image "
-    + "before saving.");
+  strong.textContent = title;
+  $("caption").replaceChildren(strong, ` ${rest}`);
   $("text").placeholder = (n && !touch ? `Press ${keyList(n)}, or type the line` : "Type the line")
     + ", then Enter to save";
   $("palette-label").textContent = touch ? "Tap to insert a character:" : "Insert a character:";
