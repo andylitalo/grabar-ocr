@@ -9,6 +9,15 @@ Everything here is **text only** — no images or PDFs. The heavy raster artifac
 renders, region crops, line slices) stay out of git; the files here point at them by
 relative repo path for traceability.
 
+> **Newer text: [`book.grabar.draft.md`](book.grabar.draft.md).** The machine draft of the
+> book-wide run (2026-12-15): every line's Grabar, corrected by three LLM correctors and
+> not yet reviewed (about 3.4% of lines wrong, a point estimate from a small typed sample;
+> 95% upper bounds 4.6% of agreed lines and 20.5% of the rest), one file with line ids,
+> made for reading and for handing to an LLM. It is expected to be more accurate than
+> `book.grabar.md` below, which stays until `corpus/` is rebuilt from the labeler's export
+> (`docs/phase_12_hosted_labeler.md`, "Order of work", step 11). No English yet, and no
+> p.641.
+
 > **Understanding the lectionary?** Start with **[`STRUCTURE.md`](STRUCTURE.md)** — the
 > master index of the book's two-volume structure, section-to-page map, and the gotchas
 > (chiefly: the year-letter is a *Julian* code). Companion hand-maintained docs:
@@ -16,7 +25,8 @@ relative repo path for traceability.
 > (digitization/translation defects + the `book.*.corrected.md` overlays), and
 > [`TYPOS.md`](TYPOS.md) (errors in the printed source). `README.md`, `STRUCTURE.md`,
 > `GLOSSARY.md`, `ERRATA.md`, `TYPOS.md`, and `book.*.corrected.md` are **hand-maintained**;
-> everything else in this directory is **generated** by `pipeline.promote` — do not edit it.
+> everything else in this directory is **generated**, by `pipeline.promote`
+> (`book.grabar.draft.md` by `pipeline.draft_book`) — do not edit it.
 
 ## Layout
 
@@ -25,6 +35,8 @@ corpus/
   manifest.json              book index: page range, source-run config, per-page rows, gaps
   book.grabar.md             all Grabar, "## <page_id>" headers, ascending page order
   book.english.md            all English, "## <page_id>" headers, ascending page order
+  book.grabar.draft.md       the machine draft: all Grabar, one "<line id><TAB><text>" per line
+  book.grabar.draft.certainty.json   the draft export's certainty.json (its estimates)
   pages/
     page_NNNN.md             per-page: YAML frontmatter + "## Grabar" + "## English"
     page_NNNN.lines.json     per-line Grabar + provenance pointers + page-level English
