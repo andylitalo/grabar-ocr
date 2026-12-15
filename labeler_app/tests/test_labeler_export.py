@@ -516,6 +516,7 @@ def test_the_private_export_and_the_credits_never_go_into_the_public_repo(
     with pool.connection() as c:
         with pytest.raises(ExportError, match="public repo"):
             ex.export(c, planned / "out", repo / "runs" / "private", plan, repo=repo)
+    assert not (repo / "runs" / "private" / ex.AGREEMENTS_FILE).exists()  # nothing written
     with pool.connection() as c:
         with pytest.raises(ExportError, match="public repo"):
             ex.export(
@@ -524,6 +525,7 @@ def test_the_private_export_and_the_credits_never_go_into_the_public_repo(
     with pool.connection() as c:
         with pytest.raises(ExportError, match="public one"):
             ex.export(c, planned / "out", planned / "out" / "p", plan, repo=repo)
+    assert not (planned / "out").exists()
 
 
 def private_rows(private: Path, name: str) -> tuple[dict, list[dict]]:
@@ -543,7 +545,7 @@ def test_the_private_export_records_each_agreement_acceptance(client, pool, plan
         }
     done_page_520(client, pool)
     _, out, private = run(pool, planned)
-    header, rows = private_rows(private, "agreements.jsonl")
+    header, rows = private_rows(private, ex.AGREEMENTS_FILE)
     assert header["format"] == ex.PRIVATE_FORMAT and header["release"] is None
     assert header["work_before_acceptance"] == []  # everyone agreed before working
     current = rows[0]["version"]
@@ -561,7 +563,7 @@ def test_the_private_export_records_each_agreement_acceptance(client, pool, plan
     )
     fields = {"contributor", "first_name", "last_name", "version", "agreed_at"}
     assert all(set(r) == fields for r in rows)
-    assert "@" not in (private / "agreements.jsonl").read_text()  # no email, ever
+    assert "@" not in (private / ex.AGREEMENTS_FILE).read_text()  # no email, ever
     # the public folder gets nothing new: no file, no acceptance, no name
     assert sorted(f.name for f in out.iterdir()) == sorted(
         ["certainty.json", "typos.jsonl", *(f"page_{n}.jsonl" for n in (520, 521, 522))]
@@ -575,33 +577,65 @@ def test_work_before_any_acceptance_is_flagged_not_refused(client, pool, planned
     cid = claim(client, "bob", 521)["claim"]["id"]
     put(client, cid, region(521, 1), who="bob", text="Ա")
     put(client, cid, region(521, 2), who="bob", text="Բ")
+    early = "now() - interval '2 hours'"
     with pool.connection() as c:
         public = {
             r["uid"]: r["public_id"] for r in c.execute("SELECT uid, public_id FROM contributor")
         }
-        # bob's acceptance is gone (R0 work predates the agreement step); alice's came
-        # after her first two saves
+        who = {r["uid"]: r["id"] for r in c.execute("SELECT uid, id FROM contributor")}
+        # bob's and carol's acceptances are gone (R0 work predates the agreement step);
+        # alice's came after her first two saves
         c.execute(
-            "DELETE FROM agreement_acceptance WHERE contributor = "
-            "(SELECT id FROM contributor WHERE uid = 'bob')"
+            "DELETE FROM agreement_acceptance WHERE contributor IN (%s, %s)",
+            (who["bob"], who["carol"]),
         )
-        alice = "(SELECT id FROM contributor WHERE uid = 'alice')"
         c.execute(
-            "UPDATE submission SET at = now() - interval '2 hours' WHERE id IN "
-            f"(SELECT id FROM submission WHERE contributor = {alice} ORDER BY id LIMIT 2)"
+            f"UPDATE submission SET at = {early} WHERE id IN (SELECT id FROM submission "
+            "WHERE contributor = %s ORDER BY id LIMIT 2)",
+            (who["alice"],),
         )
         c.execute(
             "UPDATE agreement_acceptance SET agreed_at = now() - interval '1 hour' "
-            f"WHERE contributor = {alice}"
+            "WHERE contributor = %s",
+            (who["alice"],),
+        )
+        # alice's practice save before she accepted: not work on a real page
+        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 1)")
+        attempt = c.execute(
+            "INSERT INTO practice_attempt (contributor, page, n) VALUES (%s, 522, 1) RETURNING id",
+            (who["alice"],),
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO practice_save (client_id, attempt, region, contributor, text, raw_text, "
+            f"status, judged, correct, at) VALUES (%s, %s, %s, %s, 'Գ', 'Գ', 'done', true, "
+            f"true, {early})",
+            (str(uuid.uuid4()), attempt, region(522, 1), who["alice"]),
+        )
+        # carol, who never accepted: a report and a decision, no save
+        c.execute(
+            "INSERT INTO report (claim, region, contributor, text, raw_text, at) "
+            f"VALUES (%s, %s, %s, 'Գ', 'Գ', {early})",
+            (cid, region(522, 1), who["carol"]),
+        )
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, raw_text, "
+            f"fix, stratum, at) VALUES (%s, 'report:0', %s, %s, 'typed', 'Գ', 'Գ', true, NULL, "
+            f"{early})",
+            (str(uuid.uuid4()), region(522, 1), who["carol"]),
         )
     summary, _, private = run(pool, planned)  # the export runs: a flag, not a refusal
-    assert summary["contributors"] == 2
-    header, rows = private_rows(private, "agreements.jsonl")
-    flags = {f["contributor"]: f for f in header["work_before_acceptance"]}
-    assert set(flags) == {public["alice"], public["bob"]}  # carol has no work
-    assert flags[public["bob"]]["saves"] == 2 and flags[public["bob"]]["accepted_at"] is None
-    assert flags[public["alice"]]["saves"] == 2 and flags[public["alice"]]["accepted_at"]
-    assert public["bob"] not in {r["contributor"] for r in rows}
+    assert summary["contributors"] == 3
+    header, rows = private_rows(private, ex.AGREEMENTS_FILE)
+    flags = {
+        f["contributor"]: (f["saves"], f["decisions"], f["reports"], f["accepted_at"] is None)
+        for f in header["work_before_acceptance"]
+    }
+    assert flags == {
+        public["alice"]: (2, 0, 0, False),  # her practice save isn't counted
+        public["bob"]: (2, 0, 0, True),
+        public["carol"]: (0, 1, 1, True),
+    }
+    assert {r["contributor"] for r in rows} == {public["alice"]}
 
 
 def test_the_machine_draft_records_the_acceptances_under_public_ids_only(
@@ -611,21 +645,11 @@ def test_the_machine_draft_records_the_acceptances_under_public_ids_only(
         c.execute("UPDATE contributor SET credit = true")
     done_page_520(client, pool)
     _, _, private = run(pool, planned, draft="machine-draft")
-    _, rows = private_rows(private, "agreements.jsonl")
+    _, rows = private_rows(private, ex.AGREEMENTS_FILE)
     assert len(rows) == 3
     assert all(r["first_name"] is None and r["last_name"] is None for r in rows)
-    text = (private / "agreements.jsonl").read_text()
+    text = (private / ex.AGREEMENTS_FILE).read_text()
     assert "Alice" not in text and "Bob" not in text
-
-
-def test_a_refused_private_export_writes_no_agreements(pool, planned: Path) -> None:
-    repo, plan = Path(__file__).resolve().parents[2], planned / "plan.json"
-    for private in (repo / "runs" / "private-agreements", planned / "out" / "p"):
-        with pool.connection() as c:
-            with pytest.raises(ExportError, match="public"):
-                ex.export(c, planned / "out", private, plan, repo=repo)
-        assert not private.exists()
-    assert not (planned / "out").exists()
 
 
 def test_the_credits_list_names_who_opted_in_and_counts_the_rest(

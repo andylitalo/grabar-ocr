@@ -1862,16 +1862,18 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     release, gold answers, alert history, the public id → credit name map, the practice
     keys (`practice_keys.jsonl`), the practice attempts (`practice.jsonl`), and every typo
     mark on a save and every verdict (`typo_marks.jsonl`). **Who accepted the contributor
-    agreement** (maintainer, 2026-12-15; built): `agreements.jsonl`, one record per
+    agreement** (maintainer asked, 2026-12-15; built): `agreements.jsonl`, one record per
     acceptance, `{contributor, first_name, last_name, version, agreed_at}` under the public
-    id, so the licence's provenance doesn't live only in the database and its backups. The
-    names are filled only for contributors credited by name, as `contributors.json` carries
-    them (the private repo's history can't erase a name when an account is deleted), and
-    the machine draft, which names nobody, writes the file with public ids only. Its header's
-    `work_before_acceptance` flags each contributor whose saves or decisions on real pages
-    include some made before their first acceptance, or who has none on record (R0's work
-    predates the agreement step): saves, first and last, and when they first accepted. A
-    flag, never a refusal. It never
+    id, so the licence's provenance doesn't live only in the database and its backups. Its
+    header's `work_before_acceptance` flags each contributor whose saves, decisions or
+    reports on real pages include some made before their first acceptance, or who has none
+    on record (R0's work predates the agreement step): the count of each, the first and
+    last, and when they first accepted. A flag, never a refusal; an admin's decisions are
+    flagged too, until they accept. Two choices are proposals, waiting for the
+    maintainer's answer: the names are filled only for contributors credited by name, as
+    `contributors.json` carries them (the private repo's history can't erase a name when
+    an account is deleted); and the machine draft writes the file too, with public ids
+    only, since it names nobody. It never
     writes the audit seed (`audit/.../seed.json`). The certainty score joins it when it is
     built. Emails are never exported.
 

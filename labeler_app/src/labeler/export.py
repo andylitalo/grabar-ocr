@@ -120,6 +120,7 @@ TYPOS_NOTE = (
     "or inconsequential (orthographic, or in the calendar apparatus), as corpus/TYPOS.md "
     "classes them."
 )
+AGREEMENTS_FILE = "agreements.jsonl"
 PRIVATE_FILES = (
     "release.json",
     "plants.jsonl",
@@ -131,16 +132,16 @@ PRIVATE_FILES = (
     "practice_keys.jsonl",
     "practice.jsonl",
     "typo_marks.jsonl",
-    "agreements.jsonl",
+    AGREEMENTS_FILE,
 )
-AGREEMENTS_FILE = "agreements.jsonl"
 AGREEMENTS_NOTE = (
     "One record per acceptance of a version of the contributor agreement, under the "
     "contributor's public id; first_name and last_name only for those credited by name "
     "(as contributors.json), else null. work_before_acceptance: each contributor with "
-    "saves or decisions on real pages (not practice) made before their first acceptance, "
-    "or with none on record (accepted_at null): the agreement covers what is contributed "
-    "after accepting it."
+    "saves, decisions or reports on real pages (not practice) made before their first "
+    "acceptance, or with none on record (accepted_at null), counted by kind: the agreement "
+    "covers what is contributed after accepting it. An admin's decisions are flagged too, "
+    "until they accept."
 )
 
 
@@ -1184,26 +1185,36 @@ def _agreement_rows(conn: psycopg.Connection, st: State, *, credit_names: bool) 
 
 
 def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict]:
-    """Each contributor whose saves or decisions on real pages (any claim; practice saves
-    are another table) include some made before their first acceptance of any version, or
-    who has none on record: how many, the first and last, and when they first accepted
-    (null: never). A flag for the maintainer, not a refusal: R0's work began before the
-    agreement step (maintainer, 2026-12-15)."""
+    """Each contributor whose saves, decisions or reports on real pages (any claim) include
+    some made before their first acceptance of any version, or who has none on record:
+    how many of each, the first and last, and when they first accepted (null: never). A
+    flag for the maintainer, not a refusal: R0's work began before the agreement step
+    (maintainer, 2026-12-15). These three are the work whose text can reach the export
+    (a report's through a decision). Left out: practice saves (internal analysis only),
+    known-item answers (a check on a gold line, never a decision or a line's text), and
+    typo marks and verdicts (a mark belongs to its save, counted here; a misread verdict's
+    correction is a decision, counted here)."""
     return [
         {
             "contributor": public[r["contributor"]],
             "saves": r["saves"],
+            "decisions": r["decisions"],
+            "reports": r["reports"],
             "first": _iso(r["first"]),
             "last": _iso(r["last"]),
             "accepted_at": None if r["accepted_at"] is None else _iso(r["accepted_at"]),
         }
         for r in conn.execute(
-            """WITH work AS (SELECT contributor, at FROM submission
-                             UNION ALL SELECT contributor, at FROM decision),
+            """WITH work AS (SELECT contributor, at, 'save' AS kind FROM submission
+                             UNION ALL SELECT contributor, at, 'decision' FROM decision
+                             UNION ALL SELECT contributor, at, 'report' FROM report),
                     accepted AS (SELECT contributor, min(agreed_at) AS at
                                  FROM agreement_acceptance GROUP BY contributor)
-               SELECT w.contributor, count(*) AS saves, min(w.at) AS first,
-                      max(w.at) AS last, a.at AS accepted_at
+               SELECT w.contributor,
+                      count(*) FILTER (WHERE w.kind = 'save') AS saves,
+                      count(*) FILTER (WHERE w.kind = 'decision') AS decisions,
+                      count(*) FILTER (WHERE w.kind = 'report') AS reports,
+                      min(w.at) AS first, max(w.at) AS last, a.at AS accepted_at
                FROM work w LEFT JOIN accepted a USING (contributor)
                WHERE a.at IS NULL OR w.at < a.at
                GROUP BY w.contributor, a.at
