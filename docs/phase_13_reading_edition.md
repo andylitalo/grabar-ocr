@@ -73,9 +73,24 @@ runs **beside** Phase 12, not after it, by the maintainer's yes (D0, 2026-12-16)
 ## Decisions (maintainer, 2026-12-16)
 
 Each was put with a recommendation first; the maintainer accepted all seven as
-recommended. The plan's review (2026-12-16) refined parts of D4, D5 and D6 (where the
-images and the reader are hosted, where a public correction goes, where the TEI file
-lives); those parts are marked provisional and wait for the maintainer.
+recommended. The plan's review raised seven more, decided the same day, also as
+recommended:
+
+- **A1. Hosting.** The reader and `/v/` on a second Firebase Hosting site, on a
+  subdomain in the same project; the page images in a public GCS bucket behind a CDN
+  ("Serving").
+- **A2. Public corrections** are triaged by the maintainer, who files the labeler
+  reports (D5).
+- **A3. The gate's samples** keep their sizes (100 joins and 100 unjoined line ends, 50
+  expansions, 100 links), each stated as a 95% upper bound ("Gate").
+- **A4. The reader serves exactly what is published:** the machine draft now, each
+  release as it comes.
+- **B1. Unit ids** are the sections' region ids (`p456/87affe0d65bb8eb6`), with natural
+  keys beside them.
+- **B2. An edition records its inputs' hashes and the code commit**, not a build time,
+  so the same inputs give the same bytes (step 2's schema edits).
+- **B3. The reader's file layout** (paths, image sizes, segment tuples) is provisional,
+  version 1, until step 4 settles it.
 
 - **D0. Run beside Phase 12.** Recommended: yes, steps 1–5 now, on the machine draft.
 - **D1. What "normalized" means.** Recommended: an editorial reading text in **the print's
@@ -94,13 +109,12 @@ lives); those parts are marked provisional and wait for the maintainer.
 - **D4. Public page images.** The labeler's images are private, behind signed URLs for
   signed-in users. A public reader needs public images. Recommended: a separate public
   set made from the same renders (WebP, two sizes, plus optional static IIIF tiles) in a
-  public GCS bucket behind Cloud CDN (provisional after review, pending the maintainer;
-  "Serving" says why not the labeler's site). The scans are public domain and used with
+  public GCS bucket behind Cloud CDN (A1; "Serving" says why not the labeler's site). The scans are public domain and used with
   the scanner's permission (roadmap §4.6.1). The labeler's bucket stays private.
 - **D5. Who may send a correction.** Recommended: anyone, with a consent checkbox for
   CC BY-NC 4.0 (as the contributor agreement, #148, gives for labelers), an optional
   email, and App Check or a captcha plus a rate limit; signed-in labelers send it under
-  their account. **Where it goes** (provisional after review, pending the maintainer):
+  their account. **Where it goes** (A2):
   every correction lands in this phase's queue (`reader_correction`) and the maintainer
   triages it. A transcription error is filed by the maintainer as a labeler **report**
   on the line's current region (Phase 12, "Report a line outside the package"), so it
@@ -549,7 +563,7 @@ the files' shape are provisional (version 1) until step 4 settles them. A whole 
 is a few hundred KB. Search over the reading text can run in the browser at this size.
 Only corrections need the server.
 
-**Where** (provisional after review, pending the maintainer): not the labeler's Firebase
+**Where** (A1): not the labeler's Firebase
 Hosting site. That site has one public folder, replaced on every labeler deploy, and
 sends `frame-ancestors 'none'` and no CORS headers (`labeler_app/firebase.json`), so
 other sites could neither embed nor fetch from it. Instead:
@@ -601,13 +615,17 @@ Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans rep
 - **Joins:** on a random sample of 100 joins and 100 line ends left unjoined, checked
   against the images, no wrong join, and every miss listed. No wrong join in 100 bounds
   the wrong-join rate at about 2.9% (95% upper bound, with the finite-population
-  correction over 3,551 joins). The sizes are provisional.
+  correction over 3,551 joins).
 - **Expansions:** every applied expansion comes from a ruled form or a token decision;
   none on an ambiguous form without one; a random 50-token sample confirmed against the
   images (roadmap W3's gate). None wrong in 50 bounds the rate at about 5.8% (95% upper
-  bound); the size is provisional.
+  bound).
 - **Links:** 100 random words, split across both volumes and including joined words at
-  column and page breaks, each open the right line, boxed.
+  column and page breaks, each open the right line, boxed. None wrong in 100 bounds the
+  rate at about 3% (95% upper bound).
+- **What a sample shows** (A3). A sample bounds the error rate; it doesn't prove every
+  join, expansion or link right. A wrong one found in a sample changes the rule (or adds
+  a decision), and a fresh sample is drawn.
 - **Rebuild:** a rebuild on a later release keeps every decision or lists it as an
   orphan.
 - **Embedding:** the component works on a test page from another origin, and a
