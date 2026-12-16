@@ -1,6 +1,6 @@
 # Phase 13 — the reading edition: a normalized text linked to the scans
 
-**Status:** PLAN, nothing built · **Created:** 2026-12-15 · **Owner:** maintainer
+**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 under way · **Created:** 2026-12-15 · **Owner:** maintainer
 **Depends on:** the line ids and layout of Phase 9 (`data/verified_lines/`, the region
 store); a text export of Phase 12 (the machine draft `machine-draft-1` now, each release
 later). It does **not** depend on Phase 12's gate: every build is remade from the latest
@@ -40,7 +40,7 @@ Phase 12:
   take one sitting each, and they can wait without blocking the code.
 
 AGENTS.md's gated model says no code for phase N+1 before phase N's gate. This phase
-runs **beside** Phase 12, not after it. That needs the maintainer's yes (decision D0).
+runs **beside** Phase 12, not after it, by the maintainer's yes (D0, 2026-12-16).
 
 ## Size of the work (counted on `machine-draft-1`, 2026-12-15)
 
@@ -58,9 +58,10 @@ runs **beside** Phase 12, not after it. That needs the maintainer's yes (decisio
   maintainer's verdicts (Phase 12, "Typos in the print").
 - About 409k characters of line text.
 
-## Decisions for the maintainer
+## Decisions (maintainer, 2026-12-16)
 
-My recommendation comes first in each.
+Each was put with a recommendation first; the maintainer accepted all seven as
+recommended.
 
 - **D0. Run beside Phase 12.** Recommended: yes, steps 1–5 now, on the machine draft.
 - **D1. What "normalized" means.** Recommended: an editorial reading text in **the print's
@@ -121,13 +122,14 @@ reading text (an edition)  ──segments──▶  line text (a release of one 
    | op | reading span | line span | example |
    |---|---|---|---|
    | `copy` | the same characters | the characters | most text |
+   | `break` | a space (or a newline between blocks) | empty, at the end of the line it ends | the break between two lines |
    | `join` | empty | the line-end `֊` | `սաղ֊` + `մոս` → `սաղմոս` |
    | `insert` | the added characters | the abbreviated word (the anchor) | `Մեսե․` → `Մեսե` + **`դի`** |
    | `delete` | empty | the dropped characters | the `․` of `Մեսե․` |
    | `correct` | the intended reading | the printed word | a typo the maintainer ruled |
 
-   A space between two lines' text is a `copy` of the line break, anchored to the end
-   of the first line. Each segment carries its rule or decision and a status (`auto`,
+   A `join` replaces the `break` it stands in for, so a joined word has no space. Each
+   segment carries its rule or decision and a status (`auto`,
    `reviewed`, `disputed`). This is the "each character marked with page and line, and
    whether it was added or changed" the plan asked for, stored as runs instead of 409k
    rows. The client expands it to one entry per character, so a click is one lookup.
@@ -138,9 +140,9 @@ reading text (an edition)  ──segments──▶  line text (a release of one 
 Invariants, each a test over the whole book:
 
 - Every character of the reading text resolves to at least one (line, offset).
-- Applying the segments backwards (drop `insert`, undo `correct`, restore `delete` and
-  `join`) reproduces every line's text exactly, in reading order. So the normalized text
-  can never lose a character of the print.
+- Applying the segments backwards (drop `insert` and `break`, undo `correct`, restore
+  `delete` and `join`) reproduces every line's text exactly, in reading order. So the
+  normalized text can never lose a character of the print.
 - A word whose characters come from two lines (a join) resolves to both, and the viewer
   boxes both, across a column or page break.
 
@@ -356,7 +358,7 @@ CREATE TABLE reading (
 CREATE TABLE segment (
   edition_id   text, unit_id text, seq int,
   r_start      int NOT NULL, r_end int NOT NULL,   -- span of reading.text (empty for join, delete)
-  op           text NOT NULL,             -- copy | join | insert | delete | correct
+  op           text NOT NULL,             -- copy | break | join | insert | delete | correct
   source_id    text NOT NULL, line_id text NOT NULL,
   l_start      int NOT NULL, l_end int NOT NULL,   -- span of line_text.text (the anchor for insert)
   rule_id      text, decision_id text,
@@ -488,7 +490,7 @@ Only corrections need the server.
 
 Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start now.
 
-1. **This plan**, with D0–D6 decided.
+1. **This plan**, with D0–D6 decided (2026-12-16).
 2. **The backbone** (`edition/`): load a release export and the layout into the tables;
    units from sections; reading text = the lines joined with spaces, every segment a
    `copy`. The invariants as tests. Built on `machine-draft-1`. Already gives click →
