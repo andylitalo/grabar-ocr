@@ -25,6 +25,9 @@ dependencies = [
     "google-auth[requests]>=2.0",
     # the text rules and what the hosted labeler shares (grabar_shared/, a workspace member)
     "grabar-shared",
+    # the reading edition's build (edition/, docs/phase_13_reading_edition.md; stdlib only),
+    # so `uv run python -m edition` finds the package and not the bare edition/ folder
+    "grabar-edition",
 ]
 
 [project.optional-dependencies]
@@ -74,18 +77,19 @@ package = false
 [tool.uv.workspace]
 # grabar_shared: stdlib-only modules the hosted labeler, the layout tools and the
 # scoring share; labeler_app: the hosted labeler (docs/phase_12_hosted_labeler.md,
-# "Code layout").
-members = ["grabar_shared", "labeler_app"]
+# "Code layout"); edition: the reading edition (docs/phase_13_reading_edition.md).
+members = ["grabar_shared", "labeler_app", "edition"]
 
 [tool.uv.sources]
 grabar-shared = { workspace = true }
 grabar-labeler = { workspace = true }
+grabar-edition = { workspace = true }
 
 [tool.pytest.ini_options]
 # package = false above means data_prep is not installed; put the repo root on
 # sys.path so `from data_prep.line_cropper import ...` resolves under pytest.
 pythonpath = ["."]
-testpaths = ["tests", "grabar_shared/tests", "labeler_app/tests"]
+testpaths = ["tests", "grabar_shared/tests", "labeler_app/tests", "edition/tests"]
 
 [tool.black]
 line-length = 100

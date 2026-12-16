@@ -1,6 +1,6 @@
 # Phase 13 — the reading edition: a normalized text linked to the scans
 
-**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 under way · **Created:** 2026-12-15 · **Owner:** maintainer
+**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 built (`edition/`) · **Created:** 2026-12-15 · **Owner:** maintainer
 **Depends on:** the line ids and layout of Phase 9 (`data/verified_lines/`, the region
 store); a text export of Phase 12 (the machine draft `machine-draft-1` now, each release
 later). It does **not** depend on Phase 12's gate: every build is remade from the latest
@@ -302,7 +302,7 @@ CREATE TABLE page (
   volume       text,
   image_path   text NOT NULL,             -- the public image, relative to the image root
   render_w     int NOT NULL, render_h int NOT NULL,
-  render_sha256 text NOT NULL,
+  render_sha256 text,                      -- null until the public images are made (step 4)
   PRIMARY KEY (source_id, page)
 );
 
@@ -310,6 +310,7 @@ CREATE TABLE page (
 CREATE TABLE layout (
   source_id    text REFERENCES source,
   layout_id    text,                      -- 'review-2026'
+  sha256       text NOT NULL,             -- of the layout files read
   PRIMARY KEY (source_id, layout_id)
 );
 
@@ -337,9 +338,10 @@ CREATE TABLE layout_line (
 );
 
 CREATE TABLE line_lineage (               -- splits and merges (Phase 9's superseded_by)
-  source_id    text,
-  old_line_id  text, new_line_id text,
-  relation     text NOT NULL,             -- split | merge (Phase 9) | remap (a new layout)
+  source_id    text,                      -- a line retired with no successor (deleted)
+  old_line_id  text, new_line_id text,    -- has no row; the build's report lists it
+  relation     text NOT NULL,             -- split | merge | replace (Phase 9's retired
+                                          -- map) | remap (a new layout)
   iou          real,                      -- for remap
   PRIMARY KEY (source_id, old_line_id, new_line_id)
 );
@@ -347,10 +349,11 @@ CREATE TABLE line_lineage (               -- splits and merges (Phase 9's supers
 -- the text of a release ------------------------------------------------------------
 CREATE TABLE release (
   source_id    text, release_id text,     -- 'machine-draft-1'
-  kind         text NOT NULL,             -- draft | release
+  kind         text NOT NULL,             -- draft | release | final
   layout_id    text NOT NULL,
   exported_at  timestamptz NOT NULL,
   certainty    jsonb,                     -- the export's certainty.json
+  sha256       text NOT NULL,             -- of the export's files
   PRIMARY KEY (source_id, release_id)
 );
 
@@ -363,9 +366,10 @@ CREATE TABLE line_text (
   sha256       text NOT NULL,
   status       text NOT NULL,             -- machine | single | verified | resolved; a release
                                           -- with an `invalid` line is refused until resolved
-  provenance   text NOT NULL,             -- what produced the text: the engines and
-                                          -- correctors for machine, else the labeler
-                                          -- (roadmap §4.6.1, rules 2 and 6)
+  provenance   text,                      -- what produced the text: the prefill's
+                                          -- engine for machine, else 'labeler' (roadmap
+                                          -- §4.6.1, rules 2 and 6); null when the input
+                                          -- doesn't say (the committed draft book)
   PRIMARY KEY (source_id, release_id, line_id)
 );
 
@@ -414,9 +418,11 @@ CREATE TABLE edition (
   edition_id   text PRIMARY KEY,          -- 'reading-1'
   base_source  text NOT NULL,
   base_release text NOT NULL,
-  lexicon_sha256 text NOT NULL,           -- the committed decisions it was built from
-  code_commit  text NOT NULL,
-  built_at     timestamptz NOT NULL,
+  layout_id    text NOT NULL,
+  lexicon_sha256 text,                    -- the committed decisions it was built from;
+                                          -- null until there are any (step 3)
+  inputs       jsonb NOT NULL,            -- sha256 of the release, layout, sections, sources
+  code_commit  text,                      -- '-dirty' when the checkout had changes
   FOREIGN KEY (base_source, base_release) REFERENCES release
 );
 
@@ -487,6 +493,10 @@ CREATE TABLE reader_correction (
   report_id    bigint                     -- the labeler report it became, if any
 );
 ```
+
+The build writes each table as JSON lines (`edition/README.md`), one row per line, with
+two encodings: a segment's spans are pairs, `r: [r_start, r_end]` and `l: [l_start,
+l_end]`, and `boundary`/`bbox` are inline lists.
 
 Sizes: about 14.7k layout lines and regions; per edition ~28k segments, a `copy` and a
 `break` per line (14,127 and 14,080 on `machine-draft-1`), with ~3.5k `join`s each
@@ -587,8 +597,34 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
 1. **This plan**, with D0–D6 decided (2026-12-16).
 2. **The backbone** (`edition/`): load a release export and the layout into the tables;
    units from sections; reading text = the lines joined with spaces, every segment a
-   `copy`. The invariants as tests. Built on `machine-draft-1`. Already gives click →
-   line → box.
+   `copy` or a `break`. The invariants as tests. Built on `machine-draft-1`. Already
+   gives click → line → box. **Built** (`edition/`, see its README;
+   `uv run python -m edition build`): it reads a labeler export, or the committed draft book
+   since the draft's per-page export wasn't kept, and writes the tables, the reader's
+   static files and a report into a new folder. An edition records the hashes of its
+   inputs and the code commit instead of a build time, so the same inputs give the same
+   bytes. On `machine-draft-1`: 14,127 lines in 47 sections, 422,939 characters, 14,127
+   `copy` and 14,080 `break` segments; p.641's 582 lines are listed as without text.
+   About 18 MB of tables and 7 MB of reader files, so nothing is published yet: the
+   tables go to GCS with the first published edition (D6). Found on the way:
+   - Line kinds: the layout's `section_heads` marks Vol I's season-heading lines
+     (15 lines on 7 pages, e.g. p457.001–002), which become `title`; every other line
+     is `body`. A section's title in the index is the text of its first run of heading
+     lines, else its first line. (`section_titles` holds Vol II's taregir letters, not
+     line ids.)
+   - Lineage: each verified file's `retired` map gives a retired line id its
+     successors. `review-2026` has three, all deleted outright (`superseded_by: []`:
+     p463.042, p474.091, p557.002), which give no `line_lineage` row and are listed in
+     the report; a split or merge, when one appears, fills the table.
+   - A release's line can sit on another region than the layout's (a labeler's bad-crop
+     fix): the build boxes the release's region, read from the region store
+     (`data/regions/`), refuses one the store lacks, and lists such lines in the report.
+     None on `machine-draft-1`, whose book names no regions.
+   - The reader's files (paths, image sizes, the segment tuples) are provisional
+     (version 1) until step 4 settles them.
+   - A section's reading is one paragraph for now; paragraph breaks (a `break` of
+     `\n`) come with step 3, from line geometry (a line that stops well short of its
+     column).
 3. **Joins.** The join rule, the compound list, and a sample check against the images
    (gate below).
 4. **The reader**, against step 2–3's files: the component, the scan panel, both views,

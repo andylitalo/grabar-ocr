@@ -1,0 +1,20 @@
+{
+ "format": "grabar-edition sources",
+ "version": 1,
+ "note": "The printings the edition links to (docs/phase_13_reading_edition.md, \"More than one source\"). Hand-written. A bare line id (p458.003) is the default source's.",
+ "sources": [
+  {
+   "source_id": "J1915",
+   "default": true,
+   "title": "Ժամակարգութիւն Հայաստանեայց Սուրբ Եկեղեցւոյ (Psalter, Ateni Zhamagirk and Տօնացոյց)",
+   "place": "Jerusalem",
+   "printed_year": 1915,
+   "printing": "4th",
+   "pages": [453, 643],
+   "layout": "review-2026",
+   "scan_note": "Scans used with the scanner's permission (docs/backlog/citable_corpus_roadmap.md, §4.6.1); the printing is public domain. Its date and text: docs/backlog/edition_date.md.",
+   "license": "CC BY-NC 4.0 (corpus/LICENSE)",
+   "credit": "grabar-ocr (Andy Ylitalo); OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)"
+  }
+ ]
+}
