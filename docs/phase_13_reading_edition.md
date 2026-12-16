@@ -1,6 +1,6 @@
 # Phase 13 — the reading edition: a normalized text linked to the scans
 
-**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 under way · **Created:** 2026-12-15 · **Owner:** maintainer
+**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 built (`edition/`) · **Created:** 2026-12-15 · **Owner:** maintainer
 **Depends on:** the line ids and layout of Phase 9 (`data/verified_lines/`, the region
 store); a text export of Phase 12 (the machine draft `machine-draft-1` now, each release
 later). It does **not** depend on Phase 12's gate: every build is remade from the latest
@@ -251,6 +251,7 @@ CREATE TABLE page (
 CREATE TABLE layout (
   source_id    text REFERENCES source,
   layout_id    text,                      -- 'review-2026'
+  sha256       text NOT NULL,             -- of the layout files read
   PRIMARY KEY (source_id, layout_id)
 );
 
@@ -290,6 +291,7 @@ CREATE TABLE release (
   layout_id    text NOT NULL,
   exported_at  timestamptz NOT NULL,
   certainty    jsonb,                     -- the export's certainty.json
+  sha256       text NOT NULL,             -- of the export's files
   PRIMARY KEY (source_id, release_id)
 );
 
@@ -342,8 +344,8 @@ CREATE TABLE edition (
   base_source  text NOT NULL,
   base_release text NOT NULL,
   lexicon_sha256 text NOT NULL,           -- the committed decisions it was built from
-  code_commit  text NOT NULL,
-  built_at     timestamptz NOT NULL,
+  inputs       jsonb NOT NULL,            -- sha256 of the release, layout, sections, sources
+  code_commit  text,                      -- '-dirty' when the checkout had changes
   FOREIGN KEY (base_source, base_release) REFERENCES release
 );
 
@@ -493,8 +495,24 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
 1. **This plan**, with D0–D6 decided (2026-12-16).
 2. **The backbone** (`edition/`): load a release export and the layout into the tables;
    units from sections; reading text = the lines joined with spaces, every segment a
-   `copy`. The invariants as tests. Built on `machine-draft-1`. Already gives click →
-   line → box.
+   `copy` or a `break`. The invariants as tests. Built on `machine-draft-1`. Already
+   gives click → line → box. **Built** (`edition/`, see its README;
+   `python -m edition build`): it reads a labeler export, or the committed draft book
+   since the draft's per-page export wasn't kept, and writes the tables, the reader's
+   static files and a report into a new folder. An edition records the hashes of its
+   inputs and the code commit instead of a build time, so the same inputs give the same
+   bytes. On `machine-draft-1`: 14,127 lines in 47 sections, 422,939 characters, 14,127
+   `copy` and 14,080 `break` segments; p.641's 582 lines are listed as without text.
+   About 17 MB of tables and 7 MB of reader files, so nothing is published yet: the
+   tables go to GCS with the first published edition (D6). Found on the way:
+   - The layout marks no line kinds (running heads, titles): every `layout_line` is
+     `body` until the layout records them; `section_titles` holds Vol II's taregir
+     letters, not line ids.
+   - `review-2026`'s files record no splits or merges (`superseded_by` is in the review
+     files), so `line_lineage` is empty until a layout records them.
+   - A section's reading is one paragraph for now; paragraph breaks (a `break` of
+     `\n`) come with step 3, from line geometry (a line that stops well short of its
+     column).
 3. **Joins.** The join rule, the compound list, and a sample check against the images
    (gate below).
 4. **The reader**, against step 2–3's files: the component, the scan panel, both views,

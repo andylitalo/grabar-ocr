@@ -1,0 +1,53 @@
+"""The whole book: the committed machine draft, layout and sections build an edition that
+keeps the invariants (Phase 13, "Gate": every reading character resolves to a line, and
+the segments give back every line's text)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from edition import build, layout, release, segments, sources, units
+
+ROOT = Path(__file__).resolve().parents[2]
+DRAFT = ROOT / "corpus" / "book.grabar.draft.md"
+CERTAINTY = ROOT / "corpus" / "book.grabar.draft.certainty.json"
+
+
+@pytest.fixture(scope="module")
+def edition() -> build.Edition:
+    if not DRAFT.exists():
+        pytest.skip("no machine draft in this checkout")
+    source = sources.default(sources.load(ROOT / "data" / "edition" / "sources.json"))
+    lay = layout.load(ROOT / "data" / "verified_lines", source["layout"])
+    unit_list, members = units.load(ROOT / "data" / "sections" / "sections.csv", lay.book_order())
+    rel = release.from_draft_book(DRAFT, CERTAINTY, source["layout"])
+    return build.build("reading-0", source, lay, rel, unit_list, members)
+
+
+def test_every_line_of_the_draft_is_read_once(edition):
+    read = [lid for r in edition.readings.values() for lid in r.lines]
+    assert len(read) == len(set(read)) == len(edition.release.lines) == 14127
+
+
+def test_only_the_paschal_table_is_left_without_text(edition):
+    (unit, lids), = edition.without_text.items()
+    assert unit == "p640/0ed48f1f7f1f7b1c"
+    assert {lid.split(".")[0] for lid in lids} == {"p641"} and len(lids) == 582
+
+
+def test_the_invariants_hold_on_the_whole_book(edition):
+    text_of = edition.release.text
+    for r in edition.readings.values():
+        assert segments.check(r, text_of) == []
+
+
+def test_a_sample_of_characters_resolves_to_its_line(edition):
+    text_of = edition.release.text
+    for r in edition.readings.values():
+        for i in range(0, len(r.text), 997):
+            s = segments.resolve(r, i)
+            if s.op == "copy":
+                assert text_of(s.line_id)[s.l_start + i - s.r_start] == r.text[i]
+            assert edition.layout.lines[s.line_id].boundary
