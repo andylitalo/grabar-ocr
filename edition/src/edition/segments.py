@@ -104,7 +104,8 @@ def build(
     segs: list[Segment] = []
     pos = 0
 
-    def emit(op: str, r: str, lid: str, a: int, b: int, rule=None, dec=None, status="auto") -> None:
+    def emit(op: str, r: str, lid: str, a: int, b: int, rule: str | None = None,
+             dec: str | None = None, status: str = "auto") -> None:
         nonlocal pos
         segs.append(Segment(len(segs), pos, pos + len(r), op, lid, a, b, rule, dec, status))
         parts.append(r)

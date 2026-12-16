@@ -11,6 +11,7 @@ import html
 import json
 from pathlib import Path
 
+from . import review
 from .build import Edition
 
 SCALE = 0.5  # crops at half the render's pixels
@@ -30,6 +31,7 @@ h1{font-size:1.4em}h2{font-size:1.15em;margin-top:2em;border-bottom:1px solid #c
 .page .b{position:absolute;box-sizing:border-box;border:1px solid #999}
 .page .para{border:3px solid #d22}.page .join{border:2px solid #2a2}
 .page .space{border:1px solid #aaa}
+.page .kept{border:3px dashed #e80}.page .compound{border:3px solid #26d}
 label{margin-right:1em}input[type=text]{width:16em}
 #bar{position:sticky;top:0;background:#fff;padding:.5em 0;border-bottom:1px solid #ccc}
 """
@@ -89,13 +91,19 @@ function download(name, rows){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
 }
 function today(){return new Date().toISOString().slice(0,10)}
-document.addEventListener("change",e=>{const it=e.target.closest(".item");
-  if(it&&it.querySelector("input[type=radio]:checked"))it.classList.add("done")});
+function tally(){const n=document.querySelectorAll(".item.done").length;
+  const el=document.getElementById("tally");
+  if(el)el.textContent=n+" of "+document.querySelectorAll(".item").length+" done";}
+// a row is done only once it is touched: a preselected choice alone saves nothing
+for(const ev of ["click","input"])document.addEventListener(ev,e=>{
+  const it=e.target.closest&&e.target.closest(".item");
+  if(it&&e.target.matches("input")){it.classList.add("done");tally();}});
 """
 
 
 def candidates_page(ed: Edition, renders: Path | None, rows: list[dict], notes: dict) -> str:
-    """The sheet of unconfirmed joins, by group, each with a ruling to choose."""
+    """The sheet of unconfirmed joins, by group, each with a ruling to choose. A row is
+    saved only once touched; the saved row is ``joins.sheet_ruling``'s."""
     order = ["misread", "schwa", "compound", "other"]
     body = []
     for g in order:
@@ -107,55 +115,62 @@ def candidates_page(ed: Edition, renders: Path | None, rows: list[dict], notes: 
             body.append("<p>Proposed: <b>join</b> with the reading written whole elsewhere "
                         "(the line-break ը dropped). Check the reading against the crop.</p>")
         if g == "misread":
-            body.append("<p>Ruled <b>keep</b> by default (maintainer, 2026-12-16, C2): the "
-                        "line stays as printed here and goes to the labeler for correction."
-                        "</p>")
+            body.append("<p>Proposed: <b>keep</b> (C2): the line end stays as printed and "
+                        "goes to the labeler for correction. Some may be real breaks "
+                        "(<span class=text>Էա֊կից</span>).</p>")
         for r in items:
             i = r["n"]
-            # misread: the maintainer's ruling (C2); schwa: the attested reading, proposed
             default = {"misread": "keep", "schwa": "join"}.get(g, "")
-            scope = "token" if g in ("misread", "other") else "form"
+            scope = "form" if r["form_id"] and g in ("schwa", "compound") else "token"
             radios = "".join(
                 f"<label><input type=radio name=a{i} value={a}"
                 f"{' checked' if a == default else ''}> {a}</label>"
                 for a in ("join", "compound", "keep"))
+            form = (f"<label><input type=radio name=s{i} value=form"
+                    f"{' checked' if scope == 'form' else ''}> every {_esc(r['quoted'])}</label>"
+                    if r["form_id"] else "")
             body.append(
-                f"<div class='item{' done' if default else ''}' data-n='{i}' "
-                f"data-line='{_esc(r['line'])}' data-quoted='{_esc(r['quoted'])}'>"
+                f"<div class=item data-n='{i}' data-line='{_esc(r['line'])}' "
+                f"data-quoted='{_esc(r['quoted'])}' data-form-id='{_esc(r['form_id'] or '')}' "
+                f"data-token-id='{_esc(r['token_id'])}'>"
                 f"<div><b class='text'>{_esc(r['quoted'])}</b> "
                 f"<span class='id'>#{i} · {_esc(r['line'])} → {_esc(r['next'])}</span></div>"
                 f"{_pair(ed, renders, r['line'], r['next'])}"
                 f"<div>{radios} reading: <input type=text name=reading "
-                f"value='{_esc(r.get('proposed') or '')}' placeholder='only for join'> "
-                f"<label><input type=radio name=s{i} value=form"
-                f"{' checked' if scope == 'form' else ''}> every {_esc(r['quoted'])}</label>"
+                f"value='{_esc(r.get('proposed') or '')}' placeholder='only for join'> {form}"
                 f"<label><input type=radio name=s{i} value=token"
                 f"{' checked' if scope == 'token' else ''}> this line only</label> "
                 f"note: <input type=text name=note></div></div>")
     intro = (
-        "<div id=bar><button onclick='save()'>Download rulings</button> "
+        "<div id=bar><button onclick='save()'>Download rulings</button> <span id=tally></span> "
         "<span class=id>Choose join, compound or keep for each; a join with a reading drops "
-        "the line-break ը. Rows left unchosen are not saved. Send the file back to be "
-        "added to data/edition/joins.jsonl.</span></div>"
+        "the line-break ը. Only the rows you touch are saved (a proposal left untouched is "
+        "not). Send the file back to be added to data/edition/joins.jsonl.</span></div>"
         f"<p>{len(rows)} line-end hyphens whose joined word is written whole nowhere else "
         "in the book (or the Bible, when it was read). Every other hyphen is joined by "
         "default, and the gate samples those.</p>")
     script = _DOWNLOAD_JS + """
-function save(){const rows=[],seen=new Set();
- for(const it of document.querySelectorAll(".item")){
-  const a=it.querySelector("input[name^=a]:checked");if(!a)continue;
+tally();
+function ruling(it){
+  const a=it.querySelector("input[name^=a]:checked");if(!a)return null;
   const scope=it.querySelector("input[name^=s]:checked").value;
-  const quoted=it.dataset.quoted,line=it.dataset.line;
-  const id=scope==="form"?"f:"+quoted.toLowerCase():"t:"+line;
-  if(seen.has(id))continue;seen.add(id);
-  const r={id:id,scope:scope,quoted:quoted,action:a.value,decided_by:"maintainer",
-           decided_at:today()};
-  if(scope==="token")r.line=line;
+  const q=it.dataset.quoted;
+  const r={id:scope==="form"?it.dataset.formId:it.dataset.tokenId,scope:scope,quoted:q,
+           action:a.value,decided_by:"maintainer",decided_at:today()};
+  if(scope==="token")r.line=it.dataset.line;
   const reading=it.querySelector("input[name=reading]").value.trim();
-  if(a.value==="join"&&reading&&reading!==quoted.replace("֊",""))r.reading=reading;
+  if(a.value==="join"&&reading&&reading!==q.replace("֊",""))r.reading=reading;
   const note=it.querySelector("input[name=note]").value.trim();if(note)r.note=note;
-  rows.push(r);}
- download("joins-rulings.jsonl",rows);}
+  return r;}
+function save(){const byId=new Map(),clash=[];
+ for(const it of document.querySelectorAll(".item.done")){
+  const r=ruling(it);if(!r)continue;
+  const prev=byId.get(r.id);
+  if(prev&&(prev.action!==r.action||prev.reading!==r.reading))clash.push(r.id);
+  if(!prev)byId.set(r.id,r);}
+ if(clash.length&&!confirm("Rows on the same form disagree (the first is kept): "
+   +[...new Set(clash)].join(", ")+". Save anyway?"))return;
+ download("joins-rulings.jsonl",[...byId.values()]);}
 """
     return _page("Line-end hyphens to rule", intro, "".join(body), script)
 
@@ -186,8 +201,11 @@ def sample_page(ed: Edition, renders: Path | None, items: list[dict], meta: dict
              f"{meta['unjoined']['population']} unjoined line ends</span></div>")
     items_js = json.dumps([{k: x[k] for k in ("n", "kind", "line", "next")} for x in items],
                           ensure_ascii=False)
-    script = _DOWNLOAD_JS + f"const ITEMS={items_js};" + """
-function save(){const rows=[];
+    # the answers file opens with the draw's record, so `join-gate` can redraw and compare
+    head = {"format": review.ANSWERS, "version": 1,
+            **{k: v for k, v in meta.items() if k not in ("format", "version", "items")}}
+    script = _DOWNLOAD_JS + f"const ITEMS={items_js};const HEAD={json.dumps(head, ensure_ascii=False)};" + """
+function save(){const rows=[HEAD];
  for(const x of ITEMS){const it=document.querySelector(`.item[data-n='${x.n}']`);
   const a=it.querySelector("input[name^=a]:checked");
   const note=it.querySelector("input[name=note]").value.trim();
@@ -220,7 +238,8 @@ def boundaries(ed: Edition) -> dict[str, str]:
 
 def paragraphs_page(ed: Edition, renders: Path | None, pages: list[int], seed: int) -> str:
     """Whole pages with each line boxed by what follows it: red, a paragraph break; green,
-    a join; grey, a space (maintainer, 2026-12-16, C5: a check, not a gate)."""
+    a join; grey, a space; orange dashes, a hyphen kept as printed; blue, a compound
+    (maintainer, 2026-12-16, C5: a check, not a gate)."""
     after = boundaries(ed)
     body = []
     for p in pages:
@@ -233,7 +252,7 @@ def paragraphs_page(ed: Edition, renders: Path | None, pages: list[int], seed: i
             if ln.page != p or lid not in after and not ed.release.lines.get(lid):
                 continue
             k = after.get(lid, "end")
-            cls = "para" if k.startswith("para") else "join" if k == "join" else "space"
+            cls = "para" if k.startswith("para") else k if k in ("join", "kept", "compound") else "space"
             x0, y0, x1, y1 = ed.box(lid).bbox
             boxes.append(f"<div class='b {cls}' title='{_esc(lid)}: {_esc(k)}' style='left:"
                          f"{x0 * s:.0f}px;top:{y0 * s:.0f}px;width:{(x1 - x0) * s:.0f}px;"
@@ -244,5 +263,6 @@ def paragraphs_page(ed: Edition, renders: Path | None, pages: list[int], seed: i
                     f"{''.join(boxes)}</div></div>")
     intro = (f"<p>{len(pages)} pages drawn with seed {seed}. Red: a paragraph ends after the "
              "line (hover for the rule). Green: the line's last word is joined to the next "
-             "line's first. Grey: a space. Not a gate: note any wrong break.</p>")
+             "line's first. Grey: a space. Orange dashes: a hyphen kept as printed. Blue: a "
+             "compound. Not a gate: note any wrong break.</p>")
     return _page("Paragraph breaks: pages to look over", intro, "".join(body), "")

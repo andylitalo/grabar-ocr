@@ -1,4 +1,4 @@
-"""``python -m edition {build,join-candidates,join-sample} OUT (--export DIR | --draft-book MD --certainty JSON)``
+"""``python -m edition {build,join-candidates,join-sample,join-gate} … (--export DIR | --draft-book MD --certainty JSON)``
 
 - ``build OUT --edition ID``: builds an edition from a release of the default source and
   writes its tables and reader files into OUT, a new folder (``edition.bundle``).
@@ -7,11 +7,14 @@
 - ``join-sample OUT --seed N``: the gate's sample of confirmed joins and unjoined line
   ends (``index.html``, ``sample.json``) and pages of paragraph breaks to look over
   (``paragraphs.html``).
+- ``join-gate ANSWERS``: redraws the sample named in the answers file's header and
+  scores the answers against it (the gate's result, from committed files).
 
 Run from the repository root (``uv run python -m edition …``); the layout, the region
 store, the sections, the sources and the join rulings default to their committed paths.
-``--vocab-dir`` (the review pages only, never the build) adds a local copy of the Grabar
-Bible's chapter pages to the words that confirm a join; ``--renders`` points at the page
+``--vocab-dir`` (the join commands only, never the build; maintainer, 2026-12-16, C4) adds
+a local copy of the Grabar Bible's chapter pages to the words that confirm a join; its
+word list's sha256 is recorded in what they write. ``--renders`` points at the page
 renders (``page_<N>/render.png``) the review pages crop.
 """
 
@@ -64,12 +67,6 @@ def _review(p: argparse.ArgumentParser) -> None:
                    help="the page renders to crop (page_<N>/render.png), e.g. dev/kraken_review/data")
 
 
-def _out(path: Path) -> None:
-    if path.exists() and (not path.is_dir() or any(path.iterdir())):
-        raise SystemExit(f"error: {path} is not empty: write each run to a new folder")
-    path.mkdir(parents=True, exist_ok=True)
-
-
 def _build(ap: argparse.ArgumentParser, args: argparse.Namespace,
            edition_id: str) -> tuple[build.Edition, dict]:
     srcs = sources.load(args.sources)
@@ -101,50 +98,67 @@ def _vocab(ed: build.Edition, vocab_dir: Path | None) -> tuple[Counter, dict]:
     info: dict = {"book_forms": len(words), "bible": None}
     if vocab_dir:
         bible = joins.bible_words(vocab_dir)
-        info["bible"] = {"files": len(list(vocab_dir.glob("t*.htm"))), "forms": len(bible)}
+        info["bible"] = {"files": len(list(vocab_dir.glob("t*.htm"))), "forms": len(bible),
+                         "sha256": joins.words_sha256(bible)}
         words = words + bible
     return words, info
 
 
-def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
-    lines = [json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in [header, *rows]]
-    path.write_text("".join(x + "\n" for x in lines), encoding="utf-8")
-
-
 def _candidates(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
-    _out(args.out)
     vocab, info = _vocab(ed, args.vocab_dir)
     rows, groups = review.candidates(ed, vocab)
     head = {"format": "grabar-edition join candidates", "version": 1,
             "release": ed.release.release_id, "inputs": inputs, "vocab": info,
             "groups": dict(groups), "code_commit": _commit()}
-    _write_jsonl(args.out / "candidates.jsonl", head, rows)
-    (args.out / "candidates.html").write_text(
-        sheets.candidates_page(ed, args.renders, rows, joins.GROUP_NOTES), encoding="utf-8")
+    with bundle.staged(args.out) as tmp:
+        bundle.write_jsonl(tmp / "candidates.jsonl", head, rows)
+        (tmp / "candidates.html").write_text(
+            sheets.candidates_page(ed, args.renders, rows, joins.GROUP_NOTES), encoding="utf-8")
     print(f"{sum(groups.values())} line-end hyphens: "
           + ", ".join(f"{g} {n}" for g, n in groups.most_common())
           + f" -> {args.out / 'candidates.html'}")
 
 
-def _sample(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
-    _out(args.out)
+def _draw(args: argparse.Namespace, ed: build.Edition, inputs: dict,
+          seed: int, n_joins: int, n_ends: int) -> dict:
     vocab, info = _vocab(ed, args.vocab_dir)
-    items, meta = review.draw(ed, vocab, args.seed, args.joins_n, args.ends_n)
+    items, meta = review.draw(ed, vocab, seed, n_joins, n_ends)
+    meta.update(format=review.SAMPLE, version=1, release=ed.release.release_id,
+                inputs=inputs, vocab=info, items=items)
+    return meta
+
+
+def _sample(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
+    meta = _draw(args, ed, inputs, args.seed, args.joins_n, args.ends_n)
+    items = meta["items"]
     pages = review.draw_pages(ed, args.seed, args.pages)
-    meta.update(format="grabar-edition join sample", version=1, release=ed.release.release_id,
-                inputs=inputs, vocab=info, pages=pages, code_commit=_commit(), items=items)
-    (args.out / "sample.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    (args.out / "index.html").write_text(
-        sheets.sample_page(ed, args.renders, items, meta), encoding="utf-8")
-    (args.out / "paragraphs.html").write_text(
-        sheets.paragraphs_page(ed, args.renders, pages, args.seed), encoding="utf-8")
+    meta.update(pages=pages, code_commit=_commit())
+    with bundle.staged(args.out) as tmp:
+        (tmp / "sample.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        (tmp / "index.html").write_text(
+            sheets.sample_page(ed, args.renders, items, meta), encoding="utf-8")
+        (tmp / "paragraphs.html").write_text(
+            sheets.paragraphs_page(ed, args.renders, pages, args.seed), encoding="utf-8")
     print(f"{meta['joins']['drawn']} of {meta['joins']['population']} confirmed joins, "
           f"{meta['unjoined']['drawn']} of {meta['unjoined']['population']} unjoined line "
           f"ends, {len(pages)} pages -> {args.out}")
     if meta["unconfirmed_unruled"]:
         print(f"  note: {meta['unconfirmed_unruled']} unconfirmed hyphens are not ruled yet "
               "(join-candidates); the gate needs them ruled")
+
+
+def _gate(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
+    first = args.answers.read_text(encoding="utf-8").partition("\n")[0]
+    head = json.loads(first) if first.strip() else {}
+    if head.get("format") != review.ANSWERS:
+        raise SystemExit(f"error: {args.answers} is not a {review.ANSWERS} file")
+    fresh = _draw(args, ed, inputs, head["seed"], head["joins"]["drawn"],
+                  head["unjoined"]["drawn"])
+    result = review.gate(args.answers, fresh)
+    print(json.dumps(result, ensure_ascii=False, indent=1))
+    if not result["pass"]:
+        raise SystemExit(1)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -166,6 +180,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--pages", type=int, default=10, help="pages of paragraph breaks to show")
     _inputs(s)
     _review(s)
+    g = sub.add_parser("join-gate", help="score the gate's answers against a fresh draw")
+    g.add_argument("answers", type=Path, help="the answers file the sample page saved")
+    _inputs(g)
+    g.add_argument("--vocab-dir", type=Path, help="the Bible pages the sample was drawn with")
     args = ap.parse_args(argv)
 
     try:
@@ -174,9 +192,12 @@ def main(argv: list[str] | None = None) -> None:
             return _candidates(args, ed, inputs)
         if args.cmd == "join-sample":
             return _sample(args, ed, inputs)
+        if args.cmd == "join-gate":
+            return _gate(args, ed, inputs)
         rep = bundle.write(ed, args.out, _commit(), inputs)
     except (sources.SourceError, release.ReleaseError, layout.LayoutError, units.UnitError,
-            build.BuildError, bundle.BundleError, joins.JoinError, FileNotFoundError) as e:
+            build.BuildError, bundle.BundleError, joins.JoinError, review.GateError,
+            FileNotFoundError) as e:
         raise SystemExit(f"error: {e}") from None
     print(f"edition {rep['edition']} from {rep['release']}: {rep['readings']} readings, "
           f"{rep['lines_read']:,} lines, {rep['characters']:,} characters -> {args.out}")

@@ -174,3 +174,33 @@ def test_the_bible_words_are_read_from_local_chapter_pages(tmp_path):
     assert joins.bible_words(tmp_path) == Counter({"եւ": 1, "ժողովեցան": 1, "առաքեալքն": 1})
     with pytest.raises(FileNotFoundError):
         joins.bible_words(tmp_path / "missing")
+
+
+def test_a_token_ruling_may_quote_a_hyphen_with_no_word_after_it(tmp_path):
+    lines = {"x": "յարեա֊", "y": "՚ի մեռելոց"}
+    rulings = _rulings(tmp_path, _ruling(id="t:x", scope="token", line="x", quoted="յարեա֊",
+                                         action="keep"))
+    p = joins.plan(["x", "y"], lines.__getitem__, rulings)
+    assert p.applied == Counter({"t:x": 1})
+    with pytest.raises(joins.JoinError, match="word֊word"):
+        _rulings(tmp_path, _ruling(id="f:x", scope="form", quoted="յարեա֊", action="keep"))
+
+
+def test_a_form_ruling_matches_in_lower_case_and_deletes_only_a_schwa(tmp_path):
+    lines = {"x": "բառ աև֊", "y": "ըբ բառ"}
+    text = lines.__getitem__
+    ruled = _rulings(tmp_path, _ruling(id="f:աև֊ըբ", scope="form", quoted="Աև֊ըբ",
+                                       action="join", reading="Աևբ"))
+    p = joins.plan(["x", "y"], text, ruled)
+    r = build("u", ["x", "y"], text, p.boundaries, p.deletes)
+    assert check(r, text) == [] and r.text == "բառ աևբ բառ"
+    # casefold would read և as եւ: a ruling on աեւ֊ըբ must not reach աև֊ըբ
+    other = _rulings(tmp_path, _ruling(id="f:աեւ֊ըբ", scope="form", quoted="աեւ֊ըբ",
+                                       action="join", reading="աեւբ"))
+    assert joins.plan(["x", "y"], text, other).applied == Counter()
+
+
+def test_a_bible_word_list_is_pinned_by_its_hash():
+    a = joins.words_sha256(Counter({"եւ": 2, "ժողովեցան": 1}))
+    assert a == joins.words_sha256(Counter({"ժողովեցան": 1, "եւ": 2}))
+    assert a != joins.words_sha256(Counter({"եւ": 1, "ժողովեցան": 1}))

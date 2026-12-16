@@ -25,7 +25,7 @@ rulings (`data/edition/joins.jsonl`) default to their committed paths. A line a 
 reads from another region than the layout's (a labeler's bad-crop fix) is boxed on the
 release's region, from the region store. The build stops on any broken invariant. On
 `machine-draft-1` it reads 14,127 lines in 47 sections (415,837 characters: 3,551 joins,
-7,185 spaces, 3,344 paragraph breaks) and lists p.641's 582 lines as without text.
+7,134 spaces, 3,395 paragraph breaks) and lists p.641's 582 lines as without text.
 
 ## Joins and paragraph breaks (step 3)
 
@@ -42,16 +42,26 @@ uv run python -m edition join-candidates OUT --draft-book … --certainty … \
   --renders dev/kraken_review/data [--vocab-dir BIBLE_PAGES]
 
 # the gate's sample: index.html ("Download answers"), sample.json, paragraphs.html
-uv run python -m edition join-sample OUT --seed N --draft-book … --certainty … \
+uv run python -m edition join-sample OUT --seed 20261216 --draft-book … --certainty … \
   --renders dev/kraken_review/data [--vocab-dir BIBLE_PAGES]
+
+# the gate's result from the committed answers: redraws the sample their header names
+uv run python -m edition join-gate data/edition/checks/ANSWERS.jsonl --draft-book … \
+  --certainty … [--vocab-dir BIBLE_PAGES]
 ```
 
+The sheet saves only the rows the maintainer touches, and warns when rows on the same
+form disagree. The answers file opens with the draw's record (seed, inputs, the Bible
+word list's sha256, the pools' sizes); `join-gate` exits 1 unless every item is answered
+and none is wrong or unsure, and prints each pool's exact 95% upper bound.
+
 `--vocab-dir` adds a local copy of the Grabar Bible's chapter pages (`t<Book>_<n>.htm`) to
-the words that confirm a join; it is read by these two commands only, never by a build.
+the words that confirm a join; it is read by the join commands only, never by a build,
+and its word list's sha256 is recorded in what they write.
 The rulings downloaded from the sheet are added to `data/edition/joins.jsonl` (a header
 line, then one ruling per line: `id`, `scope` form or token, `quoted` as `word֊word`,
 `action`, `decided_by`, `decided_at`, and for a token its `line`; optional `reading` and
-`note`).
+`note`). A token ruling may quote `word֊` when the next line opens with no letter.
 
 ## What it writes
 
@@ -65,8 +75,8 @@ line, then one ruling per line: `id`, `scope` form or token, `quoted` as `word֊
   sizes and the segment tuples.
 - `OUT/report.json`: counts by op, the lines left out, the lines boxed on the release's
   region, the layout's lines retired with no successor, the joins (actions, rulings
-  applied, unused and orphaned, hyphens at a unit's end) and the paragraph breaks by
-  rule.
+  applied, unused and orphaned, the lines ruled `keep` for the labeler to correct,
+  hyphens at a unit's end) and the paragraph breaks by rule.
 
 The bundle is staged beside `OUT` and renamed into place, so a failed build leaves
 nothing.

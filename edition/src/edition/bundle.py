@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
 import shutil
 import tempfile
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from . import joins, paragraphs, segments
@@ -50,7 +52,7 @@ def _dump(obj: object) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
-def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
+def write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
     path.write_text("".join(_dump(r) + "\n" for r in [header, *rows]), encoding="utf-8")
 
 
@@ -259,15 +261,29 @@ def _norm_rules(ed: Edition) -> list[dict]:
     return rows
 
 
+def _join_orphans(ed: Edition) -> list[str]:
+    """Token rulings whose words are no longer at their line, or whose line no reading
+    holds (gone from the release, or without text)."""
+    read = ed.line_unit()
+    out = {o for p in ed.join_plans.values() for o in p.orphans}
+    out |= {r.id for r in ed.rulings.rulings if r.scope == "token" and r.line not in read}
+    return sorted(out)
+
+
 def _norm_decisions(ed: Edition) -> list[dict]:
+    """A row per token ruling whose line the release holds (``word``: the index of the
+    line's last word, the one before its ``֊``); one whose line is gone is only listed
+    among the report's orphans."""
     src = ed.source["source_id"]
     out = []
     for r in ed.rulings.rulings:
-        if r.scope != "token":
+        if r.scope != "token" or r.line not in ed.release.lines:
             continue
-        words = joins.WORD.findall(ed.release.lines[r.line].text) if r.line in ed.release.lines else []
+        words = joins.WORD.findall(ed.release.lines[r.line].text)
+        if not words:
+            continue
         out.append({"decision_id": r.id, "source_id": src, "line_id": r.line,
-                    "word": len(words) - 1 if words else None, "count": 1, "quoted": r.quoted,
+                    "word": len(words) - 1, "count": 1, "quoted": r.quoted,
                     "rule_id": r.rule_id, "action": r.action, "replacement": r.reading,
                     "decided_by": r.decided_by, "decided_at": r.decided_at, "note": r.note})
     return out
@@ -276,13 +292,16 @@ def _norm_decisions(ed: Edition) -> list[dict]:
 def _joins_report(ed: Edition) -> dict:
     plans = ed.join_plans.values()
     applied = sum((p.applied for p in plans), start=Counter())
+    orphans = _join_orphans(ed)
     return {
         "actions": dict(sum((p.actions for p in plans), start=Counter())),
         "rulings": len(ed.rulings.rulings),
         "applied": dict(sorted(applied.items())),
         "unused": sorted(r.id for r in ed.rulings.rulings
-                         if r.id not in applied and not any(r.id in p.orphans for p in plans)),
-        "orphans": sorted({o for p in plans for o in p.orphans}),
+                         if r.id not in applied and r.id not in orphans),
+        "orphans": orphans,
+        # the line ends ruled `keep`: lines for the labeler to correct (C2)
+        "kept": sorted(lid for p in plans for lid, b in p.boundaries.items() if b.kind == "space"),
         "hyphen_at_unit_end": sorted(lid for p in plans for lid in p.at_end),
     }
 
@@ -309,29 +328,37 @@ def report(ed: Edition) -> dict:
     }
 
 
+@contextmanager
+def staged(out: Path) -> Iterator[Path]:
+    """A folder to write into, renamed to ``out`` (a new or empty folder) when the block
+    ends without an error, and removed when it fails, so a failed run leaves nothing."""
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise BundleError(f"{out} is not empty: write each run to a new folder")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
+    try:
+        yield tmp
+        if out.exists():
+            out.rmdir()  # empty, checked above
+        tmp.rename(out)
+    finally:
+        if tmp.exists():  # not renamed into place: a failure left it
+            shutil.rmtree(tmp)
+
+
 def write(ed: Edition, out: Path, code_commit: str | None, inputs: dict[str, str]) -> dict:
     """Write the bundle into ``out``, a new or empty folder. Returns the report."""
-    if out.exists() and (not out.is_dir() or any(out.iterdir())):
-        raise BundleError(f"{out} is not empty: write each build to a new folder")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
-    try:
+    with staged(out) as tmp:
         edition = edition_record(ed, code_commit, inputs)
-        (staged / "tables").mkdir()
+        (tmp / "tables").mkdir()
         for name, rows in tables(ed, edition).items():
             header = {"format": TABLE_FORMAT, "table": name, "version": VERSION,
                       "edition": ed.edition_id, "rows": len(rows)}
-            _write_jsonl(staged / "tables" / f"{name}.jsonl", header, rows)
-        base = staged / "reader" / "v" / ed.edition_id
+            write_jsonl(tmp / "tables" / f"{name}.jsonl", header, rows)
+        base = tmp / "reader" / "v" / ed.edition_id
         for rel, obj in reader_files(ed, edition).items():
             _write_json(base / rel, obj)
         rep = report(ed)
-        (staged / "report.json").write_text(
+        (tmp / "report.json").write_text(
             json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        if out.exists():
-            out.rmdir()  # empty, checked above
-        staged.rename(out)
-    finally:
-        if staged.exists():  # not renamed into place: a failure left it
-            shutil.rmtree(staged)
     return rep

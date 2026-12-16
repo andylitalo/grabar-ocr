@@ -14,10 +14,11 @@ one per line::
      "reading": "զտէր", "decided_by": "maintainer", "decided_at": "2026-12-16", "note": ""}
 
 - ``quoted``: the last word of the line, ``֊``, and the first word of the next, as
-  printed. A ``form`` ruling applies wherever that pair stands (letters compared without
+  printed. A ``form`` ruling applies wherever that pair stands (letters compared in lower
   case); a ``token`` ruling names its ``line`` (the one ending in ``֊``) and applies
-  there only. A token ruling whose words are no longer there is an orphan: listed, never
-  applied elsewhere.
+  there only. A token ruling whose words are no longer there, or whose line is gone, is
+  an orphan: listed, never applied elsewhere. When the next line opens with no letter
+  (``յարեա֊`` before ``՚ի``), ``quoted`` is ``word֊`` and only a token ruling fits it.
 - ``action``: ``join`` (with an optional ``reading``: the joined word without the
   line-break ``ը`` the print adds, e.g. ``գը֊թածին`` → ``գթածին``; the dropped letters
   become ``delete`` segments), ``compound`` (the hyphen stays: a word written with one)
@@ -60,7 +61,9 @@ class JoinError(ValueError):
 
 
 def fold(word: str) -> str:
-    return word.casefold()
+    """Lower case, which keeps every Armenian letter one letter (``casefold`` turns ``և``
+    into ``եւ``, and a ruling's offsets would slip)."""
+    return word.lower()
 
 
 @dataclass(frozen=True)
@@ -128,8 +131,10 @@ def load(path: Path) -> Rulings:
         if (r["scope"] == "token") != bool(r.get("line")):
             raise JoinError(f"{path}:{i}: a token ruling names its line, a form ruling none")
         left, sep, right = r["quoted"].partition(HYPHEN)
-        if not sep or not WORD.fullmatch(left) or not WORD.fullmatch(right):
-            raise JoinError(f"{path}:{i}: quoted {r['quoted']!r} is not word֊word")
+        right_ok = WORD.fullmatch(right) or (right == "" and r["scope"] == "token")
+        if not sep or not WORD.fullmatch(left) or not right_ok:
+            raise JoinError(f"{path}:{i}: quoted {r['quoted']!r} is not word֊word "
+                            "(or word֊, for a token ruling)")
         if r.get("reading") is not None:
             if r["action"] != "join":
                 raise JoinError(f"{path}:{i}: only a join has a reading")
@@ -148,7 +153,7 @@ def deletions(quoted: str, reading: str) -> list[int]:
     out: list[int] = []
     j = 0
     for i, ch in enumerate(joined):
-        if j < len(reading) and reading[j] == ch:
+        if j < len(reading) and fold(reading[j]) == fold(ch):
             j += 1
         elif ch in SCHWA:
             out.append(i)
@@ -231,11 +236,15 @@ def plan(line_ids: list[str], text_of: Callable[[str], str], rulings: Rulings) -
         if r.reading is None:
             continue
         p_len = len(text_of(b.line)) - 1  # where the hyphen stands
-        for i in deletions(r.quoted, r.reading):
+        # offsets from this token's own letters, which match the ruling's in lower case
+        for i in deletions(b.quoted, r.reading):
             if i < len(b.left):
                 where, off = b.line, p_len - len(b.left) + i
             else:
                 where, off = b.next, i - len(b.left)
+            if text_of(where)[off] not in SCHWA:
+                raise JoinError(f"ruling {r.id} would delete {text_of(where)[off]!r} "
+                                f"of {where}, not a ը")
             out.deletes.setdefault(where, []).append(Delete(off, r.rule_id, dec, "reviewed"))
     # a token ruling for a line that ends in no hyphen here, but is in this unit
     for r in rulings.rulings:
@@ -280,12 +289,36 @@ def bible_words(directory: Path) -> Counter:
     return out
 
 
+def words_sha256(words: Counter) -> str:
+    """A word list's hash (``form<TAB>count`` lines, sorted): what pins a local copy
+    that can't be committed."""
+    body = "".join(f"{w}\t{n}\n" for w, n in sorted(words.items()))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def sheet_ruling(row: dict, action: str, scope: str, decided_at: str,
+                 reading: str | None = None, note: str | None = None) -> dict:
+    """The ruling the candidate sheet saves for ``row`` (``sheets.candidates_page`` builds
+    the same in the page's script, from the ids written here into ``row``)."""
+    r: dict = {"id": row["form_id"] if scope == "form" else row["token_id"], "scope": scope,
+               "quoted": row["quoted"], "action": action, "decided_by": "maintainer",
+               "decided_at": decided_at}
+    if scope == "token":
+        r["line"] = row["line"]
+    if action == "join" and reading and reading != row["quoted"].replace(HYPHEN, ""):
+        r["reading"] = reading
+    if note:
+        r["note"] = note
+    return r
+
+
 GROUPS = ("confirmed", "ruled", "schwa", "misread", "compound", "other")
 GROUP_NOTES = {
     "confirmed": "the joined word is written whole elsewhere",
     "ruled": "already ruled",
     "schwa": "written whole elsewhere without the line-break ը: a reading is proposed",
-    "misread": "perhaps a dot or և read as a hyphen: a misread to keep and report",
+    "misread": "a short word or abbreviation before the hyphen, not a broken word: "
+               "keep, and correct in the labeler",
     "compound": "both halves are words of their own: a compound, or two words",
     "other": "a rare word or name, written whole nowhere else",
 }
@@ -311,7 +344,7 @@ def _misread(b: Break, vocab: Counter) -> bool:
         return False
     if len(b.left) <= 2 and b.left[0].isupper():
         return True
-    return b.left[-1] in "եԵ" and bool(vocab[fold(b.left[:-1] + "և")])
+    return b.left[-1] in "եԵ" and any(vocab[fold(b.left[:-1] + e)] for e in ("և", "եւ"))
 
 
 def classify(b: Break, vocab: Counter, rulings: Rulings) -> tuple[str, str | None]:

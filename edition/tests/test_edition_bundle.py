@@ -9,7 +9,7 @@ import pytest
 
 import edition_fixtures as fx
 from edition import __main__ as cli
-from edition import build, bundle, layout, release, sources, units
+from edition import build, bundle, layout, release, review, sources, units
 
 
 def _inputs(tmp_path: Path):
@@ -44,8 +44,8 @@ def _jsonl(path: Path) -> tuple[dict, list[dict]]:
 def test_a_section_reads_across_its_pages_and_the_release_lacks_none(tmp_path):
     ed = build.build("reading-0", *_inputs(tmp_path))
     r = ed.readings["p10/bbbbbbbbbbbbbbbb"]
-    # page 11 has too few lines to measure a column against, so its lines stand alone
-    assert r.text == "մոս ԻԸ․ կցորդ\nՄեսե․ Աստուածածնի\nԿիր․ ԲԿ․ Չորրորդ։"
+    # page 11's two lines are a column as wide as its widest line: they run on
+    assert r.text == "մոս ԻԸ․ կցորդ Մեսե․ Աստուածածնի Կիր․ ԲԿ․ Չորրորդ։"
     assert ed.without_text == {"p12/cccccccccccccccc": ["p12.001", "p12.002"]}
     assert "p12/cccccccccccccccc" not in ed.readings
 
@@ -176,7 +176,7 @@ def test_a_failed_build_leaves_nothing_behind(tmp_path, monkeypatch):
     assert not out.exists() and not list(tmp_path.glob(".out.*"))
 
 
-def _cli(tmp_path: Path, cmd: str, out: Path, *extra: str, rulings: list[dict] = ()) -> None:
+def _cli(tmp_path: Path, cmd: str, out: Path | str, *extra: str, rulings: list[dict] = ()) -> None:
     """A step 3 command on the fixture book, with one section over pages 10-11."""
     if not (tmp_path / "book.md").exists():
         fx.write_draft_book(tmp_path)
@@ -232,3 +232,51 @@ def test_the_candidate_sheet_and_the_gate_sample(tmp_path):
     assert (tmp_path / "sample" / "paragraphs.html").exists()
     with pytest.raises(SystemExit, match="not empty"):
         _cli(tmp_path, "join-sample", tmp_path / "sample", "--seed", "7")
+
+    # the page's answers file opens with the draw's record; join-gate redraws and scores it
+    page = (tmp_path / "sample" / "index.html").read_text(encoding="utf-8")
+    head = json.loads(page.split("const HEAD=", 1)[1].split(";\n", 1)[0])
+    assert head["format"] == review.ANSWERS and head["seed"] == 7
+    assert head["vocab"] == sample["vocab"] and head["inputs"] == sample["inputs"]
+    answers = tmp_path / "answers.jsonl"
+
+    def answer(*given: str) -> None:
+        rows = [{k: x[k] for k in ("n", "kind", "line", "next")} | {"answer": a}
+                for x, a in zip(sample["items"], given)]
+        answers.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [head, *rows]),
+                           encoding="utf-8")
+
+    answer("right", "right", "right")
+    _cli(tmp_path, "join-gate", answers)
+    answer("right", "wrong", "right")
+    with pytest.raises(SystemExit) as e:
+        _cli(tmp_path, "join-gate", answers)
+    assert e.value.code == 1
+    head["vocab"] = {**head["vocab"], "book_forms": 1}  # drawn on other words
+    answer("right", "right", "right")
+    with pytest.raises(SystemExit, match="vocab"):
+        _cli(tmp_path, "join-gate", answers)
+    head["vocab"], head["seed"] = sample["vocab"], 8  # the redraw on seed 8 picks others
+    with pytest.raises(SystemExit, match="aren't this draw's"):
+        answer("right", "right", "right")
+        _cli(tmp_path, "join-gate", answers)
+
+
+def test_the_gate_bounds_are_exact():
+    assert review.upper_bound(3171, 100, 0) == 92
+    assert review.upper_bound(10529, 100, 0) == 309
+    assert review.upper_bound(10, 10, 0) == 0
+
+
+def test_a_token_ruling_on_a_line_no_reading_holds_is_an_orphan(tmp_path):
+    gone = {"id": "t:p12.001", "scope": "token", "line": "p12.001", "quoted": "ա֊բ",
+            "action": "keep", "decided_by": "maintainer", "decided_at": "2026-12-16"}
+    keep = {"id": "t:p10.002", "scope": "token", "line": "p10.002", "quoted": "սաղ֊մոս",
+            "action": "keep", "decided_by": "maintainer", "decided_at": "2026-12-16"}
+    _cli(tmp_path, "build", tmp_path / "out", "--edition", "reading-1", rulings=[gone, keep])
+    rep = json.loads((tmp_path / "out" / "report.json").read_text())["joins"]
+    assert rep["orphans"] == ["t:p12.001"] and rep["unused"] == []
+    assert rep["kept"] == ["p10.002"]
+    decisions = _jsonl(tmp_path / "out" / "tables" / "norm_decision.jsonl")[1]
+    assert [d["decision_id"] for d in decisions] == ["t:p10.002"]
+    assert all(isinstance(d["word"], int) for d in decisions)

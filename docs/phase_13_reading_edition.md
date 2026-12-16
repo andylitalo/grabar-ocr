@@ -94,6 +94,30 @@ decided the same day, also as recommended:
 - **B3. The reader's file layout** (paths, image sizes, segment tuples) is provisional,
   version 1, until step 4 settles it.
 
+Step 3's design (C) and its build's review were decided the same day:
+
+- **C1. The line-break ը** is dropped only where a ruling gives the reading (`delete`
+  segments); `join-candidates` proposes one where the form without it is written whole
+  elsewhere. A form stays as printed until ruled.
+- **C2. Misread hyphens** (a short word or abbreviation before a line-end `֊`) are ruled
+  `keep`: the line end stays as printed, and the build's report lists the lines
+  (`joins.kept`) for correction in the labeler. No labeler change.
+- **C3. The compound candidates** are ruled in the same sitting as the rest.
+- **C4. The Grabar Bible.** A local copy of its chapter pages is an optional input to
+  `join-candidates` and `join-sample`, never to a build and never committed; its word
+  list's sha256 is recorded in the candidates file and the gate's answers. Nothing is
+  fetched for this step; any later scraping asks first and is polite and slow.
+- **C5. Paragraph breaks** at 2.5% of the column short, plus the other rules
+  ("Normalization"), with a look over 10 seeded pages (not gated).
+- **C6. The join gate is stratified** ("Gate"): every unconfirmed join ruled with its
+  crop, then the sample drawn from the confirmed ones and from the unjoined line ends.
+  The sitting rules every row (all 380 on `machine-draft-1`, no bulk accept): the sheet
+  saves only the rows the maintainer touches.
+- **C7. Names:** `build --joins`, `join-candidates`, `join-sample`,
+  `data/edition/joins.jsonl`, and the gate's answers in `data/edition/checks/`.
+- **C8. The schema:** `norm_rule` and `norm_decision` gain `action` (join, compound,
+  keep), and `norm_rule.kind` gains `paragraph`.
+
 - **D0. Run beside Phase 12.** Recommended: yes, steps 1–5 now, on the machine draft.
 - **D1. What "normalized" means.** Recommended: an editorial reading text in **the print's
   own classical orthography**: words joined across lines, abbreviations expanded, print
@@ -530,7 +554,8 @@ input. A model never writes the reading text directly.
    the candidate sheet only, never to a build). Lines without a hyphen are never joined.
    **Paragraph breaks** (`\n`) come from the line geometry: after a line that stops 2.5%
    or more of its column short, a heading line, a line wider than a column, and before a
-   drop capital, a dated entry or a centred heading.
+   drop capital, a dated entry (after an indented line or one ending in `։`) or a centred
+   heading.
 3. **Abbreviations.** The lexicon (`norm_rule`, `scope` = form) expands a form wherever
    it stands. Forms that are ambiguous (a word followed by the middle stop; a form that
    expands two ways) need a token decision; until then they stay as printed. A model
@@ -561,9 +586,9 @@ input. A model never writes the reading text directly.
 - **A click on a word** opens the scan panel: the page image, the line's polygon boxed,
   scrolled so the line sits with a few lines of context above and below (as the labeler's
   context view), with zoom and pan, ← Page → to move through the source, and "Back to
-  the text"; Focus and a grey-scan toggle are new here. A joined word boxes both lines
-  (and both pages). An added character opens the line of the word it was expanded from.
-  With other sources, the panel has a tab per printing.
+  the text"; Focus and a grey-scan toggle are new here. A joined word boxes both lines (and both pages). An
+  added character opens the line of the word it was expanded from. With other sources,
+  the panel has a tab per printing.
 - **Translation**, when there is one: "Beside" puts each English sentence level with its
   Grabar sentence; hovering one highlights the other and its lines.
 - **Correct this**: a form with the line image, the text shown, a box for the
@@ -641,26 +666,38 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
    (`data/edition/joins.jsonl`, none yet); `join-candidates` writes the sheet to rule
    from, with crops from the local renders and a button that saves the rulings;
    `join-sample --seed N` draws the gate's sample and 10 pages of paragraph breaks to look
-   over. On `machine-draft-1`: 3,551 joins, 7,185 spaces and 3,344 paragraph breaks;
-   415,837 characters. Found on the way:
+   over; `join-gate ANSWERS` redraws that sample and scores the committed answers. On
+   `machine-draft-1`: 3,551 joins, 7,134 spaces and 3,395 paragraph breaks; 415,837
+   characters. Found on the way:
    - The print adds a ը at a line break that the word doesn't have whole (`ըզ֊տէր` for
      `զտէր`, `գը֊թածին` for `գթածին`). A join keeps it until a ruling gives the reading
      without it (C1): `join-candidates` proposes one where the form less its ը is written
      whole elsewhere (175 line ends).
    - About 15 hyphens end a line on a short word or an abbreviation, not a broken word:
-     `Ե֊` before `զայլսն`, `զայլն` or `այն` (×8), `Տե֊` (×3), `մինչե֊` (×2), `Էա֊կից`,
+     `Ե֊` before `զայլսն` (×6), `զայլն` or `այն`, `Տե֊` (×3), `մինչե֊` (×2),
      `ե֊Սուրբ`. Joined, they would make a word that isn't one. The sheet lists them as
-     their own group (16 lines on the draft, with `Առ֊դրան`), ruled `keep` (the line end
-     left as printed) so the labeler can correct them (C2).
+     their own group (16 lines on the draft, with `Առ֊դրան`, and `Էա֊կից`, probably a
+     real break of `էակից`), proposed `keep` (the line end left as printed) so the
+     labeler can correct them (C2); the report lists the kept lines.
+   - One line end has no word after its hyphen (p484.015 `յարեա֊` before `՚ի մեռելոց`):
+     a ruling on it is a token ruling quoting `յարեա֊`.
+   - Letters are compared in lower case, not `casefold`, which turns `և` into `եւ` and
+     would shift a ruling's deleted letters.
    - The joined forms are confirmed by attestation: 3,000 of the 3,551 are written whole
      elsewhere in the book, 3,171 with the Grabar Bible (a local copy, C4). The rest go
      to the sheet: 175 with a ը reading proposed, 16 misreads, 14 whose halves are both
      words (compound or two words), and 175 rare words and names.
-   - Paragraph breaks, by rule: `short` 3,049, `entry` 147, `wide` 65, `heading` 45,
+   - Paragraph breaks, by rule: `short` 3,049, `entry` 202, `wide` 61, `heading` 45,
      `title` 22, `initial` 16. Columns are measured per page from the lines (left: the
-     10th percentile of the left edges; right: the 75th percentile of the right edges);
-     a page with fewer than 3 lines in a column (71 lines, 14 of them on p.453) breaks
-     after every line, as wide.
+     10th percentile of the left edges; right: the 75th percentile of the right edges).
+     The 3,550 hyphenated lines with a column, all inside paragraphs, stop up to 32 px
+     short (3.9%, p473.052, the only one past 2.5%), 99% of them within 14 px (1.7%), so
+     2.5% (about 20 px) separates a paragraph's last line from a running one. A dated
+     entry also starts a paragraph after a one-line entry that runs to the column's edge
+     and ends in `։` (55 in Vol II, e.g. p583 `… Քրիստոսի։` → `23․ Կիր․`). A page of
+     fewer than 3 lines (the two-line epigraphs of pp.482, 496, 502, 514, 530) is one
+     column as wide as its widest line, so its verse runs on; the 61 other lines without
+     a column (headings across both columns, the p.453 title page) break as wide.
    - The schema's `norm_rule` and `norm_decision` gain an `action` (join, compound,
      keep), and `norm_rule` the kind `paragraph`.
 4. **The reader**, against step 2–3's files: the component, the scan panel, both views,
@@ -687,10 +724,12 @@ Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans rep
 - The invariants hold on the whole book: every reading character resolves to a line;
   the segments reproduce every line's text exactly.
 - **Joins** (C6, stratified): every join not confirmed by attestation (380 on
-  `machine-draft-1`) is ruled against its crop in the candidate sitting; then a seeded
-  sample, uniform over the 3,171 confirmed joins (100) and over the 10,529 line ends left
-  unjoined within units (100), is checked against the images: no wrong join, and every
-  miss listed. No wrong join in 100 bounds the confirmed joins at 92 wrong (2.9%; exact
+  `machine-draft-1`) is ruled against its crop in the candidate sitting; then a sample
+  drawn with seed 20261216, uniform over the 3,171 confirmed joins (100) and over the
+  10,529 line ends left unjoined within units (100), is checked against the images: no
+  wrong join, and every miss listed. The answers are committed to
+  `data/edition/checks/`, headed by the draw's record (seed, inputs, the Bible word
+  list's sha256, the pools' sizes), and `join-gate` redraws the sample and scores them. No wrong join in 100 bounds the confirmed joins at 92 wrong (2.9%; exact
   hypergeometric 95% upper bound), so at most 2.6% of all 3,551 joins, the ruled ones
   being checked each; no miss in 100 bounds the unjoined line ends at 309 missed (2.9%).
   The line ends within units are 14,127 lines less the 47 that end a reading (p.640's
