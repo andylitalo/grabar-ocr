@@ -25,6 +25,9 @@ dependencies = [
     "google-auth[requests]>=2.0",
     # the text rules and what the hosted labeler shares (grabar_shared/, a workspace member)
     "grabar-shared",
+    # the reading edition's build (edition/, docs/phase_13_reading_edition.md; stdlib only),
+    # so `uv run python -m edition` finds the package and not the bare edition/ folder
+    "grabar-edition",
 ]
 
 [project.optional-dependencies]
@@ -34,8 +37,6 @@ dev = [
     "pytest>=8.0",
     # the hosted labeler (labeler_app/), so its tests run with the rest
     "grabar-labeler",
-    # the reading edition (edition/, docs/phase_13_reading_edition.md)
-    "grabar-edition",
     # a throwaway local Postgres for the labeler's tests (no wheels for Python 3.13 yet;
     # without it, and without LABELER_TEST_DATABASE_URL, those tests skip)
     "pgserver>=0.1.4; python_version < '3.13'",

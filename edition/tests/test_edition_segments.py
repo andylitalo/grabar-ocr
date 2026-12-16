@@ -112,3 +112,36 @@ def test_an_insertion_needs_an_anchor_and_text():
     bad = replace(e, segments=(e.segments[0], replace(e.segments[1], l_start=0, l_end=0))
                   + e.segments[2:])
     assert any("empty line span" in m for m in check(bad, text_of))
+
+
+def _plain(segs: tuple[Segment, ...]) -> Reading:
+    text = "".join(" " if s.op == "break" else LINES[s.line_id][s.l_start : s.l_end]
+                   for s in segs)
+    return Reading("u", text, ("a", "b"), segs)
+
+
+A, B = len(LINES["a"]), len(LINES["b"])
+
+
+@pytest.mark.parametrize(
+    "segs",
+    [
+        # anchored to the end of the next line, not the line just read
+        (Segment(0, 0, A, "copy", "a", 0, A), Segment(1, A, A + 1, "break", "b", B, B),
+         Segment(2, A + 1, A + 1 + B, "copy", "b", 0, B)),
+        # before any line is read
+        (Segment(0, 0, 1, "break", "a", A, A), Segment(1, 1, 1 + A, "copy", "a", 0, A),
+         Segment(2, 1 + A, 1 + A + B, "copy", "b", 0, B)),
+        # after the last line
+        (Segment(0, 0, A, "copy", "a", 0, A), Segment(1, A, A + B, "copy", "b", 0, B),
+         Segment(2, A + B, A + B + 1, "break", "b", B, B)),
+        # two breaks in a row
+        (Segment(0, 0, A, "copy", "a", 0, A), Segment(1, A, A + 1, "break", "a", A, A),
+         Segment(2, A + 1, A + 2, "break", "a", A, A),
+         Segment(3, A + 2, A + 2 + B, "copy", "b", 0, B)),
+    ],
+    ids=["on-the-next-line", "before-any-line", "trailing", "twice"],
+)
+def test_a_break_hangs_on_the_line_just_read_and_a_read_follows(segs):
+    errs = check(_plain(segs), text_of)
+    assert any("break" in e for e in errs), errs

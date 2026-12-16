@@ -1,10 +1,12 @@
 """Write an edition out: the tables, and the files the reader loads.
 
 ``OUT/tables/<table>.jsonl``: the schema's tables (Phase 13, "Schema"), each a header
-line, then one compact JSON object per row (AGENTS.md, "Data storage").
+line, then one compact JSON object per row (AGENTS.md, "Data storage"). A segment's
+spans are written as pairs, ``r: [r_start, r_end]`` and ``l: [l_start, l_end]``.
 
 ``OUT/reader/v/<edition>/``: what the reader fetches, all static and never changed once
-published (a new build is a new edition id):
+published (a new build is a new edition id). Provisional (version 1): step 4 settles
+the paths, the image sizes and the segment tuples.
 
 - ``index.json``: the edition, its licence and credit, and the units in order.
 - ``units/<unit>.json``: a section's lines (id, page, text as printed), its reading text
@@ -13,18 +15,25 @@ published (a new build is a new edition id):
 - ``pages/<page>.json``: a page's image path and render size, and each line's box and
   polygon in render pixels.
 
-``OUT/report.json``: counts, and the lines left out of the reading.
+``OUT/report.json``: counts, the lines left out of the reading, the lines a release moved
+to another region, and the layout's lines retired without a successor.
 
-Nothing is written into an existing folder: make a new one per build.
+Nothing is written into an existing folder: make a new one per build. The bundle is
+staged in a folder beside ``OUT`` and renamed into place, so a failed build leaves
+nothing behind.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
+from . import segments
 from .build import Edition
+from .layout import lineage
 from .units import file_name
 
 TABLE_FORMAT = "grabar-edition table"
@@ -70,12 +79,6 @@ def edition_record(ed: Edition, code_commit: str | None, inputs: dict[str, str])
     }
 
 
-def _title(ed: Edition, unit_id: str) -> str | None:
-    """A section's title for the index: its first line's text, until entries have titles."""
-    r = ed.readings.get(unit_id)
-    return ed.release.text(r.lines[0]) if r else None
-
-
 def tables(ed: Edition, edition: dict) -> dict[str, list[dict]]:
     src = ed.source["source_id"]
     lay = ed.layout
@@ -94,26 +97,39 @@ def tables(ed: Edition, edition: dict) -> dict[str, list[dict]]:
             for p in lay.pages.values()
         ],
         "layout": [{"source_id": src, "layout_id": lay.layout_id, "sha256": lay.sha256}],
-        "region": [
-            {"source_id": src, "region_id": ln.region, "page": ln.page,
-             "boundary": [list(pt) for pt in ln.boundary], "bbox": list(ln.bbox)}
-            for ln in lay.lines.values()
-        ],
+        # the layout's regions, then those a release moved a line to
+        "region": list({
+            r["region_id"]: r
+            for r in [
+                {"source_id": src, "region_id": ln.region, "page": ln.page,
+                 "boundary": [list(pt) for pt in ln.boundary], "bbox": list(ln.bbox)}
+                for ln in lay.lines.values()
+            ] + [
+                {"source_id": src, "region_id": b.region, "page": lay.lines[lid].page,
+                 "boundary": [list(pt) for pt in b.boundary], "bbox": list(b.bbox)}
+                for lid, b in ed.moved.items()
+            ]
+        }.values()),
         "layout_line": [
             {"source_id": src, "layout_id": lay.layout_id, "line_id": ln.line_id,
-             "region_id": ln.region, "page": ln.page, "ord": ln.ord, "kind": "body"}
+             "region_id": ln.region, "page": ln.page, "ord": ln.ord, "kind": ln.kind}
             for ln in lay.lines.values()
         ],
-        # splits and merges: none recorded in review-2026's files (Phase 9 keeps
-        # `superseded_by` in the review files); filled when a layout records them
-        "line_lineage": [],
+        # the layout's retired lines with successors; one retired with none (deleted)
+        # gives no row, and is listed in the report
+        "line_lineage": [
+            {"source_id": src, "old_line_id": old, "new_line_id": new, "relation": rel_}
+            for old, new, rel_ in lineage(lay)
+        ],
         "release": [
             {"source_id": src, "release_id": rel.release_id, "kind": rel.kind,
-             "layout_id": rel.layout_id, "exported_at": rel.at, "sha256": rel.sha256}
+             "layout_id": rel.layout_id, "exported_at": rel.at, "certainty": rel.certainty,
+             "sha256": rel.sha256}
         ],
         "line_text": [
             {"source_id": src, "release_id": rel.release_id, "line_id": lid,
-             "text": lt.text, "sha256": _sha(lt.text), "status": lt.status}
+             "region_id": ed.box(lid).region, "text": lt.text, "sha256": _sha(lt.text),
+             "status": lt.status, "provenance": lt.provenance}
             for lid, lt in rel.lines.items()
         ],
         "unit": [
@@ -158,7 +174,7 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
         r = ed.readings.get(u.unit_id)
         pages = sorted({lay.lines[lid].page for lid in r.lines}) if r else []
         entry.update(
-            title=_title(ed, u.unit_id),
+            title=ed.title(u.unit_id),
             file=f"units/{file_name(u.unit_id)}.json" if r else None,
             pages=[pages[0], pages[-1]] if pages else None,
             lines=len(r.lines) if r else 0,
@@ -182,9 +198,14 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
             "pages": pages,
         }
     shown = {lid for r in ed.readings.values() for lid in r.lines}
+    by_page: dict[int, list[str]] = {}
+    for ln in lay.lines.values():
+        by_page.setdefault(ln.page, []).append(ln.line_id)
     for p in lay.pages.values():
-        lines = {ln.line_id: {"bbox": list(ln.bbox), "boundary": [list(pt) for pt in ln.boundary]}
-                 for ln in lay.lines.values() if ln.page == p.page}
+        lines = {}
+        for lid in by_page.get(p.page, []):
+            b = ed.box(lid)
+            lines[lid] = {"bbox": list(b.bbox), "boundary": [list(pt) for pt in b.boundary]}
         if not shown & set(lines):
             continue
         out[f"pages/{p.page}.json"] = {
@@ -216,26 +237,38 @@ def report(ed: Edition) -> dict:
         "lines_read": sum(len(r.lines) for r in ed.readings.values()),
         "characters": sum(len(r.text) for r in ed.readings.values()),
         "segments": {op: sum(1 for r in ed.readings.values() for s in r.segments if s.op == op)
-                     for op in ("copy", "break", "join", "insert", "delete", "correct")},
+                     for op in segments.OPS},
         "without_text": {u: {"lines": len(lids), "first": lids[0], "last": lids[-1]}
                          for u, lids in ed.without_text.items()},
+        "moved": {lid: {"layout": ed.layout.lines[lid].region, "release": b.region}
+                  for lid, b in ed.moved.items()},
+        "retired_without_successor": sorted(o for o, s in ed.layout.retired.items() if not s),
     }
 
 
 def write(ed: Edition, out: Path, code_commit: str | None, inputs: dict[str, str]) -> dict:
     """Write the bundle into ``out``, a new or empty folder. Returns the report."""
-    if out.exists() and any(out.iterdir()):
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise BundleError(f"{out} is not empty: write each build to a new folder")
-    edition = edition_record(ed, code_commit, inputs)
-    (out / "tables").mkdir(parents=True)
-    for name, rows in tables(ed, edition).items():
-        header = {"format": TABLE_FORMAT, "table": name, "version": VERSION,
-                  "edition": ed.edition_id, "rows": len(rows)}
-        _write_jsonl(out / "tables" / f"{name}.jsonl", header, rows)
-    base = out / "reader" / "v" / ed.edition_id
-    for rel, obj in reader_files(ed, edition).items():
-        _write_json(base / rel, obj)
-    rep = report(ed)
-    (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n",
-                                     encoding="utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staged = Path(tempfile.mkdtemp(prefix=f".{out.name}.", dir=out.parent))
+    try:
+        edition = edition_record(ed, code_commit, inputs)
+        (staged / "tables").mkdir()
+        for name, rows in tables(ed, edition).items():
+            header = {"format": TABLE_FORMAT, "table": name, "version": VERSION,
+                      "edition": ed.edition_id, "rows": len(rows)}
+            _write_jsonl(staged / "tables" / f"{name}.jsonl", header, rows)
+        base = staged / "reader" / "v" / ed.edition_id
+        for rel, obj in reader_files(ed, edition).items():
+            _write_json(base / rel, obj)
+        rep = report(ed)
+        (staged / "report.json").write_text(
+            json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        if out.exists():
+            out.rmdir()  # empty, checked above
+        staged.rename(out)
+    finally:
+        if staged.exists():  # not renamed into place: a failure left it
+            shutil.rmtree(staged)
     return rep

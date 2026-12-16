@@ -3,12 +3,14 @@
 Two readers, one result:
 
 - ``from_export``: the labeler's export folder (``labeler.cli export``; Phase 12, "Seed
-  and export"): ``page_<N>.jsonl`` per page (a header, then one record per region) and
-  ``certainty.json``. A retired region has a ``successor`` and no ``final``; it is not
-  a line of the release.
+  and export"): ``page_<N>.jsonl`` per page (a ``grabar-ocr corrections`` v1 header, then
+  one record per region) and ``certainty.json``. A retired region has a ``successor`` and
+  no ``final``; it is not a line of the release. Each line keeps the region its text was
+  read from: after a bad-crop fix it is not the layout's.
 - ``from_draft_book``: the committed machine draft, ``corpus/book.grabar.draft.md`` with
   ``corpus/book.grabar.draft.certainty.json`` (``pipeline.draft_book``), since the
-  draft's per-page export was not kept. Every line is ``machine``.
+  draft's per-page export was not kept. Every line is ``machine``, on the layout's region
+  (the book names none).
 
 Exports only, never the labeler's live state: a live view would show the plants and the
 known-answer checks' answers (Phase 13, "What can start now").
@@ -23,6 +25,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 STATUSES = ("machine", "single", "verified", "resolved")
+KINDS = ("draft", "release", "final")
+EXPORT_FORMAT = "grabar-ocr corrections"  # labeler.export.FORMAT
+EXPORT_VERSION = 1
 _LINE = re.compile(r"^(p\d+\.\d+)\t(.*)$")
 _RELEASE = re.compile(r"^Release `([^`]+)`")
 
@@ -35,12 +40,14 @@ class ReleaseError(ValueError):
 class LineText:
     text: str
     status: str
+    region: str | None = None  # the region read; None: the layout's
+    provenance: str | None = None  # the engine of a machine line, else "labeler"; None: unknown
 
 
 @dataclass(frozen=True)
 class Release:
     release_id: str
-    kind: str  # draft | release
+    kind: str  # draft | release | final
     at: str
     layout_id: str
     lines: dict[str, LineText]  # by line id
@@ -58,12 +65,21 @@ def _status(line_id: str, status: str) -> str:
     return status
 
 
+def _kind(release: dict) -> str:
+    if release.get("kind") not in KINDS:
+        raise ReleaseError(f"release {release.get('name')!r} has kind {release.get('kind')!r}")
+    return release["kind"]
+
+
 def from_export(export: Path) -> Release:
     certainty_path = export / "certainty.json"
+    if not certainty_path.exists():
+        raise ReleaseError(f"{export} has no certainty.json")
     certainty = json.loads(certainty_path.read_text(encoding="utf-8"))
     release = certainty.get("release")
     if not release:
         raise ReleaseError(f"{export}: certainty.json names no release (a dry run?)")
+    _kind(release)
     files = sorted(export.glob("page_*.jsonl"), key=lambda p: int(p.stem.split("_")[1]))
     if not files:
         raise ReleaseError(f"{export} has no page_<N>.jsonl files")
@@ -74,7 +90,11 @@ def from_export(export: Path) -> Release:
         raw = f.read_bytes()
         digest.update(f.name.encode() + b"\0" + raw)
         rows = [json.loads(r) for r in raw.decode("utf-8").splitlines() if r]
+        if not rows:
+            raise ReleaseError(f"{f.name} is empty")
         header, records = rows[0], rows[1:]
+        if header.get("format") != EXPORT_FORMAT or header.get("version") != EXPORT_VERSION:
+            raise ReleaseError(f"{f.name} is not a {EXPORT_FORMAT} v{EXPORT_VERSION} file")
         if header.get("dev"):
             raise ReleaseError(f"{f.name} is a dev export")
         if header["release"] != release:
@@ -88,7 +108,11 @@ def from_export(export: Path) -> Release:
                 raise ReleaseError(f"line {r['line_id']} has no text")
             if r["line_id"] in lines:
                 raise ReleaseError(f"line {r['line_id']} is in the export twice")
-            lines[r["line_id"]] = LineText(final["text"], _status(r["line_id"], final["status"]))
+            status = _status(r["line_id"], final["status"])
+            engine = (r.get("prefill") or {}).get("engine")
+            lines[r["line_id"]] = LineText(
+                final["text"], status, r["region"], engine if status == "machine" else "labeler"
+            )
     if len(layouts) != 1:
         raise ReleaseError(f"the export's pages name {len(layouts)} layouts: {sorted(layouts)}")
     return Release(
@@ -100,7 +124,7 @@ def from_export(export: Path) -> Release:
 def from_draft_book(book: Path, certainty_path: Path, layout_id: str) -> Release:
     certainty = json.loads(certainty_path.read_text(encoding="utf-8"))
     release = certainty.get("release")
-    if not release or release["kind"] != "draft":
+    if not release or _kind(release) != "draft":
         raise ReleaseError(f"{certainty_path} is not a machine draft's")
     raw = book.read_bytes()
     named = None

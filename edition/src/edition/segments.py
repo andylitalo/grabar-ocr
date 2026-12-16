@@ -26,6 +26,7 @@ steps 3, 5 and 7.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -88,6 +89,7 @@ def check(reading: Reading, text_of: Callable[[str], str]) -> list[str]:
     pos = 0
     consumed: dict[str, list[tuple[int, int]]] = {lid: [] for lid in reading.lines}
     order: list[str] = []
+    hanging: Segment | None = None  # a break not yet followed by a read
     for i, s in enumerate(reading.segments):
         where = f"{u} segment {i}"
         if s.seq != i:
@@ -111,14 +113,22 @@ def check(reading: Reading, text_of: Callable[[str], str]) -> list[str]:
             errs.append(f"{where}: {s.op} with reading text {r!r}")
         if s.op == "copy" and r != lspan:
             errs.append(f"{where}: copy of {lspan!r} reads {r!r}")
-        if s.op == "break" and (r not in BREAKS or s.l_start != len(line) or s.l_end != len(line)):
-            errs.append(f"{where}: break {r!r} at {s.l_start}–{s.l_end} of {s.line_id}")
+        if s.op == "break":
+            if r not in BREAKS or s.l_start != len(line) or s.l_end != len(line):
+                errs.append(f"{where}: break {r!r} at {s.l_start}–{s.l_end} of {s.line_id}")
+            # a break hangs on the end of the line just read, and a read follows it
+            if not order or order[-1] != s.line_id or hanging is not None:
+                errs.append(f"{where}: break on {s.line_id}, not after the line just read")
+            hanging = s
         if s.op in ("join", "delete", "insert", "correct") and not lspan:
             errs.append(f"{where}: {s.op} with an empty line span")
         if s.op in READS:
             consumed[s.line_id].append((s.l_start, s.l_end))
             if not order or order[-1] != s.line_id:
                 order.append(s.line_id)
+            hanging = None
+    if hanging is not None:
+        errs.append(f"{u}: a break ends the reading")
     if pos != len(reading.text):
         errs.append(f"{u}: the segments end at {pos} of {len(reading.text)}")
     if order != list(reading.lines):
@@ -143,13 +153,7 @@ def resolve(reading: Reading, offset: int) -> Segment:
     # the first segment ending after `offset` (r_end never decreases, and a segment with
     # no reading text ends where it starts, so it is passed over)
     segs = reading.segments
-    lo, hi = 0, len(segs)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if segs[mid].r_end <= offset:
-            lo = mid + 1
-        else:
-            hi = mid
+    lo = bisect_right(segs, offset, key=lambda s: s.r_end)
     if offset < 0 or lo == len(segs) or not segs[lo].r_start <= offset:
         raise IndexError(f"{reading.unit_id}: no character at {offset}")
     return segs[lo]

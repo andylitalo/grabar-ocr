@@ -37,18 +37,3 @@ def load(path: Path) -> dict[str, dict]:
 
 def default(sources: dict[str, dict]) -> dict:
     return next(s for s in sources.values() if s.get("default"))
-
-
-def qualify(source_id: str, line_id: str) -> str:
-    """A line's id across sources: ``J1915:p458.003``."""
-    return f"{source_id}:{line_id}"
-
-
-def split(ref: str, sources: dict[str, dict]) -> tuple[str, str]:
-    """``(source id, line id)`` of a qualified or bare line id."""
-    if ":" in ref:
-        source_id, line_id = ref.split(":", 1)
-        if source_id not in sources:
-            raise SourceError(f"unknown source {source_id!r} in {ref!r}")
-        return source_id, line_id
-    return default(sources)["source_id"], ref

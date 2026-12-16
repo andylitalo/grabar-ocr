@@ -9,7 +9,7 @@ import pytest
 
 import edition_fixtures as fx
 from edition import __main__ as cli
-from edition import build, layout, release, sources, units
+from edition import build, bundle, layout, release, sources, units
 
 
 def _inputs(tmp_path: Path):
@@ -32,6 +32,7 @@ def _run(tmp_path: Path, out: Path) -> None:
         "build", str(out), "--edition", "reading-0", "--draft-book", str(book),
         "--certainty", str(cert), "--layout-dir", str(tmp_path / "verified_lines"),
         "--sections", str(tmp_path / "sections.csv"), "--sources", str(tmp_path / "sources.json"),
+        "--regions-dir", str(tmp_path / "regions"),
     ])
 
 
@@ -124,3 +125,51 @@ def test_two_builds_of_the_same_inputs_are_the_same(tmp_path):
     assert files == sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file())
     for f in files:
         assert (a / f).read_bytes() == (b / f).read_bytes(), f
+
+
+MOVED = f"p11/{0xabc:016x}"  # the region a bad-crop fix moved p11.001 to
+
+
+def test_a_line_the_release_moved_is_boxed_on_its_new_region(tmp_path):
+    source, lay, _, unit_list, members = _inputs(tmp_path)
+    (tmp_path / "moved").mkdir()
+    rel = release.from_export(fx.write_export(tmp_path / "moved", moved={"p11.001": MOVED}))
+    with pytest.raises(build.BuildError, match="region store lacks"):
+        build.build("e", source, lay, rel, unit_list, members)
+    store = layout.RegionStore(fx.write_regions(tmp_path, {MOVED: fx.boundary(11, 1, x=30.0)}))
+    ed = build.build("e", source, lay, rel, unit_list, members, store)
+    assert ed.box("p11.001").region == MOVED and ed.box("p11.001").bbox == (30.0, 100, 500.0, 140.5)
+    assert ed.box("p11.002").region == lay.lines["p11.002"].region
+    tables = bundle.tables(ed, bundle.edition_record(ed, None, {}))
+    assert {r["region_id"] for r in tables["region"]} >= {MOVED, lay.lines["p11.001"].region}
+    (lt,) = [r for r in tables["line_text"] if r["line_id"] == "p11.001"]
+    assert (lt["region_id"], lt["provenance"]) == (MOVED, "consensus")
+    page = bundle.reader_files(ed, bundle.edition_record(ed, None, {}))["pages/11.json"]
+    assert page["lines"]["p11.001"]["bbox"] == [30.0, 100, 500.0, 140.5]
+    assert bundle.report(ed)["moved"] == {
+        "p11.001": {"layout": lay.lines["p11.001"].region, "release": MOVED}}
+
+
+def test_titles_kinds_and_lineage_reach_the_tables(tmp_path):
+    ed = build.build("reading-0", *_inputs(tmp_path))
+    assert ed.title("p10/aaaaaaaaaaaaaaaa") == "Իսկ զկնի պատարագին՝"
+    tables = bundle.tables(ed, bundle.edition_record(ed, None, {}))
+    kinds = {r["line_id"]: r["kind"] for r in tables["layout_line"]}
+    assert kinds["p10.001"] == "title" and kinds["p10.002"] == "body"
+    assert [(r["old_line_id"], r["new_line_id"], r["relation"]) for r in tables["line_lineage"]] == [
+        ("p11.003", "p11.001", "split"), ("p11.003", "p11.002", "split")]
+    assert bundle.report(ed)["retired_without_successor"] == ["p10.004"]
+    assert tables["release"][0]["certainty"]["release"]["name"] == "machine-draft-1"
+
+
+def test_a_failed_build_leaves_nothing_behind(tmp_path, monkeypatch):
+    out = tmp_path / "out"
+    ed = build.build("reading-0", *_inputs(tmp_path))
+
+    def boom(*_):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(bundle, "report", boom)
+    with pytest.raises(RuntimeError):
+        bundle.write(ed, out, None, {})
+    assert not out.exists() and not list(tmp_path.glob(".out.*"))

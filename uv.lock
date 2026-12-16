@@ -984,6 +984,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "google-auth", extra = ["requests"] },
     { name = "google-genai" },
+    { name = "grabar-edition" },
     { name = "grabar-shared" },
     { name = "jiwer" },
     { name = "numpy" },
@@ -999,7 +1000,6 @@ dependencies = [
 [package.optional-dependencies]
 dev = [
     { name = "black" },
-    { name = "grabar-edition" },
     { name = "grabar-labeler" },
     { name = "pgserver", marker = "python_full_version < '3.13'" },
     { name = "pytest" },
@@ -1029,7 +1029,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "google-auth", extras = ["requests"], specifier = ">=2.0" },
     { name = "google-genai", specifier = ">=1.0" },
-    { name = "grabar-edition", marker = "extra == 'dev'", editable = "edition" },
+    { name = "grabar-edition", editable = "edition" },
     { name = "grabar-labeler", marker = "extra == 'dev'", editable = "labeler_app" },
     { name = "grabar-shared", editable = "grabar_shared" },
     { name = "jiwer", specifier = ">=3.0" },

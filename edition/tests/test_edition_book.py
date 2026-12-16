@@ -1,6 +1,6 @@
-"""The whole book: the committed machine draft, layout and sections build an edition that
-keeps the invariants (Phase 13, "Gate": every reading character resolves to a line, and
-the segments give back every line's text)."""
+"""The whole book: the committed machine draft, layout and sections build an edition
+(``build`` refuses one that breaks the invariants: Phase 13, "Gate"), and its characters
+resolve to their lines."""
 
 from __future__ import annotations
 
@@ -37,12 +37,6 @@ def test_only_the_paschal_table_is_left_without_text(edition):
     assert {lid.split(".")[0] for lid in lids} == {"p641"} and len(lids) == 582
 
 
-def test_the_invariants_hold_on_the_whole_book(edition):
-    text_of = edition.release.text
-    for r in edition.readings.values():
-        assert segments.check(r, text_of) == []
-
-
 def test_a_sample_of_characters_resolves_to_its_line(edition):
     text_of = edition.release.text
     for r in edition.readings.values():
@@ -50,4 +44,16 @@ def test_a_sample_of_characters_resolves_to_its_line(edition):
             s = segments.resolve(r, i)
             if s.op == "copy":
                 assert text_of(s.line_id)[s.l_start + i - s.r_start] == r.text[i]
-            assert edition.layout.lines[s.line_id].boundary
+            assert edition.box(s.line_id).boundary
+
+
+def test_a_season_heading_is_a_title_and_names_its_section(edition):
+    lines = edition.layout.lines
+    assert (lines["p457.001"].kind, lines["p457.002"].kind) == ("title", "title")
+    (unit,) = [u for u, r in edition.readings.items() if "p457.001" in r.lines]
+    text = edition.release.text
+    assert edition.title(unit) == f"{text('p457.001')} {text('p457.002')}"
+
+
+def test_the_layouts_deleted_lines_give_no_lineage(edition):
+    assert {o for o, s in edition.layout.retired.items() if not s} >= {"p463.042", "p474.091", "p557.002"}
