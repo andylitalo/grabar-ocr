@@ -68,13 +68,13 @@ runs **beside** Phase 12, not after it, by the maintainer's yes (D0, 2026-12-16)
   token by token.
 - **Print errors:** `corpus/TYPOS.md`, and the typo marks the labeler collects with the
   maintainer's verdicts (Phase 12, "Typos in the print").
-- About 423k characters of line text.
+- About 409k characters of line text (423k in the reading text, with the breaks).
 
 ## Decisions (maintainer, 2026-12-16)
 
 Each was put with a recommendation first; the maintainer accepted all seven as
-recommended. The plan's review raised seven more, decided the same day, also as
-recommended:
+recommended. The reviews of this plan (A) and of step 2 (#157; B) raised seven more,
+decided the same day, also as recommended:
 
 - **A1. Hosting.** The reader and `/v/` on a second Firebase Hosting site, on a
   subdomain in the same project; the page images in a public GCS bucket behind a CDN
@@ -82,13 +82,15 @@ recommended:
 - **A2. Public corrections** are triaged by the maintainer, who files the labeler
   reports (D5).
 - **A3. The gate's samples** keep their sizes (100 joins and 100 unjoined line ends, 50
-  expansions, 100 links), each stated as a 95% upper bound ("Gate").
+  expansions, 100 links), each stated as a 95% upper bound ("Gate"). A sample bounds an
+  error rate; it doesn't prove every item right.
 - **A4. The reader serves exactly what is published:** the machine draft now, each
   release as it comes.
 - **B1. Unit ids** are the sections' region ids (`p456/87affe0d65bb8eb6`), with natural
   keys beside them.
 - **B2. An edition records its inputs' hashes and the code commit**, not a build time,
-  so the same inputs give the same bytes (step 2's schema edits).
+  so the same inputs give the same bytes. The `edition` table below is edited to match
+  with step 2 (#157).
 - **B3. The reader's file layout** (paths, image sizes, segment tuples) is provisional,
   version 1, until step 4 settles it.
 
@@ -109,8 +111,9 @@ recommended:
 - **D4. Public page images.** The labeler's images are private, behind signed URLs for
   signed-in users. A public reader needs public images. Recommended: a separate public
   set made from the same renders (WebP, two sizes, plus optional static IIIF tiles) in a
-  public GCS bucket behind Cloud CDN (A1; "Serving" says why not the labeler's site). The scans are public domain and used with
-  the scanner's permission (roadmap §4.6.1). The labeler's bucket stays private.
+  public GCS bucket behind Cloud CDN (A1; "Serving" says why not the labeler's site).
+  The scans are public domain and used with the scanner's permission (roadmap §4.6.1).
+  The labeler's bucket stays private.
 - **D5. Who may send a correction.** Recommended: anyone, with a consent checkbox for
   CC BY-NC 4.0 (as the contributor agreement, #148, gives for labelers), an optional
   email, and App Check or a captcha plus a rate limit; signed-in labelers send it under
@@ -266,8 +269,9 @@ them apart and links them through the work, not through pages:
   approximate). Unit links are not always one to one: the 1915 editors split feasts an
   earlier printing merged, recast prose as tables and changed letter numerals to Arabic
   ones, so a unit may map to several, or only partly, and such links are marked
-  approximate. The collation folds numerals (letter and Arabic) to one form first. A click then shows the base source's line, and "also in" each other
-  printing's line, with its own scan.
+  approximate. The collation folds numerals (letter and Arabic) to one form first. A
+  click then shows the base source's line, and "also in" each other printing's line,
+  with its own scan.
 - Where the sources differ, the collation gives the variants (TEI `<app>`). An apparatus
   in the reader is out of scope for now; the table is there for it.
 
@@ -486,8 +490,8 @@ CREATE TABLE reader_correction (
 
 Sizes: about 14.7k layout lines and regions; per edition ~28k segments, a `copy` and a
 `break` per line (14,127 and 14,080 on `machine-draft-1`), with ~3.5k `join`s each
-replacing a break, and the expansions adding a few thousand more. The committed decisions are a few hundred rules
-and a few thousand token rulings at most.
+replacing a break, and the expansions adding a few thousand more. The committed
+decisions are a few hundred rules and a few thousand token rulings at most.
 
 ### Normalization: how the text is built
 
@@ -506,8 +510,7 @@ input. A model never writes the reading text directly.
    word, the hyphen dropped, unless the joined form is on the compound list or a
    decision says otherwise. Candidate compounds are found by looking the joined form and
    the hyphenated form up in the corpus and the Grabar Bible texts (as Phase 12's check F
-   does). Lines
-   without a hyphen are never joined.
+   does). Lines without a hyphen are never joined.
 3. **Abbreviations.** The lexicon (`norm_rule`, `scope` = form) expands a form wherever
    it stands. Forms that are ambiguous (a word followed by the middle stop; a form that
    expands two ways) need a token decision; until then they stay as printed. A model
@@ -517,8 +520,8 @@ input. A model never writes the reading text directly.
 4. **Print errors.** Each `typo` verdict from the labeler's export (`typos.jsonl`) and
    each `corpus/TYPOS.md` entry becomes a `correct` segment, with the verdict as its
    decision. `TYPOS.md`'s entries are anchored by the old page files' lines, so step 7
-   maps them to line ids first. Proposals from a model or from F's checks go to the same review, never
-   straight into the text.
+   maps them to line ids first. Proposals from a model or from Phase 12's check F go to
+   the same review, never straight into the text.
 5. **Checks** before publishing: the invariants above; every rule and decision used or
    listed as unused; orphans listed.
 
@@ -538,8 +541,7 @@ input. A model never writes the reading text directly.
 - **A click on a word** opens the scan panel: the page image, the line's polygon boxed,
   scrolled so the line sits with a few lines of context above and below (as the labeler's
   context view), with zoom and pan, ← Page → to move through the source, and "Back to
-  the text"; Focus and a grey-scan toggle are new here (borrowed from the Companion's
-  viewer, not the labeler's). A joined word boxes both lines (and both pages). An
+  the text"; Focus and a grey-scan toggle are new here. A joined word boxes both lines (and both pages). An
   added character opens the line of the word it was expanded from. With other sources,
   the panel has a tab per printing.
 - **Translation**, when there is one: "Beside" puts each English sentence level with its
@@ -615,7 +617,8 @@ Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans rep
 - **Joins:** on a random sample of 100 joins and 100 line ends left unjoined, checked
   against the images, no wrong join, and every miss listed. No wrong join in 100 bounds
   the wrong-join rate at about 2.9% (95% upper bound, with the finite-population
-  correction over 3,551 joins).
+  correction over 3,551 joins); no missed join in 100 bounds the miss rate at about 3%
+  over the 10,529 unjoined line ends.
 - **Expansions:** every applied expansion comes from a ruled form or a token decision;
   none on an ambiguous form without one; a random 50-token sample confirmed against the
   images (roadmap W3's gate). None wrong in 50 bounds the rate at about 5.8% (95% upper
