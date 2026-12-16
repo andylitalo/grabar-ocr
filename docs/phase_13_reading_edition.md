@@ -32,9 +32,15 @@ and a release's line text**, and rebuilt by code when a new release comes out. N
 here touches the labeler's hot paths. Two rules keep this phase from interfering with
 Phase 12:
 
-- **The reader serves exports only** (the draft, then releases), never live labeler
-  state. A live view of corrected text would show the plants and the known-answer checks'
-  answers, the same reason the snapshot is admin-only (Phase 12, "Download a snapshot").
+- **The reader serves what is published, and nothing more:** the machine draft now, each
+  release as it comes, never live labeler state. It shows exactly what the published
+  export shows, so it carries the exposure the draft already has: a line not yet reviewed
+  shows its machine text, which a contributor could compare with a planted prefill or a
+  known-answer item, and a released page shows pass A's text to a pass-B reviewer
+  (Phase 12, "What is public, and what we trust", and "Download a snapshot", points 1, 2
+  and 4). Contributors are trusted not to consult it while
+  labeling, as with the draft, and the labeling screen has no link to it. A live view
+  would add the corrections the draft lacks, the reason the snapshot is admin-only.
 - **Maintainer time is the scarce input.** R0 labeling comes first. The steps that need
   the maintainer's rulings (the abbreviation list, the typo calls) are batched so they
   take one sitting each, and they can wait without blocking the code.
@@ -44,11 +50,17 @@ runs **beside** Phase 12, not after it, by the maintainer's yes (D0, 2026-12-16)
 
 ## Size of the work (counted on `machine-draft-1`, 2026-12-15)
 
-- **Line-end hyphens:** 3,551 of 14,127 lines end in `֊` (25%). Each is a join, unless
-  the hyphen belongs to a compound that is written with one (`ԱՐՔ-ԵՊԻՍԿՈՊՈՍԻ`, p454).
-- **Words ending in `․`:** 16,913 tokens of 1,269 distinct forms. Most are not
-  abbreviations to expand: verse marks (`վ․`, 1,499), Armenian numerals (`Ա․`, `ԺԲ․`),
-  tone codes (`դձ․`, `ԱԿ․`; 4,268 tokens) and words followed by the middle stop
+- **Line-end hyphens:** 3,551 of 14,127 lines end in `֊` (25%). The text rules fold
+  every hyphen at a line end after a letter to `֊` (Phase 12, "Text rules"), so the
+  transcription can't tell a word broken at the line end from a compound written with a
+  hyphen that breaks there: only the compound list can. Each is a join unless the list
+  says otherwise. (`ԱՐՔ-ԵՊԻՍԿՈՊՈՍԻ`, p454, is such a compound, but mid-line, with an
+  ASCII `-`; step 3 looks for line-end ones.)
+- **Words ending in `․`** (a run of Armenian letters followed by `․`): 17,984 tokens of
+  1,721 distinct forms. (Split on spaces instead: 23,293 tokens of 1,808 forms, counting
+  Arabic numerals such as `1․`, 472 tokens.) Most are not abbreviations to expand: verse
+  marks (`վ․`, 1,504), Armenian numerals (`Ա․`, `ԺԲ․`), tone codes (`դձ․`, `ԱԿ․`: `ա`–`դ`
+  then `ձ` or `կ`, in either case; 4,270 tokens) and words followed by the middle stop
   (`տէր․`). The ones to expand are titles and words: weekdays (`Բշ․`, `Գշ․`, `Եշ․`),
   `Կիր․`, `Համբ․`, `Ալէ․`, `Սաղ․`, `Մեսե․` (102), scripture books (`Ղուկ․`, `Յովհ․`,
   `Մատթ․`, `Եսայ․`, `Մարկ․`). The forms vary (`Մեսե․`, `Մեսեդ․`, `Մեսեդի․`), and the
@@ -56,12 +68,14 @@ runs **beside** Phase 12, not after it, by the maintainer's yes (D0, 2026-12-16)
   token by token.
 - **Print errors:** `corpus/TYPOS.md`, and the typo marks the labeler collects with the
   maintainer's verdicts (Phase 12, "Typos in the print").
-- About 409k characters of line text.
+- About 423k characters of line text.
 
 ## Decisions (maintainer, 2026-12-16)
 
 Each was put with a recommendation first; the maintainer accepted all seven as
-recommended.
+recommended. The plan's review (2026-12-16) refined parts of D4, D5 and D6 (where the
+images and the reader are hosted, where a public correction goes, where the TEI file
+lives); those parts are marked provisional and wait for the maintainer.
 
 - **D0. Run beside Phase 12.** Recommended: yes, steps 1–5 now, on the machine draft.
 - **D1. What "normalized" means.** Recommended: an editorial reading text in **the print's
@@ -79,24 +93,35 @@ recommended.
   citable text (roadmap, "Risks").
 - **D4. Public page images.** The labeler's images are private, behind signed URLs for
   signed-in users. A public reader needs public images. Recommended: a separate public
-  set made from the same renders (WebP, two sizes, plus optional static IIIF tiles) on
-  Firebase Hosting or a public bucket behind its CDN. The scans are public domain and
-  used with the scanner's permission (roadmap §4.6.1). The labeler's bucket stays
-  private.
+  set made from the same renders (WebP, two sizes, plus optional static IIIF tiles) in a
+  public GCS bucket behind Cloud CDN (provisional after review, pending the maintainer;
+  "Serving" says why not the labeler's site). The scans are public domain and used with
+  the scanner's permission (roadmap §4.6.1). The labeler's bucket stays private.
 - **D5. Who may send a correction.** Recommended: anyone, with a consent checkbox for
   CC BY-NC 4.0 (as the contributor agreement, #148, gives for labelers), an optional
   email, and App Check or a captcha plus a rate limit; signed-in labelers send it under
-  their account. A correction to the transcription becomes a labeler **report** (the
-  route and table exist: Phase 12, "Report a line outside the package"): the line becomes
-  `flagged` and goes to a second person, and it never counts toward the audit.
-  Corrections to the normalization or the translation go to this phase's review queue.
+  their account. **Where it goes** (provisional after review, pending the maintainer):
+  every correction lands in this phase's queue (`reader_correction`) and the maintainer
+  triages it. A transcription error is filed by the maintainer as a labeler **report**
+  on the line's current region (Phase 12, "Report a line outside the package"), so it
+  goes to a second person and never counts toward the audit; a normalization or
+  translation error goes to this phase's rulings. A public correction can't become a
+  report by itself: a report needs a signed-in contributor and a claim (`POST
+  /api/claims/{claim_id}/reports`; `report.claim` and `report.contributor` are NOT NULL
+  in `labeler_app/src/labeler/schema.sql`) and is keyed by region, while a reader names a
+  line id in a release that may be old. Sending it straight through later would need, in
+  the labeler: an anonymous or public reporter; a map from a line id to the line's current
+  region; a check that the text corrected is still the line's text (a stale release); spam
+  handling; and the precision of such reports counted apart from contributors'.
 - **D6. Where the code and data live.** Recommended: the build in `edition/` (Python, a uv
   workspace member using `grabar_shared`), the client in `reader_web/` (plain ES modules,
   no framework, as `labeler_app/web/`). Human decisions (the lexicon, rulings, the
   sources list) are committed. Each build's generated tables go to GCS with a manifest
-  (AGENTS.md, "Data storage"), and the readable products (`corpus/book.grabar.reading.md`,
-  the TEI file) are committed in a data PR. Corrections land in the labeler's Cloud SQL
-  database, which costs nothing extra.
+  (AGENTS.md, "Data storage"). The readable text, `corpus/book.grabar.reading.md`, is
+  written by this phase's build (`python -m edition`, not Phase 12 step 11's `corpus/`
+  build from the export) and committed in a data PR; the TEI file goes to GCS with the
+  tables and their manifest, and is committed only with the final release. Corrections
+  land in the labeler's Cloud SQL database, which costs nothing extra.
 
 ## The design
 
@@ -131,13 +156,15 @@ reading text (an edition)  ──segments──▶  line text (a release of one 
    A `join` replaces the `break` it stands in for, so a joined word has no space. Each
    segment carries its rule or decision and a status (`auto`,
    `reviewed`, `disputed`). This is the "each character marked with page and line, and
-   whether it was added or changed" the plan asked for, stored as runs instead of 409k
+   whether it was added or changed" the plan asked for, stored as runs instead of 423k
    rows. The client expands it to one entry per character, so a click is one lookup.
 5. **Translation**: English segments, each aligned to a span of the reading text (one
    sentence, ending at `։`). Lines follow through the reading text, so the alignment is
    exact at the sentence and approximate at the line ("roughly", as asked).
 
-Invariants, each a test over the whole book:
+Invariants, each a test over the whole book, stated over the lines in a reading; every
+line left out of one (p.641's table, a line the release has empty) is listed in the
+build's report:
 
 - Every character of the reading text resolves to at least one (line, offset).
 - Applying the segments backwards (drop `insert` and `break`, undo `correct`, restore
@@ -164,8 +191,12 @@ The standard formats are made **from** these tables:
   `<choice><sic>…</sic><corr>…</corr></choice>`; other printings as `<app>`/`<rdg wit>`.
   TEI's milestones are its own answer to the overlap problem, so the export loses nothing.
 - **IIIF**: a Presentation 3 manifest per source with each line as a W3C Web Annotation
-  on its page (a polygon `SvgSelector` and an `xywh` fragment). Viewers such as Mirador,
-  and the Companion's own scan viewer, can then show our boxes without our code.
+  on its page (a polygon `SvgSelector` and an `xywh` fragment). Viewers such as Mirador
+  can then show our boxes without our code (whether the Companion's scan viewer reads
+  IIIF is unverified).
+- **ALTO XML v4**, per page: the lines as printed with their polygons, the interchange
+  format the roadmap chose for W1 (roadmap, log 2026-09-21). It holds the transcription
+  and the layout, not the normalization, which only TEI carries.
 - **HTML** is generated in the browser, never stored: a `<span>` per word with its
   index, and the segments in memory for the lookup.
 
@@ -179,7 +210,14 @@ The standard formats are made **from** these tables:
   retires the old id with `superseded_by`. A `line_lineage` table carries that, and a
   link to a retired id is followed to its successors (all of them are boxed).
 - **The region store is append-only**, so a release resolves to the boxes it was read
-  from ("as read"), and to the current box too when the two differ.
+  from ("as read"), and to the current box too when the two differ. A labeler's bad-crop
+  fix moves a line to a new region under the same line id (the export's `successor`):
+  the release's `line_text.region_id` names the region its text was read from, and the
+  reader boxes that one. This region lineage is the labeler's, apart from Phase 9's
+  `superseded_by` (line ids).
+- **A new layout of the same source** (a new segmenter) gets new regions and lines; they
+  are mapped to the old lines by polygon IoU into `line_lineage` (relation `remap`, with
+  the IoU), as `docs/backlog/region_keyed_data.md`, "Later: a new layout model", plans.
 - **Coordinates are in render pixels with the render's size recorded** (the layout already
   records `render.width` and `height`). If the renders are remade at another resolution,
   the boxes are scaled, as `region_keyed_data.md` already requires for the hash.
@@ -209,9 +247,12 @@ them apart and links them through the work, not through pages:
   natural keys of `docs/backlog/book_structure.md`. Each source maps its own lines to the
   units.
 - **An edition has one base source** (the copy text), whose reading text the reader
-  shows. Each other source is linked to it in two steps: by unit (structural, exact),
-  then within a unit by collating the normalized texts word by word (automatic, marked
-  approximate). A click then shows the base source's line, and "also in" each other
+  shows. Each other source is linked to it in two steps: by unit (structural), then
+  within a unit by collating the normalized texts word by word (automatic, marked
+  approximate). Unit links are not always one to one: the 1915 editors split feasts an
+  earlier printing merged, recast prose as tables and changed letter numerals to Arabic
+  ones, so a unit may map to several, or only partly, and such links are marked
+  approximate. The collation folds numerals (letter and Arabic) to one form first. A click then shows the base source's line, and "also in" each other
   printing's line, with its own scan.
 - Where the sources differ, the collation gives the variants (TEI `<app>`). An apparatus
   in the reader is out of scope for now; the table is there for it.
@@ -270,7 +311,8 @@ CREATE TABLE layout_line (
   region_id    text NOT NULL,
   page         int NOT NULL,
   ord          int NOT NULL,              -- reading order on the page
-  kind         text NOT NULL,             -- body | title | running_head | page_number | ornament
+  kind         text NOT NULL,             -- body | title (the layout's section_heads);
+                                          -- others when a layout marks them
   PRIMARY KEY (source_id, layout_id, line_id),
   FOREIGN KEY (source_id, layout_id) REFERENCES layout,
   FOREIGN KEY (source_id, region_id) REFERENCES region
@@ -279,7 +321,8 @@ CREATE TABLE layout_line (
 CREATE TABLE line_lineage (               -- splits and merges (Phase 9's superseded_by)
   source_id    text,
   old_line_id  text, new_line_id text,
-  relation     text NOT NULL,             -- split | merge
+  relation     text NOT NULL,             -- split | merge (Phase 9) | remap (a new layout)
+  iou          real,                      -- for remap
   PRIMARY KEY (source_id, old_line_id, new_line_id)
 );
 
@@ -295,25 +338,37 @@ CREATE TABLE release (
 
 CREATE TABLE line_text (
   source_id    text, release_id text, line_id text,
+  region_id    text NOT NULL,             -- the region the text was read from (the
+                                          -- export's; differs from the layout's after a
+                                          -- bad-crop fix)
   text         text NOT NULL,             -- as printed, by the Phase 12 text rules
   sha256       text NOT NULL,
-  status       text NOT NULL,             -- machine | single | verified | resolved
+  status       text NOT NULL,             -- machine | single | verified | resolved; a release
+                                          -- with an `invalid` line is refused until resolved
+  provenance   text NOT NULL,             -- what produced the text: the engines and
+                                          -- correctors for machine, else the labeler
+                                          -- (roadmap §4.6.1, rules 2 and 6)
   PRIMARY KEY (source_id, release_id, line_id)
 );
 
 -- the work's units, shared by every source -----------------------------------------
 CREATE TABLE unit (
-  unit_id      text PRIMARY KEY,          -- 'vol1/s02', later an entry's natural key
+  unit_id      text PRIMARY KEY,          -- a section's opening region id,
+                                          -- 'p456/87affe0d65bb8eb6' (book_structure.md,
+                                          -- 2026-11-23); 'vol1' for a volume
   parent_id    text REFERENCES unit,
   kind         text NOT NULL,             -- volume | section | entry
   ord          int NOT NULL,
-  title        text
+  title        text,
+  key          text                       -- the natural key beside it, when there is one
 );
 
 CREATE TABLE unit_line (                  -- which lines of a source make up a unit
   unit_id      text REFERENCES unit,
   source_id    text, line_id text,
   ord          int NOT NULL,
+  match        text NOT NULL DEFAULT 'exact',   -- exact | approximate (another printing's
+                                                -- unit that maps only partly)
   PRIMARY KEY (unit_id, source_id, line_id)
 );
 
@@ -415,8 +470,9 @@ CREATE TABLE reader_correction (
 );
 ```
 
-Sizes: about 14k lines, 15k regions, ~40–60k segments per edition (one `copy` per line
-plus ~3.5k joins plus the expansions). The committed decisions are a few hundred rules
+Sizes: about 14.7k layout lines and regions; per edition ~28k segments, a `copy` and a
+`break` per line (14,127 and 14,080 on `machine-draft-1`), with ~3.5k `join`s each
+replacing a break, and the expansions adding a few thousand more. The committed decisions are a few hundred rules
 and a few thousand token rulings at most.
 
 ### Normalization: how the text is built
@@ -426,23 +482,28 @@ columns and pages included), with the committed rules and decisions as its only 
 input. A model never writes the reading text directly.
 
 1. **Units.** Sections now (`data/sections/sections.csv`, 47 sections); entries when
-   `book_structure.md`'s entry enumeration is built. Running heads, page numbers and
-   ornaments stay in the "as printed" view only. p.641 (the Paschal table) is shown as a
-   table and not normalized.
+   `book_structure.md`'s entry enumeration is built. The layout has no running-head or
+   page-number lines: Phase 9 folded the running header `-( N )-` into the page-number
+   box (2026-10-11), so the page pill in the margin comes from `page.printed`. A line's
+   kind is `body`, or `title` where the layout's `section_heads` marks a section's heading
+   line; ornaments and other kinds wait until a layout marks them. p.641 (the Paschal
+   table) is shown as a table and not normalized.
 2. **Joins.** A line ending in `֊` after a letter is joined to the next body line's first
    word, the hyphen dropped, unless the joined form is on the compound list or a
    decision says otherwise. Candidate compounds are found by looking the joined form and
-   the hyphenated form up in the corpus and the Grabar Bible texts (as F does). Lines
+   the hyphenated form up in the corpus and the Grabar Bible texts (as Phase 12's check F
+   does). Lines
    without a hyphen are never joined.
 3. **Abbreviations.** The lexicon (`norm_rule`, `scope` = form) expands a form wherever
    it stands. Forms that are ambiguous (a word followed by the middle stop; a form that
    expands two ways) need a token decision; until then they stay as printed. A model
-   proposes the lexicon from the 1,269 forms with their contexts; the maintainer rules on
-   each form, in one sitting. Seed: the roadmap's W3 tables (tone codes, weekdays,
-   scripture books).
+   proposes the lexicon from the 1,721 forms with their contexts; the maintainer rules on
+   each form, in one sitting. Seed: the vocabularies roadmap W3 describes (tone codes,
+   weekdays, scripture books); they are described there, not yet built.
 4. **Print errors.** Each `typo` verdict from the labeler's export (`typos.jsonl`) and
    each `corpus/TYPOS.md` entry becomes a `correct` segment, with the verdict as its
-   decision. Proposals from a model or from F's checks go to the same review, never
+   decision. `TYPOS.md`'s entries are anchored by the old page files' lines, so step 7
+   maps them to line ids first. Proposals from a model or from F's checks go to the same review, never
    straight into the text.
 5. **Checks** before publishing: the invariants above; every rule and decision used or
    listed as unused; orphans listed.
@@ -450,7 +511,7 @@ input. A model never writes the reading text directly.
 ### The reader module
 
 - **A Web Component**, one ES module with no dependencies: `<grabar-reader
-  unit="vol1/s02" view="normalized|printed" translation="beside|off">` and
+  unit="p456/87affe0d65bb8eb6" view="normalized|printed" translation="beside|off">` and
   `<grabar-scan line="p458.003">`. Shadow DOM keeps the host's styles out; colours and
   fonts are CSS custom properties, so the Companion can match its own look. It emits
   events (`grabar-word`, `grabar-line`) so a host with its own scan viewer can use it.
@@ -462,8 +523,9 @@ input. A model never writes the reading text directly.
   The choice is kept in `localStorage`.
 - **A click on a word** opens the scan panel: the page image, the line's polygon boxed,
   scrolled so the line sits with a few lines of context above and below (as the labeler's
-  context view), with zoom, pan, Focus, a grey-scan toggle, ← Page → to move through the
-  source, and "Back to the text". A joined word boxes both lines (and both pages). An
+  context view), with zoom and pan, ← Page → to move through the source, and "Back to
+  the text"; Focus and a grey-scan toggle are new here (borrowed from the Companion's
+  viewer, not the labeler's). A joined word boxes both lines (and both pages). An
   added character opens the line of the word it was expanded from. With other sources,
   the panel has a tab per printing.
 - **Translation**, when there is one: "Beside" puts each English sentence level with its
@@ -471,7 +533,8 @@ input. A model never writes the reading text directly.
 - **Correct this**: a form with the line image, the text shown, a box for the
   suggestion, which layer it concerns, a note, an optional email and the licence
   checkbox. It posts to the labeler's service (`POST /api/public/corrections`, CORS
-  allowed for the reader's hosts).
+  allowed for the reader's hosts) into `reader_correction`, for the maintainer's triage
+  (D5).
 - **Licence and credit** on every view, as `corpus/LICENSE` requires: CC BY-NC 4.0,
   grabar-ocr, "OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)", and the release's
   estimate (the draft is unreviewed).
@@ -479,12 +542,27 @@ input. A model never writes the reading text directly.
 ### Serving
 
 The text changes only with a release, so the reader is static: per unit,
-`/v/<edition>/units/<unit>.json` (the line text, the reading text, the segments, the
-translation); per page, `/v/<source>/pages/<page>.json` (the image path, size, and each
-line's polygon); and the public images. All on Firebase Hosting, which already serves
-`ocr.andylitalo.com`: a CDN, no cold start, no database read per view. A whole section
+`/v/<edition>/units/<unit>.json` (the unit id with `/` written `-`: the line text, the
+reading text, the segments, the translation); per page, `/v/<edition>/pages/<page>.json`
+(the image path, size, and each line's polygon); and the public images. These paths and
+the files' shape are provisional (version 1) until step 4 settles them. A whole section
 is a few hundred KB. Search over the reading text can run in the browser at this size.
 Only corrections need the server.
+
+**Where** (provisional after review, pending the maintainer): not the labeler's Firebase
+Hosting site. That site has one public folder, replaced on every labeler deploy, and
+sends `frame-ancestors 'none'` and no CORS headers (`labeler_app/firebase.json`), so
+other sites could neither embed nor fetch from it. Instead:
+
+- **A second Hosting site** in the same Firebase project, on its own subdomain (e.g.
+  `read.ocr.andylitalo.com`, linked from `ocr.andylitalo.com`): the component, the
+  iframe page and `/v/…`. A CDN, no cold start, no database read per view.
+- **The images** in a public GCS bucket behind Cloud CDN (D4).
+- **Headers:** `Access-Control-Allow-Origin` on the JSON and on the images (the scan
+  panel draws the page on a canvas, which needs CORS images or it is tainted); a
+  `Content-Security-Policy` on the iframe page whose `frame-ancestors` lists the hosts
+  allowed to embed it; long cache lifetimes, since a published edition's paths never
+  change.
 
 ## Order of work
 
@@ -498,32 +576,36 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
 3. **Joins.** The join rule, the compound list, and a sample check against the images
    (gate below).
 4. **The reader**, against step 2–3's files: the component, the scan panel, both views,
-   on a local page with local renders; then the public images (after D4) and
-   `ocr.andylitalo.com/read/`.
+   on a local page with local renders; then the public images (D4) and the reader's own
+   Hosting site ("Serving").
 5. **The lexicon**: the model's proposals, the maintainer's rulings in one sitting, the
    `insert`/`delete` segments; the token decisions after.
-6. **Corrections**: the public route and the form, writing `reader_correction` and
-   reports. A labeler PR, after R2 if the maintainer prefers fewer changes during R0.
+6. **Corrections**: the public route and the form, writing `reader_correction`; the
+   maintainer's triage, filing a transcription error as a labeler report (D5). A labeler
+   PR, after R2 if the maintainer prefers fewer changes during R0.
 7. **Print errors**, from the typo verdicts in the first release export with human text,
-   and `TYPOS.md`.
-8. **TEI and IIIF exports.**
+   and `TYPOS.md` (its entries mapped to line ids first).
+8. **TEI, ALTO and IIIF exports.**
 9. **Entries as units**, when `book_structure.md`'s enumeration is built.
 10. **Translation**: per unit, sentence by sentence from the reading text; a paid run,
     costed and approved before it runs; displayed Beside.
 11. **A second source**: its scan, layout review, OCR and correction, then the
     collation into `witness_link`.
 
-Each new release rebuilds steps 2–7 automatically, with an orphans report.
+Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans report.
 
 ## Gate
 
 - The invariants hold on the whole book: every reading character resolves to a line;
   the segments reproduce every line's text exactly.
 - **Joins:** on a random sample of 100 joins and 100 line ends left unjoined, checked
-  against the images, no wrong join, and every miss listed.
+  against the images, no wrong join, and every miss listed. No wrong join in 100 bounds
+  the wrong-join rate at about 2.9% (95% upper bound, with the finite-population
+  correction over 3,551 joins). The sizes are provisional.
 - **Expansions:** every applied expansion comes from a ruled form or a token decision;
   none on an ambiguous form without one; a random 50-token sample confirmed against the
-  images (roadmap W3's gate).
+  images (roadmap W3's gate). None wrong in 50 bounds the rate at about 5.8% (95% upper
+  bound); the size is provisional.
 - **Links:** 100 random words, split across both volumes and including joined words at
   column and page breaks, each open the right line, boxed.
 - **Rebuild:** a rebuild on a later release keeps every decision or lists it as an
@@ -540,8 +622,8 @@ Each new release rebuilds steps 2–7 automatically, with an orphans report.
   wait on them.
 - **Public images and bandwidth.** Two sizes, CDN caching, and a budget alert; signed
   URLs stay possible if abuse appears.
-- **Spam corrections.** Captcha or App Check, rate limits, and the report path, which
-  never trusts one person's edit.
+- **Spam corrections.** Captcha or App Check, rate limits, and the maintainer's triage
+  before anything reaches the labeler (D5).
 
 ## Out of scope
 
