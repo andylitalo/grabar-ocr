@@ -153,8 +153,12 @@ def _gate(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
     head = json.loads(first) if first.strip() else {}
     if head.get("format") != review.ANSWERS:
         raise SystemExit(f"error: {args.answers} is not a {review.ANSWERS} file")
-    fresh = _draw(args, ed, inputs, head["seed"], head["joins"]["drawn"],
-                  head["unjoined"]["drawn"])
+    try:
+        seed, n_joins, n_ends = head["seed"], head["joins"]["drawn"], head["unjoined"]["drawn"]
+    except (KeyError, TypeError):
+        raise SystemExit(f"error: {args.answers}'s header lacks the seed or the pools' "
+                         "sizes") from None
+    fresh = _draw(args, ed, inputs, seed, n_joins, n_ends)
     result = review.gate(args.answers, fresh)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     if not result["pass"]:

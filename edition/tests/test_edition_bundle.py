@@ -246,20 +246,39 @@ def test_the_candidate_sheet_and_the_gate_sample(tmp_path):
         answers.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in [head, *rows]),
                            encoding="utf-8")
 
+    # all answered right, but the fixture's one unconfirmed hyphen is unruled (C6)
     answer("right", "right", "right")
-    _cli(tmp_path, "join-gate", answers)
-    answer("right", "wrong", "right")
     with pytest.raises(SystemExit) as e:
         _cli(tmp_path, "join-gate", answers)
+    assert e.value.code == 1
+    # ruled, then drawn again (the rulings are an input the answers' header pins)
+    ruled = [{"id": "t:p10.002", "scope": "token", "line": "p10.002", "quoted": "սաղ֊մոս",
+              "action": "join", "decided_by": "maintainer", "decided_at": "2026-12-16"}]
+    with pytest.raises(SystemExit, match="inputs"):
+        _cli(tmp_path, "join-gate", answers, rulings=ruled)
+    _cli(tmp_path, "join-sample", tmp_path / "sample2", "--seed", "7", rulings=ruled)
+    page = (tmp_path / "sample2" / "index.html").read_text(encoding="utf-8")
+    head = json.loads(page.split("const HEAD=", 1)[1].split(";\n", 1)[0])
+    sample = json.loads((tmp_path / "sample2" / "sample.json").read_text(encoding="utf-8"))
+    assert head["unconfirmed_unruled"] == 0
+    answer("right", "right", "right")
+    _cli(tmp_path, "join-gate", answers, rulings=ruled)
+    answer("right", "wrong", "right")
+    with pytest.raises(SystemExit) as e:
+        _cli(tmp_path, "join-gate", answers, rulings=ruled)
     assert e.value.code == 1
     head["vocab"] = {**head["vocab"], "book_forms": 1}  # drawn on other words
     answer("right", "right", "right")
     with pytest.raises(SystemExit, match="vocab"):
-        _cli(tmp_path, "join-gate", answers)
+        _cli(tmp_path, "join-gate", answers, rulings=ruled)
+    for broken in ({k: v for k, v in head.items() if k != "seed"}, {**head, "joins": None}):
+        answers.write_text(json.dumps(broken, ensure_ascii=False) + "\n", encoding="utf-8")
+        with pytest.raises(SystemExit, match="lacks the seed"):
+            _cli(tmp_path, "join-gate", answers, rulings=ruled)
     head["vocab"], head["seed"] = sample["vocab"], 8  # the redraw on seed 8 picks others
     with pytest.raises(SystemExit, match="aren't this draw's"):
         answer("right", "right", "right")
-        _cli(tmp_path, "join-gate", answers)
+        _cli(tmp_path, "join-gate", answers, rulings=ruled)
 
 
 def test_the_gate_bounds_are_exact():

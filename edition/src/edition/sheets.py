@@ -166,7 +166,8 @@ function save(){const byId=new Map(),clash=[];
  for(const it of document.querySelectorAll(".item.done")){
   const r=ruling(it);if(!r)continue;
   const prev=byId.get(r.id);
-  if(prev&&(prev.action!==r.action||prev.reading!==r.reading))clash.push(r.id);
+  const low=x=>(x||"").toLowerCase();  // as the loader compares
+  if(prev&&(prev.action!==r.action||low(prev.reading)!==low(r.reading)))clash.push(r.id);
   if(!prev)byId.set(r.id,r);}
  if(clash.length&&!confirm("Rows on the same form disagree (the first is kept): "
    +[...new Set(clash)].join(", ")+". Save anyway?"))return;

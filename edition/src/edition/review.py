@@ -115,8 +115,8 @@ def upper_bound(population: int, n: int, k: int, alpha: float = ALPHA) -> int:
 
 def gate(answers: Path, sample: dict) -> dict:
     """Score committed answers against a fresh draw (``sample``: ``draw``'s meta with its
-    ``items``, ``release``, ``inputs`` and ``vocab``). The gate passes when every item is
-    answered and none is wrong or unsure."""
+    ``items``, ``release``, ``inputs`` and ``vocab``). The gate passes when every
+    unconfirmed join is ruled (C6) and every item is answered, none wrong or unsure."""
     rows = [json.loads(x) for x in answers.read_text(encoding="utf-8").splitlines() if x.strip()]
     if not rows or rows[0].get("format") != ANSWERS:
         raise GateError(f"{answers} is not a {ANSWERS} file")
@@ -127,7 +127,8 @@ def gate(answers: Path, sample: dict) -> dict:
     key = ("n", "kind", "line", "next")
     if [tuple(x.get(k) for k in key) for x in got] != [tuple(x[k] for k in key) for x in sample["items"]]:
         raise GateError(f"{answers}: the items aren't this draw's")
-    out: dict = {"pass": True}
+    unruled = sample["unconfirmed_unruled"]
+    out: dict = {"pass": unruled == 0, "unconfirmed_unruled": unruled}
     for kind, pool in (("join", "joins"), ("unjoined", "unjoined")):
         its = [x for x in got if x["kind"] == kind]
         tally = Counter(x.get("answer") or "unanswered" for x in its)

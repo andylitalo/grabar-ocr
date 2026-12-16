@@ -729,9 +729,11 @@ Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans rep
   10,529 line ends left unjoined within units (100), is checked against the images: no
   wrong join, and every miss listed. The answers are committed to
   `data/edition/checks/`, headed by the draw's record (seed, inputs, the Bible word
-  list's sha256, the pools' sizes), and `join-gate` redraws the sample and scores them. No wrong join in 100 bounds the confirmed joins at 92 wrong (2.9%; exact
-  hypergeometric 95% upper bound), so at most 2.6% of all 3,551 joins, the ruled ones
-  being checked each; no miss in 100 bounds the unjoined line ends at 309 missed (2.9%).
+  list's sha256, the pools' sizes), and `join-gate` redraws the sample and scores them;
+  it fails while any unconfirmed join is unruled. No wrong join in 100 bounds the
+  confirmed joins at 92 wrong (2.9%; exact hypergeometric 95% upper bound), so at most
+  2.6% of all 3,551 joins, the ruled ones being checked each; no miss in 100 bounds the
+  unjoined line ends at 309 missed (2.9%).
   The line ends within units are 14,127 lines less the 47 that end a reading (p.640's
   section reads its p.640 lines; only p.641 is without text).
 - **Expansions:** every applied expansion comes from a ruled form or a token decision;
