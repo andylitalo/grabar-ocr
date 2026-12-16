@@ -49,6 +49,7 @@ class Line:
     bbox: tuple[float, float, float, float]
     boundary: tuple[tuple[float, float], ...]
     kind: str = "body"
+    initial: bool = False  # opens with a drop capital (the layout's `initial`)
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,7 @@ def load(layout_dir: Path, layout_id: str) -> Layout:
                 bbox=tuple(ln["bbox"]),
                 boundary=tuple(tuple(pt) for pt in ln["boundary"]),
                 kind="title" if lid in heads else "body",
+                initial=bool(ln.get("initial")),
             )
         unknown = heads - {ln["id"] for ln in rec["lines"]}
         if unknown:

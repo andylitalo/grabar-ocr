@@ -27,11 +27,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 import shutil
 import tempfile
 from pathlib import Path
 
-from . import segments
+from . import joins, paragraphs, segments
 from .build import Edition
 from .layout import lineage
 from .units import file_name
@@ -73,7 +74,7 @@ def edition_record(ed: Edition, code_commit: str | None, inputs: dict[str, str])
         "base_source": ed.source["source_id"],
         "base_release": ed.release.release_id,
         "layout_id": ed.layout.layout_id,
-        "lexicon_sha256": None,  # no normalization rules yet (steps 3, 5, 7)
+        "lexicon_sha256": ed.rulings.sha256,  # the join rulings (steps 5 and 7 add theirs)
         "inputs": inputs,
         "code_commit": code_commit,
     }
@@ -147,6 +148,8 @@ def tables(ed: Edition, edition: dict) -> dict[str, list[dict]]:
             {"edition_id": ed.edition_id, "unit_id": uid, "text": r.text, "sha256": _sha(r.text)}
             for uid, r in ed.readings.items()
         ],
+        "norm_rule": _norm_rules(ed),
+        "norm_decision": _norm_decisions(ed),
         "segment": [
             {"edition_id": ed.edition_id, "unit_id": uid, "seq": s.seq,
              "r": [s.r_start, s.r_end], "op": s.op, "source_id": src, "line_id": s.line_id,
@@ -226,6 +229,64 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
     return out
 
 
+_PARA_NOTES = {
+    "para:short": f"the line stops {paragraphs.SHORT:.1%} or more of its column short",
+    "para:title": "a heading line (section_heads) stands alone",
+    "para:wide": "a line spanning both columns, or with no column to measure, stands alone",
+    "para:initial": "the next line opens with a drop capital",
+    "para:entry": "the next line starts a dated entry at the column's left edge",
+    "para:heading": "the next line is a centred heading without punctuation",
+}
+
+
+def _norm_rules(ed: Edition) -> list[dict]:
+    """The rules a build applies: the default join, the paragraph rules, each form
+    ruling, and ``join:token`` for the token rulings (each a ``norm_decision``)."""
+    rows = [{"rule_id": joins.DEFAULT, "kind": "join", "action": "join", "pattern": None,
+             "replacement": None, "scope": "form", "decided_by": None, "decided_at": None,
+             "note": "a line ending in ֊ after a letter joins the next line's first word"}]
+    rows += [{"rule_id": r, "kind": "paragraph", "action": None, "pattern": None,
+              "replacement": None, "scope": "form", "decided_by": None, "decided_at": None,
+              "note": _PARA_NOTES[r]} for r in paragraphs.RULES]
+    if any(r.scope == "token" for r in ed.rulings.rulings):
+        rows.append({"rule_id": "join:token", "kind": "join", "action": None, "pattern": None,
+                     "replacement": None, "scope": "token", "decided_by": None,
+                     "decided_at": None, "note": "a ruling on one line's hyphen"})
+    rows += [{"rule_id": r.rule_id, "kind": "join", "action": r.action, "pattern": r.quoted,
+              "replacement": r.reading, "scope": "form", "decided_by": r.decided_by,
+              "decided_at": r.decided_at, "note": r.note}
+             for r in ed.rulings.rulings if r.scope == "form"]
+    return rows
+
+
+def _norm_decisions(ed: Edition) -> list[dict]:
+    src = ed.source["source_id"]
+    out = []
+    for r in ed.rulings.rulings:
+        if r.scope != "token":
+            continue
+        words = joins.WORD.findall(ed.release.lines[r.line].text) if r.line in ed.release.lines else []
+        out.append({"decision_id": r.id, "source_id": src, "line_id": r.line,
+                    "word": len(words) - 1 if words else None, "count": 1, "quoted": r.quoted,
+                    "rule_id": r.rule_id, "action": r.action, "replacement": r.reading,
+                    "decided_by": r.decided_by, "decided_at": r.decided_at, "note": r.note})
+    return out
+
+
+def _joins_report(ed: Edition) -> dict:
+    plans = ed.join_plans.values()
+    applied = sum((p.applied for p in plans), start=Counter())
+    return {
+        "actions": dict(sum((p.actions for p in plans), start=Counter())),
+        "rulings": len(ed.rulings.rulings),
+        "applied": dict(sorted(applied.items())),
+        "unused": sorted(r.id for r in ed.rulings.rulings
+                         if r.id not in applied and not any(r.id in p.orphans for p in plans)),
+        "orphans": sorted({o for p in plans for o in p.orphans}),
+        "hyphen_at_unit_end": sorted(lid for p in plans for lid in p.at_end),
+    }
+
+
 def report(ed: Edition) -> dict:
     return {
         "edition": ed.edition_id,
@@ -243,6 +304,8 @@ def report(ed: Edition) -> dict:
         "moved": {lid: {"layout": ed.layout.lines[lid].region, "release": b.region}
                   for lid, b in ed.moved.items()},
         "retired_without_successor": sorted(o for o, s in ed.layout.retired.items() if not s),
+        "joins": _joins_report(ed),
+        "paragraphs": dict(sorted(ed.paragraphs.items())),
     }
 
 

@@ -32,7 +32,7 @@ def _run(tmp_path: Path, out: Path) -> None:
         "build", str(out), "--edition", "reading-0", "--draft-book", str(book),
         "--certainty", str(cert), "--layout-dir", str(tmp_path / "verified_lines"),
         "--sections", str(tmp_path / "sections.csv"), "--sources", str(tmp_path / "sources.json"),
-        "--regions-dir", str(tmp_path / "regions"),
+        "--regions-dir", str(tmp_path / "regions"), "--joins", str(fx.write_joins(tmp_path)),
     ])
 
 
@@ -44,7 +44,8 @@ def _jsonl(path: Path) -> tuple[dict, list[dict]]:
 def test_a_section_reads_across_its_pages_and_the_release_lacks_none(tmp_path):
     ed = build.build("reading-0", *_inputs(tmp_path))
     r = ed.readings["p10/bbbbbbbbbbbbbbbb"]
-    assert r.text == "մոս ԻԸ․ կցորդ Մեսե․ Աստուածածնի Կիր․ ԲԿ․ Չորրորդ։"
+    # page 11 has too few lines to measure a column against, so its lines stand alone
+    assert r.text == "մոս ԻԸ․ կցորդ\nՄեսե․ Աստուածածնի\nԿիր․ ԲԿ․ Չորրորդ։"
     assert ed.without_text == {"p12/cccccccccccccccc": ["p12.001", "p12.002"]}
     assert "p12/cccccccccccccccc" not in ed.readings
 
@@ -71,7 +72,7 @@ def test_the_bundle_holds_the_tables_and_the_reader_files(tmp_path):
     assert len(regions) == 7 and regions[0]["boundary"][0] == [10.0, 100]
     _, edition = _jsonl(out / "tables" / "edition.jsonl")
     assert edition[0]["base_release"] == "machine-draft-1"
-    assert set(edition[0]["inputs"]) == {"release", "layout", "sections", "sources"}
+    assert set(edition[0]["inputs"]) == {"release", "layout", "sections", "sources", "joins"}
 
     base = out / "reader" / "v" / "reading-0"
     index = json.loads((base / "index.json").read_text())
@@ -173,3 +174,61 @@ def test_a_failed_build_leaves_nothing_behind(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         bundle.write(ed, out, None, {})
     assert not out.exists() and not list(tmp_path.glob(".out.*"))
+
+
+def _cli(tmp_path: Path, cmd: str, out: Path, *extra: str, rulings: list[dict] = ()) -> None:
+    """A step 3 command on the fixture book, with one section over pages 10-11."""
+    if not (tmp_path / "book.md").exists():
+        fx.write_draft_book(tmp_path)
+        fx.write_layout(tmp_path)
+        fx.write_sections(tmp_path, fx.ONE_SECTION)
+        fx.write_sources(tmp_path)
+    cli.main([
+        cmd, str(out), "--draft-book", str(tmp_path / "book.md"),
+        "--certainty", str(tmp_path / "certainty.json"),
+        "--layout-dir", str(tmp_path / "verified_lines"),
+        "--sections", str(tmp_path / "sections.csv"), "--sources", str(tmp_path / "sources.json"),
+        "--regions-dir", str(tmp_path / "regions"),
+        "--joins", str(fx.write_joins(tmp_path, list(rulings))), *extra,
+    ])
+
+
+def test_a_hyphen_at_a_units_end_is_reported_not_joined(tmp_path):
+    _run(tmp_path, tmp_path / "out")
+    j = json.loads((tmp_path / "out" / "report.json").read_text())["joins"]
+    assert j["hyphen_at_unit_end"] == ["p10.002"] and j["actions"] == {}
+
+
+def test_the_join_rulings_reach_the_reading_and_the_tables(tmp_path):
+    ruling = {"id": "t:p10.002", "scope": "token", "line": "p10.002", "quoted": "սաղ֊մոս",
+              "action": "keep", "decided_by": "maintainer", "decided_at": "2026-12-16"}
+    _cli(tmp_path, "build", tmp_path / "out", "--edition", "reading-1", rulings=[ruling])
+    tables = {p.stem: _jsonl(p)[1] for p in (tmp_path / "out" / "tables").glob("*.jsonl")}
+    (reading,) = tables["reading"]
+    assert "սաղ֊ մոս" in reading["text"]
+    (dec,) = tables["norm_decision"]
+    assert (dec["decision_id"], dec["action"], dec["rule_id"]) == ("t:p10.002", "keep", "join:token")
+    rules = {r["rule_id"]: r for r in tables["norm_rule"]}
+    assert {"join:default", "join:token", "para:short"} <= set(rules)
+    (edition,) = tables["edition"]
+    assert edition["lexicon_sha256"] == edition["inputs"]["joins"]
+    rep = json.loads((tmp_path / "out" / "report.json").read_text())["joins"]
+    assert rep["applied"] == {"t:p10.002": 1} and not rep["orphans"]
+
+
+def test_the_candidate_sheet_and_the_gate_sample(tmp_path):
+    _cli(tmp_path, "join-candidates", tmp_path / "cand")
+    head, rows = _jsonl(tmp_path / "cand" / "candidates.jsonl")
+    assert head["groups"] == {"other": 1}
+    assert [(r["line"], r["quoted"], r["group"]) for r in rows] == [("p10.002", "սաղ֊մոս", "other")]
+    page = (tmp_path / "cand" / "candidates.html").read_text(encoding="utf-8")
+    assert "սաղ֊մոս" in page and "Download rulings" in page and "(no render)" in page
+
+    _cli(tmp_path, "join-sample", tmp_path / "sample", "--seed", "7")
+    sample = json.loads((tmp_path / "sample" / "sample.json").read_text(encoding="utf-8"))
+    assert sample["joins"] == {"population": 0, "drawn": 0}  # its one hyphen is unconfirmed
+    assert sample["unjoined"] == {"population": 3, "drawn": 3}
+    assert sample["unconfirmed_unruled"] == 1 and sample["pages"] == [10, 11]
+    assert (tmp_path / "sample" / "paragraphs.html").exists()
+    with pytest.raises(SystemExit, match="not empty"):
+        _cli(tmp_path, "join-sample", tmp_path / "sample", "--seed", "7")

@@ -20,8 +20,9 @@ so every character resolves to a line; and the line spans of ``copy``, ``join``,
 ``delete`` and ``correct``, in order, give back each line's text exactly, so the reading
 text never loses a character of the print.
 
-Step 2 builds ``copy`` and ``break`` only; the joins, expansions and corrections come in
-steps 3, 5 and 7.
+Step 3 adds the joins (a ``join`` in place of a ``break``; a compound's hyphen copied;
+a line-break ը dropped as a ``delete``) and the paragraph breaks (a ``break`` of
+``"\n"``); the expansions and corrections come in steps 5 and 7.
 """
 
 from __future__ import annotations
@@ -59,23 +60,82 @@ class Reading:
     segments: tuple[Segment, ...]
 
 
-def build(unit_id: str, line_ids: list[str], text_of: Callable[[str], str]) -> Reading:
-    """The plain reading of a unit: each line's text as is, a space between two lines."""
+@dataclass(frozen=True)
+class Boundary:
+    """What stands between a line and the next one in a reading.
+
+    ``space`` and ``para``: a ``break`` of ``" "`` or ``"\n"``. ``join``: the line's last
+    character (its ``֊``) is a ``join`` segment and nothing stands between the two words.
+    ``compound``: that ``֊`` is copied as its own segment, carrying the rule, and nothing
+    stands between. The rule and decision go on the break, the join or the hyphen's copy.
+    """
+
+    kind: str  # space | para | join | compound
+    rule_id: str | None = None
+    decision_id: str | None = None
+    status: str = "auto"
+
+
+@dataclass(frozen=True)
+class Delete:
+    """A character of a line dropped from the reading (a line-break ը of a joined word)."""
+
+    offset: int
+    rule_id: str | None = None
+    decision_id: str | None = None
+    status: str = "auto"
+
+
+SPACE = Boundary("space")
+
+
+def build(
+    unit_id: str,
+    line_ids: list[str],
+    text_of: Callable[[str], str],
+    boundaries: dict[str, Boundary] | None = None,
+    deletes: dict[str, list[Delete]] | None = None,
+) -> Reading:
+    """The reading of a unit: each line's text, with ``boundaries[line]`` after it (a
+    space when none is given) and ``deletes[line]`` dropped from it."""
+    boundaries = boundaries or {}
+    deletes = deletes or {}
     parts: list[str] = []
     segs: list[Segment] = []
     pos = 0
-    prev: str | None = None
-    for lid in line_ids:
+
+    def emit(op: str, r: str, lid: str, a: int, b: int, rule=None, dec=None, status="auto") -> None:
+        nonlocal pos
+        segs.append(Segment(len(segs), pos, pos + len(r), op, lid, a, b, rule, dec, status))
+        parts.append(r)
+        pos += len(r)
+
+    for i, lid in enumerate(line_ids):
         t = text_of(lid)
-        if prev is not None:
-            end = len(text_of(prev))
-            segs.append(Segment(len(segs), pos, pos + 1, "break", prev, end, end))
-            parts.append(" ")
-            pos += 1
-        segs.append(Segment(len(segs), pos, pos + len(t), "copy", lid, 0, len(t)))
-        parts.append(t)
-        pos += len(t)
-        prev = lid
+        last = i == len(line_ids) - 1
+        bd = SPACE if last else boundaries.get(lid, SPACE)
+        if bd.kind not in ("space", "para", "join", "compound"):
+            raise ValueError(f"{lid}: boundary {bd.kind!r}")
+        end = len(t) - 1 if bd.kind in ("join", "compound") else len(t)
+        at = 0
+        for d in sorted(deletes.get(lid, []), key=lambda d: d.offset):
+            if not at <= d.offset < end:
+                raise ValueError(f"{lid}: delete at {d.offset} outside 0–{end}")
+            if d.offset > at:
+                emit("copy", t[at : d.offset], lid, at, d.offset)
+            emit("delete", "", lid, d.offset, d.offset + 1, d.rule_id, d.decision_id, d.status)
+            at = d.offset + 1
+        if end > at:
+            emit("copy", t[at:end], lid, at, end)
+        if last:
+            continue
+        if bd.kind == "join":
+            emit("join", "", lid, end, end + 1, bd.rule_id, bd.decision_id, bd.status)
+        elif bd.kind == "compound":
+            emit("copy", t[end:], lid, end, end + 1, bd.rule_id, bd.decision_id, bd.status)
+        else:
+            emit("break", " " if bd.kind == "space" else "\n", lid, len(t), len(t),
+                 bd.rule_id, bd.decision_id, bd.status)
     return Reading(unit_id, "".join(parts), tuple(line_ids), tuple(segs))
 
 

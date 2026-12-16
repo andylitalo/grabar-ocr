@@ -20,11 +20,38 @@ uv run python -m edition build OUT --edition reading-1 --export EXPORT_DIR
 ```
 
 The layout (`data/verified_lines/`), the region store (`data/regions/`), the sections
-(`data/sections/sections.csv`) and the sources (`data/edition/sources.json`) default to
-their committed paths. A line a release reads from another region than the layout's (a
-labeler's bad-crop fix) is boxed on the release's region, from the region store. The build stops
-on any broken invariant. On `machine-draft-1` it reads 14,127 lines in 47 sections
-(422,939 characters) and lists p.641's 582 lines as without text.
+(`data/sections/sections.csv`), the sources (`data/edition/sources.json`) and the join
+rulings (`data/edition/joins.jsonl`) default to their committed paths. A line a release
+reads from another region than the layout's (a labeler's bad-crop fix) is boxed on the
+release's region, from the region store. The build stops on any broken invariant. On
+`machine-draft-1` it reads 14,127 lines in 47 sections (415,837 characters: 3,551 joins,
+7,185 spaces, 3,344 paragraph breaks) and lists p.641's 582 lines as without text.
+
+## Joins and paragraph breaks (step 3)
+
+A line ending in `֊` after a letter joins the next line's first word, unless a ruling in
+`data/edition/joins.jsonl` says `compound` (keep the hyphen) or `keep` (leave the line
+end as printed), or gives the joined word's reading without the line-break ը. A
+paragraph ends after a line that stops 2.5% of its column short, and at headings, wide
+lines, drop capitals and dated entries (`paragraphs.py`). Two review pages, written into a
+new folder and opened from disk:
+
+```bash
+# the line-end hyphens to rule on: candidates.html (crops; "Download rulings") and .jsonl
+uv run python -m edition join-candidates OUT --draft-book … --certainty … \
+  --renders dev/kraken_review/data [--vocab-dir BIBLE_PAGES]
+
+# the gate's sample: index.html ("Download answers"), sample.json, paragraphs.html
+uv run python -m edition join-sample OUT --seed N --draft-book … --certainty … \
+  --renders dev/kraken_review/data [--vocab-dir BIBLE_PAGES]
+```
+
+`--vocab-dir` adds a local copy of the Grabar Bible's chapter pages (`t<Book>_<n>.htm`) to
+the words that confirm a join; it is read by these two commands only, never by a build.
+The rulings downloaded from the sheet are added to `data/edition/joins.jsonl` (a header
+line, then one ruling per line: `id`, `scope` form or token, `quoted` as `word֊word`,
+`action`, `decided_by`, `decided_at`, and for a token its `line`; optional `reading` and
+`note`).
 
 ## What it writes
 
@@ -37,7 +64,9 @@ on any broken invariant. On `machine-draft-1` it reads 14,127 lines in 47 sectio
   polygon). About 7 MB. Provisional (version 1): step 4 settles the paths, the image
   sizes and the segment tuples.
 - `OUT/report.json`: counts by op, the lines left out, the lines boxed on the release's
-  region, and the layout's lines retired with no successor.
+  region, the layout's lines retired with no successor, the joins (actions, rulings
+  applied, unused and orphaned, hyphens at a unit's end) and the paragraph breaks by
+  rule.
 
 The bundle is staged beside `OUT` and renamed into place, so a failed build leaves
 nothing.
@@ -50,7 +79,10 @@ nothing.
 | `layout` | a layout's pages and lines in book order, their kinds and retired ids, from the verified-line files; the region store |
 | `release` | a release's line text, region and provenance, from a labeler export or the committed draft book |
 | `units` | volumes and sections; every layout line in exactly one section |
-| `segments` | the reading text and its segments; `check` (the invariants), `resolve` |
+| `segments` | the reading text and its segments from a unit's lines and boundaries; `check` (the invariants), `resolve` |
+| `joins` | the join rulings, a unit's join plan, and the candidates' groups |
+| `paragraphs` | columns measured per page, and the paragraph rules |
+| `review`, `sheets` | the candidate sheet, the gate's sample and the paragraph overlays |
 | `build` | puts them together and checks every reading |
 | `bundle` | writes the tables, the reader files and the report |
 

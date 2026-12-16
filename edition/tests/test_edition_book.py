@@ -57,3 +57,17 @@ def test_a_season_heading_is_a_title_and_names_its_section(edition):
 
 def test_the_layouts_deleted_lines_give_no_lineage(edition):
     assert {o for o, s in edition.layout.retired.items() if not s} >= {"p463.042", "p474.091", "p557.002"}
+
+
+def test_every_line_end_hyphen_joins_and_the_rest_break(edition):
+    """Step 3 on the draft: each of the 14,080 line ends within a unit (14,127 lines
+    less the 47 that end a reading) is a join, a space or a paragraph break."""
+    ops = {}
+    for r in edition.readings.values():
+        for s in r.segments:
+            ops[s.op] = ops.get(s.op, 0) + 1
+    assert len(edition.readings) == 47
+    assert (ops["join"], ops["break"]) == (3551, 10529)
+    assert sum(edition.paragraphs.values()) == 3344
+    assert edition.paragraphs["para:short"] == 3049
+    assert not any(p.at_end for p in edition.join_plans.values())

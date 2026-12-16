@@ -1,19 +1,30 @@
-"""``python -m edition build OUT --edition ID (--export DIR | --draft-book MD --certainty JSON)``
+"""``python -m edition {build,join-candidates,join-sample} OUT (--export DIR | --draft-book MD --certainty JSON)``
 
-Builds an edition from a release of the default source and writes its tables and reader
-files into OUT, a new folder (``edition.bundle``). Run from the repository root
-(``uv run python -m edition build …``); the layout, the region store, the sections and
-the sources default to their committed paths.
+- ``build OUT --edition ID``: builds an edition from a release of the default source and
+  writes its tables and reader files into OUT, a new folder (``edition.bundle``).
+- ``join-candidates OUT``: the line-end hyphens whose joined word is written whole
+  nowhere else, for the maintainer to rule on (``candidates.html``, ``candidates.jsonl``).
+- ``join-sample OUT --seed N``: the gate's sample of confirmed joins and unjoined line
+  ends (``index.html``, ``sample.json``) and pages of paragraph breaks to look over
+  (``paragraphs.html``).
+
+Run from the repository root (``uv run python -m edition …``); the layout, the region
+store, the sections, the sources and the join rulings default to their committed paths.
+``--vocab-dir`` (the review pages only, never the build) adds a local copy of the Grabar
+Bible's chapter pages to the words that confirm a join; ``--renders`` points at the page
+renders (``page_<N>/render.png``) the review pages crop.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import subprocess
+from collections import Counter
 from pathlib import Path
 
-from . import build, bundle, layout, release, sources, units
+from . import build, bundle, joins, layout, release, review, sheets, sources, units
 
 
 def _sha_file(path: Path) -> str:
@@ -32,46 +43,140 @@ def _commit() -> str | None:
     return head + ("-dirty" if dirty else "")
 
 
+def _inputs(p: argparse.ArgumentParser) -> None:
+    src = p.add_mutually_exclusive_group(required=True)
+    src.add_argument("--export", type=Path, help="a labeler export folder")
+    src.add_argument("--draft-book", type=Path, help="corpus/book.grabar.draft.md")
+    p.add_argument("--certainty", type=Path, help="the draft book's certainty.json")
+    p.add_argument("--layout-dir", type=Path, default=Path("data/verified_lines"))
+    p.add_argument("--regions-dir", type=Path, default=Path("data/regions"),
+                   help="the region store, for lines a release moved to another region")
+    p.add_argument("--sections", type=Path, default=Path("data/sections/sections.csv"))
+    p.add_argument("--sources", type=Path, default=Path("data/edition/sources.json"))
+    p.add_argument("--joins", type=Path, default=Path("data/edition/joins.jsonl"),
+                   help="the join rulings")
+
+
+def _review(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--vocab-dir", type=Path,
+                   help="a local copy of the Grabar Bible's chapter pages (t<Book>_<n>.htm)")
+    p.add_argument("--renders", type=Path,
+                   help="the page renders to crop (page_<N>/render.png), e.g. dev/kraken_review/data")
+
+
+def _out(path: Path) -> None:
+    if path.exists() and (not path.is_dir() or any(path.iterdir())):
+        raise SystemExit(f"error: {path} is not empty: write each run to a new folder")
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def _build(ap: argparse.ArgumentParser, args: argparse.Namespace,
+           edition_id: str) -> tuple[build.Edition, dict]:
+    srcs = sources.load(args.sources)
+    source = sources.default(srcs)
+    if args.export:
+        rel = release.from_export(args.export)
+    else:
+        if not args.certainty:
+            ap.error("--draft-book needs --certainty")
+        rel = release.from_draft_book(args.draft_book, args.certainty, source["layout"])
+    lay = layout.load(args.layout_dir, source["layout"])
+    unit_list, members = units.load(args.sections, lay.book_order())
+    rulings = joins.load(args.joins)
+    ed = build.build(edition_id, source, lay, rel, unit_list, members,
+                     layout.RegionStore(args.regions_dir), rulings)
+    # a moved line's region id is its boundary's hash, so the release pins it
+    inputs = {
+        "release": rel.sha256,
+        "layout": lay.sha256,
+        "sections": _sha_file(args.sections),
+        "sources": _sha_file(args.sources),
+        "joins": rulings.sha256,
+    }
+    return ed, inputs
+
+
+def _vocab(ed: build.Edition, vocab_dir: Path | None) -> tuple[Counter, dict]:
+    words = joins.book_words([list(r.lines) for r in ed.readings.values()], ed.release.text)
+    info: dict = {"book_forms": len(words), "bible": None}
+    if vocab_dir:
+        bible = joins.bible_words(vocab_dir)
+        info["bible"] = {"files": len(list(vocab_dir.glob("t*.htm"))), "forms": len(bible)}
+        words = words + bible
+    return words, info
+
+
+def _write_jsonl(path: Path, header: dict, rows: list[dict]) -> None:
+    lines = [json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in [header, *rows]]
+    path.write_text("".join(x + "\n" for x in lines), encoding="utf-8")
+
+
+def _candidates(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
+    _out(args.out)
+    vocab, info = _vocab(ed, args.vocab_dir)
+    rows, groups = review.candidates(ed, vocab)
+    head = {"format": "grabar-edition join candidates", "version": 1,
+            "release": ed.release.release_id, "inputs": inputs, "vocab": info,
+            "groups": dict(groups), "code_commit": _commit()}
+    _write_jsonl(args.out / "candidates.jsonl", head, rows)
+    (args.out / "candidates.html").write_text(
+        sheets.candidates_page(ed, args.renders, rows, joins.GROUP_NOTES), encoding="utf-8")
+    print(f"{sum(groups.values())} line-end hyphens: "
+          + ", ".join(f"{g} {n}" for g, n in groups.most_common())
+          + f" -> {args.out / 'candidates.html'}")
+
+
+def _sample(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
+    _out(args.out)
+    vocab, info = _vocab(ed, args.vocab_dir)
+    items, meta = review.draw(ed, vocab, args.seed, args.joins_n, args.ends_n)
+    pages = review.draw_pages(ed, args.seed, args.pages)
+    meta.update(format="grabar-edition join sample", version=1, release=ed.release.release_id,
+                inputs=inputs, vocab=info, pages=pages, code_commit=_commit(), items=items)
+    (args.out / "sample.json").write_text(
+        json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (args.out / "index.html").write_text(
+        sheets.sample_page(ed, args.renders, items, meta), encoding="utf-8")
+    (args.out / "paragraphs.html").write_text(
+        sheets.paragraphs_page(ed, args.renders, pages, args.seed), encoding="utf-8")
+    print(f"{meta['joins']['drawn']} of {meta['joins']['population']} confirmed joins, "
+          f"{meta['unjoined']['drawn']} of {meta['unjoined']['population']} unjoined line "
+          f"ends, {len(pages)} pages -> {args.out}")
+    if meta["unconfirmed_unruled"]:
+        print(f"  note: {meta['unconfirmed_unruled']} unconfirmed hyphens are not ruled yet "
+              "(join-candidates); the gate needs them ruled")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m edition", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help="build an edition and write its bundle")
     b.add_argument("out", type=Path, help="a new folder for the bundle")
     b.add_argument("--edition", required=True, help="the edition's id, e.g. reading-0")
-    src = b.add_mutually_exclusive_group(required=True)
-    src.add_argument("--export", type=Path, help="a labeler export folder")
-    src.add_argument("--draft-book", type=Path, help="corpus/book.grabar.draft.md")
-    b.add_argument("--certainty", type=Path, help="the draft book's certainty.json")
-    b.add_argument("--layout-dir", type=Path, default=Path("data/verified_lines"))
-    b.add_argument("--regions-dir", type=Path, default=Path("data/regions"),
-                   help="the region store, for lines a release moved to another region")
-    b.add_argument("--sections", type=Path, default=Path("data/sections/sections.csv"))
-    b.add_argument("--sources", type=Path, default=Path("data/edition/sources.json"))
+    _inputs(b)
+    c = sub.add_parser("join-candidates", help="the unconfirmed line-end hyphens to rule on")
+    c.add_argument("out", type=Path, help="a new folder for the sheet")
+    _inputs(c)
+    _review(c)
+    s = sub.add_parser("join-sample", help="the gate's sample of joins and unjoined line ends")
+    s.add_argument("out", type=Path, help="a new folder for the sample")
+    s.add_argument("--seed", type=int, required=True)
+    s.add_argument("--joins-n", type=int, default=100, help="confirmed joins to draw")
+    s.add_argument("--ends-n", type=int, default=100, help="unjoined line ends to draw")
+    s.add_argument("--pages", type=int, default=10, help="pages of paragraph breaks to show")
+    _inputs(s)
+    _review(s)
     args = ap.parse_args(argv)
 
     try:
-        srcs = sources.load(args.sources)
-        source = sources.default(srcs)
-        if args.export:
-            rel = release.from_export(args.export)
-        else:
-            if not args.certainty:
-                ap.error("--draft-book needs --certainty")
-            rel = release.from_draft_book(args.draft_book, args.certainty, source["layout"])
-        lay = layout.load(args.layout_dir, source["layout"])
-        unit_list, members = units.load(args.sections, lay.book_order())
-        ed = build.build(args.edition, source, lay, rel, unit_list, members,
-                         layout.RegionStore(args.regions_dir))
-        # a moved line's region id is its boundary's hash, so the release pins it
-        inputs = {
-            "release": rel.sha256,
-            "layout": lay.sha256,
-            "sections": _sha_file(args.sections),
-            "sources": _sha_file(args.sources),
-        }
+        ed, inputs = _build(ap, args, getattr(args, "edition", "check"))
+        if args.cmd == "join-candidates":
+            return _candidates(args, ed, inputs)
+        if args.cmd == "join-sample":
+            return _sample(args, ed, inputs)
         rep = bundle.write(ed, args.out, _commit(), inputs)
     except (sources.SourceError, release.ReleaseError, layout.LayoutError, units.UnitError,
-            build.BuildError, bundle.BundleError) as e:
+            build.BuildError, bundle.BundleError, joins.JoinError, FileNotFoundError) as e:
         raise SystemExit(f"error: {e}") from None
     print(f"edition {rep['edition']} from {rep['release']}: {rep['readings']} readings, "
           f"{rep['lines_read']:,} lines, {rep['characters']:,} characters -> {args.out}")
@@ -79,6 +184,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {uid}: {w['lines']} lines without text ({w['first']}–{w['last']})")
     if rep["moved"]:
         print(f"  {len(rep['moved'])} lines boxed on the release's region, not the layout's")
+    j = rep["joins"]
+    print(f"  joins: {j['actions']}; paragraph breaks: {sum(rep['paragraphs'].values()):,}")
+    for k in ("orphans", "unused", "hyphen_at_unit_end"):
+        if j[k]:
+            print(f"  {k.replace('_', ' ')}: {', '.join(j[k][:10])}")
 
 
 if __name__ == "__main__":
