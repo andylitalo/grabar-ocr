@@ -30,7 +30,7 @@ on any broken invariant. On `machine-draft-1` it reads 14,127 lines in 47 sectio
 
 - `OUT/tables/<table>.jsonl`: the schema's tables (the phase doc, "Schema"): a header
   line, then one compact JSON object per row. A segment's spans are written as pairs,
-  `r: [r_start, r_end]` and `l: [l_start, l_end]`. About 17 MB.
+  `r: [r_start, r_end]` and `l: [l_start, l_end]`. About 18 MB.
 - `OUT/reader/v/<edition>/`: the reader's static files: `index.json`,
   `units/<unit>.json` (a section's lines as printed, its reading text and segments) and
   `pages/<page>.json` (a page's image path, render size, and each line's box and

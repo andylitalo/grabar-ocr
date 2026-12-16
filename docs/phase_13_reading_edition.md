@@ -605,7 +605,7 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
    inputs and the code commit instead of a build time, so the same inputs give the same
    bytes. On `machine-draft-1`: 14,127 lines in 47 sections, 422,939 characters, 14,127
    `copy` and 14,080 `break` segments; p.641's 582 lines are listed as without text.
-   About 17 MB of tables and 7 MB of reader files, so nothing is published yet: the
+   About 18 MB of tables and 7 MB of reader files, so nothing is published yet: the
    tables go to GCS with the first published edition (D6). Found on the way:
    - Line kinds: the layout's `section_heads` marks Vol I's season-heading lines
      (15 lines on 7 pages, e.g. p457.001–002), which become `title`; every other line

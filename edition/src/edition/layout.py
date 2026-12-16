@@ -142,7 +142,7 @@ class RegionStore:
     """The append-only region store, one ``page_<N>.json`` per page (``{page, render,
     regions: {region id: boundary}}``), read a page at a time when asked."""
 
-    def __init__(self, regions_dir: Path):
+    def __init__(self, regions_dir: Path) -> None:
         self.dir = regions_dir
         self._pages: dict[int, dict[str, list]] = {}
 
