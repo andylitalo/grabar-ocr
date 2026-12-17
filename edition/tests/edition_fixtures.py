@@ -60,10 +60,17 @@ def write_layout(root: Path) -> Path:
     return d
 
 
-def write_sections(root: Path) -> Path:
+# one section for pages 10-11, so the hyphen of p10.002 stands inside a unit
+ONE_SECTION = [
+    ("p10/aaaaaaaaaaaaaaaa", "I", "front", "p10.001", "p11.002", 5),
+    ("p12/cccccccccccccccc", "back_matter", "table", "p12.001", "p12.002", 2),
+]
+
+
+def write_sections(root: Path, sections: list[tuple] = SECTIONS) -> Path:
     p = root / "sections.csv"
     rows = ["section,volume,key,opened_by,first_page,last_page,first_line,last_line,lines"]
-    for sid, vol, key, first, last, n in SECTIONS:
+    for sid, vol, key, first, last, n in sections:
         rows.append(f"{sid},{vol},{key},named,0,0,{first},{last},{n}")
     p.write_text("\n".join(rows) + "\n", encoding="utf-8")
     return p
@@ -138,3 +145,10 @@ def write_regions(root: Path, regions: dict[str, list[list[float]]]) -> Path:
             {"page": page, "render": {"width": 600, "height": 900}, "regions": regs}),
             encoding="utf-8")
     return d
+
+
+def write_joins(root: Path, rulings: list[dict] = ()) -> Path:
+    p = root / "joins.jsonl"
+    rows = [{"format": "grabar-edition joins", "version": 1}, *rulings]
+    p.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return p

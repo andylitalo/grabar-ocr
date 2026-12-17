@@ -111,6 +111,8 @@ runs/
 !/data/edition/
 !/data/edition/*.json
 !/data/edition/*.jsonl
+!/data/edition/checks/
+!/data/edition/checks/*.jsonl
 # Answers (transcriptions, sample picks, pick lists) live in the private repo
 # grabar-ocr-private, cloned beside this one (dev/line_review/transcribe.py,
 # TRANSCRIPTIONS_DIR); never commit them here, nor a private checkout inside this one.
