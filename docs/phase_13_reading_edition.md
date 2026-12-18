@@ -758,7 +758,10 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
      JavaScript, to the line the build gives, boxed on its page
      (`edition/tests/test_reader_web.py`): the gate's "Links" check for the code; the
      100-word check against the images stays with the gate.
-   - The images: IMAGES_PLACEHOLDER
+   - The images (`edition images` on the local renders, not committed or uploaded): 191
+     pages, 111.0 MB at both widths. The 1100 px ones are 32.6 MB (median 168 KB, at
+     most 258 KB), the full-size ones (2,180–2,200 px wide) 78.4 MB (median 395 KB, at
+     most 798 KB).
    - A canvas needs CORS images only to read pixels back, not to draw them; the scan is
      SVG, so the CORS on the images matters for a host's own use of them, and the tests.
    - The page images' `render_sha256` stays null in the `page` table: `edition images`
