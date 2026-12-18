@@ -3,8 +3,8 @@
 Two local origins, so the reader is tried as another site embeds it:
 
 - the **reader's** (``--port``, 8095): ``reader_web/`` as its Hosting site serves it,
-  with ``reader_web/firebase.json``'s headers (the host origin added to
-  ``frame-ancestors``); and what the public bucket serves in production (maintainer,
+  with ``reader_web/firebase.json``'s headers and without the files its ``ignore`` list
+  keeps out of a deploy (``firebase.json``, ``dev/``, ``tests/``); and what the public bucket serves in production (maintainer,
   2026-12-18, R1), with the CORS of ``reader_web/bucket-cors.json``: a build's ``/v/``
   (``BUNDLE/reader/v/``) and the page images under ``/images/`` (from ``--images``, the
   output of ``edition images``, else the local renders, served as PNG under the WebP
@@ -42,7 +42,9 @@ def glob_regex(glob: str) -> re.Pattern:
     ``@(a|b)`` one of."""
     out, i = "", 0
     while i < len(glob):
-        if glob.startswith("**", i):
+        if glob.startswith("**/", i):  # any folders, or none
+            out, i = out + "(?:.*/)?", i + 3
+        elif glob.startswith("**", i):
             out, i = out + ".*", i + 2
         elif glob[i] == "*":
             out, i = out + "[^/]*", i + 1
@@ -52,6 +54,12 @@ def glob_regex(glob: str) -> re.Pattern:
         else:
             out, i = out + re.escape(glob[i]), i + 1
     return re.compile(out + "$")
+
+
+def ignored(firebase_json: Path) -> list[re.Pattern]:
+    """``hosting.ignore`` of a firebase.json: the files a deploy leaves out."""
+    cfg = json.loads(firebase_json.read_text(encoding="utf-8"))["hosting"]
+    return [glob_regex(g) for g in cfg.get("ignore", [])]
 
 
 def header_rules(firebase_json: Path) -> list[tuple[re.Pattern, dict[str, str]]]:
@@ -71,18 +79,12 @@ def bucket_headers(cors_json: Path) -> dict[str, str]:
     return {"Access-Control-Allow-Origin": "*"} if "*" in origins else {}
 
 
-def headers_for(rules: list[tuple[re.Pattern, dict[str, str]]], path: str,
-                frame_host: str | None = None) -> dict[str, str]:
-    """Every matching rule's headers, later ones winning; with ``frame_host``, that origin
-    added to any ``frame-ancestors``."""
+def headers_for(rules: list[tuple[re.Pattern, dict[str, str]]], path: str) -> dict[str, str]:
+    """Every matching rule's headers, later ones winning."""
     out: dict[str, str] = {}
     for pat, hs in rules:
         if pat.match(path):
             out.update(hs)
-    csp = out.get("Content-Security-Policy")
-    if csp and frame_host:
-        out["Content-Security-Policy"] = re.sub(
-            r"frame-ancestors ([^;]*)", lambda m: f"frame-ancestors {m[1]} {frame_host}", csp)
     return out
 
 
@@ -93,6 +95,7 @@ class Site:
     renders: Path | None = None  # page_<N>/render.png
     images: Path | None = None  # an `edition images` OUT folder
     rules: list = field(default_factory=list)
+    ignore: list = field(default_factory=list)
     bucket: dict[str, str] = field(default_factory=dict)
     reader_origin: str = ""
     host_origin: str = ""
@@ -145,7 +148,7 @@ def _handler(site: Site, role: str) -> type[BaseHTTPRequestHandler]:
             elif path.startswith(("/v/", "/images/")):  # the bucket's, in production
                 extra = {"X-Content-Type-Options": "nosniff", **site.bucket}
             else:
-                extra = headers_for(site.rules, path, site.host_origin)
+                extra = headers_for(site.rules, path)
             self._send(200, body, ctype, extra)
 
         def _reader(self, path: str) -> tuple[bytes, str] | None:
@@ -164,7 +167,10 @@ def _handler(site: Site, role: str) -> type[BaseHTTPRequestHandler]:
                     if png.exists():
                         return png.read_bytes(), TYPES[".png"]
                 return None
-            f = _inside(site.web, "index.html" if path == "/" else path.lstrip("/"))
+            rel = "index.html" if path == "/" else path.lstrip("/")
+            if any(pat.match(rel) for pat in site.ignore):  # not deployed
+                return None
+            f = _inside(site.web, rel)
             return (f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream")) if f else None
 
         def _host(self, path: str) -> tuple[bytes, str] | None:
@@ -187,6 +193,7 @@ def start(site: Site, port: int = 8095, host_port: int = 8096
     site.reader_origin = f"http://{HOST}:{reader.server_address[1]}"
     site.host_origin = f"http://{HOST}:{host.server_address[1]}"
     site.rules = header_rules(site.web / "firebase.json")
+    site.ignore = ignored(site.web / "firebase.json")
     site.bucket = bucket_headers(site.web / "bucket-cors.json")
     for s in (reader, host):
         threading.Thread(target=s.serve_forever, daemon=True).start()

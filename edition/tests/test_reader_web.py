@@ -129,6 +129,46 @@ def test_embedding_is_one_setting_and_allows_every_site():
     assert serve.bucket_headers(WEB / "bucket-cors.json") == {"Access-Control-Allow-Origin": "*"}
 
 
+def _csp_sources(directive: str) -> list[str]:
+    rules = serve.header_rules(WEB / "firebase.json")
+    csp = serve.headers_for(rules, "/index.html")["Content-Security-Policy"]
+    (d,) = [d.split()[1:] for d in csp.split(";") if d.split()[:1] == [directive]]
+    return d
+
+
+def test_every_host_editions_json_names_is_allowed_by_the_reader_pages_csp():
+    """editions.json can repoint the data and the images (an abuse response, a CDN), and
+    turn the embed report on, without republishing an edition: but the reader's own
+    pages fetch only what their CSP allows, so each absolute origin it names must be
+    there too (firebase.json, then a deploy)."""
+    from urllib.parse import urlsplit
+
+    eds = json.loads((WEB / "editions.json").read_text(encoding="utf-8"))
+    for key, directive in (("data", "connect-src"), ("images", "img-src"),
+                           ("embed_report", "connect-src")):
+        url = eds.get(key)
+        if not url or not urlsplit(url).scheme:
+            continue  # relative: the reader's own origin, 'self'
+        origin = "{0.scheme}://{0.netloc}".format(urlsplit(url))
+        assert origin in _csp_sources(directive), (key, origin)
+    # the public bucket (E2) is allowed already
+    assert "https://storage.googleapis.com" in _csp_sources("connect-src")
+    assert "https://storage.googleapis.com" in _csp_sources("img-src")
+
+
+def test_the_images_command_checks_its_page_range(tmp_path, capsys):
+    from edition import __main__ as cli
+
+    fx.write_layout(tmp_path)
+    fx.write_sources(tmp_path)
+    for bad, msg in (("abc", "a page or a range"), ("12-10", "a page or a range"),
+                     ("90-99", "no page of the layout")):
+        with pytest.raises(SystemExit, match=msg):
+            cli.main(["images", str(tmp_path / "img"), "--renders", str(tmp_path), "--pages", bad,
+                      "--layout-dir", str(tmp_path / "verified_lines"),
+                      "--sources", str(tmp_path / "sources.json")])
+
+
 def test_the_committed_editions_file_publishes_nothing_and_reports_nothing():
     eds = json.loads((WEB / "editions.json").read_text(encoding="utf-8"))
     assert (eds["format"], eds["version"]) == ("grabar-reader editions", 1)
@@ -165,8 +205,12 @@ def test_the_local_server_serves_the_reader_as_its_site_would(site):
     code, hs, body = _get(f"{site.reader_origin}/images/J1915/p10-600.webp")
     assert code == 200 and hs["Content-Type"] == "image/png" and body[:4] == b"\x89PNG"
     code, hs, _ = _get(f"{site.reader_origin}/embed.html")
-    assert hs["Content-Security-Policy"].endswith(f"frame-ancestors * {site.host_origin}")
+    assert hs["Content-Security-Policy"].endswith("frame-ancestors *")
     assert hs["Cache-Control"] == "no-store"
+    # what a deploy leaves out (firebase.json's ignore list) isn't served either
+    for path in ("/firebase.json", "/bucket-cors.json", "/dev/check.js", "/tests/reader.test.mjs"):
+        assert _get(f"{site.reader_origin}{path}")[0] == 404, path
+    assert _get(f"{site.host_origin}/check.js")[0] == 200
     assert _get(f"{site.reader_origin}/v/../../../etc/passwd")[0] == 404
     assert _get(f"{site.reader_origin}/images/J1915/p99-600.webp")[0] == 404
     code, _, body = _get(f"{site.host_origin}/")
@@ -194,3 +238,20 @@ def test_the_component_works_from_another_origin_in_chrome(site, tmp_path):
     assert result["pills"] == ["6", "7"] and result["printed_lines"] == 3
     assert result["correct"] == ["p11.001"]
     assert "CC BY-NC 4.0" in result["credit"] and "Edition reading-0" in result["credit"]
+
+
+@pytest.mark.skipif(CHROME is None, reason="no Chrome")
+def test_a_cited_line_and_correct_this_in_chrome(site, tmp_path):
+    """A citation (``line=``) finds its unit and marks the line, with one tab stop in the
+    text; its page pill opens the scan with the line boxed; Correct this names the whole
+    line, and goes off once the scan turns to another page."""
+    url = f"{site.host_origin}/check.html?line=p11.001"
+    run = subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run",
+                          f"--user-data-dir={tmp_path / 'chrome'}", "--virtual-time-budget=20000",
+                          "--dump-dom", url], capture_output=True, text=True, timeout=120)
+    result = json.loads(run.stdout.split('<pre id="result">', 1)[1].split("</pre>", 1)[0])
+    assert result["errors"] == [], result
+    assert result["line"]["text"] == "Մեսե․" and result["line"]["focusable"] == 1
+    assert result["keyboard"] == {"moved": True, "stops": 1, "word": "Աստուածածնի"}
+    assert result["correct"] == [{"lines": ["p11.001"], "text": "Մեսե․ Աստուածածնի"}]
+    assert result["correct_after_turn"] is True

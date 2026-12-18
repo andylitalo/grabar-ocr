@@ -340,7 +340,8 @@ CREATE TABLE source (
   title        text NOT NULL,             -- the printing as cited
   place        text, printed_year int, printing text,   -- 'Jerusalem', 1915, '4th'
   scan_note    text,                      -- provenance, permission (no private names)
-  license      text NOT NULL              -- of the images and the transcription
+  license      text NOT NULL,             -- of the images and the transcription
+  license_url  text NOT NULL              -- the licence's text (step 4: every reader view links it)
 );
 
 CREATE TABLE page (
@@ -608,7 +609,7 @@ input. A model never writes the reading text directly.
   index (every page of the layout with its printed number, the units, the rules for the
   hovers, the retired line ids), a file per unit (its lines with their kind and side of
   the page, the reading text and its hash, the segments) and a file per page (its images
-  and each line's polygon and unit). A unit file is at most 473 KB (107 KB compressed;
+  and each line's polygon and unit). A unit file is at most 497 KB (110 KB compressed;
   p.456's section, 2,200 lines); a page file at most 79 KB (p.641's, 582 lines).
 - **The text.** "Normalized" shows paragraphs per unit; added characters are lighter,
   corrected words dotted-underlined, and a hover says what changed (`expanded from Մեսե․,
@@ -753,7 +754,7 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
    - The reader files are 7.4 MB on `machine-draft-1` (1.6 MB compressed), with a page
      file for each of the layout's 191 pages (183 before: pages without a reading line,
      p.641's among them, had none, so ← Page → couldn't reach them). The largest unit
-     file is 473 KB, 107 KB compressed.
+     file is 497 KB, 110 KB compressed.
    - Every one of the draft's 415,837 reading characters resolves, in the reader's own
      JavaScript, to the line the build gives, boxed on its page
      (`edition/tests/test_reader_web.py`): the gate's "Links" check for the code; the
@@ -764,6 +765,15 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
      most 798 KB).
    - A canvas needs CORS images only to read pixels back, not to draw them; the scan is
      SVG, so the CORS on the images matters for a host's own use of them, and the tests.
+   - What a click costs: the opening view shows about a column's width (some 900 render
+     px) in a panel some 600 CSS px wide, more pixels than the 1100 px image holds, so
+     the first click on a page loads its full-size image (median 395 KB, at most 798 KB),
+     once; the 1100 px one (median 168 KB) serves a whole page at its width on a 1x
+     screen (a page pill, ← Page →). The reader takes the smallest image with a pixel
+     for each screen pixel shown.
+   - `editions.json` can repoint the data and the images, but the reader's own pages
+     fetch only from origins their CSP allows (`firebase.json`): a new origin goes into
+     both, and a test checks it.
    - The page images' `render_sha256` stays null in the `page` table: `edition images`
      records each render's sha256 in its `images.jsonl`, which the build doesn't read yet.
 5. **The lexicon**: the model's proposals, the maintainer's rulings in one sitting, the
@@ -821,8 +831,9 @@ Each new release rebuilds steps 2, 3, 5 and 7 automatically, with an orphans rep
   default for anything ambiguous.
 - **Maintainer time.** The rulings compete with R0 labeling. Batched; the code doesn't
   wait on them.
-- **Public images and bandwidth.** Two sizes, CDN caching, and a budget alert; signed
-  URLs stay possible if abuse appears.
+- **Public images and bandwidth.** Two sizes, long cache lifetimes on write-once objects,
+  and a budget alert (E2: no CDN now). `editions.json` can repoint the data and images
+  at a CDN without republishing an edition; signed URLs stay possible if abuse appears.
 - **Spam corrections.** Captcha or App Check, rate limits, and the maintainer's triage
   before anything reaches the labeler (D5).
 

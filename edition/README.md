@@ -174,9 +174,19 @@ fitted with 3 lines of context in the line's column; a word joined across a colu
 page gets two views, stacked. ⌘/ctrl + wheel, a pinch or ± zoom, a drag pans, Fit goes
 back to the line, ← Page → moves through every page of the source, Focus dims all but the
 lines, Grey greys the scan; the reader keeps Focus and Grey. The scan is SVG (the image
-and the polygons in render pixels), loading the 1100 px image first and the full one
-when the zoom needs it. Every view carries the credit: the source, the release's
+and the polygons in render pixels), with the smallest image that has a pixel for each
+screen pixel shown: a word's opening view (about a column, in a panel some 600 px wide)
+needs the full-size one (median 395 KB on the draft), loaded once per page; a whole page
+at its width on a 1x screen takes the 1100 px one (median 168 KB). Every view carries the credit: the source, the release's
 estimate, the credit line, the licence with its link, the edition.
+
+**The interface** is the elements: the attributes, events, CSS properties and parts
+above. The functions `grabar-reader.js` exports are internal (`@internal`): helpers for
+the elements and the tests, liable to change.
+
+**Keyboard and focus.** The text is one tab stop, the chosen word: the arrow keys move
+between words, Home and End to the first and last, Enter or Space open the scan. The page
+pills and the unit links are buttons. Closing the scan puts the focus back on the word.
 
 **Embedding.** A host page loads `https://<reader site>/grabar-reader.js` as a module
 and writes the element; its CSP must allow the reader site in `script-src` and
@@ -207,8 +217,12 @@ and sha256). It refuses a render whose size isn't the layout's.
 2026-12-18, R1): the images and each edition's `reader/v/<edition>/` go to the public
 bucket as write-once objects with `Cache-Control: public, max-age=31536000, immutable`,
 the bucket gets `bucket-cors.json`; `editions.json`'s `data` and `images` are set to the
-bucket's URLs and `current` to the edition; then `reader_web/` is deployed as the second
-Hosting site.
+bucket's URLs, `current` to the edition and `editions` lists it (the reader opens only a
+listed edition); then `reader_web/` is deployed as the second Hosting site. Any absolute
+origin `editions.json` names (`data`, `images`, `embed_report`) must also be in
+`firebase.json`'s CSP (`connect-src`, `img-src`), or the reader's own pages can't fetch
+from it; `test_reader_web.py` checks this. The bucket's host,
+`https://storage.googleapis.com`, is there already.
 
 ## Tests
 

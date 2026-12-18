@@ -1,4 +1,4 @@
-// The browser check (edition/tests/test_reader_browser.py): from another origin, load the
+// The browser check (edition/tests/test_reader_web.py): from another origin, load the
 // module, show a unit, click a word, and see the scan box its lines. The result goes into
 // #result as JSON, which headless Chrome's --dump-dom prints.
 const READER = "{{READER}}";
@@ -22,12 +22,36 @@ try {
   if (q.get("line")) {
     // a citation: the reader finds the line's unit, scrolls to it and marks it
     reader.setAttribute("line", q.get("line"));
+    reader.setAttribute("corrections", "event");
     if (q.get("view")) reader.setAttribute("view", q.get("view"));
     document.body.append(reader);
     const sel = await wait(() => reader.shadowRoot.querySelector(".sel"));
     const r = sel.getBoundingClientRect();
     result.line = { unit: reader.shadowRoot.querySelector(".title").textContent, text: sel.textContent,
-      top: Math.round(r.top), inView: r.top >= 0 && r.bottom <= innerHeight, scrollY: Math.round(scrollY) };
+      top: Math.round(r.top), inView: r.top >= 0 && r.bottom <= innerHeight, scrollY: Math.round(scrollY),
+      focusable: reader.shadowRoot.querySelectorAll(".w[tabindex='0']").length };
+    // the keyboard: the one tab stop moves to the next word
+    const stop = reader.shadowRoot.querySelector(".w[tabindex='0']");
+    stop.focus();
+    stop.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
+    const now = reader.shadowRoot.activeElement;
+    result.keyboard = { moved: now !== stop && now?.classList.contains("w"),
+      stops: reader.shadowRoot.querySelectorAll(".w[tabindex='0']").length, word: now?.textContent };
+    // the cited line's page pill opens the scan with the line boxed; Correct this names
+    // the whole line, and is off once the scan turns to another page
+    const page = q.get("line").replace(/^.*p(\d+)\..*$/, "$1");
+    const events = [];
+    document.addEventListener("grabar-correct", (e) => events.push(e.detail));
+    reader.shadowRoot.querySelector(`.pill[data-page="${page}"]`).click();
+    const scan = reader.shadowRoot.querySelector("grabar-scan");
+    await wait(() => scan.shadowRoot.querySelector("polygon.box"));
+    const correct = reader.shadowRoot.querySelector(".panel-bar button:nth-child(2)");
+    await wait(() => !correct.disabled);
+    correct.click();
+    result.correct = events.map((d) => ({ lines: d.lines.map((l) => l.id), text: d.text }));
+    scan.shadowRoot.querySelector("button[data-act=next]").click();
+    await wait(() => correct.disabled);
+    result.correct_after_turn = correct.disabled;
     throw null; // done
   }
   reader.setAttribute("unit", q.get("unit"));

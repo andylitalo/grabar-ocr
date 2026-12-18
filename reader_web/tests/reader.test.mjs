@@ -49,10 +49,20 @@ test("only this reader's format is read", () => {
 });
 
 test("editions.json's roots resolve against its own URL, absolute ones as they are", () => {
-  const eds = { data: "v/", images: "https://img.example.org/scans/" };
+  const eds = { data: "v/", images: "https://img.example.org/scans/", editions: [{ id: "reading-1" }] };
   const u = R.editionURLs(eds, "https://read.example.org/editions.json", "reading-1");
   assert.equal(u.root.href, "https://read.example.org/v/reading-1/");
   assert.equal(u.images.href, "https://img.example.org/scans/");
+  // only an edition editions.json lists: never a path above v/
+  for (const id of ["..", ".", "reading-2", "../x"]) {
+    assert.throws(() => R.editionURLs(eds, "https://read.example.org/editions.json", id), /no edition/);
+  }
+});
+
+test("Correct this names the word chosen, or a cited line's whole text", () => {
+  assert.equal(R.selectionText(UNIT, { r: [9, 16], lines: [] }), "շարական");
+  assert.equal(R.selectionText(UNIT, { line: 2, l: [4, 9], lines: [] }), "Մեսե․");
+  assert.equal(R.selectionText(UNIT, { lines: [{ index: 1 }, { index: 2 }] }), "շարական սաղ֊\nմոս Մեսե․ Կիր․");
 });
 
 test("line ids, file names and retired lines", () => {
@@ -139,9 +149,12 @@ test("the opening view, zoom and the image chosen", () => {
   const z = R.zoomAbout(v, 2, 0, 0);
   assert.deepEqual([z.x, z.y, z.w, z.h], [100, -75, 400, 200]);
   assert.deepEqual(R.reshape({ x: 0, y: 0, w: 100, h: 100 }, 2), { x: 0, y: 25, w: 100, h: 50 });
-  // the whole page 600 device px wide: the small image; 800 render px 1600 px wide: the full
+  // the whole page 600 device px wide: the small image; 800 render px 1600 px wide: the
+  // full; the small one exactly when it has a pixel for each device pixel
   assert.equal(R.pickImage(PAGE.images, 2000, 600, 2000)[0], 1100);
   assert.equal(R.pickImage(PAGE.images, 2000, 1600, 800)[0], 2000);
+  assert.equal(R.pickImage(PAGE.images, 2000, 1100, 2000)[0], 1100);
+  assert.equal(R.pickImage(PAGE.images, 2000, 1101, 2000)[0], 2000);
 });
 
 test("embedding: the framer's origin, corrections in their own tab, no report unless configured", async () => {

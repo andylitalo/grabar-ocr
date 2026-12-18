@@ -13,8 +13,10 @@
 // The attributes, events, properties and parts are listed in edition/README.md, "The
 // reader".
 //
-// The functions exported below are pure (no DOM): the elements use them, and
-// reader_web/tests/ runs them under Node. The elements are defined only where
+// The public interface is the elements: their attributes, events, CSS custom properties
+// and parts (edition/README.md, "The reader"). The functions exported below are internal
+// (@internal): pure helpers (no DOM) the elements use and reader_web/tests/ runs under
+// Node, liable to change without notice. The elements are defined only where
 // customElements exists, so Node can import this file.
 
 const MODULE = import.meta.url;
@@ -65,6 +67,7 @@ export class ReaderError extends Error {}
  * @param {any} doc
  * @param {'index'|'unit'|'page'} kind
  * @returns {any}
+ * @internal
  */
 export function checkFile(doc, kind) {
   if (!doc || doc.format !== FORMAT || doc.kind !== kind) {
@@ -79,6 +82,7 @@ export function checkFile(doc, kind) {
 /**
  * @param {any} doc
  * @returns {Editions}
+ * @internal
  */
 export function checkEditions(doc) {
   if (!doc || doc.format !== EDITIONS_FORMAT || doc.version !== EDITIONS_VERSION) {
@@ -93,8 +97,10 @@ export function checkEditions(doc) {
  * @param {string|URL} editionsURL
  * @param {string} id
  * @returns {{root: URL, images: URL}}
+ * @internal
  */
 export function editionURLs(editions, editionsURL, id) {
+  if (!editions.editions.some((e) => e.id === id)) throw new ReaderError(`no edition ${id}`);
   const data = new URL(editions.data, editionsURL);
   return { root: new URL(`${encodeURIComponent(id)}/`, data), images: new URL(editions.images, editionsURL) };
 }
@@ -103,6 +109,7 @@ export function editionURLs(editions, editionsURL, id) {
  * A unit id as the file name bundle.py writes: p456/87affe0d65bb8eb6 -> p456-87affe0d65bb8eb6
  * @param {string} unitId
  * @returns {string}
+ * @internal
  */
 export function fileName(unitId) {
   return unitId.replaceAll("/", "-");
@@ -114,6 +121,7 @@ const LINE_ID = /^(?:([^:\s]+):)?p(\d+)\.(\d+)$/;
  * {source, page, n} of a line id (J1915:p458.003, or bare p458.003: the default source's)
  * @param {string|null} id
  * @returns {{source: string|null, page: number, n: number}|null}
+ * @internal
  */
 export function parseLine(id) {
   const m = LINE_ID.exec(id || "");
@@ -123,6 +131,7 @@ export function parseLine(id) {
 /**
  * @param {string} id
  * @returns {string}
+ * @internal
  */
 export function bareLine(id) {
   return id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
@@ -134,6 +143,7 @@ export function bareLine(id) {
  * @param {Index} index
  * @param {string} id
  * @returns {string[]}
+ * @internal
  */
 export function successors(index, id) {
   const retired = index.retired || {};
@@ -154,6 +164,7 @@ export function successors(index, id) {
  * @param {Index} index
  * @param {string} ref
  * @returns {UnitEntry|null}
+ * @internal
  */
 export function findUnit(index, ref) {
   return index.units.find((u) => u.kind !== "volume" && (u.id === ref || (u.key && u.key === ref))) || null;
@@ -164,6 +175,7 @@ export function findUnit(index, ref) {
  * @param {Index} index
  * @param {number} page
  * @returns {{page: number, printed: string|null, volume: string|null, at: number}|null}
+ * @internal
  */
 export function pageInfo(index, page) {
   const i = index.pages.findIndex((p) => p[0] === page);
@@ -175,6 +187,7 @@ export function pageInfo(index, page) {
  * @param {number} page
  * @param {string|null|undefined} printed
  * @returns {string}
+ * @internal
  */
 export function pageLabel(page, printed) {
   return printed ? String(printed) : `[${page}]`;
@@ -184,6 +197,7 @@ export function pageLabel(page, printed) {
  * @param {number} page
  * @param {string|null|undefined} printed
  * @returns {string}
+ * @internal
  */
 export function pageTitle(page, printed) {
   return printed ? `page ${printed} (PDF page ${page})` : `PDF page ${page} (no number printed)`;
@@ -198,6 +212,7 @@ export const R0 = 0, R1 = 1, OP = 2, LINE = 3, L0 = 4, L1 = 5, RULE = 6, DECISIO
  * The segment each reading character comes from (the "one entry per character").
  * @param {Unit} unit
  * @returns {Int32Array}
+ * @internal
  */
 export function charSegments(unit) {
   const at = new Int32Array(unit.text.length).fill(-1);
@@ -214,6 +229,7 @@ const SPACE = /\s/;
  * @param {string} text
  * @param {number} at
  * @returns {[number, number]}
+ * @internal
  */
 export function wordSpan(text, at) {
   let a = at, b = at;
@@ -226,6 +242,7 @@ export function wordSpan(text, at) {
  * [start, end] of each paragraph (the reading's newlines part them).
  * @param {string} text
  * @returns {[number, number][]}
+ * @internal
  */
 export function paragraphs(text) {
   const out = [];
@@ -245,6 +262,7 @@ export function paragraphs(text) {
  * @param {number} a
  * @param {number} b
  * @returns {[number, number][]}
+ * @internal
  */
 export function words(text, a, b) {
   const out = [];
@@ -267,6 +285,7 @@ export function words(text, a, b) {
  * @param {number} a
  * @param {number} b
  * @returns {number[]}
+ * @internal
  */
 export function segmentRange(unit, at, a, b) {
   if (b <= a) return [];
@@ -288,6 +307,7 @@ export function segmentRange(unit, at, a, b) {
  * @param {number} a
  * @param {number} b
  * @returns {SpanLine[]}
+ * @internal
  */
 export function spanLines(unit, at, a, b) {
   const out = new Map();
@@ -313,6 +333,7 @@ export function spanLines(unit, at, a, b) {
  * @param {Unit} unit
  * @param {number} lineIndex
  * @returns {[number, number]|null}
+ * @internal
  */
 export function lineSpan(unit, lineIndex) {
   let a = Infinity, b = -Infinity;
@@ -328,6 +349,7 @@ export function lineSpan(unit, lineIndex) {
  * How a reading character is marked: added lighter, corrected underlined.
  * @param {string} op
  * @returns {''|'add'|'cor'}
+ * @internal
  */
 export function charClass(op) {
   return op === "insert" ? "add" : op === "correct" ? "cor" : "";
@@ -339,6 +361,7 @@ export function charClass(op) {
  * @param {Index['rules']} rules
  * @param {number} i
  * @returns {string|null}
+ * @internal
  */
 export function segmentNote(unit, rules, i) {
   const s = unit.segments[i];
@@ -375,6 +398,7 @@ export function segmentNote(unit, rules, i) {
  * @param {number} a
  * @param {number} b
  * @returns {string[]}
+ * @internal
  */
 export function wordNotes(unit, rules, at, a, b) {
   const out = [];
@@ -390,6 +414,7 @@ export function wordNotes(unit, rules, at, a, b) {
  * line on that page).
  * @param {Unit} unit
  * @returns {{page: number, r: number}[]}
+ * @internal
  */
 export function pagePills(unit) {
   const out = [];
@@ -412,6 +437,7 @@ export function pagePills(unit) {
  * @param {number} a
  * @param {number} b
  * @returns {boolean}
+ * @internal
  */
 export function isHeading(unit, at, a, b) {
   let any = false;
@@ -428,6 +454,7 @@ export function isHeading(unit, at, a, b) {
  * The release's estimate of wrong lines, in a sentence (corpus/book.grabar.draft.md).
  * @param {Index['release']} release
  * @returns {string}
+ * @internal
  */
 export function estimateText(release) {
   const b = release.book || {};
@@ -441,11 +468,26 @@ export function estimateText(release) {
   return `${s}.`;
 }
 
+/**
+ * The text a choice in the reader stands for: a word of the reading, a word of a line as
+ * printed, or (a cited line) the whole lines.
+ * @param {Unit} unit
+ * @param {{r?: [number, number], line?: number, l?: [number, number], lines: {index: number}[]}} sel
+ * @returns {string}
+ * @internal
+ */
+export function selectionText(unit, sel) {
+  if (sel.r) return unit.text.slice(...sel.r);
+  if (sel.line != null && sel.l) return unit.lines[sel.line][2].slice(...sel.l);
+  return sel.lines.map((x) => unit.lines[x.index][2]).join("\n");
+}
+
 // --- the scan ---------------------------------------------------------------------------
 
 /**
  * @param {Box[]} boxes
  * @returns {Box}
+ * @internal
  */
 export function union(boxes) {
   const [x0, y0, x1, y1] = boxes.reduce(
@@ -472,6 +514,7 @@ function overlapX(a, b) {
  * @param {string[]} ids
  * @param {number} n
  * @returns {Box[]}
+ * @internal
  */
 export function contextBoxes(page, ids, n) {
   const order = Object.keys(page.lines);
@@ -495,6 +538,7 @@ export function contextBoxes(page, ids, n) {
  * @param {{id: string, page: number}[]} targets
  * @param {Map<number, Page>} pages
  * @returns {{page: number, ids: string[], boxes: Box[]}[]}
+ * @internal
  */
 export function groupViews(targets, pages) {
   const groups = [];
@@ -523,6 +567,7 @@ export function groupViews(targets, pages) {
  * @param {number} aspect
  * @param {number} [pad]
  * @returns {View}
+ * @internal
  */
 export function openingView(boxes, aspect, pad = 24) {
   const [x0, y0, x1, y1] = union(boxes);
@@ -537,6 +582,7 @@ export function openingView(boxes, aspect, pad = 24) {
  * @param {Page} page
  * @param {number} aspect
  * @returns {View}
+ * @internal
  */
 export function pageView(page, aspect) {
   const w = page.width, h = w / aspect;
@@ -550,6 +596,7 @@ export function pageView(page, aspect) {
  * @param {number} [fx]
  * @param {number} [fy]
  * @returns {View}
+ * @internal
  */
 export function zoomAbout(v, f, fx = 0.5, fy = 0.5) {
   const w = v.w / f, h = v.h / f;
@@ -561,6 +608,7 @@ export function zoomAbout(v, f, fx = 0.5, fy = 0.5) {
  * @param {View} v
  * @param {number} aspect
  * @returns {View}
+ * @internal
  */
 export function reshape(v, aspect) {
   const h = v.w / aspect;
@@ -575,10 +623,11 @@ export function reshape(v, aspect) {
  * @param {number} devicePx
  * @param {number} viewW
  * @returns {[number, number, string]}
+ * @internal
  */
 export function pickImage(images, renderW, devicePx, viewW) {
   const need = (devicePx / viewW) * renderW;
-  return images.find((im) => im[0] >= need * 0.8) || images[images.length - 1];
+  return images.find((im) => im[0] >= need) || images[images.length - 1];
 }
 
 // --- embedding ------------------------------------------------------------------------
@@ -588,6 +637,7 @@ export function pickImage(images, renderW, devicePx, viewW) {
  * browser doesn't say (location.ancestorOrigins, else the referrer).
  * @param {any} [win]
  * @returns {string|null}
+ * @internal
  */
 export function embeddingOrigin(win = globalThis) {
   if (!win.top || win.top === win.self) return null;
@@ -605,6 +655,7 @@ export function embeddingOrigin(win = globalThis) {
  * this" opens the reader's own page in a top-level tab, not a form inside the frame.
  * @param {any} [win]
  * @returns {boolean}
+ * @internal
  */
 export function framedByOther(win = globalThis) {
   return !!win.top && win.top !== win.self && embeddingOrigin(win) !== win.location?.origin;
@@ -616,6 +667,7 @@ export function framedByOther(win = globalThis) {
  * @param {{edition: string, unit: string, view: string, lines: {id: string}[], r: [number, number]|null}} d
  * @param {string|URL} [base]
  * @returns {URL}
+ * @internal
  */
 export function correctionURL(d, base = MODULE) {
   const u = new URL("index.html", base);
@@ -633,6 +685,7 @@ export function correctionURL(d, base = MODULE) {
  * @param {string|URL} [editionsURL]
  * @param {any} [win]
  * @returns {Promise<boolean>} whether a report was sent
+ * @internal
  */
 export async function reportEmbed(editionsURL = new URL("editions.json", MODULE), win = globalThis) {
   const eds = checkEditions(await getJSON(editionsURL));
@@ -649,6 +702,7 @@ const cache = new Map();
 /**
  * @param {string|URL} url
  * @returns {Promise<any>}
+ * @internal
  */
 export function getJSON(url) {
   const key = String(url);
@@ -669,6 +723,7 @@ export function getJSON(url) {
  * @param {string|null} id
  * @param {string|URL} [editionsURL]
  * @returns {Promise<Edition>}
+ * @internal
  */
 export async function loadEdition(id, editionsURL = new URL("editions.json", MODULE)) {
   const eds = checkEditions(await getJSON(editionsURL));
@@ -683,6 +738,7 @@ export async function loadEdition(id, editionsURL = new URL("editions.json", MOD
  * @param {Edition} ed
  * @param {UnitEntry} entry
  * @returns {Promise<Unit>}
+ * @internal
  */
 export async function loadUnit(ed, entry) {
   return checkFile(await getJSON(new URL(entry.file, ed.root)), "unit");
@@ -692,6 +748,7 @@ export async function loadUnit(ed, entry) {
  * @param {Edition} ed
  * @param {number} page
  * @returns {Promise<Page>}
+ * @internal
  */
 export async function loadPage(ed, page) {
   return checkFile(await getJSON(new URL(`pages/${page}.json`, ed.root)), "page");
@@ -702,6 +759,7 @@ export async function loadPage(ed, page) {
  * @param {Edition} ed
  * @param {string} id
  * @returns {Promise<UnitEntry|null>}
+ * @internal
  */
 export async function unitOfLine(ed, id) {
   const p = parseLine(id);
@@ -780,7 +838,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .pill {
   position: absolute; left: 0; margin-top: 0.3em; font: 0.72rem/1.5 system-ui, sans-serif;
-  padding: 0 0.55em; border-radius: 1em; cursor: pointer; white-space: nowrap;
+  padding: 0 0.55em; border: 0; border-radius: 1em; cursor: pointer; white-space: nowrap;
   background: var(--grabar-pill-bg, #eceff3); color: var(--grabar-pill-fg, #4b5563);
 }
 .pill:hover { outline: 1px solid var(--grabar-accent, #2f6feb); }
@@ -795,8 +853,14 @@ button:disabled { opacity: 0.4; cursor: default; }
 .panel-bar { display: flex; gap: 0.4rem; justify-content: space-between; margin-bottom: 0.4rem; }
 .panel grabar-scan { flex: 1; min-height: 0; }
 nav.units { display: flex; justify-content: space-between; gap: 1rem; margin: 1.5rem 0 0.5rem; font: 0.85rem system-ui, sans-serif; }
-nav.units a, .contents a, footer a { color: var(--grabar-accent, #2f6feb); cursor: pointer; text-decoration: none; }
-nav.units a:hover, .contents a:hover, footer a:hover { text-decoration: underline; }
+button.link {
+  font: inherit; border: 0; padding: 0; background: none; text-align: start;
+  color: var(--grabar-accent, #2f6feb); cursor: pointer;
+}
+nav.units button.link { font: 0.85rem system-ui, sans-serif; }
+button.link:hover, footer a:hover { text-decoration: underline; }
+footer a { color: var(--grabar-accent, #2f6feb); text-decoration: none; }
+.w:focus-visible, button:focus-visible { outline: 2px solid var(--grabar-accent, #2f6feb); outline-offset: 1px; }
 .contents h3 { font: 600 0.95rem system-ui, sans-serif; margin: 1.2em 0 0.3em; }
 .contents ol { margin: 0; padding-left: 1.4em; }
 .contents li { margin: 0.2em 0; }
@@ -906,12 +970,13 @@ function defineElements() {
     #pending = false;
     #resize = null;
     #uid = ++scanIds;
+    #seq = 0; // the latest render: an earlier one still loading is dropped
 
     constructor() {
       super();
       const root = this.attachShadow({ mode: "open" });
       root.adoptedStyleSheets = [styles().scan];
-      const b = (text, title, act) => el("button", { text, title, "data-act": act, type: "button" });
+      const b = (text, title, act) => el("button", { text, title, "aria-label": title, "data-act": act, type: "button" });
       this.$ = {
         prev: b("←", "The previous page (←)", "prev"),
         label: el("span", { class: "label" }),
@@ -1003,10 +1068,12 @@ function defineElements() {
 
     async #render() {
       const ed = this.#ed;
+      const seq = ++this.#seq;
       const pages = new Map();
       const want = this.#page != null ? [this.#page] : [...new Set(this.#targets.map((t) => t.page))];
       if (!want.length) throw new ReaderError("no line to show");
       for (const p of want) pages.set(p, await loadPage(ed, p));
+      if (seq !== this.#seq) return; // a newer render started meanwhile
       let groups;
       if (this.#page != null) {
         const on = this.#targets.filter((t) => t.page === this.#page);
@@ -1024,6 +1091,9 @@ function defineElements() {
       this.$.next.disabled = !first || first.at === ed.index.pages.length - 1;
       this.#fit(); // at once, then again once the views are laid out
       requestAnimationFrame(() => this.#fit());
+      // internal, for the reader: whether the lines asked for are on show (not composed)
+      this.dispatchEvent(new CustomEvent("turn", { detail: {
+        boxed: groups.some((g) => g.ids.length) } }));
     }
 
     #view(g, page, k, n) {
@@ -1219,6 +1289,8 @@ function defineElements() {
     #shown = null; // what was rendered: "edition|unit|view"
     #sel = null; // the chosen word or line: {r: [a, b]} or {line: i, l: [a, b]}, and its lines
     #lineShown = null; // the line attribute last scrolled to
+    #seq = 0; // the latest load: an earlier one still fetching is dropped
+    #words = []; // the text's words, in order (the keyboard moves through them)
 
     constructor() {
       super();
@@ -1228,7 +1300,8 @@ function defineElements() {
       this.$ = {
         title: el("span", { class: "title" }),
         views: el("span", { class: "views" }, vb("normalized", "Normalized"), vb("printed", "As printed")),
-        text: el("article", { class: "text", part: "text", lang: "hy" }),
+        text: el("article", { class: "text", part: "text", lang: "hy",
+          "aria-label": "The text. Arrow keys move between words; Enter opens the scan of a word's line." }),
         back: el("button", { type: "button", text: "Back to the text" }),
         correct: el("button", { type: "button", text: "Correct this", hidden: true }),
         scan: document.createElement("grabar-scan"),
@@ -1250,8 +1323,13 @@ function defineElements() {
         else this.#schedule();
       });
       this.$.text.addEventListener("click", (e) => this.#click(e));
+      this.$.text.addEventListener("keydown", (e) => this.#key(e));
       this.$.back.addEventListener("click", () => this.#close());
       this.$.correct.addEventListener("click", () => this.#correct());
+      this.$.scan.addEventListener("turn", (e) => {
+        // Correct this names the chosen lines: only while they are on show
+        this.$.correct.disabled = !this.#sel || !e.detail.boxed;
+      });
       this.$.panel.addEventListener("keydown", (e) => {
         if (e.key === "Escape") this.#close();
       });
@@ -1288,10 +1366,14 @@ function defineElements() {
     }
 
     async #load() {
+      const seq = ++this.#seq;
+      const stale = () => seq !== this.#seq; // a newer load started meanwhile
       this.$.msg.hidden = true;
       const want = this.getAttribute("edition");
       if (!this.#ed || (want && want !== this.#ed.id)) {
-        this.#ed = await loadEdition(want);
+        const ed = await loadEdition(want);
+        if (stale()) return;
+        this.#ed = ed;
         this.#shown = null;
       }
       const ed = this.#ed;
@@ -1305,6 +1387,7 @@ function defineElements() {
         lineIds = successors(ed.index, line);
         if (!entry) {
           for (const id of lineIds) if ((entry = await unitOfLine(ed, id))) break;
+          if (stale()) return;
           if (!entry) throw new ReaderError(`no reading holds line ${line}`);
         }
       }
@@ -1313,7 +1396,9 @@ function defineElements() {
       const key = `${ed.id}|${entry.id}|${this.view}`;
       if (key !== this.#shown) {
         if (!this.#unit || this.#entry?.id !== entry.id) {
-          this.#unit = await loadUnit(ed, entry);
+          const unit = await loadUnit(ed, entry);
+          if (stale()) return;
+          this.#unit = unit;
           this.#at = charSegments(this.#unit);
           this.#entry = entry;
           this.#sel = null;
@@ -1333,7 +1418,8 @@ function defineElements() {
       const { index } = this.#ed;
       const s = index.source;
       const place = [s.place, s.printed_year].filter(Boolean).join(" ");
-      const lic = s.license_url ? el("a", { href: s.license_url, target: "_blank", rel: "noopener", text: s.license }) : s.license;
+      const lic = /^https:\/\//.test(s.license_url || "")
+        ? el("a", { href: s.license_url, target: "_blank", rel: "noopener", text: s.license }) : s.license;
       this.$.credit.replaceChildren(
         `${s.title}${place ? `, ${place}` : ""}. ${estimateText(index.release)} ${s.credit}. `, lic,
         `. Edition ${index.edition.edition_id}.`);
@@ -1353,13 +1439,13 @@ function defineElements() {
         for (const u of index.units.filter((x) => x.parent === vol.id && x.file)) {
           const [a, b] = u.pages;
           const pa = pageInfo(index, a), pb = pageInfo(index, b);
-          ol.append(el("li", {}, el("a", { "data-unit": u.id, text: u.title || u.id }),
+          ol.append(el("li", {}, el("button", { type: "button", class: "link", "data-unit": u.id, text: u.title || u.id }),
             el("span", { class: "pages", text: `pp. ${pageLabel(a, pa?.printed)}–${pageLabel(b, pb?.printed)}` })));
         }
         box.append(el("h3", { text: vol.title }), ol);
       }
       box.addEventListener("click", (e) => {
-        const a = e.target.closest("a[data-unit]");
+        const a = e.target.closest("button[data-unit]");
         if (!a) return;
         this.removeAttribute("line");
         this.setAttribute("unit", a.dataset.unit);
@@ -1378,24 +1464,54 @@ function defineElements() {
       // the units before and after, and the contents
       const list = ed.index.units.filter((u) => u.file);
       const i = list.findIndex((u) => u.id === this.#entry.id);
-      const link = (u, text) => (u ? el("a", { "data-unit": u.id, text }) : el("span"));
+      const link = (u, text) => (u ? el("button", { type: "button", class: "link", "data-unit": u.id, text }) : el("span"));
       this.$.nav.replaceChildren(link(list[i - 1], `← ${list[i - 1]?.title || ""}`),
-        el("a", { "data-contents": "", text: "Contents" }), link(list[i + 1], `${list[i + 1]?.title || ""} →`));
+        el("button", { type: "button", class: "link", "data-contents": "", text: "Contents" }),
+        link(list[i + 1], `${list[i + 1]?.title || ""} →`));
       this.$.nav.onclick = (e) => {
-        const a = e.target.closest("a");
+        const a = e.target.closest("button");
         if (!a) return;
         this.removeAttribute("line");
         if (a.hasAttribute("data-contents")) this.removeAttribute("unit");
         else this.setAttribute("unit", a.dataset.unit);
         this.scrollIntoView({ block: "start" });
       };
-      if (this.#sel) this.#mark();
+      this.#words = [...this.$.text.querySelectorAll(".w")];
+      this.#rove(this.#sel ? this.#mark() : this.#words[0], false);
     }
 
     #pill(page) {
       const info = pageInfo(this.#ed.index, page);
-      return el("span", { class: "pill", part: "pill", "data-page": page, title: pageTitle(page, info?.printed),
+      return el("button", { type: "button", class: "pill", part: "pill", "data-page": page,
+        title: pageTitle(page, info?.printed), "aria-label": `Scan of ${pageTitle(page, info?.printed)}`,
         text: pageLabel(page, info?.printed) });
+    }
+
+    #rove(w, focus = true) {
+      // One tab stop in the text: the chosen word, moved by the arrow keys
+      const word = w?.classList?.contains("w") ? w : w?.querySelector?.(".w") || null;
+      for (const x of this.$.text.querySelectorAll(".w[tabindex]")) x.removeAttribute("tabindex");
+      if (!word) return;
+      word.tabIndex = 0;
+      if (focus) word.focus({ preventScroll: false });
+    }
+
+    #key(e) {
+      const w = e.target.closest?.(".w");
+      if (!w) return;
+      const i = this.#words.indexOf(w);
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (step) {
+        const next = this.#words[i + step];
+        if (next) this.#rove(next);
+      } else if (e.key === "Home" || e.key === "End") {
+        this.#rove(this.#words[e.key === "Home" ? 0 : this.#words.length - 1]);
+      } else if (e.key === "Enter" || e.key === " ") {
+        this.#choose(w);
+      } else {
+        return;
+      }
+      e.preventDefault();
     }
 
     #normalized() {
@@ -1464,9 +1580,15 @@ function defineElements() {
       const sel = this.shadowRoot.getSelection?.() || document.getSelection();
       if (sel && !sel.isCollapsed && String(sel).trim()) return; // selecting text to copy
       const pill = e.target.closest(".pill");
-      if (pill) return this.#open({ page: Number(pill.dataset.page) });
+      if (pill) {
+        // the page, with the chosen lines boxed if they are on it
+        return this.#open({ page: Number(pill.dataset.page), lines: (this.#sel?.lines || []).map((x) => x.id) });
+      }
       const w = e.target.closest(".w");
-      if (!w) return;
+      if (w) this.#choose(w);
+    }
+
+    #choose(w) {
       const a = Number(w.dataset.a), b = Number(w.dataset.e);
       const unit = this.#unit;
       let lines, detail;
@@ -1481,7 +1603,7 @@ function defineElements() {
         this.#sel = { r: [a, b], lines };
         detail = { text: unit.text.slice(a, b), r: [a, b] };
       }
-      this.#mark();
+      this.#rove(this.#mark(), false);
       const ok = this.dispatchEvent(new CustomEvent("grabar-word", {
         bubbles: true, composed: true, cancelable: true,
         detail: { ...this.#context(), ...detail, view: this.view,
@@ -1555,12 +1677,15 @@ function defineElements() {
       const [id, page] = this.#unit.lines[idx];
       this.#sel = { lines: [{ index: idx, id, page }] };
       const node = this.#mark();
+      this.#rove(node, false);
       node?.scrollIntoView({ block: "center" });
     }
 
     #open({ lines = [], page = null }) {
       this.$.panel.hidden = false;
       this.$.layout.classList.add("open");
+      this.$.correct.disabled = !this.#sel;
+      this.$.correct.title = this.#sel ? "" : "Choose a word or a line first";
       this.$.scan.show({ edition: this.#ed, lines, page });
       if (this.$.layout.getBoundingClientRect().width < 900) this.$.back.focus();
     }
@@ -1569,7 +1694,12 @@ function defineElements() {
       if (this.$.panel.hidden) return;
       this.$.panel.hidden = true;
       this.$.layout.classList.remove("open");
-      if (scroll) this.$.text.querySelector(".sel")?.scrollIntoView({ block: "center" });
+      if (!scroll) return;
+      const sel = this.$.text.querySelector(".sel");
+      sel?.scrollIntoView({ block: "center" });
+      // focus goes back to the chosen word
+      const w = sel?.classList.contains("w") ? sel : sel?.querySelector(".w");
+      if (w) this.#rove(w);
     }
 
     #correct() {
@@ -1577,11 +1707,10 @@ function defineElements() {
       // takes it from there. Inside another site's frame, the reader's own page opens in
       // a top-level tab instead (maintainer, 2026-12-18, R5).
       const s = this.#sel;
-      if (!s?.lines) return;
+      if (!s?.lines?.length || this.$.correct.disabled) return;
       const unit = this.#unit;
       const detail = {
-        ...this.#context(), view: this.view, r: s.r || null,
-        text: s.r ? unit.text.slice(...s.r) : unit.lines[s.line][2].slice(...s.l),
+        ...this.#context(), view: this.view, r: s.r || null, text: selectionText(unit, s),
         lines: s.lines.map((x) => ({ id: x.id, page: x.page, text: unit.lines[x.index][2] })),
         endpoint: this.getAttribute("corrections") === "event" ? null : this.getAttribute("corrections"),
       };

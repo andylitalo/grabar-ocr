@@ -11,7 +11,12 @@ function fromURL() {
   for (const k of ["edition", "view"]) {
     if (q.get(k)) reader.setAttribute(k, q.get(k));
   }
-  const target = decodeURIComponent(location.hash.slice(1));
+  let target = location.hash.slice(1);
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // a malformed escape: the hash as it is
+  }
   if (!target) {
     reader.removeAttribute("unit");
     reader.removeAttribute("line");
@@ -28,7 +33,7 @@ function toURL() {
   // a unit chosen in the reader (the contents, ← →) becomes the page's address
   const target = reader.getAttribute("line") || reader.getAttribute("unit") || "";
   const hash = target ? `#${target}` : "";
-  if (decodeURIComponent(location.hash) !== hash) history.pushState(null, "", hash || location.pathname + location.search);
+  if (location.hash !== encodeURI(hash) && location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search);
 }
 
 new MutationObserver(toURL).observe(reader, { attributes: true, attributeFilter: ["unit", "line"] });

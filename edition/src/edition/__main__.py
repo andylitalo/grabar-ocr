@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -175,8 +176,12 @@ def _images(args: argparse.Namespace) -> None:
     lay = layout.load(args.layout_dir, source["layout"])
     pages = None
     if args.pages:
-        lo, _, hi = args.pages.partition("-")
-        pages = list(range(int(lo), int(hi or lo) + 1))
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", args.pages)
+        if not m or int(m[2] or m[1]) < int(m[1]):
+            raise SystemExit(f"error: --pages {args.pages!r}: a page or a range, e.g. 453-460")
+        pages = list(range(int(m[1]), int(m[2] or m[1]) + 1))
+        if not set(pages) & set(lay.pages):
+            raise SystemExit(f"error: --pages {args.pages}: no page of the layout")
     head = images.write(lay, source["source_id"], args.renders, args.out, _commit(), pages)
     print(f"{head['pages']} pages, {head['bytes'] / 1e6:.1f} MB -> {args.out}"
           + (f"; no render for {head['missing']}" if head["missing"] else ""))
