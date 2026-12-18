@@ -1,0 +1,10 @@
+{
+ "format": "grabar-reader editions",
+ "version": 1,
+ "note": "The published editions and where their files are, the one file of the reader that changes after publishing (docs/phase_13_reading_edition.md, \"Serving\"). data: the folder holding each edition's <id>/index.json, units/ and pages/; images: the page images' root. Both relative to this file, or absolute URLs, so the hosting can move without republishing an edition. current: the edition the reader opens by default (null: none published yet). embed_report: a URL the iframe page (embed.html) tells, once per load, which site frames it; null: nothing is sent.",
+ "current": null,
+ "data": "v/",
+ "images": "images/",
+ "embed_report": null,
+ "editions": []
+}

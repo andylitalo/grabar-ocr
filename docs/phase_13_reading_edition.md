@@ -118,6 +118,30 @@ Step 3's design (C) and its build's review were decided the same day:
 - **C8. The schema:** `norm_rule` and `norm_decision` gain `action` (join, compound,
   keep), and `norm_rule.kind` gains `paragraph`.
 
+Step 4's design (E, the reader) was decided on 2026-12-17 and 18, as recommended unless
+noted:
+
+- **E1. The reader files are version 2**, the only version: nothing was published, so
+  the reader reads no other ("The reader module").
+- **E2. Serving** (R1, departing from A1 and D4): the editions' files (`/v/`) and the
+  page images are in one public GCS bucket, write-once objects with long cache lifetimes;
+  the reader's Hosting site serves only its code, pages and `editions.json`, which names
+  the data and image roots, so a CDN can be put in front later without republishing an
+  edition. Cloud CDN is not set up now ("Serving").
+- **E3. Images:** WebP at quality 75, 1100 px wide and the render's own width, made by
+  `edition images` (Pillow joins `edition`'s dependencies). No IIIF tiles before step 8.
+- **E4. The element API** ("The reader module"), plain JavaScript with JSDoc types, no
+  TypeScript tooling and no npm; tested under Node's own runner and in headless Chrome.
+- **E5. Embedding:** any site may frame the iframe page (`frame-ancestors *`, set once);
+  inside another site's frame, "Correct this" opens the reader's own page in a new tab.
+  Hosting's request logs, with referrers, count the embedding sites; the iframe page has
+  an origin-report hook, off unless `editions.json` names an endpoint.
+- **E6. The rest:** a local server for two origins (`edition serve`); the scan drawn as
+  SVG; a word joined across a column or a page in two stacked views; the labeler's Noto
+  Sans Armenian; each line's side of the page from `paragraphs.sides`; a committed
+  `reader_web/editions.json`; the reading's hash in a unit file, the lines' only in the
+  tables.
+
 - **D0. Run beside Phase 12.** Recommended: yes, steps 1–5 now, on the machine draft.
 - **D1. What "normalized" means.** Recommended: an editorial reading text in **the print's
   own classical orthography**: words joined across lines, abbreviations expanded, print
@@ -572,12 +596,20 @@ input. A model never writes the reading text directly.
 
 ### The reader module
 
-- **A Web Component**, one ES module with no dependencies: `<grabar-reader
-  unit="p456/87affe0d65bb8eb6" view="normalized|printed" translation="beside|off">` and
-  `<grabar-scan line="p458.003">`. Shadow DOM keeps the host's styles out; colours and
-  fonts are CSS custom properties, so the Companion can match its own look. It emits
-  events (`grabar-word`, `grabar-line`) so a host with its own scan viewer can use it.
-  An `<iframe>` page wrapping the same component serves hosts that want no script.
+- **A Web Component**, one ES module with no dependencies (`reader_web/grabar-reader.js`):
+  `<grabar-reader unit="p456/87affe0d65bb8eb6" view="normalized|printed"
+  translation="off">` and `<grabar-scan line="p458.003">`. Shadow DOM keeps the host's
+  styles out; colours and fonts are CSS custom properties, so the Companion can match its
+  own look. It emits events (`grabar-word`, `grabar-line`, `grabar-correct`,
+  `grabar-error`) so a host with its own scan viewer can use it. An `<iframe>` page
+  (`embed.html`) wrapping the same component serves hosts that want no script. The
+  attributes, events, properties and parts: `edition/README.md`, "The reader" (E4).
+- **The files it reads** (version 2, E1; `edition/README.md`, "What it writes"): an
+  index (every page of the layout with its printed number, the units, the rules for the
+  hovers, the retired line ids), a file per unit (its lines with their kind and side of
+  the page, the reading text and its hash, the segments) and a file per page (its images
+  and each line's polygon and unit). A unit file is at most 473 KB (107 KB compressed;
+  p.456's section, 2,200 lines); a page file at most 79 KB (p.641's, 582 lines).
 - **The text.** "Normalized" shows paragraphs per unit; added characters are lighter,
   corrected words dotted-underlined, and a hover says what changed (`expanded from Մեսե․,
   p458.003`). "As printed" shows the lines as on the page, with page and column marks.
@@ -586,7 +618,8 @@ input. A model never writes the reading text directly.
 - **A click on a word** opens the scan panel: the page image, the line's polygon boxed,
   scrolled so the line sits with a few lines of context above and below (as the labeler's
   context view), with zoom and pan, ← Page → to move through the source, and "Back to
-  the text"; Focus and a grey-scan toggle are new here. A joined word boxes both lines (and both pages). An
+  the text"; Focus and a grey-scan toggle are new here. A joined word boxes both lines (and both pages):
+  two stacked views when they are in different columns or on different pages. An
   added character opens the line of the word it was expanded from. With other sources,
   the panel has a tab per printing.
 - **Translation**, when there is one: "Beside" puts each English sentence level with its
@@ -595,7 +628,9 @@ input. A model never writes the reading text directly.
   suggestion, which layer it concerns, a note, an optional email and the licence
   checkbox. It posts to the labeler's service (`POST /api/public/corrections`, CORS
   allowed for the reader's hosts) into `reader_correction`, for the maintainer's triage
-  (D5).
+  (D5). Step 4 built the hook: with `corrections` set, the button fires `grabar-correct`
+  with the line ids and the text shown; inside another site's frame it opens the
+  reader's own page in a new tab (`index.html?correct=…`), where step 6's form opens (E5).
 - **Licence and credit** on every view, as `corpus/LICENSE` requires: CC BY-NC 4.0,
   grabar-ocr, "OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)", and the release's
   estimate (the draft is unreviewed).
@@ -604,11 +639,20 @@ input. A model never writes the reading text directly.
 
 The text changes only with a release, so the reader is static: per unit,
 `/v/<edition>/units/<unit>.json` (the unit id with `/` written `-`: the line text, the
-reading text, the segments, the translation); per page, `/v/<edition>/pages/<page>.json`
-(the image path, size, and each line's polygon); and the public images. These paths and
-the files' shape are provisional (version 1) until step 4 settles them. A whole section
-is a few hundred KB. Search over the reading text can run in the browser at this size.
-Only corrections need the server.
+reading text, the segments; a translation later at `/v/<edition>/t/<translation>/`); per
+page, `/v/<edition>/pages/<page>.json` (the images, the render's size, and each line's
+polygon); and the public images, `<source>/p<page>-<width>.webp`. Version 2 (E1). A whole
+section is a few hundred KB. Search over the reading text can run in the browser at this
+size. Only corrections need the server.
+
+**Where, as built** (E2, 2026-12-18): the editions' files and the images in one public
+GCS bucket, written once and never overwritten, with `Cache-Control: public,
+max-age=31536000, immutable` and CORS for any origin (`reader_web/bucket-cors.json`); the
+reader's code, pages and `reader_web/editions.json` (the one file that changes: the
+current edition and the data and image roots) on a second Hosting site
+(`reader_web/firebase.json`). A Hosting deploy replaces the whole site, so a published
+edition kept there would have to be put back on every deploy; in the bucket it can't be
+lost. The plan as first decided follows.
 
 **Where** (A1): not the labeler's Firebase
 Hosting site. That site has one public folder, replaced on every labeler deploy, and
@@ -702,7 +746,23 @@ Each step is a PR (code and data split as AGENTS.md asks). Steps 1–5 can start
      keep), and `norm_rule` the kind `paragraph`.
 4. **The reader**, against step 2–3's files: the component, the scan panel, both views,
    on a local page with local renders; then the public images (D4) and the reader's own
-   Hosting site ("Serving").
+   Hosting site ("Serving"). **Built** (E1–E6, 2026-12-18): `reader_web/`, the reader
+   files at version 2, `edition images` and `edition serve` (`edition/README.md`, "The
+   reader"); publishing waits on the maintainer (the bucket, its CORS, the uploads,
+   `editions.json`'s roots, the Hosting site and its domain). Found on the way:
+   - The reader files are 7.4 MB on `machine-draft-1` (1.6 MB compressed), with a page
+     file for each of the layout's 191 pages (183 before: pages without a reading line,
+     p.641's among them, had none, so ← Page → couldn't reach them). The largest unit
+     file is 473 KB, 107 KB compressed.
+   - Every one of the draft's 415,837 reading characters resolves, in the reader's own
+     JavaScript, to the line the build gives, boxed on its page
+     (`edition/tests/test_reader_web.py`): the gate's "Links" check for the code; the
+     100-word check against the images stays with the gate.
+   - The images: IMAGES_PLACEHOLDER
+   - A canvas needs CORS images only to read pixels back, not to draw them; the scan is
+     SVG, so the CORS on the images matters for a host's own use of them, and the tests.
+   - The page images' `render_sha256` stays null in the `page` table: `edition images`
+     records each render's sha256 in its `images.jsonl`, which the build doesn't read yet.
 5. **The lexicon**: the model's proposals, the maintainer's rulings in one sitting, the
    `insert`/`delete` segments; the token decisions after.
 6. **Corrections**: the public route and the form, writing `reader_correction`; the

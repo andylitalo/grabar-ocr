@@ -76,11 +76,24 @@ def test_the_bundle_holds_the_tables_and_the_reader_files(tmp_path):
 
     base = out / "reader" / "v" / "reading-0"
     index = json.loads((base / "index.json").read_text())
+    assert (index["format"], index["version"], index["kind"]) == (
+        "grabar-edition reader", 2, "index")
     assert index["source"]["license"] == "CC BY-NC 4.0"
+    assert index["source"]["license_url"] == "https://creativecommons.org/licenses/by-nc/4.0/"
     assert [u["id"] for u in index["units"]][:2] == ["vol1", "p10/aaaaaaaaaaaaaaaa"]
     table = next(u for u in index["units"] if u["id"] == "p12/cccccccccccccccc")
     assert table["file"] is None and table["lines"] == 0
-    assert not (base / "pages" / "12.json").exists()  # no line of it is shown
+    # every page of the layout, so the scan's ← Page → reaches a page without text
+    assert index["pages"] == [[10, "6", "vol1"], [11, "7", "vol1"], [12, None, "back"]]
+    assert index["retired"] == {"p10.004": [], "p11.003": ["p11.001", "p11.002"]}
+    assert index["rules"]["para:short"]["kind"] == "paragraph"
+    assert index["translations"] == []
+    p12 = json.loads((base / "pages" / "12.json").read_text())
+    assert p12["lines"]["p12.001"]["unit"] is None  # without text
+    assert p12["images"] == [[600, 900, "J1915/p12-600.webp"]]  # narrower than 1100: one size
+    # no file names a host: the roots are reader_web/editions.json's
+    assert "http" not in json.dumps([json.loads(f.read_text()) for f in base.rglob("*.json")]
+                                    ).replace(index["source"]["license_url"], "")
 
     rep = json.loads((out / "report.json").read_text())
     assert rep["lines_read"] == 5 and rep["segments"]["break"] == 3
@@ -98,12 +111,14 @@ def test_every_reader_character_opens_a_boxed_line_on_its_page(tmp_path):
         unit = json.loads((base / u["file"]).read_text())
         text, lines = unit["text"], unit["lines"]
         at = 0
+        assert (unit["version"], unit["kind"]) == (2, "unit")
         for r0, r1, op, li, l0, l1, *_ in unit["segments"]:
             assert r0 == at
             at = r1
-            lid, page, line_text = lines[li]
+            lid, page, line_text, kind, side = lines[li]
+            assert kind in ("body", "title") and side in ("l", "r", "w", "s")
             boxed = json.loads((base / "pages" / f"{page}.json").read_text())["lines"][lid]
-            assert boxed["bbox"] and boxed["boundary"]
+            assert boxed["bbox"] and boxed["boundary"] and boxed["unit"] == u["id"]
             if op == "copy":
                 assert text[r0:r1] == line_text[l0:l1]
         assert at == len(text)
@@ -147,6 +162,7 @@ def test_a_line_the_release_moved_is_boxed_on_its_new_region(tmp_path):
     assert (lt["region_id"], lt["provenance"]) == (MOVED, "consensus")
     page = bundle.reader_files(ed, bundle.edition_record(ed, None, {}))["pages/11.json"]
     assert page["lines"]["p11.001"]["bbox"] == [30.0, 100, 500.0, 140.5]
+    assert page["lines"]["p11.001"]["unit"] == "p10/bbbbbbbbbbbbbbbb"
     assert bundle.report(ed)["moved"] == {
         "p11.001": {"layout": lay.lines["p11.001"].region, "release": MOVED}}
 
@@ -214,6 +230,12 @@ def test_the_join_rulings_reach_the_reading_and_the_tables(tmp_path):
     assert edition["lexicon_sha256"] == edition["inputs"]["joins"]
     rep = json.loads((tmp_path / "out" / "report.json").read_text())["joins"]
     assert rep["applied"] == {"t:p10.002": 1} and not rep["orphans"]
+    # the reader's unit names the decision its keep segment carries
+    unit = json.loads((tmp_path / "out" / "reader" / "v" / "reading-1" / "units"
+                       / "p10-aaaaaaaaaaaaaaaa.json").read_text())
+    assert unit["decisions"]["t:p10.002"]["action"] == "keep"
+    assert any(s[7:8] == ["t:p10.002"] for s in unit["segments"])
+    assert unit["sha256"] == reading["sha256"]
 
 
 def test_the_candidate_sheet_and_the_gate_sample(tmp_path):

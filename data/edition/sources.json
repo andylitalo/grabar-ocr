@@ -13,7 +13,8 @@
    "pages": [453, 643],
    "layout": "review-2026",
    "scan_note": "Scans used with the scanner's permission (docs/backlog/citable_corpus_roadmap.md, §4.6.1); the printing is public domain. Its date and text: docs/backlog/edition_date.md.",
-   "license": "CC BY-NC 4.0 (corpus/LICENSE)",
+   "license": "CC BY-NC 4.0",
+   "license_url": "https://creativecommons.org/licenses/by-nc/4.0/",
    "credit": "grabar-ocr (Andy Ylitalo); OCR by Calfa (hye-calfa-n, paddle-calfa-tiny)"
   }
  ]

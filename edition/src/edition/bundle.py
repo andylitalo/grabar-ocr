@@ -4,16 +4,24 @@
 line, then one compact JSON object per row (AGENTS.md, "Data storage"). A segment's
 spans are written as pairs, ``r: [r_start, r_end]`` and ``l: [l_start, l_end]``.
 
-``OUT/reader/v/<edition>/``: what the reader fetches, all static and never changed once
-published (a new build is a new edition id). Provisional (version 1): step 4 settles
-the paths, the image sizes and the segment tuples.
+``OUT/reader/v/<edition>/``: what the reader (``reader_web/``) fetches, all static and
+never changed once published (a new build is a new edition id). Version 2, the format
+step 4 settled; the reader refuses any other. No file names a host: the data and image
+roots are in ``reader_web/editions.json``.
 
-- ``index.json``: the edition, its licence and credit, and the units in order.
-- ``units/<unit>.json``: a section's lines (id, page, text as printed), its reading text
-  and its segments, each ``[r_start, r_end, op, line index, l_start, l_end]`` plus the
-  rule, decision and status when a segment has them.
-- ``pages/<page>.json``: a page's image path and render size, and each line's box and
-  polygon in render pixels.
+- ``index.json``: the edition, its source with licence and credit, the release and its
+  estimate, every page of the layout (``[page, printed, volume]``) in book order, the
+  units in order, the rules a segment can name (``{rule_id: {kind, action, note}}``),
+  the retired line ids and their successors, and ``translations`` (none yet).
+- ``units/<unit>.json``: a section's lines, each ``[id, page, text as printed, kind,
+  side]`` (kind ``body`` or ``title``; side ``l``, ``r``, ``w`` or ``s``:
+  ``paragraphs.sides``), its reading text and its sha256, its segments, each
+  ``[r_start, r_end, op, line index, l_start, l_end]`` plus the rule, decision and
+  status when a segment has them, and the decisions those name.
+- ``pages/<page>.json``, for every page of the layout: its render size, its images
+  (``[[width, height, path], ...]``, smallest first, the path under the image root) and
+  each line's box, polygon in render pixels, and the unit whose reading holds it (null
+  for a line without text, as p.641's).
 
 ``OUT/report.json``: counts, the lines left out of the reading, the lines a release moved
 to another region, and the layout's lines retired without a successor.
@@ -41,7 +49,9 @@ from .units import file_name
 
 TABLE_FORMAT = "grabar-edition table"
 READER_FORMAT = "grabar-edition reader"
-VERSION = 1
+VERSION = 1  # the tables'
+READER_VERSION = 2  # the reader files' (step 4); the reader accepts only this one
+IMAGE_WIDTHS = (1100,)  # the public images' widths below the render's own (D4; step 4)
 
 
 class BundleError(ValueError):
@@ -65,9 +75,19 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def image_path(source_id: str, page: int) -> str:
-    """A page image's path under the public image root (D4; uploaded in step 4)."""
-    return f"images/{source_id}/page_{page}.webp"
+def image_files(source_id: str, page: int, render_w: int, render_h: int) -> list[list]:
+    """A page's public images (D4), smallest first, as ``[width, height, path]`` with the
+    path under the image root: each of ``IMAGE_WIDTHS`` narrower than the render, then
+    the render's own size. ``edition images`` writes them; their sizes follow from the
+    render's, so a build needs no image."""
+    out = [[w, round(render_h * w / render_w), f"{source_id}/p{page}-{w}.webp"]
+           for w in IMAGE_WIDTHS if w < render_w]
+    return out + [[render_w, render_h, f"{source_id}/p{page}-{render_w}.webp"]]
+
+
+def image_path(source_id: str, page: int, render_w: int, render_h: int) -> str:
+    """A page's full-size public image, under the image root (the ``page`` table's)."""
+    return image_files(source_id, page, render_w, render_h)[-1][2]
 
 
 def edition_record(ed: Edition, code_commit: str | None, inputs: dict[str, str]) -> dict:
@@ -86,16 +106,13 @@ def tables(ed: Edition, edition: dict) -> dict[str, list[dict]]:
     src = ed.source["source_id"]
     lay = ed.layout
     rel = ed.release
-    page_volume: dict[int, str] = {}
-    for unit in ed.units:
-        if unit.kind == "section":
-            for lid in ed.members[unit.unit_id]:
-                page_volume.setdefault(lay.lines[lid].page, unit.parent_id)
+    page_volume = _page_volumes(ed)
     return {
         "source": [{k: v for k, v in ed.source.items() if k != "default"}],
         "page": [
             {"source_id": src, "page": p.page, "printed": p.printed,
-             "volume": page_volume.get(p.page), "image_path": image_path(src, p.page),
+             "volume": page_volume.get(p.page),
+             "image_path": image_path(src, p.page, p.render_w, p.render_h),
              "render_w": p.render_w, "render_h": p.render_h, "render_sha256": None}
             for p in lay.pages.values()
         ],
@@ -163,11 +180,30 @@ def tables(ed: Edition, edition: dict) -> dict[str, list[dict]]:
     }
 
 
+def _page_volumes(ed: Edition) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for unit in ed.units:
+        if unit.kind == "section":
+            for lid in ed.members[unit.unit_id]:
+                out.setdefault(ed.layout.lines[lid].page, unit.parent_id)
+    return out
+
+
+def _reader_rules(ed: Edition) -> dict[str, dict]:
+    """The rules a segment can name, for the reader's hovers: ``{id: {kind, action,
+    note}}`` (``norm_rule``'s rows)."""
+    return {r["rule_id"]: {"kind": r["kind"], "action": r["action"], "note": r["note"]}
+            for r in _norm_rules(ed)}
+
+
 def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
-    """The reader's files, by path under ``reader/v/<edition>/``."""
+    """The reader's files, by path under ``reader/v/<edition>/`` (version 2)."""
     src = ed.source["source_id"]
     lay = ed.layout
     rel = ed.release
+    side = paragraphs.sides(lay)
+    decisions = {d["decision_id"]: d for d in _norm_decisions(ed)}
+    head = {"format": READER_FORMAT, "version": READER_VERSION}
     out: dict[str, object] = {}
     index_units = []
     for u in ed.units:
@@ -188,12 +224,16 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
         if not r:
             continue
         line_index = {lid: i for i, lid in enumerate(r.lines)}
+        named = sorted({s.decision_id for s in r.segments if s.decision_id})
         out[entry["file"]] = {
-            "format": READER_FORMAT, "kind": "unit", "version": VERSION,
+            **head, "kind": "unit",
             "edition": ed.edition_id, "source": src, "release": rel.release_id,
-            "unit": {"id": u.unit_id, "parent": u.parent_id, "key": u.key},
-            "lines": [[lid, lay.lines[lid].page, rel.text(lid)] for lid in r.lines],
+            "unit": {"id": u.unit_id, "parent": u.parent_id, "key": u.key,
+                     "title": entry["title"]},
+            "lines": [[lid, lay.lines[lid].page, rel.text(lid), lay.lines[lid].kind, side[lid]]
+                      for lid in r.lines],
             "text": r.text,
+            "sha256": _sha(r.text),
             "segments": [
                 [s.r_start, s.r_end, s.op, line_index[s.line_id], s.l_start, s.l_end]
                 + ([s.rule_id, s.decision_id, s.status]
@@ -201,8 +241,13 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
                 for s in r.segments
             ],
             "pages": pages,
+            "decisions": {
+                d: {k: decisions[d][k] for k in ("action", "quoted", "replacement", "note",
+                                                 "decided_by", "decided_at")}
+                for d in named if d in decisions
+            },
         }
-    shown = {lid for r in ed.readings.values() for lid in r.lines}
+    read = ed.line_unit()
     by_page: dict[int, list[str]] = {}
     for ln in lay.lines.values():
         by_page.setdefault(ln.page, []).append(ln.line_id)
@@ -210,23 +255,29 @@ def reader_files(ed: Edition, edition: dict) -> dict[str, object]:
         lines = {}
         for lid in by_page.get(p.page, []):
             b = ed.box(lid)
-            lines[lid] = {"bbox": list(b.bbox), "boundary": [list(pt) for pt in b.boundary]}
-        if not shown & set(lines):
-            continue
+            lines[lid] = {"bbox": list(b.bbox), "boundary": [list(pt) for pt in b.boundary],
+                          "unit": read.get(lid)}
         out[f"pages/{p.page}.json"] = {
-            "format": READER_FORMAT, "kind": "page", "version": VERSION,
+            **head, "kind": "page",
             "edition": ed.edition_id, "source": src, "page": p.page, "printed": p.printed,
-            "image": image_path(src, p.page), "width": p.render_w, "height": p.render_h,
+            "width": p.render_w, "height": p.render_h,
+            "images": image_files(src, p.page, p.render_w, p.render_h),
             "lines": lines,
         }
+    volumes = _page_volumes(ed)
     out["index.json"] = {
-        "format": READER_FORMAT, "kind": "index", "version": VERSION,
+        **head, "kind": "index",
         "edition": edition,
         "source": {k: ed.source.get(k) for k in ("source_id", "title", "place", "printed_year",
-                                                 "printing", "license", "credit")},
+                                                 "printing", "license", "license_url",
+                                                 "credit")},
         "release": {"id": rel.release_id, "kind": rel.kind, "at": rel.at,
                     "book": rel.certainty.get("book")},
+        "pages": [[p.page, p.printed, volumes.get(p.page)] for p in lay.pages.values()],
         "units": index_units,
+        "rules": _reader_rules(ed),
+        "retired": {old: list(new) for old, new in sorted(lay.retired.items())},
+        "translations": [],
     }
     return out
 

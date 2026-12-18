@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 FORMAT = "grabar-edition sources"
-FIELDS = ("source_id", "title", "layout", "license", "credit")
+FIELDS = ("source_id", "title", "layout", "license", "license_url", "credit")
 
 
 class SourceError(ValueError):
