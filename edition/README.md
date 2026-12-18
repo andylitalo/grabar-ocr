@@ -185,8 +185,9 @@ above. The functions `grabar-reader.js` exports are internal (`@internal`): help
 the elements and the tests, liable to change.
 
 **Keyboard and focus.** The text is one tab stop, the chosen word: the arrow keys move
-between words, Home and End to the first and last, Enter or Space open the scan. The page
-pills and the unit links are buttons. Closing the scan puts the focus back on the word.
+between words, Home and End to the first and last, Enter or Space open the scan and move the
+focus to its Back button. The page pills and the unit links are buttons. Closing the scan
+puts the focus back on the word.
 
 **Embedding.** A host page loads `https://<reader site>/grabar-reader.js` as a module
 and writes the element; its CSP must allow the reader site in `script-src` and
