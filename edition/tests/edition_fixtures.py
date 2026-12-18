@@ -81,7 +81,9 @@ def write_sources(root: Path) -> Path:
     p.write_text(json.dumps({
         "format": "grabar-edition sources", "version": 1,
         "sources": [{"source_id": "J1915", "default": True, "title": "A test printing",
-                     "layout": "review-2026", "license": "CC BY-NC 4.0", "credit": "us"}],
+                     "layout": "review-2026", "license": "CC BY-NC 4.0",
+                     "license_url": "https://creativecommons.org/licenses/by-nc/4.0/",
+                     "credit": "us"}],
     }, ensure_ascii=False), encoding="utf-8")
     return p
 

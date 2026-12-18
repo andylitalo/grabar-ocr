@@ -1,4 +1,5 @@
-"""``python -m edition {build,join-candidates,join-sample,join-gate} … (--export DIR | --draft-book MD --certainty JSON)``
+"""``python -m edition {build,join-candidates,join-sample,join-gate} … (--export DIR | --draft-book MD --certainty JSON)``,
+``python -m edition images OUT --renders DIR`` and ``python -m edition serve BUNDLE``
 
 - ``build OUT --edition ID``: builds an edition from a release of the default source and
   writes its tables and reader files into OUT, a new folder (``edition.bundle``).
@@ -9,6 +10,10 @@
   (``paragraphs.html``).
 - ``join-gate ANSWERS``: redraws the sample named in the answers file's header and
   scores the answers against it (the gate's result, from committed files).
+- ``images OUT --renders DIR``: the reader's public page images, WebP at two widths, and
+  their list (``edition.images``), into OUT, a new folder.
+- ``serve BUNDLE --renders DIR``: the reader on this machine, on the build in BUNDLE, with
+  a page from a second local origin that embeds it (``edition.serve``).
 
 Run from the repository root (``uv run python -m edition …``); the layout, the region
 store, the sections, the sources and the join rulings default to their committed paths.
@@ -23,11 +28,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
 
-from . import build, bundle, joins, layout, release, review, sheets, sources, units
+from . import build, bundle, images, joins, layout, release, review, sheets, sources, units
 
 
 def _sha_file(path: Path) -> str:
@@ -165,6 +171,40 @@ def _gate(args: argparse.Namespace, ed: build.Edition, inputs: dict) -> None:
         raise SystemExit(1)
 
 
+def _images(args: argparse.Namespace) -> None:
+    source = sources.default(sources.load(args.sources))
+    lay = layout.load(args.layout_dir, source["layout"])
+    pages = None
+    if args.pages:
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", args.pages)
+        if not m or int(m[2] or m[1]) < int(m[1]):
+            raise SystemExit(f"error: --pages {args.pages!r}: a page or a range, e.g. 453-460")
+        pages = list(range(int(m[1]), int(m[2] or m[1]) + 1))
+        if not set(pages) & set(lay.pages):
+            raise SystemExit(f"error: --pages {args.pages}: no page of the layout")
+    head = images.write(lay, source["source_id"], args.renders, args.out, _commit(), pages)
+    print(f"{head['pages']} pages, {head['bytes'] / 1e6:.1f} MB -> {args.out}"
+          + (f"; no render for {head['missing']}" if head["missing"] else ""))
+
+
+def _serve(args: argparse.Namespace) -> None:
+    import time
+
+    from . import serve
+
+    if not (args.bundle / "reader" / "v").is_dir():
+        raise SystemExit(f"error: {args.bundle} has no reader/v/ (a build's OUT folder)")
+    site = serve.Site(args.web, args.bundle, args.renders, args.images_dir)
+    serve.start(site, args.port, args.host_port)
+    print(f"reader: {site.reader_origin}/   embed: {site.reader_origin}/embed.html\n"
+          f"another site embedding it: {site.host_origin}/   (Ctrl-C stops)")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m edition", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -188,7 +228,30 @@ def main(argv: list[str] | None = None) -> None:
     g.add_argument("answers", type=Path, help="the answers file the sample page saved")
     _inputs(g)
     g.add_argument("--vocab-dir", type=Path, help="the Bible pages the sample was drawn with")
+    im = sub.add_parser("images", help="the reader's public page images (WebP)")
+    im.add_argument("out", type=Path, help="a new folder for the images")
+    im.add_argument("--renders", type=Path, required=True,
+                    help="the page renders (page_<N>/render.png), e.g. dev/kraken_review/data")
+    im.add_argument("--pages", help="a page or a range (453-460); default every page")
+    im.add_argument("--layout-dir", type=Path, default=Path("data/verified_lines"))
+    im.add_argument("--sources", type=Path, default=Path("data/edition/sources.json"))
+    sv = sub.add_parser("serve", help="the reader on this machine, on a build's bundle")
+    sv.add_argument("bundle", type=Path, help="a build's OUT folder")
+    sv.add_argument("--renders", type=Path, help="the page renders, served as the images")
+    sv.add_argument("--images", dest="images_dir", type=Path,
+                    help="an `images` OUT folder, served before the renders")
+    sv.add_argument("--web", type=Path, default=Path("reader_web"))
+    sv.add_argument("--port", type=int, default=8095)
+    sv.add_argument("--host-port", type=int, default=8096)
     args = ap.parse_args(argv)
+    if args.cmd == "serve":
+        return _serve(args)
+    if args.cmd == "images":
+        try:
+            return _images(args)
+        except (sources.SourceError, layout.LayoutError, images.ImageError,
+                bundle.BundleError) as e:
+            raise SystemExit(f"error: {e}") from None
 
     try:
         ed, inputs = _build(ap, args, getattr(args, "edition", "check"))

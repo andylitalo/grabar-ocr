@@ -1,0 +1,15 @@
+/* The reader's own pages (index.html, embed.html). The component styles itself. */
+:root { color-scheme: light; }
+body {
+  margin: 0; background: #fbfbfa; color: #1f2328;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+  display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; align-items: baseline;
+  padding: 0.8rem 1.5rem; border-bottom: 1px solid #e4e4e0; background: #fff;
+}
+header .home { font-size: 1.3rem; font-weight: 600; color: inherit; text-decoration: none; }
+header .sub { color: #6b7280; font-size: 0.9rem; }
+main { max-width: 96rem; margin: 0 auto; padding: 1rem 1.5rem 2rem; }
+body.embed { background: #fff; padding: 0.5rem 1rem; }
+grabar-reader { --grabar-sticky-top: 0.5rem; }

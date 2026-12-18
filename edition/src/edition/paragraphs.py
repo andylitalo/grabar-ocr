@@ -63,39 +63,52 @@ def _pct(xs: list[float], q: float) -> float:
     return xs[int(q * (len(xs) - 1))]
 
 
-def columns(lay: Layout) -> dict[str, Column | None]:
-    """Each layout line's column, or None when it spans both or can't be measured."""
+def measure(lay: Layout) -> dict[str, tuple[str, Column | None]]:
+    """Each layout line's side of its page and its column. The side is ``l`` or ``r``
+    (the left or right column), ``w`` (spans both) or ``s`` (a page of one column); the
+    column is None when the line spans both or its column can't be measured."""
     by_page: dict[int, list[str]] = {}
     for lid, ln in lay.lines.items():
         by_page.setdefault(ln.page, []).append(lid)
-    out: dict[str, Column | None] = {}
+    out: dict[str, tuple[str, Column | None]] = {}
     for lids in by_page.values():
         boxes = {lid: lay.lines[lid].bbox for lid in lids}
         lo = min(b[0] for b in boxes.values())
         hi = max(b[2] for b in boxes.values())
         if len(lids) < MIN_LINES:  # an epigraph page: its lines are one short paragraph
-            out.update(dict.fromkeys(lids, Column(lo, hi)))
+            out.update(dict.fromkeys(lids, ("s", Column(lo, hi))))
             continue
         side: dict[str, str] = {}
         for lid, (x0, _, x1, _) in boxes.items():
             if x1 - x0 > WIDE * (hi - lo):
-                side[lid] = "wide"
+                side[lid] = "w"
             else:
-                side[lid] = "left" if (x0 + x1) / 2 < (lo + hi) / 2 else "right"
-        counts = {s: sum(1 for v in side.values() if v == s) for s in ("left", "right")}
+                side[lid] = "l" if (x0 + x1) / 2 < (lo + hi) / 2 else "r"
+        counts = {s: sum(1 for v in side.values() if v == s) for s in ("l", "r")}
         if min(counts.values()) < MIN_LINES:
-            side = dict.fromkeys(lids, "single")
+            side = dict.fromkeys(lids, "s")
         groups: dict[str, list[str]] = {}
         for lid, s in side.items():
             groups.setdefault(s, []).append(lid)
         for s, members in groups.items():
-            if s == "wide" or len(members) < MIN_LINES:
-                out.update(dict.fromkeys(members, None))
+            if s == "w" or len(members) < MIN_LINES:
+                out.update(dict.fromkeys(members, (s, None)))
                 continue
             col = Column(_pct([boxes[m][0] for m in members], 0.10),
                          _pct([boxes[m][2] for m in members], 0.75))
-            out.update(dict.fromkeys(members, col))
+            out.update(dict.fromkeys(members, (s, col)))
     return out
+
+
+def columns(lay: Layout) -> dict[str, Column | None]:
+    """Each layout line's column, or None when it spans both or can't be measured."""
+    return {lid: col for lid, (_, col) in measure(lay).items()}
+
+
+def sides(lay: Layout) -> dict[str, str]:
+    """Each layout line's side of its page (``measure``): what the reader's printed view
+    marks as a change of column."""
+    return {lid: side for lid, (side, _) in measure(lay).items()}
 
 
 def rule(lay: Layout, cols: dict[str, Column | None], text_of: Callable[[str], str],

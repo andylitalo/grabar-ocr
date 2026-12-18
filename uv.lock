@@ -953,6 +953,12 @@ wheels = [
 name = "grabar-edition"
 version = "0.1.0"
 source = { editable = "edition" }
+dependencies = [
+    { name = "pillow" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pillow", specifier = ">=10.4" }]
 
 [[package]]
 name = "grabar-labeler"

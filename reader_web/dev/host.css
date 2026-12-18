@@ -1,0 +1,4 @@
+body { font: 15px/1.5 Georgia, serif; margin: 1.5rem auto; max-width: 80rem; padding: 0 1rem; background: #f6f1e7; color: #2b2116; }
+grabar-reader { --grabar-accent: #7a2e1d; --grabar-pill-bg: #e7dcc6; --grabar-pill-fg: #5a4630; --grabar-font-size: 1.05rem; }
+iframe { width: 100%; height: 70vh; border: 1px solid #c9b99a; background: #fff; }
+#events { font-size: 12px; max-height: 12rem; overflow: auto; background: #fff8; }

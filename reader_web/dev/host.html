@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Another site embedding the reader (local)</title>
+<link rel="stylesheet" href="host.css">
+<script type="module" src="{{READER}}/grabar-reader.js"></script>
+<script type="module" src="host.js"></script>
+</head>
+<body>
+<h1>A host page on another origin</h1>
+<p>Served by <code>python -m edition serve</code> from <code>reader_web/dev/</code>: the
+component loaded from the reader's origin (<code>{{READER}}</code>), restyled with the
+<code>--grabar-*</code> properties, then the iframe page.</p>
+<h2>The component</h2>
+<grabar-reader corrections="event"></grabar-reader>
+<pre id="events"></pre>
+<h2>The iframe page</h2>
+<iframe title="reader" src="{{READER}}/embed.html?corrections=event"></iframe>
+</body>
+</html>
