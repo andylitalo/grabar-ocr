@@ -30,13 +30,6 @@ try {
     result.line = { unit: reader.shadowRoot.querySelector(".title").textContent, text: sel.textContent,
       top: Math.round(r.top), inView: r.top >= 0 && r.bottom <= innerHeight, scrollY: Math.round(scrollY),
       focusable: reader.shadowRoot.querySelectorAll(".w[tabindex='0']").length };
-    // the keyboard: the one tab stop moves to the next word
-    const stop = reader.shadowRoot.querySelector(".w[tabindex='0']");
-    stop.focus();
-    stop.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
-    const now = reader.shadowRoot.activeElement;
-    result.keyboard = { moved: now !== stop && now?.classList.contains("w"),
-      stops: reader.shadowRoot.querySelectorAll(".w[tabindex='0']").length, word: now?.textContent };
     // the cited line's page pill opens the scan with the line boxed; Correct this names
     // the whole line, and is off once the scan turns to another page
     const page = q.get("line").replace(/^.*p(\d+)\..*$/, "$1");
@@ -52,6 +45,19 @@ try {
     scan.shadowRoot.querySelector("button[data-act=next]").click();
     await wait(() => correct.disabled);
     result.correct_after_turn = correct.disabled;
+    // the keyboard: the one tab stop moves to the next word
+    const stop = reader.shadowRoot.querySelector(".w[tabindex='0']");
+    stop.focus();
+    stop.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
+    const now = reader.shadowRoot.activeElement;
+    result.keyboard = { moved: now !== stop && now?.classList.contains("w"),
+      stops: reader.shadowRoot.querySelectorAll(".w[tabindex='0']").length, word: now?.textContent };
+    // Enter on a word opens the scan and moves the focus into it (Back to the text)
+    now.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, composed: true }));
+    await wait(() => reader.shadowRoot.querySelector("grabar-scan").shadowRoot.querySelector("polygon.box"));
+    const active = reader.shadowRoot.activeElement;
+    result.keyboard.enter = { document: document.activeElement === reader,
+      focus: active?.textContent || null, wordKeepsStop: now.getAttribute("tabindex") === "0" };
     throw null; // done
   }
   reader.setAttribute("unit", q.get("unit"));

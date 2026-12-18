@@ -1490,7 +1490,9 @@ function defineElements() {
     #rove(w, focus = true) {
       // One tab stop in the text: the chosen word, moved by the arrow keys
       const word = w?.classList?.contains("w") ? w : w?.querySelector?.(".w") || null;
-      for (const x of this.$.text.querySelectorAll(".w[tabindex]")) x.removeAttribute("tabindex");
+      for (const x of this.$.text.querySelectorAll(".w[tabindex]")) {
+        if (x !== word) x.removeAttribute("tabindex"); // the target keeps its own, and its focus
+      }
       if (!word) return;
       word.tabIndex = 0;
       if (focus) word.focus({ preventScroll: false });
@@ -1507,7 +1509,7 @@ function defineElements() {
       } else if (e.key === "Home" || e.key === "End") {
         this.#rove(this.#words[e.key === "Home" ? 0 : this.#words.length - 1]);
       } else if (e.key === "Enter" || e.key === " ") {
-        this.#choose(w);
+        this.#choose(w, true);
       } else {
         return;
       }
@@ -1581,14 +1583,16 @@ function defineElements() {
       if (sel && !sel.isCollapsed && String(sel).trim()) return; // selecting text to copy
       const pill = e.target.closest(".pill");
       if (pill) {
-        // the page, with the chosen lines boxed if they are on it
-        return this.#open({ page: Number(pill.dataset.page), lines: (this.#sel?.lines || []).map((x) => x.id) });
+        // the page, with the chosen lines boxed if they are on it (e.detail 0: a key
+        // pressed the button)
+        return this.#open({ page: Number(pill.dataset.page), lines: (this.#sel?.lines || []).map((x) => x.id),
+          keyboard: e.detail === 0 });
       }
       const w = e.target.closest(".w");
       if (w) this.#choose(w);
     }
 
-    #choose(w) {
+    #choose(w, keyboard = false) {
       const a = Number(w.dataset.a), b = Number(w.dataset.e);
       const unit = this.#unit;
       let lines, detail;
@@ -1610,7 +1614,7 @@ function defineElements() {
           lines: lines.map((x) => ({ id: x.id, page: x.page, l: x.l })) },
       }));
       this.#lineEvent(lines);
-      if (ok && this.getAttribute("scan") !== "none") this.#open({ lines: lines.map((x) => x.id) });
+      if (ok && this.getAttribute("scan") !== "none") this.#open({ lines: lines.map((x) => x.id), keyboard });
     }
 
     #context() {
@@ -1681,13 +1685,14 @@ function defineElements() {
       node?.scrollIntoView({ block: "center" });
     }
 
-    #open({ lines = [], page = null }) {
+    #open({ lines = [], page = null, keyboard = false }) {
       this.$.panel.hidden = false;
       this.$.layout.classList.add("open");
       this.$.correct.disabled = !this.#sel;
       this.$.correct.title = this.#sel ? "" : "Choose a word or a line first";
       this.$.scan.show({ edition: this.#ed, lines, page });
-      if (this.$.layout.getBoundingClientRect().width < 900) this.$.back.focus();
+      // from the keyboard, or over the text (narrow), the focus moves into the panel
+      if (keyboard || this.$.layout.getBoundingClientRect().width < 900) this.$.back.focus();
     }
 
     #close(scroll = true) {

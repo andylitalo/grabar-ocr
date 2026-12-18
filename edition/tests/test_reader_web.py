@@ -210,6 +210,15 @@ def test_the_local_server_serves_the_reader_as_its_site_would(site):
     # what a deploy leaves out (firebase.json's ignore list) isn't served either
     for path in ("/firebase.json", "/bucket-cors.json", "/dev/check.js", "/tests/reader.test.mjs"):
         assert _get(f"{site.reader_origin}{path}")[0] == 404, path
+    # nor by a path with dot segments, sent as it is (curl --path-as-is)
+    import http.client
+
+    host, port = site.reader_origin.removeprefix("http://").split(":")
+    for raw in ("/./firebase.json", "/dev/../firebase.json", "/x/../../reader_web/firebase.json"):
+        conn = http.client.HTTPConnection(host, int(port), timeout=10)
+        conn.request("GET", raw)
+        assert conn.getresponse().status == 404, raw
+        conn.close()
     assert _get(f"{site.host_origin}/check.js")[0] == 200
     assert _get(f"{site.reader_origin}/v/../../../etc/passwd")[0] == 404
     assert _get(f"{site.reader_origin}/images/J1915/p99-600.webp")[0] == 404
@@ -252,6 +261,7 @@ def test_a_cited_line_and_correct_this_in_chrome(site, tmp_path):
     result = json.loads(run.stdout.split('<pre id="result">', 1)[1].split("</pre>", 1)[0])
     assert result["errors"] == [], result
     assert result["line"]["text"] == "Մեսե․" and result["line"]["focusable"] == 1
-    assert result["keyboard"] == {"moved": True, "stops": 1, "word": "Աստուածածնի"}
+    assert result["keyboard"] == {"moved": True, "stops": 1, "word": "Աստուածածնի", "enter": {
+        "document": True, "focus": "Back to the text", "wordKeepsStop": True}}
     assert result["correct"] == [{"lines": ["p11.001"], "text": "Մեսե․ Աստուածածնի"}]
     assert result["correct_after_turn"] is True

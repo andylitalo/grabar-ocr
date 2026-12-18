@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import posixpath
 import re
 import threading
 from dataclasses import dataclass, field
@@ -167,8 +168,8 @@ def _handler(site: Site, role: str) -> type[BaseHTTPRequestHandler]:
                     if png.exists():
                         return png.read_bytes(), TYPES[".png"]
                 return None
-            rel = "index.html" if path == "/" else path.lstrip("/")
-            if any(pat.match(rel) for pat in site.ignore):  # not deployed
+            rel = "index.html" if path == "/" else posixpath.normpath(path.lstrip("/"))
+            if rel.startswith("..") or any(pat.match(rel) for pat in site.ignore):  # not deployed
                 return None
             f = _inside(site.web, rel)
             return (f.read_bytes(), TYPES.get(f.suffix, "application/octet-stream")) if f else None
