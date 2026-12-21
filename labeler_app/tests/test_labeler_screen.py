@@ -985,18 +985,42 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     assert '$("role-note").maxLength = NOTE_MAX;' in admin
     form = _function(admin, "verdictForm")
     assert "intended.maxLength = LINE_MAX;" in form and "note.maxLength = NOTE_MAX;" in form
+    # the admin's correction of a done line (a report)
+    assert "box.maxLength = LINE_MAX;" in _function(admin, "findCorrect")
     # one text box takes every line's text (label, practice, a decision), and no other
-    # text input on the screen takes free text but sign-in's and a typo's intended words
+    # text input on the screen takes free text but sign-in's, a typo's intended words and
+    # the admins' page search (a query, not stored)
     html = (WEB / "index.html").read_text()
     # (a checkbox takes no text: the agreement's credit choice)
     ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', html)
-    assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text", "typo-meant"], ids
+    assert sorted(ids) == [
+        "open-q", "signin-email", "signin-password", "signin-uid", "text", "typo-meant",
+    ], ids
     admin_html = (WEB / "admin.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
-    assert sorted(ids) == ["alpha", "role-note", "trust-note", "typo-line-id"], ids
+    assert sorted(ids) == ["alpha", "correct-line-id", "role-note", "trust-note", "typo-line-id"], ids
     for src in (app, admin):  # the numbers live in limits.js only
         assert re.search(r"maxLength = \d", src) is None
     assert "maxlength" not in html.lower() and "maxlength" not in admin_html.lower()
+
+
+def test_admins_open_a_chosen_page_and_correct_a_line() -> None:
+    """Admins only (contributors see nothing new): home's Open a page searches the pages
+    and opens a free one through the claim route, its refusal shown beside the search;
+    the admin page's Correct a line sends a report on a looked-up line."""
+    app = (WEB / "app.js").read_text()
+    assert '$("open-card").hidden = me.role !== "admin";' in _function(app, "home")
+    find = _function(app, "findPages")
+    assert "/api/pages?q=${encodeURIComponent(q)}" in find
+    assert 'claim(p.page, "open-msg")' in find and 'p.state === "free"' in find
+    assert "$(error).textContent = detail(r);" in _function(app, "claim")
+    html = (WEB / "index.html").read_text()
+    assert '<div id="open-card" class="card open-card" hidden>' in html
+    admin = (WEB / "admin.js").read_text()
+    correct = _function(admin, "findCorrect")
+    assert "/api/admin/typos/lines/${encodeURIComponent(id)}" in correct
+    assert "/api/admin/lines/${encodeURIComponent(ln.line_id)}/reports" in correct
+    assert '$("correct-find").addEventListener("submit", findCorrect);' in admin
 
 
 # ------------------------------------------------------------------ typos in the print

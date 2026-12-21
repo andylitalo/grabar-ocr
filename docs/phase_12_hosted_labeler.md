@@ -1770,6 +1770,37 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
   the bounds use. A name shows only that person's alerts and plants. Plant answers are
   shown; gold answers never leave the server, even to an admin.
+  - **The admin's tools** (built, 2026-12-21; admins only, contributors see nothing new;
+    `labeler_app/README.md`). *Open a page*, on home: a PDF page, a printed page number
+    or a section title (`GET /api/pages?q=`), each match with its state, and a free one
+    claimed for pass A through `POST /api/claims {page}`, whose refusals (a practice page,
+    a page held or done, gold not ready, no lines to check) show as the server gives them.
+    So the maintainer reaches a page out of the queue's priority order, such as a Volume
+    II page that must finish R0 before it pairs with a Volume I page in a practice set
+    (maintainer, 2026-12-21). The server still takes a chosen page from any worker: the
+    screen offers it to admins only, and a chosen page biases nothing the bound rests on
+    (the audit lines, blanks and plants are drawn per line, gold is hidden, practice
+    pages are refused, and a page with a known-answer item drawn is done, so refused).
+    *Correct a line*, on the admin page: a line by its id with its crop and final text,
+    and the corrected text sent as a report with no claim of the admin's own
+    (`POST /api/admin/lines/{line_id}/reports`, `adjudicate.admin_report`, with a
+    report's checks: the line cap, the allowlist, not the current text, no identical
+    open report), on a page whose pass A is done and not on a practice page (any line
+    there, keyed or left out of the key). The admin then decides it on the pick screen:
+    an admin may decide a correction report they filed, also on a page they reviewed
+    (maintainer, 2026-12-21), since a report is a fix, never an audit find, as a typo
+    verdict's misread corrects a line. Audit items, and items anyone else made, keep the
+    rule that nobody decides an item they made. The admin's own open reports come first
+    on their pick screen, after an item they hold (orchestrator, 2026-12-21). Once
+    decided it is the line's final text, which the export and `promote-practice` read:
+    the report-then-decision trail that fixes a practice key at its source before its
+    page is promoted. The report row names the page's latest done pass-A claim, so no
+    schema change. A report's current text is now the line's latest
+    decision when it has one, as the export's final text takes it, not the save that
+    decision overruled. A typo in the print is entered as printed (the key keeps it as
+    printed) and recorded as the maintainer's `typo` verdict under Typos marked, which
+    changes no text. An admin's self-decided report would count as confirmed in report
+    precision, when that is built.
 - **Report precision:** the share of a person's reports a second person confirms, shown
   to the maintainer (for the optional shortcut under "The labeling screen").
 - **Stats** (pages, lines, catches) are shown to the contributor and to the maintainer.

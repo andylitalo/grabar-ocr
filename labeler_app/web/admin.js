@@ -3,9 +3,10 @@
 // 2(a)), each contributor's numbers, every alert and every scored plant, from GET
 // /api/admin/stats. A name shows that person alone: their alerts and plants, their trust
 // and role with their controls and changes, and their practice attempts (GET and POST
-// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, the typos
-// marked in the print and the verdicts on them (GET and POST /api/admin/typos; "Typos in
-// the print"). The server checks the caller is an admin (403 otherwise) and never sends a
+// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, a done line
+// corrected by a report the admin then decides (POST /api/admin/lines/{id}/reports), and
+// the typos marked in the print and the verdicts on them (GET and POST /api/admin/typos;
+// "Typos in the print"). The server checks the caller is an admin (403 otherwise) and never sends a
 // gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
 // so a maintainer signed in there is signed in here; locally the dev stub's id.
 
@@ -550,6 +551,60 @@ async function findLine(e) {
   show();
 }
 
+// --- correcting a done line --------------------------------------------------------------
+
+async function findCorrect(e) {
+  // A live line by its id (GET /api/admin/typos/lines/{id}: its final text, status and
+  // crop), with a box for the corrected text: sent as a report (POST
+  // /api/admin/lines/{id}/reports, adjudicate.admin_report), which the admin then decides
+  // on the pick screen. The server refuses a practice page's line, a page not reviewed
+  // yet, the line's own text and a correction already waiting.
+  e.preventDefault();
+  const id = $("correct-line-id").value.trim();
+  const card = $("correct-card");
+  $("correct-find-msg").textContent = "";
+  card.replaceChildren();
+  if (!id) return;
+  const r = await api(`/api/admin/typos/lines/${encodeURIComponent(id)}`);
+  if (r.status !== 200) {
+    $("correct-find-msg").textContent = detail(r);
+    return;
+  }
+  const ln = r.data;
+  const box = el("input", { class: "armenian", size: "48", autocomplete: "off", spellcheck: "false",
+    lang: "hy", "aria-label": "the corrected text" });
+  box.maxLength = LINE_MAX;
+  box.value = ln.text || "";
+  const msg = el("span", { class: "hint", "aria-live": "polite" });
+  const send = el("button", { type: "submit" }, "Report the correction");
+  const form = el("form", { class: "typo-form" }, el("label", {}, "Corrected ", box), send, msg);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = box.value.trim();
+    if (!text || text === ln.text) {
+      msg.textContent = "Change the text first.";
+      return;
+    }
+    send.disabled = true;
+    msg.textContent = "…";
+    const rr = await api(`/api/admin/lines/${encodeURIComponent(ln.line_id)}/reports`,
+      { method: "POST", body: { text } });
+    send.disabled = false;
+    if (rr.status !== 200) {
+      msg.textContent = detail(rr);
+      return;
+    }
+    box.disabled = true;
+    send.disabled = true;
+    msg.textContent = `Reported «${rr.data.text}»: decide it on the pick screen (Labeling, `
+      + "Decide changes); the line's final text changes once it is decided.";
+  });
+  const current = ln.text
+    ? el("div", { class: "armenian" }, ln.text)
+    : el("div", { class: "muted" }, `No text (${ln.status}).`);
+  card.replaceChildren(el("div", { class: "typo-card" }, placeHead(ln), lineImage(ln), current, form));
+}
+
 // --- the working snapshot ----------------------------------------------------------------
 
 async function downloadSnapshot(button) {
@@ -620,6 +675,7 @@ async function main() {
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
   $("role-note").maxLength = NOTE_MAX;
   $("typo-find").addEventListener("submit", findLine);
+  $("correct-find").addEventListener("submit", findCorrect);
   $("snapshot-txt").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   $("snapshot-jsonl").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   const m = location.hash.match(/^#c(\d+)$/);

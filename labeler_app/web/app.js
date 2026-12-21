@@ -419,6 +419,11 @@ function home(me) {
   }
   // the admin page (admin.html) for admins only; its route refuses anyone else
   $("admin-link").hidden = me.role !== "admin";
+  // admins: open a chosen page (the server takes `page` from any worker; only admins get
+  // the control)
+  $("open-card").hidden = me.role !== "admin";
+  $("open-msg").textContent = "";
+  $("open-list").innerHTML = ""; // a page's state may have changed since
   S.practice = me.practice || null;
   // admins are never gated (practice.gate), whatever their trust says
   const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");
@@ -1009,14 +1014,75 @@ function toHome() {
   goHome();
 }
 
-async function claim(page) {
-  // No page: my page in progress, else the next free one (POST /api/claims).
+async function claim(page, error = "home-error") {
+  // No page: my page in progress, else the next free one (POST /api/claims); a refusal's
+  // reason goes in `error`.
   const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
   if (r.status !== 200) {
-    $("home-error").textContent = detail(r);
+    $(error).textContent = detail(r);
     return;
   }
   await enter(r.data);
+}
+
+// a page's state in the search (claims.search_pages), as Open a page shows it
+const PAGE_STATES = { claimed: "being labeled", done: "done", practice: "a practice page" };
+const OPEN_SHOWN = 20; // matches listed, at most
+
+async function findPages(e) {
+  // Admins: Open a page (home). The pages matching a PDF page, a printed page number or a
+  // section title (GET /api/pages?q=), each with its state; a free one opens for pass A
+  // through POST /api/claims {page}, whose refusal (gold not ready, no lines to check, a
+  // page already held) shows as the server gives it.
+  e.preventDefault();
+  const q = $("open-q").value.trim();
+  const ul = $("open-list");
+  $("open-msg").textContent = "";
+  ul.innerHTML = "";
+  if (!q) return;
+  const r = await api(`/api/pages?q=${encodeURIComponent(q)}`);
+  if (r.status !== 200) {
+    $("open-msg").textContent = detail(r);
+    return;
+  }
+  if (!r.data.length) { // not an error: the list's muted line
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = "No page matches.";
+    ul.appendChild(li);
+    return;
+  }
+  for (const p of r.data.slice(0, OPEN_SHOWN)) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "id";
+    name.textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
+    const title = document.createElement("span");
+    title.className = "text";
+    // the layout's section titles: each a letter with its box (strings in older seeds)
+    const titles = (p.section_titles || []).map((t) => (typeof t === "string" ? t : t.letter))
+      .filter(Boolean);
+    title.textContent = titles.length ? `section ${titles.join(", ")}` : "";
+    let state;
+    if (p.state === "free") {
+      state = document.createElement("button");
+      state.className = "link state";
+      state.textContent = "Open";
+      state.onclick = () => claim(p.page, "open-msg");
+    } else {
+      state = document.createElement("span");
+      state.className = "state";
+      state.textContent = PAGE_STATES[p.state] || p.state;
+    }
+    li.append(name, title, state);
+    ul.appendChild(li);
+  }
+  if (r.data.length > OPEN_SHOWN) {
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = "More pages match: narrow the search.";
+    ul.appendChild(li);
+  }
 }
 
 async function openClaim(id) {
@@ -2604,6 +2670,7 @@ function wire() {
     if (e.key === "Escape" && !$("told").hidden) { e.preventDefault(); closeTold(); }
   });
   $("continue").onclick = () => claim(null);
+  $("open-form").onsubmit = findPages;
   $("practice-go").onclick = practiceGo;
   $("fb-next").onclick = practiceNext;
   $("home-btn").onclick = toHome;
