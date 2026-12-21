@@ -107,5 +107,40 @@ engine 15 s.
   agrees on 81.9%;
 - missing or clipped lines.
 
-Typing about 150 lines of these pages would give real error rates for each stream, and for
-the trio's consensus.
+The typed lines below measure the first two.
+
+## Typed lines (2026-12-21)
+
+150 lines typed blank by the maintainer. 7 were marked **Bad crop** (box clips the text,
+4.7%: pp.101 twice, 520, 610, 701, 790 twice) and left out, leaving 143 (96 the trio agrees
+on, 47 it doesn't). Disagreements with the trio were checked against the page and the 1895
+Bible, and the typist corrected the slips they agreed with before scoring. Every score is given twice: **exact**
+(the Phase 11 comparison, spaces dropped) and **letters only** (every mark that isn't a
+letter or digit dropped: punctuation, the accent marks `՛ ՜ ՞`, the abbreviation mark and
+the apostrophe `՚`; case and spelling still count).
+
+| wrong lines | exact | letters only |
+|---|---|---|
+| the trio's consensus (`+rules`) | 3 of 96, 3.1% (95% upper 7.9%) | **1 of 96, 1.0% (95% upper 4.8%)** |
+| the Տօնացոյց's consensus | 3 of 166, 1.8% (95% upper 4.6%) | |
+| Gemini argon `+rules`, weighted to the pages | 7.6% | 1.7% |
+| Opus 5.5 `v4-all`, weighted | 11.0% | 3.8% |
+| GPT 6.2 Sol, weighted | 12.7% | 5.9% |
+| tesseract `hye-calfa-n`, weighted | 51.2% | 31.0% |
+| paddle `calfa-tiny`, weighted | 39.5% | 22.6% |
+
+- **The consensus's errors are small marks.** Exact: a doubled letter dropped (`մինչչեւ`,
+  Jer 1:5, the only letter error), a `՛` dropped (`հաւատա՛`), and the `Ալէ″` mark read as
+  one `՛` instead of `՛՛`. The flagged lines show the same: the readers miss `՛` and `՞`
+  (`ո՛չ`, `ժամանակի՞`) and raised dots, which no corrector restores.
+- **Exact, the consensus is no better than the Տօնացոյց's** (3.1% against 1.8%; the
+  intervals overlap). Letters only, 1 error in 96.
+- **Gemini is the strongest single reader here**, more clearly than on the Տօնացոյց: 2 letter
+  errors in 47 flagged lines, against Opus's 7 and GPT's 12. The `՚ի` rule halves its exact
+  errors on flagged lines (25 → 12); it changes nothing for the other two.
+- **The Bible check as a detector:** of the 70 typed consensus lines matched to Scripture it
+  flags 20, 2 of them wrong; it misses none of the wrong ones. Too few errors to rate it.
+- **96 lines bound the consensus error at 4.8%**, not lower. To bound it near 1% takes
+  several hundred typed consensus lines, as the Տօնացոյց's audit plan sets out.
+- Not measured: missed lines (no box at all), which typing can't find.
+

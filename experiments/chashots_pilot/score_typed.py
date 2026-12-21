@@ -5,7 +5,9 @@ spaces dropped (``typed.same``: the Phase 11 comparison). Each corrector is also
 with the `՚ի` rule applied (``+rules``), as the Տօնացոյց run publishes it. Rates are
 weighted back to the ten pages by the two strata's sizes. For the trio's consensus, the
 error rate among the typed consensus lines comes with its one-sided 95% Clopper–Pearson
-upper bound. The Bible check (``bible_check.py``) is scored as a detector: of the typed
+upper bound. Every score is given twice: exactly, and letters only (``bare``: every
+mark that is not a letter or digit dropped, i.e. punctuation, the accent marks ՛ ՜ ՞, the
+abbreviation mark and the apostrophe ՚; case and spelling still count). The Bible check (``bible_check.py``) is scored as a detector: of the typed
 consensus lines it flags (off the Bible), how many are wrong.
 
 Run from the pilot root after typing:
@@ -18,6 +20,7 @@ Run from the pilot root after typing:
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections import Counter
 
 from grabar_shared.stats import clopper_pearson_upper
@@ -30,6 +33,34 @@ from dev.ocr_eval.typed import same
 TASK = "ceiling"
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 TRIO = ("corr-gemini-4-jv4", "corr-opus-5.5-jv4-all", "corr-gpt-6.2-jv4")
+
+
+def bare(text: str) -> str:
+    """Letters and digits only: what is left of a reading without its marks."""
+    return "".join(ch for ch in unicodedata.normalize("NFC", text) if ch.isalnum())
+
+
+def bare_same(a: str, b: str) -> bool:
+    return bare(a) == bare(b)
+
+
+def report(typed: dict, streams: dict, weight: dict, n: Counter, eq, label: str) -> list[str]:
+    """Print each stream's wrong lines per stratum and weighted; return the consensus's."""
+    print(f"\n{label}\n{'stream':32} " + " ".join(f"{s:>14}" for s in n)
+          + f" {'pages (weighted)':>17}")
+    for name, preds in streams.items():
+        wrong = {i for i, (_, t) in typed.items() if not eq(t, preds.get(i, ""))}
+        by = " ".join(f"{sum(typed[i][0] == s for i in wrong):>6} of {n[s]:<5}" for s in n)
+        print(f"{name:32} {by} {sum(weight[i] for i in wrong):>16.1%}")
+    cons = [i for i, (s, _) in typed.items() if s == "consensus"]
+    first = streams[f"{TRIO[0]}+rules"]
+    bad = [i for i in cons if not eq(typed[i][1], first[i])]
+    upper = clopper_pearson_upper(len(bad), len(cons), 0.05)
+    print(f"\nconsensus (+rules): {len(bad)} of {len(cons)} wrong, {len(bad) / len(cons):.2%} "
+          f"(95% upper {upper:.1%})")
+    for i in bad:
+        print(f"  {i}\n    typed: {typed[i][1]}\n    trio:  {first[i]}")
+    return bad
 
 
 def main() -> None:
@@ -56,21 +87,11 @@ def main() -> None:
     for s in TRIO:
         streams[f"{s}+rules"] = {i: apostrophe_i(t) for i, t in raw[s].items()}
 
-    print(f"{len(typed)} typed ({dict(n)}); left out: {dict(skipped) or 'none'}\n")
-    print(f"{'stream':32} " + " ".join(f"{s:>14}" for s in n) + f" {'pages (weighted)':>17}")
-    for name, preds in streams.items():
-        wrong = {i for i, (_, t) in typed.items() if not same(t, preds.get(i, ""))}
-        by = " ".join(f"{sum(typed[i][0] == s for i in wrong):>6} of {n[s]:<5}" for s in n)
-        print(f"{name:32} {by} {sum(weight[i] for i in wrong):>16.1%}")
-
-    ruled = [streams[f"{s}+rules"] for s in TRIO]
+    print(f"{len(typed)} typed ({dict(n)}); left out: {dict(skipped) or 'none'}")
+    print("the Տօնացոյց's consensus (exact): 3 of 166, 1.81% (95% upper 4.6%)")
+    bad = report(typed, streams, weight, n, same, "EXACT (the Phase 11 comparison)")
+    report(typed, streams, weight, n, bare_same, "LETTERS ONLY (marks dropped)")
     cons = [i for i, (s, _) in typed.items() if s == "consensus"]
-    bad = [i for i in cons if not same(typed[i][1], ruled[0][i])]
-    upper = clopper_pearson_upper(len(bad), len(cons), 0.05)
-    print(f"\nconsensus (+rules): {len(bad)} of {len(cons)} wrong, {len(bad) / len(cons):.2%} "
-          f"(95% upper {upper:.1%}); the Տօնացոյց's: 3 of 166, 1.81% (95% upper 4.6%)")
-    for i in bad:
-        print(f"  {i}\n    typed: {typed[i][1]}\n    trio:  {ruled[0][i]}")
 
     check = common.REPO_ROOT / "runs" / "bible_check" / "lines.jsonl"
     if check.exists():
