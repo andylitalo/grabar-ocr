@@ -31,6 +31,28 @@ def test_dumps_is_json_with_one_record_per_line():
     assert jsonfmt.dumps([]) == "[]\n" and jsonfmt.dumps({}) == "{}\n"
 
 
+def test_the_format_lives_in_the_shared_package(monkeypatch):
+    """The labeler's container installs grabar_shared only; the engine venvs install neither,
+    and load the shared file by its path."""
+    import importlib
+    import sys
+
+    from grabar_shared import jsonfmt as shared
+
+    assert jsonfmt.dumps is shared.dumps and jsonfmt.PREDICTIONS is shared.PREDICTIONS
+    rec = {R1: {"text": "Ա", "status": "done"}, "lines": [1, 2]}
+    monkeypatch.setitem(sys.modules, "grabar_shared.jsonfmt", None)  # as in an engine venv
+    try:
+        importlib.reload(jsonfmt)
+        assert jsonfmt.dumps is not shared.dumps
+        assert jsonfmt.dumps(rec, expand=("lines",)) == shared.dumps(rec, expand=("lines",))
+        assert jsonfmt.jsonl([rec]) == shared.jsonl([rec])
+    finally:
+        monkeypatch.undo()
+        importlib.reload(jsonfmt)
+    assert jsonfmt.dumps is shared.dumps
+
+
 def test_predictions_writer(tmp_path, monkeypatch):
     monkeypatch.setattr(common, "PREDICTIONS_DIR", tmp_path)
     common._write("e", {"p": 1}, {R2: "Բ", R1: "Ա"})

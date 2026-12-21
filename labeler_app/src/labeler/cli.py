@@ -77,6 +77,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import capitals as caps
+from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared import text as tx
@@ -948,10 +949,8 @@ def promote_practice(
                 problems.append(f"{path.name} holds a key typed blank")
         written = None
         if path is not None and not problems:
-            path.write_text(
-                json.dumps(dict(sorted(records.items())), ensure_ascii=False, indent=1) + "\n",
-                encoding="utf-8",
-            )
+            # the transcriptions' format, byte for byte (transcribe._write_page)
+            path.write_text(jsonfmt.dumps(dict(sorted(records.items()))), encoding="utf-8")
             written = str(path)
         out.append(
             {

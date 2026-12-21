@@ -16,6 +16,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.text import fold, normalize
 from labeler_fixtures import agree, as_, region
@@ -1492,7 +1493,9 @@ def test_promote_practice_writes_the_final_text_and_loads_once_rechecked(
     assert not (folder / "page_521.json").exists()  # a check writes nothing
     cli.main(["promote-practice", "521", "--transcriptions", str(practice_page)])
     assert json.loads(capsys.readouterr().out)["written"] == str(folder / "page_521.json")
-    recs = json.loads((folder / "page_521.json").read_text())
+    text = (folder / "page_521.json").read_text(encoding="utf-8")
+    assert text == jsonfmt.dumps(json.loads(text))  # the transcriptions' format, one per line
+    recs = json.loads(text)
     assert recs[region(521, 1)] | {"at": None} == {
         "text": "Ա․",
         "status": "done",
