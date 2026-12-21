@@ -1,0 +1,213 @@
+"""The admin's tools (docs/phase_12_hosted_labeler.md, "Contributors", the admin page):
+opening a chosen page for pass A, and correcting a done line by a report the admin then
+decides (``adjudicate.admin_report``), through to the export's final text and
+``promote-practice``.
+
+Every text here is made up for the tests; none is a practice page's real key."""
+
+from __future__ import annotations
+
+import json
+import uuid
+
+from labeler_fixtures import as_, region
+from test_labeler_practice import PAGE, _reviewed_521, practice_page  # noqa: F401 (fixture)
+
+from labeler import adjudicate, cli
+from labeler import export as ex
+
+URL = "/api/admin/lines/{}/reports"
+
+
+def report(client, line_id: str, text: str, who: str = "andy"):
+    return client.post(URL.format(line_id), json={"text": text}, headers=as_(who))
+
+
+def decide(client, text: str, who: str = "andy") -> dict:
+    """``who`` takes the next item and picks the option reading ``text``."""
+    item = client.get("/api/pick/next", headers=as_(who)).json()["item"]
+    assert item is not None
+    (key,) = [o["key"] for o in item["options"] if o["text"] == text]
+    body = {"client_id": str(uuid.uuid4()), "key": key}
+    r = client.post(f"/api/pick/{item['id']}", json=body, headers=as_(who))
+    assert r.status_code == 200, r.text
+    return item
+
+
+def final(pool, reg: str) -> dict:
+    with pool.connection() as c:
+        return ex.finals_of(ex.read_state(c))[reg]
+
+
+# ------------------------------------------------------------------ a chosen page
+
+
+def test_an_admin_finds_a_page_and_opens_a_free_one(client, practice_page) -> None:  # noqa: F811
+    """Home's Open a page: the search gives each match's state, a free page opens through
+    ``POST /api/claims {page}``, and a refusal carries the server's reason."""
+    states = {p["page"]: p["state"] for p in client.get("/api/pages", headers=as_("andy")).json()}
+    assert states[PAGE] == "practice" and states[521] == "free"
+    (hit,) = client.get("/api/pages?q=517", headers=as_("andy")).json()  # printed 517
+    assert hit["page"] == 521
+    r = client.post("/api/claims", json={"page": PAGE}, headers=as_("andy"))
+    assert (r.status_code, r.json()["detail"]) == (409, f"page {PAGE} is a practice page")
+    r = client.post("/api/claims", json={"page": 521}, headers=as_("andy"))
+    assert r.status_code == 200 and r.json()["claim"]["page"] == 521
+    r = client.post("/api/claims", json={"page": 522}, headers=as_("andy"))
+    assert (r.status_code, r.json()["detail"]) == (409, "finish or release page 521 first")
+    r = client.post("/api/claims", json={"page": 521}, headers=as_("alice"))
+    assert (r.status_code, r.json()["detail"]) == (409, "page 521 is being labeled")
+
+
+# ------------------------------------------------------------------ correcting a done line
+
+
+def test_a_done_line_is_corrected_by_a_report_and_promote_practice_reads_it(
+    client, pool, practice_page, monkeypatch, pg_url, capsys  # noqa: F811
+) -> None:
+    """Report, decide, the line's final text changes, and promote-practice reads the
+    new text: a practice key fixed at its source before the page is promoted."""
+    _reviewed_521(client)  # by alice; p521.001 saved as Ա․
+    reg = region(521, 1)
+    line = client.get("/api/admin/typos/lines/p521.001", headers=as_("andy")).json()
+    assert (line["text"], line["status"]) == ("Ա․", "single")
+    r = report(client, "p521.001", "Բ.")
+    assert r.status_code == 200, r.text
+    assert r.json() | {"id": 0, "at": ""} == {
+        "line_id": "p521.001", "region": reg, "text": "Բ․", "id": 0, "at": "",
+    }
+    assert final(pool, reg)["text"] == "Ա․"  # a report alone changes nothing
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    cli.main(["promote-practice", "521", "--check"])
+    assert json.loads(capsys.readouterr().out)["problems"] == ["1 open adjudication item(s)"]
+    # the admin decides their own report, on the home page's decide count and pick screen
+    assert client.get("/api/progress", headers=as_("andy")).json()["decide"]["count"] == 1
+    item = decide(client, "Բ․")
+    assert item["line_id"] == "p521.001"
+    assert sorted(o["text"] for o in item["options"]) == ["Ա․", "Բ․"]
+    assert final(pool, reg) == {"text": "Բ․", "status": "resolved"}
+    with pool.connection() as c:
+        d = c.execute("SELECT item, fix, stratum FROM decision").fetchone()
+    assert d["item"].startswith("report:") and d["fix"] and d["stratum"] is None
+    cli.main(["promote-practice", "521", "--check"])
+    assert json.loads(capsys.readouterr().out)["problems"] == []
+    with pool.connection() as c:
+        (got,) = cli.promote_practice(c, practice_page, [521])
+    assert got["problems"] == []
+    recs = json.loads((practice_page / "practice" / "page_521.json").read_text())
+    assert recs[reg]["text"] == "Բ․"
+    assert recs[reg]["promoted"] == {"final_status": "resolved"}
+
+
+def test_an_admins_report_keeps_the_reports_checks(client, pool, practice_page) -> None:  # noqa: F811
+    _reviewed_521(client)
+    assert report(client, "p521.001", "Բ․", who="alice").status_code == 403  # admins only
+    assert report(client, "p999.001", "Բ․").status_code == 404
+    r = report(client, "p530.001", "Բ․")  # a practice key is its line's final text
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "this line is on a practice page: its key is its final text",
+    )
+    r = report(client, "p522.001", "Բ․")  # p522 has no done pass-A claim
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "page 522 isn't reviewed yet: correct the line in a claim",
+    )
+    assert report(client, "p521.001", "Ա.").status_code == 422  # the line's text already
+    assert report(client, "p521.001", "Ա x").status_code == 422  # outside the allowlist
+    assert report(client, "p521.001", "").status_code == 422
+    assert report(client, "p521.001", "Ա" * 401).status_code == 422  # over the line cap
+    assert report(client, "p521.001", "Բ․").status_code == 200
+    r = report(client, "p521.001", "Բ.")  # the same correction, folded, is open
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "this correction is already reported and waiting to be checked",
+    )
+
+
+def test_an_admin_decides_their_report_on_their_own_page_and_others_still_cant(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """An admin's report is a fix, never an audit find: the admin decides it on a page
+    they reviewed themselves. Anyone else's own report or page stays theirs to keep
+    out of (``adjudicate._mine``)."""
+    cid = client.post("/api/claims", json={"page": 521}, headers=as_("andy")).json()
+    cid = cid["claim"]["id"]
+    for n, text in ((1, "Ա"), (2, "Բ")):
+        body = {"client_id": str(uuid.uuid4()), "text": text}
+        r = client.put(f"/api/claims/{cid}/lines/{region(521, n)}", json=body, headers=as_("andy"))
+        assert r.status_code == 200, r.text
+    assert report(client, "p521.002", "Գ").status_code == 200
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+        (it,) = adjudicate.items(c)
+        bob = c.execute("SELECT * FROM contributor WHERE uid = 'bob'").fetchone()
+        andy = c.execute("SELECT * FROM contributor WHERE uid = 'andy'").fetchone()
+        assert it["by"] == andy["id"]
+        assert [x["item"] for x in adjudicate._mine(c, andy)] == [it["item"]]
+        assert [x["item"] for x in adjudicate._mine(c, bob)] == [it["item"]]
+        # a trusted labeler's own report is still not theirs to decide
+        c.execute("UPDATE report SET contributor = %s", (bob["id"],))
+        assert adjudicate._mine(c, bob) == []
+        c.execute("UPDATE report SET contributor = %s", (andy["id"],))
+    decide(client, "Գ")
+    assert final(pool, region(521, 2)) == {"text": "Գ", "status": "resolved"}
+
+
+def test_a_report_is_weighed_against_the_lines_latest_decision(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """The current text a report is checked and shown against is the line's latest
+    decision, as the export's final text takes it, not the save it overruled."""
+    _reviewed_521(client)
+    reg = region(521, 1)
+    assert report(client, "p521.001", "Բ․").status_code == 200
+    decide(client, "Բ․")
+    with pool.connection() as c:
+        assert adjudicate._current(c, reg) == "Բ․"
+    assert report(client, "p521.001", "Բ․").status_code == 422  # the line's text already
+    assert report(client, "p521.001", "Ա․").status_code == 200  # back to the save's text
+    with pool.connection() as c:
+        (it,) = adjudicate.items(c)
+    assert it["options"] == [("Բ․", "current"), ("Ա․", "report")]
+    decide(client, "Ա․")
+    assert final(pool, reg) == {"text": "Ա․", "status": "resolved"}
+
+
+def test_the_admin_report_needs_the_agreement(client, pool, practice_page) -> None:  # noqa: F811
+    """The admin's report records work, so it asks for the agreement, as the routes that
+    save do (``export._work_before_acceptance`` counts work before it)."""
+    _reviewed_521(client)
+    with pool.connection() as c:
+        c.execute(
+            "DELETE FROM agreement_acceptance WHERE contributor = "
+            "(SELECT id FROM contributor WHERE uid = 'andy')"
+        )
+    r = report(client, "p521.001", "Բ․")
+    assert (r.status_code, r.json().get("code")) == (403, "agreement-required")
+
+
+def test_a_typo_in_the_print_is_reported_as_printed_and_judged_a_typo(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """A line whose print has a typo (the text rules' example: ճոնաւորութիւն printed,
+    ճգնաւորութիւն meant): the report gives the printed letters, the decision makes them
+    the final text and so the promoted key, and the maintainer's ``typo`` verdict records
+    the typo without changing the text."""
+    _reviewed_521(client)
+    reg, printed, meant = region(521, 1), "ճոնաւորութիւն", "ճգնաւորութիւն"
+    assert report(client, "p521.001", printed).status_code == 200
+    decide(client, printed)
+    body = {
+        "line_id": "p521.001", "text": printed, "word": 0, "printed": printed,
+        "intended": meant, "verdict": "typo", "class": "inconsequential",
+    }
+    r = client.post("/api/admin/typos", json=body, headers=as_("andy"))
+    assert r.status_code == 200, r.text
+    assert (r.json()["decision"], r.json()["intended"]) == (False, meant)
+    assert final(pool, reg) == {"text": printed, "status": "resolved"}
+    (row,) = client.get("/api/admin/typos", headers=as_("andy")).json()
+    assert (row["printed"], row["verdict"]["verdict"], row["verdict"]["intended"]) == (
+        printed, "typo", meant,
+    )
+    with pool.connection() as c:
+        cli.promote_practice(c, practice_page, [521])
+    recs = json.loads((practice_page / "practice" / "page_521.json").read_text())
+    assert recs[reg]["text"] == printed

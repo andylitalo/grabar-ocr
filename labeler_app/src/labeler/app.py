@@ -8,9 +8,9 @@ Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
 Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking, and every
 work route also that they accepted the current contributor agreement (``agreement``: 403
 with ``code`` ``agreement-required``); ``/api/me``, ``/api/agreement`` and the admin
-routes don't ask for it. Every ``/api/`` response carries ``Cache-Control: no-store`` and
-``X-Content-Type-Options: nosniff``. Saves and claims are rate-limited
-per contributor (``limits``: 429).
+routes don't ask for it, but for the admin's report, which records work. Every
+``/api/`` response carries ``Cache-Control: no-store`` and ``X-Content-Type-Options:
+nosniff``. Saves and claims are rate-limited per contributor (``limits``: 429).
 """
 
 # No `from __future__ import annotations`: FastAPI must see the Annotated dependencies
@@ -82,6 +82,10 @@ class PickRequest(BaseModel):
 class ReportRequest(BaseModel):
     region: str
     text: Line
+
+
+class AdminReportRequest(BaseModel):
+    text: Line  # the line's corrected text
 
 
 class TypoVerdictRequest(BaseModel):
@@ -444,6 +448,16 @@ def create_app(
         (``typo_review.line``): its final text, its geometry and its places."""
         admin(who)
         return typo_review.line(c, line_id)
+
+    @app.post("/api/admin/lines/{line_id}/reports")
+    def post_admin_report(line_id: str, req: AdminReportRequest, c: Conn, who: Me) -> dict:
+        """Admins: report a correction of a done line, with no claim
+        (``adjudicate.admin_report``): it goes to adjudication, where the admin may decide
+        it themselves. Past the agreement, as every route that records work."""
+        admin(who)
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return adjudicate.admin_report(c, who, line_id, req.text)
 
     @app.get("/api/admin/pages/{page}/image")
     def get_admin_image(page: int, c: Conn, who: SignedIn) -> Response:

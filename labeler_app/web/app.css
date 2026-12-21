@@ -141,6 +141,11 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 #home .cta { margin: 2.4rem 0 1rem; }
 #finished-pages { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
 .admin-link { color: var(--muted); font-size: .9rem; margin: 2rem 0 0; }
+/* admins: open a chosen page */
+#home > .open-card { margin: 2rem 0 0; }
+.open-form { display: flex; gap: .6rem; margin: .8rem 0 0; }
+.open-form input { flex: 1; }
+.line-list .state { color: var(--muted); font-size: .85rem; margin-left: auto; }
 #finished-pages li { display: flex; align-items: center; gap: .1rem; }
 /* a finished page past pass B or released: its reveal only (Results) */
 .closed { color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: .3rem .9rem; }

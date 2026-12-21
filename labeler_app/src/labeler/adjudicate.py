@@ -9,8 +9,11 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
   whatever its stored ``caught``); the line is an item only if more changed. A planted
   line's change is marked a fix, not an audit find.
 - ``report:<report>``: a correction reported on a line outside a package, against the
-  line's current text (its latest done save, a missed plant reverted as the export
-  reverts it). It never counts toward the audit; once confirmed it is a fix.
+  line's current text (its latest decision, as the export's final text takes it; else
+  its latest done save, a missed plant reverted as the export reverts it). It never
+  counts toward the audit; once confirmed it is a fix. An admin may also report on a
+  line of any page whose pass A is done, with no claim (``admin_report``: a done line
+  corrected, such as a practice key fixed at its source before its page is promoted).
 
 A line with a practice key is never an item: its key is its final text
 (``labeler.practice``).
@@ -33,7 +36,10 @@ A decider (trusted or admin) takes the next item with a 5-minute lease (``pick_l
 ``FOR UPDATE SKIP LOCKED``), sees the two texts shuffled under opaque keys, and picks one
 or types the line. The first decision settles the item, if it is still open (a later
 save may have changed or closed it: 409). Nobody decides an item they made, nor one on a
-page whose pass-A or pass-B claim they hold or held. A decision records whether a
+page whose pass-A or pass-B claim they hold or held, but for an admin and a report: a
+report is a fix, never an audit find, so an admin may decide one they made, or one on
+their own page, as a typo verdict's misread corrects a line (``labeler.typo_review``).
+A decision records whether a
 confirmed change is a fix or an audit find, and the line's stratum in pass A (one option
 or several), for the audit correction per stratum.
 """
@@ -63,9 +69,15 @@ _RNG = random.SystemRandom()
 
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
-    """A line's current text: its latest done save with a missed plant taken out, as the
+    """A line's current text: its latest decision, as the export's final text takes it
+    (``export.final``); else its latest done save with a missed plant taken out, as the
     export takes it out (``plants.unplant``: the plant judged again on the save as
-    given), else the machine text; as read (``saved_text``, ``machine``)."""
+    given); else the machine text; as read (``saved_text``, ``machine``)."""
+    d = conn.execute(
+        "SELECT raw_text FROM decision WHERE region = %s ORDER BY id DESC LIMIT 1", (region,)
+    ).fetchone()
+    if d is not None:
+        return saved_text(d)
     row = conn.execute(
         """SELECT r.prefill, s.raw_text, s.pick, cl.options, p.type AS plant_type,
                   p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos
@@ -170,18 +182,19 @@ def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
 def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
     """The open items I may decide: not my own change or report, not on a page I review
     or reviewed, and not on a line I had as a known-answer item (its answer was among the
-    readings I saw; ``known.draw`` skips the other order, a line I decided)."""
+    readings I saw; ``known.draw`` skips the other order, a line I decided). An admin may
+    decide any report, theirs and on their own pages too (module docstring)."""
     checked = {
         r["region"]
         for r in conn.execute("SELECT region FROM known_item WHERE contributor = %s", (me["id"],))
     }
-    return [
-        it
-        for it in items(conn)
-        if it["by"] != me["id"]
-        and it["region"] not in checked
-        and me["id"] not in _reviewers(conn, it["page"])
-    ]
+
+    def free(it: dict) -> bool:
+        if me["role"] == "admin" and it["item"].startswith("report:"):
+            return True  # a fix, never an audit find: no second person needed
+        return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
+
+    return [it for it in items(conn) if it["region"] not in checked and free(it)]
 
 
 def waiting(conn: psycopg.Connection, me: dict) -> dict | None:
@@ -474,6 +487,41 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
         "SELECT 1 FROM claim_line WHERE claim = %s AND region = %s", (claim_id, region)
     ).fetchone():
         raise Invalid("this line is in your package: correct it there")
+    return _file(conn, me, claim_id, region, text)
+
+
+def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) -> dict:
+    """An admin's report (the route checks the role): a correction of the live line
+    ``line_id`` on a page whose pass A is done, with no claim of their own. It becomes an
+    adjudication item like any report, which the admin may decide themselves (``_mine``);
+    once decided, the line's final text is the decision's (``export.final``). The report
+    row names the page's latest done pass-A claim: the review it corrects. 409 on a line
+    with a practice key (its final text is the key: correct the key) or on a page with no
+    done pass-A claim (a line not reviewed yet is corrected in a claim); 404 for no live
+    line; then ``_file``'s checks."""
+    r = conn.execute(
+        "SELECT region, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
+        (line_id,),
+    ).fetchone()
+    if r is None:
+        raise NotFound(f"no live line {line_id}")
+    if conn.execute("SELECT 1 FROM practice_key WHERE region = %s", (r["region"],)).fetchone():
+        raise Conflict("this line is on a practice page: its key is its final text")
+    c = conn.execute(
+        "SELECT id FROM claim WHERE page = %s AND pass = 'A' AND state = 'done' "
+        "ORDER BY id DESC LIMIT 1",
+        (r["page"],),
+    ).fetchone()
+    if c is None:
+        raise Conflict(f"page {r['page']} isn't reviewed yet: correct the line in a claim")
+    return {"line_id": line_id, **_file(conn, me, c["id"], r["region"], text)}
+
+
+def _file(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: str) -> dict:
+    """Record a report on ``region`` under ``claim_id`` once its text passes: stored as a
+    save is (``grabar_shared.text.normalize``), not empty, every character in the
+    allowlist, not the line's current text (422), and no identical correction open on
+    the line (409)."""
     folded = tx.normalize(text)
     if not folded:
         raise Invalid("the correction is empty")

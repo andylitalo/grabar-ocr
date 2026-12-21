@@ -169,6 +169,23 @@
       </table>
     </section>
 
+    <!-- correct a done line: a report the admin then decides (POST /api/admin/lines/{id}/reports) -->
+    <section id="correct-section">
+      <h2>Correct a line</h2>
+      <p class="hint">A line of a page whose pass A is done, by its id: its final text and its
+        crop. The corrected text goes to adjudication as a report, which you then decide on
+        the pick screen (Labeling, Decide changes); once decided it is the line's final
+        text. This is how a practice key is fixed at its source before its page is
+        promoted. A line on a practice page is refused: its key is its final text. A typo in
+        the print is entered as printed, then judged a typo under Typos marked.</p>
+      <form id="correct-find" class="inline">
+        <label>Line id <input id="correct-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>
+        <button>Show the line</button>
+        <span id="correct-find-msg" class="hint"></span>
+      </form>
+      <div id="correct-card"></div>
+    </section>
+
     <section id="typos-section">
       <h2>Typos marked <span id="typos-count" class="count"></span></h2>
       <p class="hint">Each place in a line's final text that a contributor marked as a typo in

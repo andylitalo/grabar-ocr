@@ -63,8 +63,9 @@ database. The bundle format is `labeler.bundle`.
 checks who is asking also refuses a contributor who hasn't accepted the current
 contributor agreement: 403 with `{"detail": …, "code": "agreement-required"}`, which the
 screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
-`/api/agreement` and every `/api/admin/` route, so an admin always reaches the admin page
-(the labeling screen asks admins to accept too). The version is the agreement's own
+`/api/agreement` and every `/api/admin/` route but the admin's report (which records
+work), so an admin always reaches the admin page (the labeling screen asks admins to
+accept too). The version is the agreement's own
 `**Version N · date**` line: committing a new version asks everyone again.
 
 | route | what |
@@ -75,8 +76,8 @@ screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
-| `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
-| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package |
+| `GET /api/pages?q=` | pages by PDF page, printed number or section title, each with its `state` (`free`, `claimed`, `done`, `practice`), at most 50; home's Open a page (admins) |
+| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package. A chosen `page` is refused (409, with the reason) when it is a practice page, being labeled or done, its gold lines aren't ready, or it has no lines to check; any worker may send one, but only admins get the control (home's Open a page) |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves (each with its `typos`) |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
@@ -89,6 +90,7 @@ screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, bbox, boundary, text, status, word, count, printed, at, end, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
 | `GET /api/admin/typos/lines/{line_id}` | admins: a live line for a verdict on a place nobody marked (`typo_review.line`): `{region, line_id, page, page_number, bbox, boundary, text, status, waiting, places}`, `places` its rows of the queue; 404 for no live line |
+| `POST /api/admin/lines/{line_id}/reports` `{text}` | admins, past the agreement: report a correction of a done line, with no claim (`adjudicate.admin_report`): the live line `line_id` on a page whose pass A is done. It goes to adjudication as a report (recorded under the page's latest done pass-A claim), which the admin may decide themselves, also on a page they reviewed: a report is a fix, never an audit find. Once decided, the line's final text is the decision's. Returns `{line_id, id, region, text, at}` (`text` stored folded). 404 for no live line; 409 for a line with a practice key (its final text is the key), a page with no done pass-A claim, or the same correction already open; 422 for the line's current text, an empty text, a character outside the allowlist, or over 400 characters. Shares the saves' rate limit |
 | `GET /api/admin/pages/{page}/image` | admins: the page image, as the claim's image route sends it, for the line images on the admin page; 404 for no page |
 | `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
@@ -184,8 +186,8 @@ again on each new miss while that holds.
 line whose done pass-A save differs from the machine text (a missed plant put back
 first, as the export reverts it; a planted line's change is a fix, not an audit find),
 and a report against the
-line's current text (its latest done save, a missed plant reverted as the export
-reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
+line's current text (its latest decision, as the export's final text takes it; else its
+latest done save, a missed plant reverted as the export reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
 UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
 decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
 held (released or lapsed claims included). The first decision settles it, if the item
@@ -194,7 +196,11 @@ line's stratum (`single`, `multi`, or `none` for a line shown an empty box), and
 it touches a drop cap's letter (`capital`). An audit change
 counts whether the line was shown blank or with options. A report identical to an open
 one on the same line is refused (409). There is no override for an admin's own pages: a
-confirmed audit change counts as a find, so it needs a second person. A contributor
+confirmed audit change counts as a find, so it needs a second person. A report is the
+exception: a fix, never an audit find, so an admin may decide any report, their own and
+on their own pages too (`adjudicate._mine`; the admin's report,
+`POST /api/admin/lines/{line_id}/reports`). Items come in the order they were first
+listed, so an admin's report may wait behind items opened before it. A contributor
 becomes a trusted labeler on the admin page (`admin.set_role`, `role_change`), not by a
 CLI command: `add-contributor` sets only `contributor` or `admin` (`--role trusted` is
 refused), and an existing row keeps its role unless `--role` is given.
@@ -435,8 +441,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   blank. `--check` (every page with a done pass-A claim, by default) prints what each page
   would give and writes nothing. Then the key is rechecked line by line (`uv run python
   -m dev.line_review.practice check N`, its verdicts in `verify_<N>.jsonl`, and the
-  maintainer's look; a wrong line is fixed where it came from and the page promoted
-  again), and loaded with `load-practice --pages N --add --rechecked "NOTE"`.
+  maintainer's look; a wrong line is fixed where it came from, by the admin's report and
+  its decision (the admin page's Correct a line), and the page promoted again), and
+  loaded with `load-practice --pages N --add --rechecked "NOTE"`. A line typed with a
+  typo in the print keeps the printed letters in its final text, so in its key; the typo
+  is recorded as the maintainer's `typo` verdict (Typos marked), which changes no text.
 - **`practice-dispute list [--all]`** prints the practice keys flagged as wrong and not
   yet ruled on (`--all`: every one), with `key_changed` once the key has been reloaded;
   **`practice-dispute rule ID key-right|key-fixed [--note …]`** rules on one
@@ -574,7 +583,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line; my page in progress, my pages finished and lines saved, the book's pages done of
   the pages to label (e.g. "12 of 103"), and how many of the book's pages have lines to
   label (e.g. "103 of 183"). "Continue labeling" resumes my page or claims the next free
-  one. There is no page search on the screen;
+  one. Contributors have no page search. Admins get **Open a page**, to reach a page out
+  of the queue's priority order, such as a Volume II page for a practice set (sets pair a
+  Volume I page with a Volume II page; maintainer, 2026-12-21): a PDF page, a printed page number or a section title
+  (`GET /api/pages?q=`), each match (20 at most) with its section and its state; a free
+  one has Open, which claims it (`POST /api/claims {page}`), and a refusal shows the
+  server's reason beside the search;
 - the page image is loaded once per claim, and two canvases are cut from it: the line
   image on top (the line's box alone, cut like the engines' crops), and below the actions
   the page around the line, with its box drawn: ctrl/⌘ + wheel or a trackpad pinch to
@@ -652,7 +666,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   readings;
 - there is no link to report a correction on one of the page's other lines (outside the
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
-  line if the transcription is not shown". The report route stays on the server;
+  line if the transcription is not shown". The report route stays on the server; admins
+  correct a done line from the admin page (Correct a line);
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen, with
   the same confirm, and a decision's `seconds` from the item shown to Enter), which
   lists the words the change's contributor marked as a typo in the print, and the
@@ -714,7 +729,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   caught, gold agreement, decisions; not a gate), and none on an admin's row; the
   trust changes and the role changes, who made each and their notes; and
   their practice attempts, each with its lines not right the first time beside their key
-  and its plants (`GET …/{id}/practice`). Below, **Typos marked** (`GET /api/admin/typos`):
+  and its plants (`GET …/{id}/practice`). Below, **Correct a line** (the way a practice
+  key is fixed at its source, by a report and then a decision, before its page is
+  promoted): a line by its id (`GET /api/admin/typos/lines/{line_id}`) with its crop, status and final
+  text, and a box with that text to correct; "Report the correction" sends it
+  (`POST /api/admin/lines/{line_id}/reports`), and the admin decides it on the pick
+  screen (Decide changes). A typo in the print is entered as printed, then judged a typo
+  under Typos marked. Then **Typos marked** (`GET /api/admin/typos`):
   each place with its line cut from the page (`GET /api/admin/pages/{page}/image`,
   `lines.js`), the final text with the place marked, each intended reading and who gave
   it, and the verdict; a form gives one (what was meant, the class of a typo, a "Public
