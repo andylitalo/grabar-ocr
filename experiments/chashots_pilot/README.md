@@ -144,3 +144,23 @@ the apostrophe `՚`; case and spelling still count).
   several hundred typed consensus lines, as the Տօնացոյց's audit plan sets out.
 - Not measured: missed lines (no box at all), which typing can't find.
 
+
+## Prompt A/B: jv4 vs jv5 (2026-12-21)
+
+`jv5` = `jv4` + this book's look-alike letters (ղ/զ, դ/գ, ա/տ/ս, բ/ք), doubled letters, and
+"transcribe what is printed, even where it differs from the Bible". Gemini only, the same
+10 pages, $2.55. **No gain: `jv4` stays.**
+
+| Gemini `+rules`, 143 typed lines | exact wrong (weighted) | letters wrong (weighted) |
+|---|---|---|
+| `jv4` | 3 + 12 (7.6%) | 1 + 2 (1.7%) |
+| `jv5` | 3 + 13 (8.0%) | 1 + 4 (2.5%) |
+
+(consensus + flagged lines.) `jv5` changed the letters of 18 of the 906 lines; on the typed
+ones it fixed none and broke 2 (`զօր` → `զոր`, `սփիւռդ` → `սփիւռս`). It did not restore
+`մինչչեւ`. The list was drawn from these pages, so even a gain would have been an upper
+bound.
+
+**Not the same model.** `gemini-4` asks for `gemini-4-argon`; the `jv4` run (2026-12-15)
+was served by argon, the `jv5` run by `gemini-4-carbon` (`served_by` in the replies). The
+A/B compares prompt and model together.

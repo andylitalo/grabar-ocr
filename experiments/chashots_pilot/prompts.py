@@ -27,4 +27,15 @@ PROMPTS["jv4"] = JASHOTS_SYSTEM + JASHOTS_NOTES + LINE_IMAGES
 PROMPTS["jv4-all"] = JASHOTS_SYSTEM + JASHOTS_NOTES + ALL_LINE_IMAGES
 WITH_IMAGES["jv4"] = WITH_IMAGES["v4"]
 WITH_IMAGES["jv4-all"] = WITH_IMAGES["v4-all"]
+# jv5 = jv4 + this book's errors, as the engines make them on the pilot's pages (2026-12-21).
+# Letters only (the base rules leave punctuation and marks alone). Drawn from the pilot's
+# pages, so the A/B is scored on lines that informed it: read its gain as an upper bound.
+JASHOTS_ERRORS = (
+    "\n4. Look-alike letters of this type that the OCR confuses: ղ/զ, դ/գ, ա/տ/ս, բ/ք. Decide "
+    "each from the image and from the word: the result must be a correct Grabar word.\n"
+    "5. A doubled letter is printed as two letters: keep both where the image shows them.\n"
+    "6. Transcribe what is printed, even where it differs from the Bible text you know."
+)
+PROMPTS["jv5"] = JASHOTS_SYSTEM + JASHOTS_NOTES + JASHOTS_ERRORS + LINE_IMAGES
+WITH_IMAGES["jv5"] = WITH_IMAGES["v4"]
 # --- end of the pilot prompts ---------------------------------------------------------------
