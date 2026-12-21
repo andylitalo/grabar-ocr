@@ -184,3 +184,19 @@ billing page.
   skipped; of the 107 typed lines it skips, 1 is wrong in letters (0.5% weighted, 95% upper
   4.4%). The other 19% go to review.
 - 143 typed lines can't bound the rate much below 5%, whatever the true rate is.
+
+## The book run's setup, end to end on the pilot (2026-12-21)
+
+Drop capitals attached by `initials.py` (PR #162; applied to the pilot's verified pages by
+reopening them), the drop-cap list from `experiments/drop_caps/sweep.py`, both engines
+`--drop-caps`, then `correct.py --model gemini-4-carbon --prompt jv4 --image-res low
+--batch --drop-caps --redo`. **$0.50 for the 10 pages, all at batch price (no standard
+retry): about $41 for the book's 818 pages** at argon's list price.
+
+- The 5 drop-capital "bad crop" lines now hold their capital, and the engines and Gemini
+  read it (`Եւ նստաւ…`, `Իսկ Սօղոս…`, `Յակովբոս…`). They are untyped again; 3 typed
+  lines whose box only lost a sliver of a capital kept their text (`restored_from`).
+- On the 143 typed lines: 4 wrong in letters, 2.1% weighted (95% upper 5.5%; the earlier
+  low-res run got 3: one more `ղ/զ`-type slip, run to run). **Skipping the lines where
+  Gemini matches an engine** skips 81.9%, with 1 of the 105 typed skipped lines wrong
+  (95% upper 4.4%): under the 5% target. The rest go to review.
