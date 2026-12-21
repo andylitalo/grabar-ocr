@@ -97,6 +97,10 @@ The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per p
 
 **No Ճաշոց page reaches a contributor until this passes.**
 
+**Working assumption** (maintainer, 2026-12-21): the licence can be obtained, since the
+text is ancient, and the maintainer is contacting the publisher. The work up to step 4
+goes ahead on that assumption. Step 5, going live, still waits for the recorded note.
+
 - Contributors seeing the scans distributes them.
 - The export and releases publish the text.
 - The Տօնացոյց rests on Calfa's CC BY-NC terms (Phase 12). The Ճաշոց has no such grant

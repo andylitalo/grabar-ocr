@@ -1,6 +1,7 @@
 # Many books: where the code, the data and the answers live
 
-**Status: designed, not scheduled** (maintainer to decide, 2026-12-21). This is the
+**Status: option C decided, not scheduled** (maintainer, 2026-12-21): a code repo plus
+one data repo per book. This is the
 foundation `second_book.md` builds on. grabar-ocr was built for one book, the Տօնացոյց.
 This design lets it run any Grabar PDF without copying its code.
 
