@@ -1601,11 +1601,18 @@ function counterpart(a, b, first, count) {
 }
 
 function typoGuess(words, first, count) {
-  // What another reading shown has where the marked words stand, when it differs (the
-  // correctors often fix a typo); null when none does.
+  // What another reading shown has where the chosen words stand, when exactly those words
+  // differ there (the correctors often fix a typo): the reading shares none of them, and
+  // shares the words on either side (or the line ends there), so a neighbouring word that
+  // differs never joins the guess (maintainer, 2026-12-21). null when no reading does.
   const printed = words.slice(first, first + count).join(" ");
   for (const o of shown()) {
-    const there = counterpart(words, o.text.split(" ").filter(Boolean), first, count);
+    const b = o.text.split(" ").filter(Boolean);
+    const match = wordMatch(words, b);
+    const before = first === 0 || match[first - 1] >= 0;
+    const after = first + count === words.length || match[first + count] >= 0;
+    if (!before || !after || match.slice(first, first + count).some((j) => j >= 0)) continue;
+    const there = counterpart(words, b, first, count);
     if (there.length && there.length <= count + 1 && there.join(" ") !== printed) return there.join(" ");
   }
   return null;

@@ -1135,8 +1135,11 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     the misprinted word", the fields are disabled, and the chips have the focus. A
     mark's chip opens the panel on that mark, with its reading.
   - **Prefills:** As printed, the chosen words; Should be, what another reading shown
-    has there when it differs (the correctors often fix a typo), else the chosen words
-    with the caret at the end. Mark is disabled until Should be differs from As printed
+    has there when exactly the chosen words differ from it (the correctors often fix a
+    typo): the reading shares none of them and shares the words on either side, so a
+    neighbouring word that differs never joins the guess (maintainer, 2026-12-21: the
+    first build guessed "46․ զհոգի" for 46․ before a differing զհողի); else the chosen
+    words with the caret at the end. Mark is disabled until Should be differs from As printed
     as the server reads them in the line (the fold, chapter numerals' case and the `՚ի`
     rule): "Should be is the same as the print. If the print is right, cancel." When
     Should be is typed as the box has the word where another reading had it otherwise,

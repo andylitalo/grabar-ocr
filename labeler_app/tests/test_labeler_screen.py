@@ -1158,13 +1158,15 @@ def _run_js(js: str, names: list[str], run: str) -> object:
 
 
 def test_the_default_choice_runs() -> None:
-    """typoPlaces and typoDefault, run on a line whose second word a reading prints
-    otherwise: the caret at the box's end (where it sits after a prefill) takes the one
+    """typoPlaces, typoDefault and typoGuess, run on a line whose second word a reading
+    prints otherwise: the caret at the box's end (where it sits after a prefill) takes the one
     place the box differs; the caret in a word or a selection takes theirs; two places, a
     reading with a word more, or none, take nothing."""
     js = (WEB / "app.js").read_text()
     box = "վուեսցէ. Տեառէ է երկիր. Առ քեզ տէր"
     fixed = box.replace("Տեառէ", "Տեառն")
+    box46 = "եւ այլ վ 46․ զհողի իմ։ Եւ տեառնա֊"
+    reading46 = box46.replace("զհողի", "զհոգի")
     run = f"""
 const box = {json.dumps(box)}, w = (t) => t.split(" ");
 const ws = boxWords(box), words = ws.map((x) => x.text);
@@ -1181,13 +1183,23 @@ console.log(JSON.stringify({{
   wordMore: def([{json.dumps(box + " ամէն")}], end, end),
   places: typoPlaces(words, [w({json.dumps(fixed)}), w({json.dumps(box.replace("Առ քեզ", "Առ"))})]),
   guess: counterpart(words, w({json.dumps(fixed)}), 1, 1),
+  guesses: [[1, 1], [0, 1], [1, 2]].map(([f, c]) => typoGuess(words, f, c)),
+  guesses46: (() => {{
+    READ = [{json.dumps(reading46)}];
+    const ws46 = boxWords({json.dumps(box46)}).map((x) => x.text);
+    return [[4, 1], [3, 1], [1, 3], [3, 2]].map(([f, c]) => typoGuess(ws46, f, c));
+  }})(),
   one: typoDropped([{{printed: "Տեառէ"}}]),
   two: typoDropped([{{printed: "Տեառէ"}}, {{printed: "քեզ"}}]),
   stands: [standing(["ա", "բ", "գ"], ["գ"], 1), standing(["ա", "գ", "գ"], ["գ"], 0),
     standing(["ա", "բ"], ["բ"], 1)],
 }}));"""
-    out = _run_js(js, ["boxWords", "wordMatch", "counterpart", "typoPlaces", "typoDefault",
-                       "typoDropped", "standing"], run)
+    # the readings shown (shown()): the fixed line; then p.491's first line, where reading 2
+    # has զհոգի for զհողի, right after 46․
+    run = (f"let READ = [{json.dumps(fixed)}];\n"
+           "function shown() { return READ.map((text) => ({ text })); }\n" + run)
+    out = _run_js(js, ["boxWords", "wordMatch", "counterpart", "typoGuess", "typoPlaces",
+                       "typoDefault", "typoDropped", "standing"], run)
     assert out["words"] == 7
     assert out["oneAtEnd"] == [1, 1]
     assert out["noneAtEnd"] is None
@@ -1198,6 +1210,11 @@ console.log(JSON.stringify({{
     assert out["wordMore"] is None  # a reading's extra word: nothing in the box to choose
     assert out["places"] == [[1, 1], [5, 5]]
     assert out["guess"] == ["Տեառն"]
+    # Should be's guess only where exactly the chosen words differ: a neighbouring word
+    # that differs never joins it (maintainer, 2026-12-21). 46․, or այլ վ 46․, before the
+    # differing զհողի guessed "46․ զհոգի" and "այլ վ 46․ զհոգի" before.
+    assert out["guesses"] == ["Տեառն", None, None]
+    assert out["guesses46"] == ["զհոգի", None, None, None]
     assert out["one"] == ("The misprint mark on «Տեառէ» was removed: that word changed. Mark it "
                           "again if you need to.")
     assert out["two"] == ("The misprint marks on «Տեառէ», «քեզ» were removed: those words "

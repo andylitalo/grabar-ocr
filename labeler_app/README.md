@@ -647,8 +647,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the one place where the box differs from the readings shown, else none ("Tap the
   misprinted word"); a mark's chip opens it on that mark. A click or tap on a chip chooses
   a word, a drag or shift+click several, ←/→ move and Shift+←/→ extend; a change prefills
-  both fields again, *Should be* with what another reading has there when it differs, else
-  the words. Mark is disabled while *Should be* reads as the print under the text rules
+  both fields again, *Should be* with what another reading has there when exactly the
+  chosen words differ from it (a neighbouring word that differs never joins the guess),
+  else the words. Mark is disabled while *Should be* reads as the print under the text rules
   (the fold, chapter numerals' case, the `՚ի` rule), past the cap of 8 (unless the choice
   replaces a mark, "Replace mark"), across a split or join, or with a character outside
   the allowlist. An edited *As printed* replaces the chosen words in the box. Enter marks,
