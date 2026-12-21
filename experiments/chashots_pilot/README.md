@@ -164,3 +164,23 @@ bound.
 **Not the same model.** `gemini-4` asks for `gemini-4-argon`; the `jv4` run (2026-12-15)
 was served by argon, the `jv5` run by `gemini-4-carbon` (`served_by` in the replies). The
 A/B compares prompt and model together.
+
+## A first pass under $50: Gemini alone, batch, low-res images (2026-12-21)
+
+With the corrector's `--batch` and `--image-res` (PR #161, copied into the pilot root), on
+`gemini-4-carbon` (argon's requests are now answered by carbon). Costs at argon's list
+price, $4 / $20 per MTok, batch $2 / $10. Carbon's own rate is still to be checked on the
+billing page.
+
+| Gemini arm | input / page | 10 pages | book (~815 pages) | letters wrong, weighted | 95% upper (Fay–Feuer) |
+|---|---|---|---|---|---|
+| argon `jv4`, high, standard | 53.2k | $2.61 | ~$212 | 3 (1.7%) | 5.0% |
+| carbon `jv4`, **low**, batch | 15.7k | $0.61 | **~$49** | 3 (1.7%) | 5.0% |
+| carbon `jv3`, text only, batch | 3.9k | $0.29 | ~$24 | 5 (2.5%) | 6.1% |
+
+- The low-res run's $0.61 includes one page retried the standard way (p.610, misaligned):
+  $0.53 of it was the batch, $0.08 the standard calls.
+- **Skip lines where Gemini matches an engine** (low-res arm): 81% of the lines are
+  skipped; of the 107 typed lines it skips, 1 is wrong in letters (0.5% weighted, 95% upper
+  4.4%). The other 19% go to review.
+- 143 typed lines can't bound the rate much below 5%, whatever the true rate is.

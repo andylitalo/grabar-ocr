@@ -23,6 +23,7 @@ JASHOTS_NOTES = (
     "3. The preposition ի standing alone is printed with an apostrophe before it: ՚ի. One OCR "
     "reading often drops it (ի → ՚ի) or writes it as ' (keep the apostrophe as given)."
 )
+PROMPTS["jv3"] = JASHOTS_SYSTEM + JASHOTS_NOTES  # no images: the cheapest arm (2026-12-21)
 PROMPTS["jv4"] = JASHOTS_SYSTEM + JASHOTS_NOTES + LINE_IMAGES
 PROMPTS["jv4-all"] = JASHOTS_SYSTEM + JASHOTS_NOTES + ALL_LINE_IMAGES
 WITH_IMAGES["jv4"] = WITH_IMAGES["v4"]
