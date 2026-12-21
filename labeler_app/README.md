@@ -427,7 +427,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - **`promote-practice PAGES --transcriptions TRANSCRIPTIONS`** (or **`[PAGES] --check`**)
   promotes pages reviewed in R0 (maintainer, 2026-12-15): it writes each page's key,
   `practice/page_<N>.json`, from its lines' final text as the export reads it, with
-  `promoted: {final_status}`, and writes nothing to the database. Gold lines get no record
+  `promoted: {final_status}`, in the transcriptions' one-record-per-line format
+  (`grabar_shared.jsonfmt`), and writes nothing to the database. Gold lines get no record
   and a line whose final text is `invalid` keeps the status it was marked: both are left
   out of the key. It refuses a page that is a practice page already, has no done pass-A
   claim, an active claim, an open adjudication item or an unanswered known-answer item, a
