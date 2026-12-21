@@ -28,10 +28,18 @@ PAGES = (13, 101, 180, 260, 340, 428, 520, 610, 701, 790)
 SKIP = shutil.ignore_patterns("__pycache__", ".venv*", "venv-*", "vendor", "data", "*.pyc")
 
 
-def copy_code(root: Path, main: Path) -> None:
+def copy_code(root: Path, main: Path, code: Path = REPO) -> None:
     for d in ("dev", "grabar_shared", "data_prep", "labeling_ui"):  # tesseract's imports
-        shutil.copytree(REPO / d, root / d, ignore=SKIP)
-    shutil.copytree(REPO / "ml_vision" / "scripts", root / "ml_vision" / "scripts", ignore=SKIP)
+        shutil.copytree(code / d, root / d, ignore=SKIP)
+    shutil.copytree(code / "ml_vision" / "scripts", root / "ml_vision" / "scripts", ignore=SKIP)
+    # The drop-cap sweep lists the lines the engines read from a scaled crop. Its kinds.txt
+    # sorts the Տօնացոյց's lines by hand: here every listed line is a drop cap.
+    sweep = root / "experiments" / "drop_caps"
+    shutil.copytree(code / "experiments" / "drop_caps", sweep, ignore=SKIP)
+    kinds = sweep / "kinds.txt"
+    kinds.write_text("".join(ln for ln in kinds.read_text(encoding="utf-8").splitlines(True)
+                             if ln.startswith("#")), encoding="utf-8")
+    (root / "data" / "drop_caps").mkdir(parents=True)
     # Gitignored inputs, taken from the main checkout as they are.
     shutil.copytree(main / "ml_vision" / "tessdata", root / "ml_vision" / "tessdata")
     (root / ".env").symlink_to((main / ".env").resolve())
@@ -51,7 +59,7 @@ def add_prompts(root: Path) -> None:
 
 def cut_pages(root: Path, pdf: Path, pages: tuple[int, ...]) -> None:
     out = root / "data" / "pages"
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
     src = fitz.open(pdf)
     for p in pages:
         one = fitz.open()
@@ -64,14 +72,22 @@ def main() -> None:
     ap.add_argument("--pdf", type=Path, required=True)
     ap.add_argument("--main", type=Path, required=True, help="the main checkout (tessdata, .env)")
     ap.add_argument("--root", type=Path, default=REPO / "runs" / "chashots_pilot" / "root")
-    ap.add_argument("--pages", default=",".join(map(str, PAGES)))
+    ap.add_argument("--pages", default=",".join(map(str, PAGES)),
+                    help="comma-separated PDF pages, or FIRST-LAST")
+    ap.add_argument("--code", type=Path, default=REPO,
+                    help="the checkout whose code is copied (default this one)")
     args = ap.parse_args()
     if args.root.exists():
         raise SystemExit(f"{args.root} exists: pass another --root")
     args.root.mkdir(parents=True)
-    copy_code(args.root, args.main)
+    copy_code(args.root, args.main, args.code)
     add_prompts(args.root)
-    cut_pages(args.root, args.pdf, tuple(int(p) for p in args.pages.split(",")))
+    if "-" in args.pages:
+        first, last = map(int, args.pages.split("-"))
+        pages = tuple(range(first, last + 1))
+    else:
+        pages = tuple(int(p) for p in args.pages.split(","))
+    cut_pages(args.root, args.pdf, pages)
     print(f"root ready: {args.root}")
 
 
