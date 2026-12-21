@@ -1,0 +1,165 @@
+# Many books: where the code, the data and the answers live
+
+**Status: designed, not scheduled** (maintainer to decide, 2026-12-21). This is the
+foundation `second_book.md` builds on. grabar-ocr was built for one book, the Տօնացոյց.
+This design lets it run any Grabar PDF without copying its code.
+
+## Where things stand
+
+- **48 modules find their data from their own location** (`Path(__file__).resolve().parents[N]`,
+  then `/ "data"`). The repo root *is* the book. The Ճաշոց pilot works around that by
+  copying the code into a gitignored root for each book (`setup_root.py`). Every copy
+  drifts from `main`, and a fix has to be copied in by hand: #162's drop capitals were.
+- **Տօնացոյց facts are written into the code:**
+  - the page range 453–643, and the printed number as PDF page − 4;
+  - Vol I and Vol II sections, and the Paschal table (p.641);
+  - the drop-cap `kinds.txt`, and the tone and weekday routing rules.
+- **Data comes in four kinds,** and they differ in size, visibility and licence:
+
+| kind | Տօնացոյց today | size (191 pages) | visibility |
+|---|---|---|---|
+| human-made layout and data: column boxes, verified lines, regions, sections, survey reviews | `data/` in this repo | ~13 MB | public |
+| machine outputs: engine and corrector readings | GCS + `data/ocr_outputs/` manifest; older ones in `data/ocr_predictions/` (37 MB) | 37 MB in git, the rest in GCS | public text |
+| answers: typed lines, gold, practice keys, the audit seed | `grabar-ocr-private` | <1 MB | private always |
+| the deliverable: `corpus/`, the corrections export | this repo | 12 MB | public, CC BY-NC 4.0 |
+
+The Ճաշոց has 818 pages, 4.3 times as many. At the same density, its layout and data are
+roughly 55 MB, its corpus roughly 50 MB, and its history grows with every re-verify. Git
+handles that size fine. **Size isn't what decides this.**
+
+## What decides it
+
+1. **Each book has its own licence and its own visibility.**
+   - The Տօնացոյց is CC BY-NC 4.0, on Calfa's terms. The Ճաշոց must stay private until its
+     licensing gate passes, and may end up on other terms.
+   - A public repo can't hold a private book. Once a commit is pushed to a public repo,
+     taking it back means rewriting history, and copies made in the meantime stay out.
+2. **Code and data change at different rates and for different reasons.** Code changes in
+   many small PRs. A book's data changes when someone reviews it or a run is published.
+   Keeping them in one history makes every data PR a code-repo PR, and every clone carries
+   every book.
+3. **What a book's data needs from the code is already pinned.** The outputs manifest
+   records the code commit that wrote each object, and a data PR names the code SHA it was
+   rebuilt from. That makes a separate data repo cheap: the link between the two exists
+   already.
+
+## Options
+
+| | A. Status quo: copy the code per book | B. One repo, `books/<id>/` folders | **C. Code repo + one data repo per book (recommended)** |
+|---|---|---|---|
+| code copies | one per book, drifting | none | none |
+| a private book | only outside git | impossible in this public repo | its own private repo, made public when cleared |
+| licence per book | – | mixed in one repo | one `LICENSE` per data repo |
+| a format change | copied by hand | one PR | a code PR with the migration, then a data PR per book (the code/data split we already use) |
+| tests that read data | – | always present | skip when the book's repo isn't cloned, as tests on the answers do today |
+| clone size | – | every book | code plus the books you work on |
+
+B would be the simple choice if every book were public under one licence. The Ճաշոց
+alone rules it out, at least until its gate passes. Moving a book's data out of a public
+repo later is the one-way door here. Starting each book in its own repo keeps every
+choice open.
+
+## The design (option C)
+
+### Repos
+
+```text
+grabar-ocr/                    # code, public, Apache-2.0
+├── books.toml                 # the registry: one entry per book
+├── grabar_shared/books.py     # Book, book_root(), the per-book hooks
+├── books/                     # per-book code only (hooks), never data
+│   ├── tonatsoyts.py          # page numbers, Vol I/II sections, Paschal table, tone rules
+│   └── chashots.py            # two paginations
+└── dev/ labeler_app/ …        # book-agnostic tools
+
+grabar-tonatsoyts/             # data, public, CC BY-NC 4.0 (stage 4; until then: grabar-ocr itself)
+├── BOOK.toml                  # id, the code commit last written from
+├── data/  corpus/  reports/   # the layout today's tools write under the repo root
+└── LICENSE
+
+grabar-chashots/               # data, PRIVATE until its licensing gate passes
+└── (same layout)
+
+grabar-ocr-private/            # answers for every book, private always
+└── books/<id>/transcriptions/ labeler/ audit/
+
+gs://grabar-ocr-outputs/<id>/… # machine outputs; the manifest lives in each data repo
+```
+
+- **The registry** (`books.toml`) holds each book's facts:
+  - id, title, the PDF's sha256 (the PDF itself stays out of git);
+  - its page range and paginations, its layout id and its id prefix (`ch`; none for the
+    Տօնացոյց);
+  - its licence, and the names of its hooks.
+- **Choosing a book:** `GRABAR_BOOK=chashots`, or `--book chashots`, finds the data repo
+  beside this one (`../grabar-chashots`), or wherever `GRABAR_BOOK_ROOT` points.
+  - `book_root()` replaces the 48 `parents[N]` anchors.
+  - Without a book set, the default is the Տօնացոյց, so nothing changes for today's
+    commands and tests.
+- **Book-specific code stays in the code repo, behind hooks:**
+  - printed page number;
+  - sections and structure;
+  - special pages (the Paschal table);
+  - drop-cap kinds;
+  - consistency and routing checks.
+
+  A book without a hook gets a neutral default: the printed number as read, no
+  sections, no checks. The Տօնացոյց's logic moves out of the generic tools into
+  `books/tonatsoyts.py`, unchanged.
+- **Answers:** one private repo, one folder per book. Answers never become public, so
+  splitting them by book gains nothing. `tr.transcriptions_dir()` takes the book.
+- **Machine outputs:** under a book prefix in the same bucket. The Տօնացոյց's existing
+  objects keep their names (objects are never moved). Its manifest entries gain
+  `book: tonatsoyts`.
+- **The labeler** reads each book's bundle from that book's repo, and exports into it
+  (`corrections/<layout>/`). Its database is shared, keyed by book (`second_book.md`).
+- **Line ids are unique across books:** the Տօնացոյց keeps `p520.013`, and other books
+  carry their prefix (`ch:p101.035`). `armenian-lectionary` cites line ids, never paths,
+  so moving a book's files never breaks a citation.
+
+### Format changes across repos
+
+These follow the rules AGENTS.md already has:
+
+1. A code PR changes a format and adds its migration command. Its readers accept both
+   versions while the books catch up.
+2. A data PR in each book's repo runs the migration, naming the code SHA. `BOOK.toml`'s
+   code commit moves forward.
+3. A code PR drops the old version once every book is migrated.
+
+CI on the code repo runs the data-reading tests against the public book repos it can
+clone; private books are checked locally.
+
+## Order of work
+
+1. **The registry and `book_root()`, Տօնացոյց only.** Its data root is this repo, so no
+   file moves. The 48 anchors are replaced mechanically. The test that matters: the full
+   suite and `test_verified_lines_reproduce` pass unchanged.
+2. **The hooks.** The Տօնացոյց's specifics move into `books/tonatsoyts.py`, again with no
+   output changing.
+3. **`grabar-chashots` (private).**
+   - The pilot's and the book-wide run's layout move from the copied root into it.
+   - Its answers go to `grabar-ocr-private/books/chashots/`.
+   - `setup_root.py` and the root copies are retired. From then on every fix on `main`
+     reaches both books.
+4. **Later, optional: the Տօնացոյց's data moves to `grabar-tonatsoyts`.**
+   - Until then, the Տօնացոյց is the one book whose root is the code repo: a known
+     asymmetry, harmless while every book uses the registry.
+   - The move is worth making when a third book arrives, or when code-only clones and
+     CI matter. Its history stays in grabar-ocr either way (public already).
+
+Steps 1–3 are the "data-root refactor" `second_book.md` waits on. Step 1 is the largest,
+but mechanical. Step 2 needs care in `page_number.py`, `sections.py`, `ensemble.py`, the
+drop-cap sweep and the routing rules.
+
+## Considered and not chosen
+
+- **One data repo for every book:** it would put a private book beside public ones, the
+  same problem as B.
+- **Git submodules for the book repos:** submodules pin a commit in the code repo, which
+  inverts the dependency (data depends on code, not the other way round), and they're
+  easy to leave stale. A registry plus a sibling clone, as `grabar-ocr-private` already
+  works, is simpler.
+- **DVC or Git LFS for book data:** the layout and data are small JSON text that needs
+  reviewable diffs. The large outputs already have the GCS manifest (AGENTS.md, "Data
+  storage").

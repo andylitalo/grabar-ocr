@@ -57,14 +57,11 @@ The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per p
     `readings` keys as today. One Gemini reading takes the trio's place.
   - Loading refuses a bundle whose book doesn't match its pages' book.
 - **Where the Ճաշոց's data lives.**
-  - **Until the licensing gate passes:** the pipeline stays in its copied root
-    (`setup_root.py`). The root writes the bundle. Its layout, regions and the bundle go to
-    `grabar-ocr-private`, never to this public repo or the public outputs manifest.
-  - **After the gate:** the tools take their data root from a setting instead of
-    `Path(__file__).parents`, so the root copy is no longer needed. The book's layout,
-    regions and manifest entries then live under `books/chashots/`. That refactor touches
-    every tool in `dev/` that finds data by its own path. It is a PR of its own, sized
-    when the gate passes.
+  - **Now:** the book-wide run works in a copied root (`setup_root.py`), gitignored, and
+    nothing of the Ճաշոց is in a public repo or in the public outputs manifest.
+  - **The lasting home** is the per-book data repo of `multi_book_repo.md`: a private
+    `grabar-chashots`, beside this repo, with the code run against it via `--book
+    chashots`, not copied. Its steps 1–3 come before step 4 of the order of work below.
 - **Images** go in the same private bucket, under `chashots/`, so object names can't
   collide.
 - **Gold and practice:** the pilot's typed lines (143 on 10 pages, in `grabar-ocr-private`)
@@ -135,10 +132,10 @@ their permission or the reason none is needed. This isn't legal advice. To get t
    `refold` and the accuracy commands. The Տօնացոյց's bundle is unchanged, read as v3
    with `book = tonatsoyts`.
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels.
-4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from the copied root;
+4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
+   (`multi_book_repo.md`, steps 1–3, done first);
    images uploaded; loaded on a dev database and checked page by page.
 5. **Live, after the licensing gate.**
-6. The data-root refactor, if the Ճաշոց is published.
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run
 don't change.
