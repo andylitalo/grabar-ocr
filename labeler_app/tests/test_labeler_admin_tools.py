@@ -11,7 +11,12 @@ import json
 import uuid
 
 from labeler_fixtures import as_, region
-from test_labeler_practice import PAGE, _reviewed_521, practice_page  # noqa: F401 (fixture)
+from test_labeler_practice import (  # noqa: F401 (practice_page: a fixture)
+    PAGE,
+    _reviewed_521,
+    practice_page,
+    write_verify,
+)
 
 from labeler import adjudicate, cli
 from labeler import export as ex
@@ -94,19 +99,32 @@ def test_a_done_line_is_corrected_by_a_report_and_promote_practice_reads_it(
     with pool.connection() as c:
         (got,) = cli.promote_practice(c, practice_page, [521])
     assert got["problems"] == []
-    recs = json.loads((practice_page / "practice" / "page_521.json").read_text())
+    folder = practice_page / "practice"  # a tmp folder: the made-up private checkout
+    recs = json.loads((folder / "page_521.json").read_text())
     assert recs[reg]["text"] == "Բ․"
     assert recs[reg]["promoted"] == {"final_status": "resolved"}
+    # rechecked (a made-up verify file, every line agree) and loaded: the corrected key
+    # is accepted, as the line's final text it is
+    write_verify(folder, 521, recs)
+    with pool.connection() as c:
+        got = cli.load_practice(c, practice_page, [521], add=True, rechecked="each line")
+        key = c.execute("SELECT answer FROM practice_key WHERE region = %s", (reg,)).fetchone()
+    assert got == {"pages": 1, "keys": 1, "left_out": 1}  # p521.002 marked illegible
+    assert key["answer"] == "Բ․"
+    assert final(pool, reg) == {"text": "Բ․", "status": "resolved"}
 
 
 def test_an_admins_report_keeps_the_reports_checks(client, pool, practice_page) -> None:  # noqa: F811
     _reviewed_521(client)
     assert report(client, "p521.001", "Բ․", who="alice").status_code == 403  # admins only
     assert report(client, "p999.001", "Բ․").status_code == 404
+    practice = (409, f"page {PAGE} is a practice page: correct its key instead")
     r = report(client, "p530.001", "Բ․")  # a practice key is its line's final text
-    assert (r.status_code, r.json()["detail"]) == (
-        409, "this line is on a practice page: its key is its final text",
-    )
+    assert (r.status_code, r.json()["detail"]) == practice
+    with pool.connection() as c:  # a line left out of the key (gold, or marked invalid)
+        c.execute("DELETE FROM practice_key WHERE region = %s", (region(PAGE, 2),))
+    r = report(client, "p530.002", "Բ․")
+    assert (r.status_code, r.json()["detail"]) == practice
     r = report(client, "p522.001", "Բ․")  # p522 has no done pass-A claim
     assert (r.status_code, r.json()["detail"]) == (
         409, "page 522 isn't reviewed yet: correct the line in a claim",
@@ -219,3 +237,33 @@ def test_a_typo_in_the_print_is_reported_as_printed_and_judged_a_typo(
         cli.promote_practice(c, practice_page, [521])
     recs = json.loads((practice_page / "practice" / "page_521.json").read_text())
     assert recs[reg]["text"] == printed
+
+
+def test_an_admins_own_reports_come_first_on_their_pick_screen(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """An admin's own open correction reports come before older items in their
+    ``next_item`` (orchestrator, 2026-12-21), after a lease they hold; everyone else's
+    order is unchanged."""
+    with pool.connection() as c:  # p522.001 an audit line: alice's change is an item
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = 0 WHERE region = %s", (region(522, 1),)
+        )
+    cid = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()
+    body = {"client_id": str(uuid.uuid4()), "text": "Դ"}
+    r = client.put(
+        f"/api/claims/{cid['claim']['id']}/lines/{region(522, 1)}", json=body, headers=as_("alice")
+    )
+    assert r.status_code == 200, r.text
+    _reviewed_521(client)
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    # bob, a trusted labeler, leases the audit item first and lets it run out
+    first = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    assert first["line_id"] == "p522.001"
+    with pool.connection() as c:
+        c.execute("UPDATE pick_lease SET until = now() - interval '1 minute'")
+    assert report(client, "p521.001", "Բ․").status_code == 200  # opened after the audit item
+    assert decide(client, "Բ․")["line_id"] == "p521.001"  # andy: his report first
+    assert decide(client, "Դ")["line_id"] == "p522.001"  # then the queue's order
+    assert client.get("/api/pick/next", headers=as_("andy")).json() == {"item": None}

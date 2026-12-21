@@ -1045,8 +1045,11 @@ async function findPages(e) {
     $("open-msg").textContent = detail(r);
     return;
   }
-  if (!r.data.length) {
-    $("open-msg").textContent = "No page matches.";
+  if (!r.data.length) { // not an error: the list's muted line
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = "No page matches.";
+    ul.appendChild(li);
     return;
   }
   for (const p of r.data.slice(0, OPEN_SHOWN)) {

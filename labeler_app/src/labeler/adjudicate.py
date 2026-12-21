@@ -192,11 +192,17 @@ def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
     }
 
     def free(it: dict) -> bool:
-        if me["role"] == "admin" and it["item"].startswith("report:") and it["by"] == me["id"]:
+        if _own_report(me, it):
             return True  # my own correction: a fix, never an audit find
         return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
 
     return [it for it in items(conn) if it["region"] not in checked and free(it)]
+
+
+def _own_report(me: dict, it: dict) -> bool:
+    """Whether item ``it`` is a correction report I filed, as an admin: the one kind of
+    item I may decide though I made it (maintainer, 2026-12-21)."""
+    return me["role"] == "admin" and it["item"].startswith("report:") and it["by"] == me["id"]
 
 
 def waiting(conn: psycopg.Connection, me: dict) -> dict | None:
@@ -236,16 +242,20 @@ def next_item(
     """The next item I may decide, leased to me (my own live lease first); None if there
     is none. Known-answer items ("R1 design"; ``labeler.known``) are mixed in only while
     a real item is open to me: my unanswered one first, else a new one with probability
-    ``known_rate``, else the real item."""
+    ``known_rate``, else the real item. After my live lease, an admin's own correction
+    reports come first (``_own_report``; orchestrator, 2026-12-21), so a key being fixed
+    at its source isn't kept waiting behind the queue."""
     _decider(me)
     if queue not in QUEUES:
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
     rng = rng or _RNG
     lock_person(conn, me)  # one at a time per decider: two requests never draw two checks
-    mine, regions = [], set()
+    mine, regions, own = [], set(), []
     for it in _mine(conn, me):
         mine.append(it["item"])
         regions.add(it["region"])
+        if _own_report(me, it):
+            own.append(it["item"])
         opts = [{"key": rd.key(rng), "text": t, "src": s} for t, s in it["options"]]
         rng.shuffle(opts)
         conn.execute(
@@ -257,9 +267,10 @@ def next_item(
         """SELECT id, contributor = %(me)s AND until >= now() AS held FROM pick_lease
            WHERE item = ANY(%(items)s)
              AND (until IS NULL OR until < now() OR contributor = %(me)s)
-           ORDER BY contributor = %(me)s AND until >= now() DESC NULLS LAST, id
+           ORDER BY (contributor = %(me)s AND until >= now()) IS TRUE DESC,
+                    item = ANY(%(own)s) DESC, id
            LIMIT 1 FOR UPDATE SKIP LOCKED""",
-        {"items": mine, "me": me["id"]},
+        {"items": mine, "me": me["id"], "own": own},
     ).fetchone()
     if row is None:  # no real item open to me: never a check alone
         return None
@@ -498,17 +509,18 @@ def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) ->
     adjudication item like any report, which the admin may decide themselves (``_mine``);
     once decided, the line's final text is the decision's (``export.final``). The report
     row names the page's latest done pass-A claim: the review it corrects. 409 on a line
-    with a practice key (its final text is the key: correct the key) or on a page with no
-    done pass-A claim (a line not reviewed yet is corrected in a claim); 404 for no live
-    line; then ``_file``'s checks."""
+    of a practice page (a keyed line's final text is its key, so correct the key; a line
+    left out of the key, gold or marked invalid, isn't in the practice either) or on a
+    page with no done pass-A claim (a line not reviewed yet is corrected in a claim); 404
+    for no live line; then ``_file``'s checks."""
     r = conn.execute(
         "SELECT region, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
         (line_id,),
     ).fetchone()
     if r is None:
         raise NotFound(f"no live line {line_id}")
-    if conn.execute("SELECT 1 FROM practice_key WHERE region = %s", (r["region"],)).fetchone():
-        raise Conflict("this line is on a practice page: its key is its final text")
+    if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (r["page"],)).fetchone():
+        raise Conflict(f"page {r['page']} is a practice page: correct its key instead")
     c = conn.execute(
         "SELECT id FROM claim WHERE page = %s AND pass = 'A' AND state = 'done' "
         "ORDER BY id DESC LIMIT 1",

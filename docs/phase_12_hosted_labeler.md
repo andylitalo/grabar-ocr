@@ -1782,17 +1782,20 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     (the audit lines, blanks and plants are drawn per line, gold is hidden, practice
     pages are refused, and a page with a known-answer item drawn is done, so refused).
     *Correct a line*, on the admin page: a line by its id with its crop and final text,
-    and the corrected text sent as a report with no claim
+    and the corrected text sent as a report with no claim of the admin's own
     (`POST /api/admin/lines/{line_id}/reports`, `adjudicate.admin_report`, with a
     report's checks: the line cap, the allowlist, not the current text, no identical
-    open report), on a page whose pass A is done and not on a practice page. The admin
-    then decides it on the pick screen: an admin may decide a correction report they
-    filed, also on a page they reviewed (maintainer, 2026-12-21), since a report is a
-    fix, never an audit find, as a typo verdict's misread corrects a line. Audit items,
-    and items anyone else made, keep the rule that nobody decides an item they made. Once decided it is the line's final text, which the export and
-    `promote-practice` read: the report-then-decision trail that fixes a practice key at
-    its source before its page is promoted. The report row names the page's latest done
-    pass-A claim, so no schema change. A report's current text is now the line's latest
+    open report), on a page whose pass A is done and not on a practice page (any line
+    there, keyed or left out of the key). The admin then decides it on the pick screen:
+    an admin may decide a correction report they filed, also on a page they reviewed
+    (maintainer, 2026-12-21), since a report is a fix, never an audit find, as a typo
+    verdict's misread corrects a line. Audit items, and items anyone else made, keep the
+    rule that nobody decides an item they made. The admin's own open reports come first
+    on their pick screen, after an item they hold (orchestrator, 2026-12-21). Once
+    decided it is the line's final text, which the export and `promote-practice` read:
+    the report-then-decision trail that fixes a practice key at its source before its
+    page is promoted. The report row names the page's latest done pass-A claim, so no
+    schema change. A report's current text is now the line's latest
     decision when it has one, as the export's final text takes it, not the save that
     decision overruled. A typo in the print is entered as printed (the key keeps it as
     printed) and recorded as the maintainer's `typo` verdict under Typos marked, which
