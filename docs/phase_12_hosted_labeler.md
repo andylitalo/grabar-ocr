@@ -2658,4 +2658,5 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
 The review design beyond the trusted-labeler queue; a load balancer and Cloud Armor; D;
 mobile and tablet layouts; a custom email sender; admin tools beyond the admin page and
 its accuracy panel (#112, #124): accounts, settings and loads stay with `labeler.cli` and
-the cloud consoles (the maintainer is the only admin); translation.
+the cloud consoles (the maintainer is the only admin); translation; a second book (the
+Ճաշոց), designed in `docs/backlog/second_book.md`.
