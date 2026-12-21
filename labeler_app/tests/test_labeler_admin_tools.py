@@ -125,27 +125,35 @@ def test_an_admins_report_keeps_the_reports_checks(client, pool, practice_page) 
 def test_an_admin_decides_their_report_on_their_own_page_and_others_still_cant(
     client, pool, practice_page  # noqa: F811
 ) -> None:
-    """An admin's report is a fix, never an audit find: the admin decides it on a page
-    they reviewed themselves. Anyone else's own report or page stays theirs to keep
-    out of (``adjudicate._mine``)."""
+    """An admin's correction report is a fix, never an audit find: the admin decides it on
+    a page they reviewed themselves (maintainer, 2026-12-21). The exception is that alone:
+    the admin's own audit change, and a report someone else filed on the admin's page,
+    keep the rule, as a trusted labeler's own report does (``adjudicate._mine``)."""
+    with pool.connection() as c:  # p521.001 an audit line: its change is an audit item
+        c.execute(
+            "UPDATE region SET grp = 'consensus', u_audit = 0 WHERE region = %s", (region(521, 1),)
+        )
     cid = client.post("/api/claims", json={"page": 521}, headers=as_("andy")).json()
     cid = cid["claim"]["id"]
-    for n, text in ((1, "Ա"), (2, "Բ")):
+    for n, text in ((1, "Բ"), (2, "Բ")):
         body = {"client_id": str(uuid.uuid4()), "text": text}
         r = client.put(f"/api/claims/{cid}/lines/{region(521, n)}", json=body, headers=as_("andy"))
         assert r.status_code == 200, r.text
     assert report(client, "p521.002", "Գ").status_code == 200
     with pool.connection() as c:
         c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
-        (it,) = adjudicate.items(c)
+        audit, rep = adjudicate.items(c)
         bob = c.execute("SELECT * FROM contributor WHERE uid = 'bob'").fetchone()
         andy = c.execute("SELECT * FROM contributor WHERE uid = 'andy'").fetchone()
-        assert it["by"] == andy["id"]
-        assert [x["item"] for x in adjudicate._mine(c, andy)] == [it["item"]]
-        assert [x["item"] for x in adjudicate._mine(c, bob)] == [it["item"]]
-        # a trusted labeler's own report is still not theirs to decide
+        assert audit["item"].startswith("audit:") and rep["item"].startswith("report:")
+        assert audit["by"] == rep["by"] == andy["id"]
+        # andy: his report only, never his own audit change
+        assert [x["item"] for x in adjudicate._mine(c, andy)] == [rep["item"]]
+        assert [x["item"] for x in adjudicate._mine(c, bob)] == [audit["item"], rep["item"]]
+        # a report bob filed on andy's page: not andy's to decide, nor bob's own
         c.execute("UPDATE report SET contributor = %s", (bob["id"],))
-        assert adjudicate._mine(c, bob) == []
+        assert [x["item"] for x in adjudicate._mine(c, andy)] == []
+        assert [x["item"] for x in adjudicate._mine(c, bob)] == [audit["item"]]
         c.execute("UPDATE report SET contributor = %s", (andy["id"],))
     decide(client, "Գ")
     assert final(pool, region(521, 2)) == {"text": "Գ", "status": "resolved"}

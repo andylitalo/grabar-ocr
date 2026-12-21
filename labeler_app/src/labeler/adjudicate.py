@@ -36,10 +36,11 @@ A decider (trusted or admin) takes the next item with a 5-minute lease (``pick_l
 ``FOR UPDATE SKIP LOCKED``), sees the two texts shuffled under opaque keys, and picks one
 or types the line. The first decision settles the item, if it is still open (a later
 save may have changed or closed it: 409). Nobody decides an item they made, nor one on a
-page whose pass-A or pass-B claim they hold or held, but for an admin and a report: a
-report is a fix, never an audit find, so an admin may decide one they made, or one on
-their own page, as a typo verdict's misread corrects a line (``labeler.typo_review``).
-A decision records whether a
+page whose pass-A or pass-B claim they hold or held, but for an admin's own correction
+report (maintainer, 2026-12-21): a report is a fix, never an audit find, so an admin may
+decide a report they filed, also on a page they reviewed, as a typo verdict's misread
+corrects a line (``labeler.typo_review``). Audit items, and items anyone else made, keep
+the rule. A decision records whether a
 confirmed change is a fix or an audit find, and the line's stratum in pass A (one option
 or several), for the audit correction per stratum.
 """
@@ -182,16 +183,17 @@ def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
 def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
     """The open items I may decide: not my own change or report, not on a page I review
     or reviewed, and not on a line I had as a known-answer item (its answer was among the
-    readings I saw; ``known.draw`` skips the other order, a line I decided). An admin may
-    decide any report, theirs and on their own pages too (module docstring)."""
+    readings I saw; ``known.draw`` skips the other order, a line I decided). The one
+    exception (maintainer, 2026-12-21): an admin may decide a correction report they
+    filed, also on a page they reviewed (module docstring)."""
     checked = {
         r["region"]
         for r in conn.execute("SELECT region FROM known_item WHERE contributor = %s", (me["id"],))
     }
 
     def free(it: dict) -> bool:
-        if me["role"] == "admin" and it["item"].startswith("report:"):
-            return True  # a fix, never an audit find: no second person needed
+        if me["role"] == "admin" and it["item"].startswith("report:") and it["by"] == me["id"]:
+            return True  # my own correction: a fix, never an audit find
         return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
 
     return [it for it in items(conn) if it["region"] not in checked and free(it)]

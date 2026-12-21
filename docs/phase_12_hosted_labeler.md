@@ -1786,9 +1786,10 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     (`POST /api/admin/lines/{line_id}/reports`, `adjudicate.admin_report`, with a
     report's checks: the line cap, the allowlist, not the current text, no identical
     open report), on a page whose pass A is done and not on a practice page. The admin
-    then decides it on the pick screen; a report is a fix, never an audit find, so an
-    admin may decide their own and on their own pages, as a typo verdict's misread
-    corrects a line. Once decided it is the line's final text, which the export and
+    then decides it on the pick screen: an admin may decide a correction report they
+    filed, also on a page they reviewed (maintainer, 2026-12-21), since a report is a
+    fix, never an audit find, as a typo verdict's misread corrects a line. Audit items,
+    and items anyone else made, keep the rule that nobody decides an item they made. Once decided it is the line's final text, which the export and
     `promote-practice` read: the report-then-decision trail that fixes a practice key at
     its source before its page is promoted. The report row names the page's latest done
     pass-A claim, so no schema change. A report's current text is now the line's latest
