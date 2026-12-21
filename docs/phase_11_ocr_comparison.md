@@ -2114,6 +2114,22 @@ How the capital's readings and status are recorded is decided in the next sectio
     stays), the GPT check (B: GPT right, the pair wrong, on 17 of 157, so the trio), and
     53 more ceiling lines typed (C: argon 5 wrong against 3.1 Pro's 10, so argon). Carbon,
     hydrogen and neon not run. The book-wide run is done (2026-12-04, above).
+- **Gemini's cost: batch and image resolution (2026-12-21).** Measured for the Ճաշոց pilot
+  (`experiments/chashots_pilot/`, PR #155), where Gemini was most of the trio's cost.
+  - **Argon is gone.** Requests for `gemini-4-argon` are answered by `gemini-4-carbon`
+    (seen 2026-12-21; the pilot's jv5 run that day was carbon's). `correct.py` now
+    rejects an answer from a model other than the one asked for (`gemini_answer`), as it
+    does Anthropic's fallbacks: `--model gemini-4` fails until it is pointed elsewhere.
+  - **An image costs its resolution setting, not its size.** Gemini 4 counts about 1,120
+    tokens per line image at its default (high), 560 at medium, 280 at low
+    (`count_tokens`, p.340 of the pilot: 50 images, 56,196 / 28,196 / 14,196 tokens). A
+    downscaled crop counts the same. `--image-res` sets it.
+  - **Low resolution reads as well as high** on the pilot's 143 typed lines: carbon `jv4`
+    at low and argon `jv4` at high each get 3 lines wrong in letters (1.7% of the pages'
+    lines, weighted), with the input a page 15.7k tokens, not 53.2k. Text only (no images)
+    gets 5 wrong (2.5%) for 3.9k.
+  - **`--batch`** sends each page's first request in Gemini batch jobs at half price
+    (`gemini_batch`); a 10-page job took 2 minutes. Retries and re-asks go the standard way.
 
 ## Open OCR VLMs: feasibility (desk check, 2026-10-05)
 
