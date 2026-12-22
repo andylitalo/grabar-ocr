@@ -4,7 +4,8 @@ The running header ``-( 459 )-`` is the page number (maintainer, 2026-10-11). On
 numbered page it is the topmost line: centred, small, above the double rule. Paddle
 usually boxes it (its text reads like ``-( 459)``, digits often misread); where Paddle
 missed it, a kraken fill covers the digits. Section openings and title pages put a
-heading or a hymn's first line on top instead, which is wider or lower.
+heading or a hymn's first line on top instead, which is lower (the Ճաշոց's openings) or
+also wider (the Տօնացոյց's).
 
 The value comes from the PDF page, by the book's rule (``books/<id>.py``, ``printed_page``:
 the Տօնացոյց prints PDF − 4), never from Paddle's reading.
@@ -17,10 +18,15 @@ from __future__ import annotations
 
 import re
 
-MAX_TOP = 300           # y of the box's top edge; numbers sit at 150-230
-WIDTH = (80, 460)       # the full -( NNN )- is ~320 (Ճաշոց ~385, ~450 with stray marks);
-                        # kraken fills over the digits ~95+
-HEIGHT = (55, 130)      # ~90 (Ճաշոց ~59-80)
+MAX_TOP = 300           # y of the box's top edge; numbers sit at 150-230 (Ճաշոց 119-290)
+# A Paddle box is also checked by its reading, so it may be larger: the Ճաշոց's headers run
+# ~385 wide (~450 with stray marks) and 59-80 high. A kraken fill has no reading, only its
+# size, so it keeps the tighter limits: a title's fill (~400 x 102, Տօնացոյց pp.497, 515,
+# 531) must not pass for a number.
+WIDTH = (80, 380)       # the full -( NNN )- is ~320; kraken fills over the digits ~95+
+HEIGHT = (60, 130)      # ~90
+PADDLE_WIDTH = (80, 460)
+PADDLE_HEIGHT = (55, 130)
 CENTRE = (0.40, 0.60)   # box centre as a fraction of page width (alternates ~0.47 / ~0.53)
 _NUMBER_TEXT = re.compile(r"[0-9()]")
 
@@ -38,10 +44,12 @@ def detect(seg: dict) -> str | None:
     top = min(seg["lines"], key=lambda l: l["bbox"][1])
     x1, y1, x2, y2 = top["bbox"]
     centre = (x1 + x2) / 2 / seg["width"]
-    if not (y1 <= MAX_TOP and WIDTH[0] <= x2 - x1 <= WIDTH[1]
-            and HEIGHT[0] <= y2 - y1 <= HEIGHT[1] and CENTRE[0] <= centre <= CENTRE[1]):
+    paddle = top.get("source") == "hyocr-paddle"
+    width, height = (PADDLE_WIDTH, PADDLE_HEIGHT) if paddle else (WIDTH, HEIGHT)
+    if not (y1 <= MAX_TOP and width[0] <= x2 - x1 <= width[1]
+            and height[0] <= y2 - y1 <= height[1] and CENTRE[0] <= centre <= CENTRE[1]):
         return None
-    if top.get("source") == "hyocr-paddle" and not _NUMBER_TEXT.search(top.get("text") or ""):
+    if paddle and not _NUMBER_TEXT.search(top.get("text") or ""):
         return None
     return top["id"]
 
