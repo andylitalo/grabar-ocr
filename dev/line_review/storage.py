@@ -171,9 +171,9 @@ def _now() -> str:
 
 
 def expected_page_number(page: int) -> str | None:
-    """The number printed on PDF page ``page``, by the book's rule (``books/<id>.py``,
-    ``printed_page``); None where the book prints none. Only a default for the page-number
-    prompt; a mismatch is flagged."""
+    """PDF page ``page``'s number in the book's pagination (``books/<id>.py``,
+    ``printed_page``); None off it (a blank page), and then a fresh review marks no page
+    number. Only a default for the page-number prompt; a mismatch is flagged."""
     return books.rules().printed_page(page)
 
 

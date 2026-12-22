@@ -505,8 +505,8 @@ function renderHeader() {
     const each = d.foreign_ink.map((f) => `${f.line} (${f.px} px of ${f.other})`).join(", ");
     warn.push(`Boxes showing another line's letters, in red: ${each}. O = next.`);
   }
-  if (d.page_number && d.page_number.value !== d.expected_page_number) {
-    warn.push(`Printed page number ${d.page_number.value} isn't the expected ${d.expected_page_number} (PDF page \u2212 4): check it.`);
+  if (d.page_number && d.expected_page_number !== null && d.page_number.value !== d.expected_page_number) {
+    warn.push(`Printed page number ${d.page_number.value} isn't the expected ${d.expected_page_number} (the book's pagination): check it.`);
   }
   $("banner").textContent = warn.join("  ");
 }
@@ -725,7 +725,7 @@ function openLetterModal(tool, box, lineKey) {
     page: "The number printed on the page. Pre-filled with PDF page \u2212 4; Enter to confirm.",
   }[tool];
   $("letter-hint").classList.remove("error");
-  $("letter-input").value = tool === "page" ? state.data.expected_page_number : "";
+  $("letter-input").value = tool === "page" ? state.data.expected_page_number || "" : "";
   $("letter-backdrop").classList.add("show");
   setTimeout(() => $("letter-input").focus(), 0);
 }

@@ -8,12 +8,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import books
+
 # Printed page number = PDF page - 4 throughout (p.458 is printed 454).
 PRINTED_OFFSET = 4
 
 
 def printed_page(pdf: int) -> str | None:
-    """The number printed on PDF page ``pdf``."""
+    """PDF page ``pdf``'s number in the book's pagination (whether it is printed on the page
+    is ``page_number.detect``'s to find); None where the page has none."""
     return str(pdf - PRINTED_OFFSET)
 
 
@@ -23,4 +26,6 @@ EXCLUDED_PAGES: frozenset[int] = frozenset({641})
 
 # The drop-cap sweep's hand-sorted lines (day headings, heading capitals); every other line
 # it finds is a drop cap.
-DROP_CAP_KINDS: Path | None = Path(__file__).resolve().parents[1] / "experiments" / "drop_caps" / "kinds.txt"
+# Hand-made line ids in the code repo for now; with the Տօնացոյց's data (multi_book_repo.md,
+# step 4) it moves to that book's root.
+DROP_CAP_KINDS: Path | None = books.CODE_ROOT / "experiments" / "drop_caps" / "kinds.txt"

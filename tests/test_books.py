@@ -171,13 +171,25 @@ def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tm
     assert out["rules"] == {"excluded": [], "excluded_tr": [], "printed_824": "398"}
 
 
+
+
+
+# The one book-id test outside books/: the private checkout's folder layout, not a book's fact.
+ALLOWED_BRANCHES = {("dev/line_review/transcribe.py", "_BOOK.id == books.DEFAULT")}
+BRANCH = re.compile(r"(?:current\(\)|\bbook|_BOOK)\.id\s*(?:[!=]=|\bin\b)|[!=]=\s*books\.DEFAULT|GRABAR_BOOK\b")
+
+
 def test_only_books_branches_on_a_book_id():
-    """A book's facts live in books/<id>.py; the shared code asks books.rules(). (The answers'
-    folder in transcribe.py is a layout of the private checkout, not a book's fact.)"""
-    hits = [f"{p.relative_to(REPO)}:{i}" for p in sorted([*REPO.glob("dev/**/*.py"), *REPO.glob("experiments/**/*.py")])
-            for i, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
-            if re.search(r"(?:current\(\)|\bbook|_BOOK)\.id\s*[!=]=|[!=]=\s*books\.DEFAULT", line)]
-    assert hits == ["dev/line_review/transcribe.py:52"]
+    """A book's facts live in books/<id>.py; the shared code asks books.rules() and never
+    reads GRABAR_BOOK itself."""
+    hits = set()
+    for p in sorted([*REPO.glob("dev/**/*.py"), *REPO.glob("experiments/**/*.py")]):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            m = BRANCH.search(line)
+            if m and not line.lstrip().startswith("#"):
+                hits.add((str(p.relative_to(REPO)), line.strip()))
+    assert {(f, t) for f, t in hits if not any(f == af and at in t for af, at in ALLOWED_BRANCHES)} == set()
+    assert len(hits) == len(ALLOWED_BRANCHES)
 
 
 def test_another_checkout_of_the_answers_keeps_the_book_folder(tmp_path):

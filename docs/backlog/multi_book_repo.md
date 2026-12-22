@@ -87,27 +87,25 @@ grabar-ocr-private/            # answers for every book, private always
 gs://grabar-ocr-outputs/<id>/… # machine outputs; the manifest lives in each data repo
 ```
 
-- **The registry** (`books.toml`) holds each book's facts:
-  - id, title, the PDF's sha256 (the PDF itself stays out of git);
-  - its page range and paginations, its layout id and its id prefix (`ch`; none for the
-    Տօնացոյց);
-  - its licence, and the names of its hooks.
+- **The registry** (`books/books.toml`) holds each book's id, title and data root. A
+  book's other facts are added when a step first reads them: the PDF's sha256, its
+  layout id, its id prefix (`ch`; none for the Տօնացոյց), its licence.
 - **Choosing a book:** `GRABAR_BOOK=chashots`, or `--book chashots`, finds the data repo
   beside this one (`../grabar-chashots`), or wherever `GRABAR_BOOK_ROOT` points.
   - `books.root()` replaces the `parents[N]` anchors of the modules the book pipeline
     runs (step 1, below).
   - Without a book set, the default is the Տօնացոյց, so nothing changes for today's
     commands and tests.
-- **Book-specific code stays in the code repo, behind hooks:**
-  - printed page number;
-  - sections and structure;
-  - special pages (the Paschal table);
-  - drop-cap kinds;
-  - consistency and routing checks.
-
-  A book without a hook gets a neutral default: the printed number as read, no
-  sections, no checks. The Տօնացոյց's logic moves out of the generic tools into
-  `books/tonatsoyts.py`, unchanged.
+- **Book-specific code stays in the code repo, as rules** in `books/<id>.py`, found by
+  the book's id (step 2):
+  - every book defines every rule the shared code asks (`books.RULES`), with no
+    defaults: a missing rule fails at import, never with a wrong value;
+  - a book's pagination is Python in its module, not data in the registry;
+  - today's rules are the printed page number, the pages the OCR leaves out, and the
+    drop-cap kinds;
+  - sections and structure, the Paschal table's text, and the consistency and routing
+    checks become rules when a second book needs its own version. Until then they stay
+    Տօնացոյց modules that no other book runs.
 - **Answers:** one private repo, one folder per book. Answers never become public, so
   splitting them by book gains nothing. `tr.transcriptions_dir()` takes the book.
 - **Machine outputs:** under a book prefix in the same bucket. The Տօնացոյց's existing
@@ -190,20 +188,27 @@ clone; private books are checked locally.
      step 1's book-id branch in the sweep. A test refuses a book-id branch anywhere in
      `dev/` or `experiments/`.
    - **The Ճաշոց's pagination,** read from its running headers (PDF 8, 9, 13, 101,
-     428–431, 500 and 824):
+     428–431, 500 and 824; the review checked 150, 250, 350, 423, 424, 550, 650, 750
+     and 823):
      - part 1 is PDF 7–424, printed 1–418 (PDF − 6);
      - PDF 425–426 are blank;
      - part 2 is PDF 427–824, printed 1–398 (PDF − 426).
 
-     The book-wide run's layout recorded PDF − 4 (p.824 as 820). Those values are rewritten
-     in `grabar-chashots` by a data step of its own; the line ids and geometry don't
+     The book-wide run's layout recorded PDF − 4 (p.824 as 820). Step 3 rewrites those
+     values when it moves the layout into `grabar-chashots`. Before that,
+     `page_number.detect`'s thresholds, set on Տօնացոյց renders about 2,190 px wide, are
+     checked on the Ճաշոց's, which are 2,546 px wide. The line ids and geometry don't
      change.
    - **Left as Տօնացոյց modules** that no other book runs:
      - Vol I/II sections (`sections.py`, `section_heads.py`);
      - the Paschal table's text (`paschal_table.py`);
      - the routing rules' tones and weekdays (`routing.py`).
 
-     Each becomes a rule when a second book needs its own version.
+     Each becomes a rule when a second book needs its own version. Until then the review
+     app's Vol I marks (`storage.VOL_I_PAGES`, pp.453–551) also apply to any book's pages
+     with those numbers.
+   - **`DROP_CAP_KINDS`** points at `experiments/drop_caps/kinds.txt` in the code repo:
+     hand-made line ids. It moves with the Տօնացոյց's data at step 4.
 3. **`grabar-chashots` (private).**
    - The pilot's and the book-wide run's layout move from the copied root into it.
    - Its answers go to `grabar-ocr-private/books/chashots/`.
