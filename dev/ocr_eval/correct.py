@@ -272,7 +272,8 @@ NO_READINGS = {"image-only"}  # versions shown no engine readings: a fallback is
 
 
 def _add_book_prompts() -> None:
-    """Add the chosen book's own prompts (``books/<id>.py``, ``corrector_prompts``)."""
+    """Add the chosen book's own prompts (``books/<id>.py``, ``corrector_prompts``): the
+    Ճաշոց's ``jv3``-``jv5`` exist only while it is the chosen book."""
     base = {"SYSTEM": SYSTEM, "LINE_IMAGES": LINE_IMAGES, "ALL_LINE_IMAGES": ALL_LINE_IMAGES}
     for version, (text, images) in books.rules().corrector_prompts(base).items():
         if version in PROMPTS:
@@ -283,6 +284,7 @@ def _add_book_prompts() -> None:
 
 
 _add_book_prompts()
+
 CONTEXT_MARGIN = 1.3  # line heights above and below: one neighbour each side
 
 Images = list[tuple[int, bytes]]  # (line number, PNG) for the lines with two readings

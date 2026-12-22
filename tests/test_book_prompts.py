@@ -80,4 +80,15 @@ def test_pages_are_cut_under_the_chosen_book(tmp_path, monkeypatch):
     assert (out / "3.pdf").read_bytes() == b"kept"
     with pytest.raises(SystemExit, match="has 4 pages"):
         cut_book_pages.cut(tmp_path / "book.pdf", [5], out)
+    (out / "4.pdf.tmp").write_bytes(b"half")  # an interrupted write is not a page cut
+    (out / "4.pdf").unlink()
+    assert cut_book_pages.cut(tmp_path / "book.pdf", [4], out) == 1
+    assert "page 4" in fitz.open(out / "4.pdf")[0].get_text()
+
+
+def test_page_specs():
     assert cut_book_pages.parse_pages("7,9") == [7, 9]
+    assert cut_book_pages.parse_pages("7-9,12") == [7, 8, 9, 12]
+    for bad in ("9-7", "", "7-x"):
+        with pytest.raises(SystemExit):
+            cut_book_pages.parse_pages(bad)

@@ -4,13 +4,16 @@ layout step reads (``data/pages/<N>.pdf``, N = PDF page).
     GRABAR_BOOK=chashots uv run python -m data_prep.cut_book_pages \
         --pdf "../resources/Ճաշոց Գիրք.pdf" --pages 7-824
 
-A page already cut is left as it is, so a run can widen its range. Page numbers are the
-PDF's, counted from 1; ``--pages`` takes ``FIRST-LAST`` or a comma list.
+A page already cut is left as it is, so a run can widen its range; each page is written to a
+temporary name first, so an interrupted run leaves no half-written page behind. Page
+numbers are the PDF's, counted from 1; ``--pages`` takes a comma list of pages and
+``FIRST-LAST`` ranges (``7-9,12``).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 
 import fitz  # PyMuPDF
@@ -19,10 +22,17 @@ import books
 
 
 def parse_pages(spec: str) -> list[int]:
-    if "-" in spec:
-        first, last = map(int, spec.split("-"))
-        return list(range(first, last + 1))
-    return [int(p) for p in spec.split(",")]
+    pages: list[int] = []
+    for part in spec.split(","):
+        try:
+            first, _, last = part.strip().partition("-")
+            lo, hi = int(first), int(last or first)
+        except ValueError:
+            raise SystemExit(f"--pages {spec!r}: {part!r} isn't a page or FIRST-LAST") from None
+        if lo > hi:
+            raise SystemExit(f"--pages {spec!r}: {part!r} runs backwards")
+        pages += range(lo, hi + 1)
+    return pages
 
 
 def cut(pdf: Path, pages: list[int], out: Path) -> int:
@@ -39,7 +49,9 @@ def cut(pdf: Path, pages: list[int], out: Path) -> int:
             continue
         one = fitz.open()
         one.insert_pdf(src, from_page=p - 1, to_page=p - 1)
-        one.save(path)
+        tmp = path.with_suffix(".pdf.tmp")
+        one.save(tmp)
+        os.replace(tmp, path)
         written += 1
     return written
 
