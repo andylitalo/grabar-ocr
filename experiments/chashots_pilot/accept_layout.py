@@ -1,14 +1,13 @@
-"""Verify every pilot page's `paddle-filled` lines unchanged: the layout, with no review.
+"""Verify every page's `paddle-filled` lines unchanged: the layout, with no review.
 
-Run from the pilot root (``setup_root.py``), with the repo ``.venv`` (OpenCV for the
-materializer's unclip):
+Run from a checkout, for the book ``GRABAR_BOOK`` names, with the repo ``.venv`` (OpenCV for
+the materializer's unclip):
 
-    cd runs/chashots_pilot/root
-    PYTHONPATH=. <main checkout>/.venv/bin/python <this file>
+    GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python <this file>
 
 Each page goes unreviewed -> fixed -> verified with no ops, as a reviewer pressing the two
 buttons would. That mints line ids and writes ``data/verified_lines/`` and
-``data/regions/`` in the pilot root: the layout every later step reads (review option (b),
+``data/regions/`` under the book's root: the layout every later step reads (review option (b),
 before any flagging).
 """
 

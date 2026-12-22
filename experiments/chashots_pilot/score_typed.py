@@ -10,11 +10,11 @@ mark that is not a letter or digit dropped, i.e. punctuation, the accent marks Õ
 abbreviation mark and the apostrophe Õš; case and spelling still count). The Bible check (``bible_check.py``) is scored as a detector: of the typed
 consensus lines it flags (off the Bible), how many are wrong.
 
-Run from the pilot root after typing:
+Run from a checkout after typing, on the root whose readings were typed against (the
+pilot's, ``runs/chashots_pilot/root``, for the pilot's numbers):
 
-    cd runs/chashots_pilot/root
-    GRABAR_OCR_PRIVATE=../../../../grabar-ocr-private/chashots-pilot PYTHONPATH=. \
-        <main checkout>/.venv/bin/python ../../../experiments/chashots_pilot/score_typed.py
+    GRABAR_BOOK=chashots GRABAR_BOOK_ROOT=runs/chashots_pilot/root PYTHONPATH=. \
+        <main checkout>/.venv/bin/python experiments/chashots_pilot/score_typed.py
 """
 
 from __future__ import annotations

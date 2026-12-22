@@ -6,46 +6,51 @@ labeler. The book has 828 PDF pages, about 810 of them text, in two paginations 
 restarts at printed p.1 on PDF p.428). It is set in two columns in a slanted cursive type,
 not the Տօնացոյց's upright Bolorgir.
 
-Nothing here touches this repo's data. `setup_root.py` copies the code into its own root
-(`runs/chashots_pilot/root/`, gitignored), where page 101 is the Ճաշոց's PDF page 101. The
-tools find their data relative to their own files, so they run there unchanged. The copied
-corrector gets the pilot's prompts (`prompts.py`: v4 and v4-all with the book's own
-description, without the Տօնացոյց's tone and weekday codes).
+Nothing here touches this repo's data. The Ճաշոց is a book of the registry
+(`books/books.toml`, `chashots`): with `GRABAR_BOOK=chashots` the tools read and write its
+data root, the private `grabar-chashots` beside this repo (page 101 there is the Ճաշոց's PDF
+page 101), and its answers in `grabar-ocr-private/books/chashots/`
+(`docs/backlog/multi_book_repo.md`). Its rules are `books/chashots.py`: its paginations,
+and the corrector's prompts `jv3`–`jv5` (v4 and v4-all with the book's own description,
+without the Տօնացոյց's tone and weekday codes).
+
+The pilot itself (2026-12-15 → 21) ran in a copy of the code (`setup_root.py`, retired by
+multi-book step 3), whose root `runs/chashots_pilot/root/` keeps the pilot's own layout and
+readings: to look at them again, set `GRABAR_BOOK_ROOT` to it.
 
 ## Steps
 
-Venvs are the main checkout's (`M=../grabar-ocr`, relative to this worktree).
+From a checkout; venvs are the main checkout's (`M=../grabar-ocr`, relative to a worktree).
 
 ```bash
-$M/.venv/bin/python experiments/chashots_pilot/setup_root.py --pdf "../resources/Ճաշոց Գիրք.pdf" --main $M
-cd runs/chashots_pilot/root
+export GRABAR_BOOK=chashots PYTHONPATH=.
 P=13,101,180,260,340,428,520,610,701,790
+$M/.venv/bin/python -m data_prep.cut_book_pages --pdf "../resources/Ճաշոց Գիրք.pdf" --pages $P
 $M/dev/venv-grabar/bin/python dev/kraken_segment.py --pages $P            # 300-DPI renders + kraken
 python3 dev/lineseg_survey/run_kraken.py --pages $P
 $M/dev/lineseg_survey/.venv-hyocr/bin/python dev/lineseg_survey/run_hyocr.py --config paddle --pages $P
 $M/dev/lineseg_survey/.venv-surya/bin/python dev/lineseg_survey/run_surya.py --pages $P
 $M/.venv/bin/python dev/lineseg_survey/ensemble.py --write --pages $P      # paddle-filled
-PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/accept_layout.py   # no review
-PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.ceiling export
-PYTHONPATH=. $M/.venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book
-PYTHONPATH=. $M/dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book
-PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.bookwide estimate
-PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt jv4
-PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt jv4-all
-PYTHONPATH=. $M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gpt-6.2 --prompt jv4
-PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/bible_check.py \
-    --arak29 ../../../../docs/versification-tools
+$M/.venv/bin/python experiments/chashots_pilot/accept_layout.py   # no review
+$M/.venv/bin/python -m dev.ocr_eval.ceiling export
+$M/.venv_ml/bin/python -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book
+$M/dev/lineseg_survey/.venv-hyocr/bin/python -m dev.ocr_eval.run_paddle --set book
+$M/.venv/bin/python -m dev.ocr_eval.bookwide estimate
+$M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gemini-4 --prompt jv4
+$M/.venv/bin/python -m dev.ocr_eval.correct --set book --model opus-5.5 --prompt jv4-all
+$M/.venv/bin/python -m dev.ocr_eval.correct --set book --model gpt-6.2 --prompt jv4
+$M/.venv/bin/python experiments/chashots_pilot/bible_check.py --arak29 ../docs/versification-tools
 ```
 
 Typed lines: 150, picked by `sample.py` at random in two strata (100 the trio reads alike,
 50 it doesn't), typed blank at `/transcribe?set=ceiling`. The answers stay out of this
-public repo, in a `chashots-pilot/` folder of the private checkout:
+public repo, in `books/chashots/` of the private checkout (moved onto the book-wide layout
+in multi-book step 3: 143 typed lines kept their boxes, 2 were set aside to be retyped):
 
 ```bash
-export GRABAR_OCR_PRIVATE=../../../../grabar-ocr-private/chashots-pilot   # from the pilot root
-PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/sample.py
-PYTHONPATH=. $M/.venv/bin/python -m dev.line_review.app --port 8093           # then type
-PYTHONPATH=. $M/.venv/bin/python ../../../experiments/chashots_pilot/score_typed.py
+$M/.venv/bin/python experiments/chashots_pilot/sample.py
+$M/.venv/bin/python -m dev.line_review.app --port 8093           # then type
+$M/.venv/bin/python experiments/chashots_pilot/score_typed.py
 ```
 
 The pilot is not checked by drop caps (no `--drop-caps`: this book has no drop-cap list
@@ -203,7 +208,8 @@ retry): about $41 for the book's 818 pages** at argon's list price.
 
 ## The book-wide run (2026-12-21 → 22)
 
-`setup_root.py --pages 7-824 --code <#162's branch>` → `run_book.sh` (local, free) →
+`setup_root.py --pages 7-824 --code <#162's branch>` → `run_book.sh` (local, free; both
+since moved to a checkout and the `grabar-chashots` root, multi-book step 3) →
 `correct.py --model gemini-4-carbon --prompt jv4 --image-res low --batch --drop-caps`, in two
 stages: PDF 7–106 first, the bill checked, then the rest.
 
@@ -227,8 +233,8 @@ stages: PDF 7–106 first, the bill checked, then the rest.
 - **Two Տօնացոյց settings in the code** tripped the run. Both are listed for the per-book
   hooks (`docs/backlog/multi_book_repo.md`, step 2):
   - `ceiling.EXCLUDED_PAGES = {641}`, the Paschal table, silently left this book's p.641
-    (86 ordinary lines) out of the engines and the corrector. It is patched in the book
-    root's copy only.
+    (86 ordinary lines) out of the engines and the corrector. It was patched in the book
+    root's copy; it is now a book rule (`EXCLUDED_PAGES`, `books/<id>.py`).
   - The page-number op writes PDF − 4: p.824 is labelled 820, and the print says 398.
 - **Five batch jobs (~190 pages) waited 2.5 h** until the API project's spending cap was
   raised; they then finished within minutes, at batch price.

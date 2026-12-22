@@ -7,12 +7,10 @@
 
 Lines are ranked by ``transcribe.rank`` (a hash of the seed and the line id) and taken in
 that order, so the pick is reproducible. Written as the ``ceiling`` task's sample in the
-private checkout that ``GRABAR_OCR_PRIVATE`` names, which the typing screen serves at
-``/transcribe?set=ceiling``. Run from the pilot root:
+book's folder of the private checkout (``books/chashots/``), which the typing screen serves
+at ``/transcribe?set=ceiling``. Run from a checkout:
 
-    cd runs/chashots_pilot/root
-    GRABAR_OCR_PRIVATE=../../../../grabar-ocr-private/chashots-pilot PYTHONPATH=. \
-        <main checkout>/.venv/bin/python ../../../experiments/chashots_pilot/sample.py
+    GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python experiments/chashots_pilot/sample.py
 
 Refuses to replace a sample that exists: typed lines are keyed to its picks.
 """

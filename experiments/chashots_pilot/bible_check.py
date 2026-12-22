@@ -11,14 +11,14 @@ stream agrees on a reading and the Bible has another, the difference is most lik
 edition's. Such lines are listed apart (``edition?``) to check by eye, and the rates are
 given both with and without them.
 
-Run from the pilot root (``setup_root.py``), after the engines and the correctors:
+Run from a checkout after the engines and the correctors, on the pilot's root (or another):
 
-    cd runs/chashots_pilot/root
-    PYTHONPATH=. <main checkout>/.venv/bin/python ../../../experiments/chashots_pilot/bible_check.py \
-        --arak29 ../../../../docs/versification-tools
+    GRABAR_BOOK=chashots GRABAR_BOOK_ROOT=runs/chashots_pilot/root PYTHONPATH=. \
+        <main checkout>/.venv/bin/python experiments/chashots_pilot/bible_check.py \
+        --arak29 ../docs/versification-tools
 
 Writes ``runs/bible_check/lines.jsonl`` (every line: its match and each stream's distance)
-in the pilot root, and prints the table.
+under the book's root, and prints the table.
 """
 
 from __future__ import annotations
