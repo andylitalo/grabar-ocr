@@ -1,6 +1,6 @@
 # Phase 13 — the reading edition: a normalized text linked to the scans
 
-**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); step 2 built (`edition/`) · **Created:** 2026-12-15 · **Owner:** maintainer
+**Status:** decided 2026-12-16 (D0–D6 as recommended, maintainer); steps 2 and 3 built (`edition/`, #157, #159), step 3's gate waiting on the join rulings and the sample; step 4, the reader, open (#160) · **Created:** 2026-12-15 · **Owner:** maintainer
 **Depends on:** the line ids and layout of Phase 9 (`data/verified_lines/`, the region
 store); a text export of Phase 12 (the machine draft `machine-draft-1` now, each release
 later). It does **not** depend on Phase 12's gate: every build is remade from the latest
@@ -774,4 +774,4 @@ serving live labeler state.
 Owned by the orchestrator (AGENTS.md, "Status has two owners"), once this plan is
 accepted: add Phase 13 to AGENTS.md's phase list; add an "edition" track beside
 "correct → derive" in `docs/backlog/README.md`'s staged order, and point its entry row's
-"dehyphenated entry-level text" here.
+"dehyphenated entry-level text" here. **Done** (#149, 2026-12-22).

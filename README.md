@@ -55,37 +55,51 @@ printing (St James press, August 1915). What is known:
 Sources, quotes and the open questions:
 [`docs/backlog/edition_date.md`](docs/backlog/edition_date.md).
 
-## Where things stand (2026-11-25)
+## Where things stand (2026-12-22)
 
-**1. A first corpus has shipped.** [`corpus/`](corpus/README.md) holds all 191 pages
-(184 with text, 7 blank) as Grabar plus English, page by page and line by line. It was made
-by the local [`pipeline/`](pipeline/README.md): projection line slicing → Tesseract
-(Calfa's `hye-calfa-n`) → Gemini 3.1 Pro minimal-edit correction → Gemini 3.5 Flash
-translation. It is a draft. Its lines are not yet stable or citable, and the known defects
-are in [`corpus/ERRATA.md`](corpus/ERRATA.md).
+**1. Read the machine draft.** [`corpus/book.grabar.draft.md`](corpus/book.grabar.draft.md)
+is the current machine text: the whole book's Grabar in one file (183 pages, 14,127 lines),
+each line with a stable id for citing (`p<page>.<line>`), made for people and for their LLM
+agents. Two Calfa OCR engines read every human-verified line, and three LLM correctors
+(Gemini, Claude, GPT) reconcile their readings. No person has reviewed it yet: about 3.4% of
+its lines are wrong, a point estimate from a small typed sample (95% upper bounds: 4.6% of
+the lines the three correctors agree on, 20.5% of the rest). It has no English yet, and no
+p.641 (the Great Paschal table).
 
-**2. Now: rebuilding it on verified lines.** The order is set in
-[`docs/backlog/README.md`](docs/backlog/README.md): verified lines → OCR → correction →
-entries that [`armenian-lectionary`](https://github.com/andylitalo/armenian-lectionary)
-can cite.
+**2. The first corpus.** [`corpus/`](corpus/README.md) also holds the older text: all 191
+pages (184 with text, 7 blank) as Grabar plus English, page by page and line by line, made
+by the local [`pipeline/`](pipeline/README.md) (projection line slicing → Tesseract → Gemini
+correction → Gemini translation). Its lines are not stable or citable, the machine draft is
+expected to be more accurate, and its known defects are in
+[`corpus/ERRATA.md`](corpus/ERRATA.md). It stays until `corpus/` is rebuilt from the
+reviewed text.
+
+**3. Now: people correct the draft.** Contributors correct it in a hosted labeler at
+`ocr.andylitalo.com`, the uncertain lines first, with a hidden random audit of the rest. A
+release is published each time the book's 95% upper bound on wrong lines passes a bar:
+1%, 0.5%, then 0.1%. The order of work is in
+[`docs/backlog/README.md`](docs/backlog/README.md); it ends in entries that
+[`armenian-lectionary`](https://github.com/andylitalo/armenian-lectionary) can cite.
 
 | phase | what | status |
 |---|---|---|
 | [8](docs/phase_8_line_segmentation_survey.md) | line-segmentation survey | done: the `paddle-filled` baseline |
-| [9](docs/phase_9_line_segmentation_review.md) | human review of every line box | review done, gate passed 2026-11-23; "After the gate" done: steps 1–3 (#30: retyped lines, engines re-run) and step 4 (strata recomputed, report committed, 2026-11-30) |
-| [10](docs/phase_10_ocr_test_set.md) | blank-typed OCR test set | built; deferred, Phase 11 chose on the ceiling sample instead |
-| [11](docs/phase_11_ocr_comparison.md) | OCR engine + corrector choice | decided: `hye-calfa-n` + `paddle-calfa-tiny` → Gemini 3.1 Pro **v4** → `՚ի` rule, **96.3%** of 163 typed lines error-free ([report](reports/phase11_ceiling.md)); a corrector comparison for a consensus first pass is planned in PR #29 |
-| [12](docs/phase_12_hosted_labeler.md) | hosted labeler at `ocr.andylitalo.com` | planned, not built; the infrastructure smoke test passed |
+| [9](docs/phase_9_line_segmentation_review.md) | human review of every line box | done: gate passed 2026-11-23; stable line ids, sections and region keys by 2026-12-03 |
+| [10](docs/phase_10_ocr_test_set.md) | blank-typed OCR test set | built; not scheduled, Phase 11 chose on the ceiling sample instead |
+| [11](docs/phase_11_ocr_comparison.md) | OCR engine + corrector choice | decided: `hye-calfa-n` + `paddle-calfa-tiny`, then three LLM correctors; the first human pass skips the lines they all agree on ([ceiling report](reports/phase11_ceiling.md)). Book-wide run done 2026-12-04 |
+| [12](docs/phase_12_hosted_labeler.md) | hosted labeler at `ocr.andylitalo.com` | deployed 2026-12-05; the first review round (R0) under way; machine draft published 2026-12-15; practice sets of a Volume I and a Volume II page, four pages live |
+| [13](docs/phase_13_reading_edition.md) | reading edition: a normalized text linked to the scans | decided 2026-12-16; the backbone and the joins built (`edition/`); the reader under way |
 
 Next, in order:
 
-1. Mark the Vol I season headings (Phase 9's "After the gate" steps are done).
-2. Move the data to region keys ([`docs/backlog/region_keyed_data.md`](docs/backlog/region_keyed_data.md)).
-   This moves the typed answers to a private repo, and the book-wide run's outputs go to
-   GCS rather than git.
-3. Run the chosen OCR and correction over the whole book.
-4. Contributors correct it in the hosted labeler. The target is 99.9% of lines correct.
-5. Build sections, entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
+1. R0 goes on, then invites to more contributors (R2).
+2. Pass A: contributors review the flagged lines, with the hidden audit of the agreed
+   lines, which gives the first bound on those.
+3. Rebuild `corpus/` from the labeler's release, with p.641.
+4. Further review rounds, with a release at each bar passed.
+5. Beside these, the reading edition (Phase 13): the reader, then the join rulings and
+   their sample check, rebuilt from each release.
+6. Build entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
 
 Phases 0–7 (TrOCR and Tesseract fine-tuning, LLM post-correction, column detection, vision
 correction) were tested on other pages of this same 1915 volume: the Psalter, the
@@ -104,19 +118,26 @@ PRs, and diff-friendly formats.
 ## Repository layout
 
 ```
-corpus/          the shipped book: per-page md + per-line json + manifest, and hand-kept
-                 STRUCTURE / GLOSSARY / ERRATA / TYPOS docs (corpus/README.md)
+corpus/          the shipped book: the machine draft (book.grabar.draft.md), per-page md +
+                 per-line json + manifest, and hand-kept STRUCTURE / GLOSSARY / ERRATA /
+                 TYPOS docs (corpus/README.md)
 pipeline/        the pipeline that made corpus/: crop → slice → ocr → correct → translate,
-                 with swappable stages (pipeline/README.md)
+                 with swappable stages (pipeline/README.md); draft_book writes the machine
+                 draft from the labeler's export
 dev/
   line_review/     Phase 9 review UI: fix and verify line boxes, mint stable line ids,
                    type transcriptions, `migrate repair`
   lineseg_survey/  Phase 8 segmenter runners and scoring
   ocr_eval/        Phase 10–11 engine runners, ceiling sample, LLM corrector, scoring
   kraken_review/   the older review UI that line_review grew from
+labeler_app/     Phase 12 hosted labeler: FastAPI and Postgres (labeler_app/README.md)
+grabar_shared/   stdlib-only package the labeler, the layout tools and the scoring share
+edition/         Phase 13 reading edition: the normalized text and its links to lines and
+                 boxes, built from a labeler export (edition/README.md)
 data/            committed ground truth and small outputs: column boxes, blank markers,
-                 survey reviews, verified lines, transcriptions, OCR predictions
-                 (data/README.md). PDFs, renders and crops are gitignored.
+                 survey reviews, verified lines, sections, OCR predictions, and the
+                 manifest of the book-wide run's outputs in GCS (data/README.md). PDFs,
+                 renders and crops are gitignored; the typed answers are private (Setup).
 data_prep/       PDF → page renders → columns → line crops (Phases 0–6)
 labeling_ui/     FastAPI app for drawing regions and labeling lines (the "human" crop path)
 ml_vision/       TrOCR / Tesseract fine-tuning and LLM-correction scripts (Phases 1–5)
@@ -163,11 +184,12 @@ uv run python -m dev.ocr_eval.score             # re-score the Phase 11 engines 
 ## License
 
 - **Code:** Apache License 2.0 — see [`LICENSE`](LICENSE).
-- **`corpus/`** (the digitized text, corrections and translation): **CC BY-NC 4.0** — see
-  [`corpus/LICENSE`](corpus/LICENSE). The OCR was produced with Calfa's models
-  (`hye-calfa-n`, and from Phase 11 also `paddle-calfa-tiny` and `hye-open-ocr` line
-  layout), all CC BY-NC 4.0; credit Calfa when reusing it. `corpus/LICENSE` lists every
-  model in the chain.
+- **`corpus/`** (the digitized text, corrections and translation, the machine draft
+  included): **CC BY-NC 4.0** — see [`corpus/LICENSE`](corpus/LICENSE). The OCR was
+  produced with Calfa's models (`hye-calfa-n`, and from Phase 11 also `paddle-calfa-tiny`
+  and `hye-open-ocr` line layout), all CC BY-NC 4.0; credit Calfa when reusing it.
+  `corpus/LICENSE` lists every model in the chain, the draft's three correctors included
+  (part C).
 - **Committed engine outputs** (`data/ocr_predictions/`): **CC BY-NC 4.0**, same terms
   as the corpus — see the `LICENSE` in that directory. The transcriptions, kept in the
   private repo `grabar-ocr-private`, are under the same terms.
