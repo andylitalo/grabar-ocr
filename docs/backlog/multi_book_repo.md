@@ -255,10 +255,12 @@ clone; private books are checked locally.
        own, as its data stays in this repo until step 4;
      - **cutting the PDF into pages:** `data_prep/cut_book_pages.py` writes
        `data/pages/<N>.pdf` under the chosen book's root.
-   - **Left:** PR #155 drops `setup_root.py` and its prompts patch, and its scripts run from
-     a checkout with `GRABAR_BOOK=chashots`. It also brings to `main` the tools the Ճաշոց's
-     committed layout and draft were made with: `accept_layout.py`, and `make_draft.py`
-     (now in `grabar-chashots`).
+   - **Retired** (PR #155): `setup_root.py` and its prompts patch are gone, and the pilot's
+     scripts run from a checkout with `GRABAR_BOOK=chashots` (a worktree links in the main
+     checkout's gitignored `ml_vision/tessdata` and `.env`, as the copy used to). It
+     brings to `main` the tools the Ճաշոց's committed layout and draft were made with:
+     `accept_layout.py`, and `make_draft.py`, whose copy in `grabar-chashots` a commit there
+     removes once #155 merges. `run_book.sh` refuses a root that already has its baseline.
 4. **Later, optional: the Տօնացոյց's data moves to `grabar-tonatsoyts`.**
    - Until then, the Տօնացոյց is the one book whose root is the code repo: a known
      asymmetry, harmless while every book uses the registry.
