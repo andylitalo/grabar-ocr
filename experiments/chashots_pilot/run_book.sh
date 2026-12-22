@@ -23,7 +23,7 @@ fi
 if [ ! -s ml_vision/tessdata/hye-calfa-n.traineddata ]; then
   echo "no ml_vision/tessdata/hye-calfa-n.traineddata here: link the main checkout's in" >&2; exit 1
 fi
-P=$(ls "$ROOT/data/pages" 2>/dev/null | sed 's/\.pdf$//' | sort -n | paste -sd, -)
+P=$( { ls "$ROOT/data/pages" 2>/dev/null || true; } | sed 's/\.pdf$//' | sort -n | paste -sd, -)
 if [ -z "$P" ]; then
   echo "no pages in $ROOT/data/pages: cut them first (data_prep/cut_book_pages.py)" >&2; exit 1
 fi

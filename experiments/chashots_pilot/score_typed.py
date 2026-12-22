@@ -11,7 +11,7 @@ abbreviation mark and the apostrophe ՚; case and spelling still count). The Bib
 consensus lines it flags (off the Bible), how many are wrong.
 
 Run from a checkout after typing, on the root whose readings were typed against; a typed
-line that root has no reading for is counted apart. The pilot's numbers in the README
+line that root has no reading for is left out of the scores and counted apart. The pilot's numbers in the README
 were taken on its root as it stood then (README, "Ճաշոց Գիրք pilot").
 
     GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python \
@@ -75,22 +75,23 @@ def main() -> None:
             skipped[rec["status"]] += 1
             continue
         typed[p["id"]] = (p["stratum"], rec["text"])
-    if not typed:
-        raise SystemExit("no typed lines yet")
-    n = Counter(s for s, _ in typed.values())
-    pop = sample["population"]
-    weight = {i: pop[s] / sum(pop.values()) / n[s] for i, (s, _) in typed.items()}
-
     common.use_set(common.BOOK)
     cache: dict = {}
     raw = {s: common.by_id(common.load_predictions(s)["lines"], cache) for s in ENGINES + TRIO}
+    unread = [i for i in typed if i not in raw[TRIO[0]]]
+    for i in unread:
+        del typed[i]
+    if not typed:
+        raise SystemExit("no typed lines with a reading on this root")
+    n = Counter(s for s, _ in typed.values())
+    pop = sample["population"]
+    weight = {i: pop[s] / sum(pop.values()) / n[s] for i, (s, _) in typed.items()}
     streams = dict(raw)
     for s in TRIO:
         streams[f"{s}+rules"] = {i: apostrophe_i(t) for i, t in raw[s].items()}
 
-    unread = sum(i not in raw[TRIO[0]] for i in typed)
     print(f"{len(typed)} typed ({dict(n)}); left out: {dict(skipped) or 'none'}; "
-          f"no reading on this root: {unread}")
+          f"no reading on this root, not scored: {len(unread)}")
     print("the Տօնացոյց's consensus (exact): 3 of 166, 1.81% (95% upper 4.6%)")
     bad = report(typed, streams, weight, n, same, "EXACT (the Phase 11 comparison)")
     report(typed, streams, weight, n, bare_same, "LETTERS ONLY (marks dropped)")
