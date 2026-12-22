@@ -176,7 +176,8 @@ clone; private books are checked locally.
    - **Before step 3 moves answers** into `books/<id>/`, the subagent guard
      (`.claude/hooks/subagent_guard.py`) must also refuse `books/*/audit/`. Done
      2026-12-22: each book's `audit/` is refused like the root's, by path whether it
-     exists yet or not, by name in a command, and through copies or recursive searches of
+     exists yet or not, by name in a command (quoted or not) or a Glob with a wildcard
+     book id, and through copies or recursive searches of
      `books/` or a book's folder; the book's other answers stay readable.
 2. **The hooks.** The Տօնացոյց's specifics move into `books/tonatsoyts.py`, again with no
    output changing.
