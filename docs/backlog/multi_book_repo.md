@@ -240,7 +240,7 @@ clone; private books are checked locally.
          step rounds differently without the header line), so it has a new region with no
          reading yet.
      - The pilot's answers are in `grabar-ocr-private/books/chashots/` (04a07e0 as typed,
-       f5679e7 moved). 143 answers (141 typed, 2 bad crops) keep their regions. 2 typed
+       f5679e7 moved, c1746fe rewritten through the tools). 143 answers (141 typed, 2 bad crops) keep their regions. 2 typed
        lines sit on boxes the book run drew a few px² differently; they are set aside in
        `stale/`, with their picks moved to the book's line, to be retyped.
        The repair tool isn't used across two layouts: it follows a line by its id, and the
@@ -250,7 +250,7 @@ clone; private books are checked locally.
        (maintainer, 2026-12-22). `correct.py` adds the chosen book's to its own and
        refuses one that redefines a shared version. The Ճաշոց's `jv3`–`jv5` moved there
        byte for byte: a test pins the sha256 its run sent, so the run's settings still
-       match. The Տօնացոյց's prompts (v2–v5) stay `correct.py`'s own, as its data stays in
+       match. The Տօնացոյց's prompts (v2–v5, `v4-all`, `image-only`) stay `correct.py`'s own, as its data stays in
        this repo until step 4;
      - **cutting the PDF into pages:** `data_prep/cut_book_pages.py` writes
        `data/pages/<N>.pdf` under the chosen book's root.
