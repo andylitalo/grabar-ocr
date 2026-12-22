@@ -218,6 +218,31 @@ clone; private books are checked locally.
    - Its answers go to `grabar-ocr-private/books/chashots/`.
    - `setup_root.py` and the root copies are retired. From then on every fix on `main`
      reaches both books.
+   - **Data done** (2026-12-22):
+     - `grabar-chashots` is the Ճաշոց's root: the `paddle-filled` baseline (818 pages,
+       hash-pinned), its reviews, the layout and the draft are committed; renders, page
+       PDFs, crops and `runs/` stay local.
+     - One layout per book (maintainer): the book-wide run's. The pilot's layout stays in
+       its experiment root, unmoved.
+     - The layout was re-derived with `main`'s code and `GRABAR_BOOK=chashots`, starting
+       every review fresh:
+       - each page's number is now its pagination's;
+       - 80 pages whose running header the page-number detector missed now mark it, its
+         size limits widened for the Ճաշոց's boxes (about 385 px wide, against 380 before),
+         with no Տօնացոյց page changed. Their lines were minted again from 001
+         (maintainer: nothing cites a Ճաշոց id yet);
+       - 738 pages are unchanged but for the number's value;
+       - on 8 of the 80, one more line's polygon moved by under 1 px² (the unclip step
+         rounds differently without the header line), so it has a new region with no
+         reading yet.
+     - The pilot's answers are in `grabar-ocr-private/books/chashots/`. 143 typed lines
+       keep their regions. 2 sit on boxes the book run drew a few px² differently; they are
+       set aside in `stale/`, with their picks moved to the book's line, to be retyped.
+       The repair tool isn't used across two layouts: it follows a line by its id, and the
+       same id can name a different line in another layout.
+   - **Left:** retiring `setup_root.py`. Besides copying the code, it cuts the PDF into
+     `data/pages/` and patches the pilot's corrector prompts (`jv3`–`jv5`) into
+     `correct.py`. Both need a home on `main` first.
 4. **Later, optional: the Տօնացոյց's data moves to `grabar-tonatsoyts`.**
    - Until then, the Տօնացոյց is the one book whose root is the code repo: a known
      asymmetry, harmless while every book uses the registry.
