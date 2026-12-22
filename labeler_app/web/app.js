@@ -1767,12 +1767,12 @@ function typoState() {
   const asPrinted = readIn(toks, lo, printed.length, printed.join(" "));
   if (meant === null || asPrinted === null) return { msg: TYPO_SPLIT, replaces };
   if (meant === asPrinted) {
-    // Mark waits; said only once Should be was changed from its prefill, so nothing is
-    // shown or read out as the panel opens. Should be typed as the box has it: the box has
-    // the corrected word, not the print.
-    if (intended === at.guess) return { replaces };
-    const fixed = printed.join(" ") === words.slice(lo, hi + 1).join(" ");
-    return { msg: fixed ? TYPO_FIXED : TYPO_SAME, fixed, replaces };
+    // Mark waits; said only once a field was changed from its prefill, so nothing is
+    // shown or read out as the panel opens. Should be changed to the box's words, As
+    // printed untouched: the box has the corrected word, not the print.
+    const untouched = printed.join(" ") === words.slice(lo, hi + 1).join(" ");
+    if (intended === at.guess && untouched) return { replaces };
+    return { msg: untouched ? TYPO_FIXED : TYPO_SAME, fixed: untouched, replaces };
   }
   const bad = [...new Set([...meant].filter((c) => !S.rules.allowed.includes(c)))];
   if (bad.length) return { msg: `Not in the allowlist: ${bad.join(" ")}`, replaces };
@@ -1831,10 +1831,14 @@ function typoSwap() {
 
 function typoRewrite(raw, ws, marks, sel, mark) {
   // The box with `mark` made on the chosen words `sel` of `raw` (its words `ws`): As
-  // printed (mark.printed) in their place, the marks they overlap replaced by `mark`, and
-  // the marks after them moved by the change in the word count. {text, marks}.
+  // printed (mark.printed) in their place when it was edited, the marks they overlap
+  // replaced by `mark`, and the marks after them moved by the change in the word count.
+  // Unedited, the box is kept as it is, its spacing too, so a reading in it unedited
+  // still counts as picked. {text, marks}.
   const [lo, hi] = sel;
-  const text = raw.slice(0, ws[lo].start) + mark.printed + raw.slice(ws[hi].end);
+  const chosen = ws.slice(lo, hi + 1).map((w) => w.text).join(" ");
+  const text = mark.printed === chosen ? raw
+    : raw.slice(0, ws[lo].start) + mark.printed + raw.slice(ws[hi].end);
   const shift = mark.count - (hi - lo + 1);
   const kept = marks.filter((m) => m.word + m.count <= lo || hi < m.word)
     .map((m) => (m.word > hi ? { ...m, word: m.word + shift } : m));

@@ -640,34 +640,36 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - **Misprint in the book** (Phase 12, "Typo in print"; maintainer, 2026-12-08; the panel
   2026-12-21): the screen says "misprint", the code and the API `typo`. "Misprint in the
   book?", a quiet link just under the box on the right, or ⌥/Alt+T (by `e.code`) opens a
-  panel under the box: the box's words as chips, as `typos.tokens` counts them (a word of
-  zero-width characters alone is skipped), then *As printed (stays in the box)* ⇄ *Should
-  be*, Mark and Cancel. It opens on the words a selection in the box touches, else the
-  word the caret is in (not at the box's very end, where it sits after a prefill), else
-  the one place where the box differs from the readings shown when it has at most
-  `TYPO_PLACE_MAX` (3) words, else none, both fields empty ("Tap the misprinted word"); a mark's chip opens it on that mark. A click or tap on a chip chooses
-  a word, a drag or shift+click several, ←/→ move and Shift+←/→ extend; a change prefills
-  both fields again, *Should be* with what another reading has there when exactly the
-  chosen words differ from it (a neighbouring word that differs never joins the guess),
-  else the words. Mark is disabled while *Should be* reads as the print under the text rules
-  (the fold, chapter numerals' case, the `՚ի` rule; said only once *Should be* was changed
-  from its prefill), past the cap of 8 (unless the choice replaces a mark, "Replace mark
-  ⏎"), across a split or join, or with a character outside the allowlist. An edited *As printed* replaces the chosen words in the box. Enter marks,
-  Esc cancels (the caret comes back); marked, the focus is back in the box after the
-  word, and Enter saves the line. Each mark shows as a chip, "Misprint: X → Y ×": its text
-  reopens the panel, × takes it off. An edit of the box keeps a mark on its words where
-  they still stand, or stand once, and drops it otherwise with a notice naming the word,
-  and an open panel shows the new words, its choice kept where they still stand; a save
-  checks the marks again first, so a stale mark never gets the line refused. Marks ride
-  with a line saved done, in the queue and a refused save, and come back from the package
-  (a reading picked with marks comes back prefilled). A reading is marked from the box:
-  prefill it (⌥ + its number) first. A line with no mark sends nothing more; practice and
-  the pick screen take no marks. On a touch screen no field takes the focus when the
+  panel under the box: the box's words as chips, as `typos.tokens` counts them (a word
+  of zero-width characters alone is skipped), then *As printed (stays in the box)* ⇄
+  *Should be*, Mark and Cancel. It opens on the words a selection in the box touches,
+  else the word the caret is in (not at the box's very end, where it sits after a
+  prefill), else the one place where the box differs from the readings shown when it has
+  at most `TYPO_PLACE_MAX` (3) words, else none, both fields empty ("Tap the misprinted
+  word"); a mark's chip opens it on that mark. A click or tap on a chip chooses a word,
+  a drag or shift+click several, ←/→ move and Shift+←/→ extend; a change prefills both
+  fields again, *Should be* with what another reading has there when exactly the chosen
+  words differ from it (a neighbouring word that differs never joins the guess), else
+  the words. Mark is disabled while *Should be* reads as the print under the text rules
+  (the fold, chapter numerals' case, the `՚ի` rule; said only once *Should be* was
+  changed from its prefill), past the cap of 8 (unless the choice replaces a mark,
+  "Replace mark ⏎"), across a split or join, or with a character outside the allowlist.
+  An edited *As printed* replaces the chosen words in the box. Enter marks, Esc cancels
+  (the caret comes back); marked, the focus is back in the box after the word, and Enter
+  saves the line. Each mark shows as a chip, "Misprint: X → Y ×": its text reopens the
+  panel, × takes it off. An edit of the box keeps a mark on its words where they still
+  stand, or stand once, and drops it otherwise with a notice naming the word, and an
+  open panel shows the new words, its choice kept where they still stand; a save checks
+  the marks again first, so a stale mark never gets the line refused. Marks ride with a
+  line saved done, in the queue and a refused save, and come back from the package (a
+  reading picked with marks comes back prefilled). A reading is marked from the box:
+  prefill it (⌥ + its number) first. A line with no mark sends nothing more; practice
+  and the pick screen take no marks. On a touch screen no field takes the focus when the
   panel opens, its words name no shift+click, Enter or Esc ("(drag for several)", "Mark
-  misprint", "Cancel"), the chips are at least 44 px, and a touch chooses on lifting or on its first
-  sideways move (a drag), never on landing, so a scroll that starts on a chip changes
-  nothing. The chips are a listbox with `aria-activedescendant` on the end that moves, and
-  a mark's chip is in the Tab order;
+  misprint", "Cancel"), the chips are at least 44 px, and a touch chooses on lifting or
+  on its first sideways move (a drag), never on landing, so a scroll that starts on a
+  chip changes nothing. The chips are a listbox with `aria-activedescendant` on the end
+  that moves, and a mark's chip is in the Tab order;
 - ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
   text in the box stays. Illegible, Bad crop and Unlisted character, under "Having
   trouble?", save the line with that status, and are grey until the line's latest save

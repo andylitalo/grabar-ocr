@@ -1100,9 +1100,11 @@ def test_the_panel_says_misprint_and_its_texts_are_the_maintainers() -> None:
             '"(drag or shift+click for several)";') in render
     assert '$("typo-cancel").textContent = touch ? "Cancel" : "Cancel (Esc)";' in render
     assert "if (S.typoAt) typoRender();" in _function(js, "prompts")
-    # "same as the print" waits until Should be was changed from its prefill, so nothing is
+    # "same as the print" waits until a field was changed from its prefill, so nothing is
     # shown or announced as the panel opens; Mark stays disabled either way
-    assert "if (intended === at.guess) return { replaces };" in _function(js, "typoState")
+    state = _function(js, "typoState")
+    assert "if (intended === at.guess && untouched) return { replaces };" in state
+    assert "return { msg: untouched ? TYPO_FIXED : TYPO_SAME, fixed: untouched, replaces };" in state
     assert "$(\"typo-ok\").disabled = !st.mark;" in render
     # the box empty: said in the panel, not under the box
     assert "TYPO_EMPTY" in render and "line-error" not in render
@@ -1210,11 +1212,17 @@ def test_the_as_printed_rewrite_runs() -> None:
         # As printed unedited: the text stays, a mark across the choice goes, others stay
         "same": ([mk(1, "բ գ"), mk(4, "ե")], [2, 2], mk(2, "գ")),
     }
+    # As printed unedited over words a double space, a no-break space or a word of
+    # zero-width characters alone parts: the box is kept, its spacing too (an unedited
+    # reading still counts as picked)
+    spaced = "աա  բբ\u00a0գգ \u200b դդ"
+    cases["spaced"] = ([mk(3, "դդ")], [0, 2], mk(0, "աա բբ գգ"))
     run = f"""
-const box = {json.dumps(box)}, ws = boxWords(box), cases = {json.dumps(cases)};
+const box = {json.dumps(box)}, cases = {json.dumps(cases)};
 const out = {{}};
 for (const [k, [marks, sel, mark]] of Object.entries(cases)) {{
-  const r = typoRewrite(box, ws, marks, sel, mark);
+  const raw = k === "spaced" ? {json.dumps(spaced)} : box, ws = boxWords(raw);
+  const r = typoRewrite(raw, ws, marks, sel, mark);
   const now = boxWords(r.text).map((w) => w.text);
   out[k] = {{ text: r.text, marks: r.marks.map((m) => [m.word, m.printed]),
     stand: r.marks.every((m) => now.slice(m.word, m.word + m.count).join(" ") === m.printed) }};
@@ -1226,6 +1234,7 @@ console.log(JSON.stringify(out));"""
                            "stand": True}
     assert out["replace"] == {"text": "ա բ գ դ դ ե զ", "marks": [[3, "դ դ"], [6, "զ"]], "stand": True}
     assert out["same"] == {"text": box, "marks": [[2, "գ"], [4, "ե"]], "stand": True}
+    assert out["spaced"] == {"text": spaced, "marks": [[0, "աա բբ գգ"], [3, "դդ"]], "stand": True}
 
 
 def test_the_default_choice_runs() -> None:
