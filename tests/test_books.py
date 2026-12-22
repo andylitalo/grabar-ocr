@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,57 +34,129 @@ def test_an_unknown_book_is_refused():
         books.current({"GRABAR_BOOK": "nope"})
 
 
-MODULES = {  # module: its data-root constant
-    "dev.line_review.layout": "REPO_ROOT",
-    "dev.line_review.storage": "REPO_ROOT",
-    "dev.line_review.transcribe": "REPO_ROOT",
-    "dev.ocr_eval.common": "REPO_ROOT",
-    "dev.lineseg_survey.common": "REPO_ROOT",
-    "dev.kraken_segment": "REPO_ROOT",
-}
+# The modules the book pipeline runs, whose data root is the chosen book's.
+DATA_MODULES = [
+    "dev.line_review.layout",
+    "dev.line_review.storage",
+    "dev.line_review.transcribe",
+    "dev.ocr_eval.common",
+    "dev.lineseg_survey.common",
+    "dev.kraken_segment",
+]
+# Every other module the pipeline imports: each must import under any book (the engine
+# libraries are stubbed; this repo's own modules, ml_vision/scripts included, are not).
+PIPELINE = [
+    "dev.lineseg_survey.run_kraken", "dev.lineseg_survey.run_hyocr", "dev.lineseg_survey.run_surya",
+    "dev.lineseg_survey.ensemble", "dev.ocr_eval.ceiling", "dev.ocr_eval.export_crops",
+    "dev.ocr_eval.run_tesseract", "dev.ocr_eval.run_paddle", "dev.ocr_eval.correct",
+    "dev.ocr_eval.outputs", "dev.ocr_eval.run_gemini", "dev.kraken_review.storage",
+    "dev.line_review.sections",
+]
+SCRIPTS = ["experiments/drop_caps/run.py", "experiments/drop_caps/sweep.py"]
+ENGINE_LIBS = ("kraken", "pypdfium2", "pytesseract", "paddlex", "paddle", "paddleocr",
+               "armenian_ocr", "surya", "torch", "transformers")
 
+PROBE = """
+import importlib, importlib.abc, importlib.machinery, importlib.util, inspect, json, sys, types
 
-def _roots(env: dict) -> dict:
-    """Each module's data root and the paths it derives, imported fresh under ``env``."""
-    code = f"""
-import importlib, json, sys
-sys.modules['kraken'] = type(sys)('kraken')  # kraken_segment's engine venv: not needed here
-for m in ('kraken.binarization', 'kraken.blla', 'kraken.lib', 'kraken.lib.vgsl', 'pypdfium2'):
-    sys.modules[m] = type(sys)(m)
-sys.modules['kraken'].binarization = sys.modules['kraken.binarization']
-sys.modules['kraken'].blla = sys.modules['kraken.blla']
-sys.modules['kraken.lib'].vgsl = sys.modules['kraken.lib.vgsl']
-out = {{}}
-for name, attr in {MODULES!r}.items():
-    mod = importlib.import_module(name)
-    out[name] = str(getattr(mod, attr))
-from dev.line_review import storage, transcribe
-from dev.ocr_eval import common
-from dev.lineseg_survey import common as survey
+class _Stub(types.ModuleType):  # an engine library: any attribute, any call
+    __path__ = []
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return _Stub(f"{self.__name__}.{name}")
+    def __call__(self, *a, **k):
+        return _Stub(self.__name__ + "()")
+    def __mro_entries__(self, bases):
+        return (object,)
+
+class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ENGINE_LIBS:
+            return importlib.machinery.ModuleSpec(name, self)
+    def create_module(self, spec):
+        return _Stub(spec.name)
+    def exec_module(self, module):
+        pass
+
+sys.meta_path.insert(0, _Finder())
+out = {"data": {}, "loaded": []}
+for name in DATA_MODULES:
+    out["data"][name] = str(importlib.import_module(name).REPO_ROOT)
+for name in PIPELINE:
+    importlib.import_module(name)
+    out["loaded"].append(name)
+for path in SCRIPTS:
+    spec = importlib.util.spec_from_file_location(path.replace("/", "_")[:-3], path)
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    out["loaded"].append(path)
+from dev.line_review import sections, storage, transcribe
+from dev.ocr_eval import common, outputs
+from dev.lineseg_survey import common as survey, run_hyocr
+from dev.kraken_review import storage as kstorage
 import dev.kraken_segment as ks
-out['paths'] = [str(p) for p in (storage.VERIFIED_DIR, storage.RENDER_DIR, common.BOOK_PREDICTIONS_DIR,
-                                 survey.SURVEY_DATA, ks.OUT_ROOT, ks.PAGES_DIR)]
-out['private'] = str(transcribe.PRIVATE_ROOT)
-out['code'] = str(common.CODE_ROOT)
+out["book_paths"] = [str(p) for p in (storage.VERIFIED_DIR, storage.RENDER_DIR, common.BOOK_PREDICTIONS_DIR,
+                                      survey.SURVEY_DATA, ks.OUT_ROOT, ks.PAGES_DIR, kstorage.RENDER_DIR,
+                                      kstorage.SURVEY_DATA)]
+out["code_paths"] = [str(p) for p in (common.CODE_ROOT, run_hyocr.TESSDATA,
+                                      inspect.signature(outputs.git_commit).parameters["repo"].default,
+                                      inspect.signature(outputs.in_worktree).parameters["repo"].default,
+                                      sections.INDEX_PATH)]
+out["private"] = str(transcribe.PRIVATE_ROOT)
 print(json.dumps(out))
 """
+
+
+def _probe(env: dict) -> dict:
+    """Import the pipeline fresh under ``env`` and report the paths it derives."""
+    code = (f"ENGINE_LIBS = {ENGINE_LIBS!r}\nDATA_MODULES = {DATA_MODULES!r}\n"
+            f"PIPELINE = {PIPELINE!r}\nSCRIPTS = {SCRIPTS!r}\n" + PROBE)
     full = {k: v for k, v in os.environ.items() if not k.startswith("GRABAR_")} | env
     r = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=full | {"PYTHONPATH": str(REPO)},
-                       capture_output=True, text=True, check=True)
-    return json.loads(r.stdout)
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
+    return json.loads(r.stdout.splitlines()[-1])
 
 
-def test_pipeline_modules_read_the_tonatsoyts_from_this_checkout_by_default():
-    out = _roots({})
-    assert {out[m] for m in MODULES} == {str(REPO)}
-    assert all(p.startswith(str(REPO) + "/") for p in out["paths"])
-    assert out["code"] == str(REPO)
+def test_the_pipeline_reads_the_tonatsoyts_from_this_checkout_by_default():
+    out = _probe({})
+    assert set(out["data"].values()) == {str(REPO)}
+    assert all(p.startswith(str(REPO) + "/") for p in out["book_paths"])
+    assert len(out["loaded"]) == len(PIPELINE) + len(SCRIPTS)
 
 
-def test_pipeline_modules_read_another_book_from_its_root(tmp_path):
-    out = _roots({"GRABAR_BOOK": "chashots", "GRABAR_BOOK_ROOT": str(tmp_path)})
+def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tmp_path):
+    out = _probe({"GRABAR_BOOK": "chashots", "GRABAR_BOOK_ROOT": str(tmp_path)})
     root = str(tmp_path.resolve())
-    assert {out[m] for m in MODULES} == {root}
-    assert all(p.startswith(root + "/") for p in out["paths"])
-    assert out["code"] == str(REPO)  # the code stays where it is
-    assert out["private"].endswith("/grabar-ocr-private/books/chashots")
+    assert set(out["data"].values()) == {root}
+    assert all(p.startswith(root + "/") for p in out["book_paths"])
+    assert len(out["loaded"]) == len(PIPELINE) + len(SCRIPTS)
+    code = out["code_paths"]
+    assert code[0] == str(REPO)
+    assert all(p.startswith(str(REPO) + "/") or p == str(REPO) for p in code[1:4])
+    assert code[4].startswith(str(REPO.parent / "armenian-lectionary"))
+    assert out["private"] == str(REPO.parent / "grabar-ocr-private" / "books" / "chashots")
+
+
+def test_another_checkout_of_the_answers_keeps_the_book_folder(tmp_path):
+    out = _probe({"GRABAR_BOOK": "chashots", "GRABAR_BOOK_ROOT": str(tmp_path),
+                  "GRABAR_OCR_PRIVATE": str(tmp_path / "priv")})
+    assert out["private"] == str(tmp_path / "priv" / "books" / "chashots")
+    assert _probe({"GRABAR_OCR_PRIVATE": str(tmp_path / "priv")})["private"] == str(tmp_path / "priv")
+
+
+CODE_SIDE = re.compile(r'(?:REPO_ROOT|REPO)\b[^=\n]*/\s*"(?:ml_vision|experiments|docs|grabar_shared|'
+                       r'labeler_app|books|\.env|tessdata)|(?:REPO_ROOT|REPO)\.parent')
+
+
+def test_no_code_path_is_built_from_a_book_root():
+    """Code (scripts, tessdata, .env, sibling repos) comes from CODE_ROOT. Files whose own
+    REPO is the checkout (``Path(__file__)``) are the Տօնացոյց-only tools: left as they are."""
+    bad = []
+    for path in sorted([*REPO.glob("dev/**/*.py"), *REPO.glob("experiments/**/*.py")]):
+        src = path.read_text(encoding="utf-8")
+        if re.search(r"^(?:REPO|REPO_ROOT) = Path\(__file__\)", src, re.M):
+            continue
+        bad += [f"{path.relative_to(REPO)}:{i}" for i, line in enumerate(src.splitlines(), 1)
+                if CODE_SIDE.search(line)]
+    assert not bad

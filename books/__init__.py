@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def registry(path: Path = REGISTRY) -> dict[str, Book]:
     return {k: Book(k, v["title"], (CODE_ROOT / v["root"]).resolve()) for k, v in raw.items()}
 
 
-def current(env: os._Environ | dict = os.environ, path: Path = REGISTRY) -> Book:
+def current(env: Mapping[str, str] = os.environ, path: Path = REGISTRY) -> Book:
     """The chosen book: ``GRABAR_BOOK`` (default the Տօնացոյց), its root moved by
     ``GRABAR_BOOK_ROOT`` when that is set."""
     books = registry(path)

@@ -31,9 +31,9 @@ import pytesseract
 from PIL import Image
 
 from . import confidence
-from .common import REPO_ROOT, add_drop_caps_arg, add_set_arg, run, use_set
+from .common import CODE_ROOT, add_drop_caps_arg, add_set_arg, run, use_set
 
-sys.path.insert(0, str(REPO_ROOT / "ml_vision" / "scripts"))
+sys.path.insert(0, str(CODE_ROOT / "ml_vision" / "scripts"))
 from predict_lines_tesseract import CHAR_WHITELIST, TESSDATA, recognize
 
 ENGINES = {"hye-calfa-n": "tess-calfa-n", "hye-grabar": "tess-grabar"}

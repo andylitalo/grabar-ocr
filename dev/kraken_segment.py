@@ -18,9 +18,9 @@ The UI itself never imports kraken — it only reads the JSON + PNG emitted here
 """
 
 import argparse
-import sys
 import json
 import statistics
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 

@@ -139,27 +139,44 @@ clone; private books are checked locally.
    pass unchanged.
    - **Built** (2026-12-22). `books/` (stdlib only) holds the registry and its reader.
      It isn't `grabar_shared/books.py`: the engine venvs import the checkout through
-     `PYTHONPATH`, and there `grabar_shared` is an empty namespace folder.
-   - **What changed:** the modules the book pipeline runs (`run_book.sh`) take their data
-     root from the chosen book:
-     - `dev/kraken_segment.py`, whose renders now sit under the book root too;
+     `PYTHONPATH`, and there `grabar_shared` is an empty namespace folder. A book is
+     chosen with `GRABAR_BOOK`; the `--book` flag isn't built.
+   - **What changed:** the modules the book pipeline runs take their data root from the
+     chosen book. (The pipeline's script, `experiments/chashots_pilot/run_book.sh`, is on
+     PR #155.) They are:
+     - `dev/kraken_segment.py` and `dev/kraken_review/storage.py`, whose renders now sit
+       under the book root;
      - `dev/lineseg_survey/common.py`;
      - `dev/line_review/layout.py`, `storage.py` and `transcribe.py`;
      - `dev/ocr_eval/common.py`;
      - `experiments/drop_caps/run.py` and `sweep.py`.
-   - **From `CODE_ROOT`:** code-side paths: tessdata, `.env`, the git commit an output
-     records, `sys.path`.
-   - **Answers:** another book's are in `grabar-ocr-private/books/<id>/` unless
-     `GRABAR_OCR_PRIVATE` says otherwise.
-   - **Two guards that tripped the Ճաշոց run:**
-     - the drop-cap sweep reads `kinds.txt` for the Տօնացոյց only;
-     - the sweep skips its closing engine comparison when the book has no committed
+   - **From `CODE_ROOT`:** code-side paths:
+     - tessdata and `ml_vision/scripts` (`run_hyocr`, `run_tesseract`, `run_trocr`);
+     - `.env`;
+     - the git commit an output records;
+     - the sibling `armenian-lectionary` (`sections.py`).
+   - **Answers:** another book's are in `books/<id>/` of the private checkout,
+     `GRABAR_OCR_PRIVATE` naming another checkout of it. The registry has only an id, a
+     title and a root. A book's other facts come with the step that reads them.
+   - **Two guards, from what stopped the Ճաշոց run:**
+     - The drop-cap sweep reads `kinds.txt` for the Տօնացոյց only. This is a book-id branch
+       in generic code; step 2's drop-cap-kinds hook replaces it.
+     - The sweep skips its closing engine comparison when a book has no committed
        readings.
-   - **Left on the Տօնացոյց:** `pipeline/`, `data_prep/`, `ml_vision/scripts/` and
-     `labeling_ui/` made the first corpus and keep their own anchors. No new book runs
-     through them.
-   - `tests/test_books.py` imports the pipeline modules under each book and checks every
-     derived path.
+   - **Left on the Տօնացոյց,** each with its own path anchors. No new book runs through
+     them:
+     - `pipeline/`, `data_prep/`, `ml_vision/scripts/` and `labeling_ui/`, which made the
+       first corpus;
+     - `experiments/drop_caps/gemini_capitals.py`, `experiments/v4_json/` and
+       `experiments/gemini_budget_sweep.py`;
+     - `labeler_app` (`cli.REPO`, `config.AUDIT_PLANS`), whose books come with
+       `second_book.md`.
+   - **`tests/test_books.py`:**
+     - imports every pipeline module under a moved root, with only the engine libraries
+       stubbed, and checks each derived path;
+     - checks that no code path is built from a book root.
+   - **Before step 3 moves answers** into `books/<id>/`, the subagent guard
+     (`.claude/hooks/subagent_guard.py`) must also refuse `books/*/audit/`.
 2. **The hooks.** The Տօնացոյց's specifics move into `books/tonatsoyts.py`, again with no
    output changing.
 3. **`grabar-chashots` (private).**

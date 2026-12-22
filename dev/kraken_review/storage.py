@@ -15,12 +15,15 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+import books
+
+# The chosen book's data (books/): renders and reviews sit under its root as they do here.
+BASE_DIR = books.root() / "dev" / "kraken_review"
 DATA_DIR = BASE_DIR / "data"
 REVIEWS_DIR = BASE_DIR / "reviews"
 # Renders are shared: every survey tool segments kraken's 300-DPI render.
 RENDER_DIR = DATA_DIR
-SURVEY_DATA = BASE_DIR.parents[1] / "data" / "lineseg_survey"
+SURVEY_DATA = books.root() / "data" / "lineseg_survey"
 TOOL: str | None = None  # None = the original kraken review (paths above)
 
 
