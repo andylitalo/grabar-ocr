@@ -1118,21 +1118,25 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   - **The name and the trigger.** Everything the contributor sees says "misprint", not
     "typo" (the code and the API keep `typo`). "**Misprint in the book?**", a quiet link
     just under the box, right-aligned (the line's marks on its left), tooltip "Mark a
-    word the printer set wrong (⌥T)", and ⌥/Alt+T (by `e.code`, `KeyT`) in the box or
+    word the printer set wrong (⌥T / Alt+T)", and ⌥/Alt+T (by `e.code`, `KeyT`) in the box or
     the readings open the panel.
   - **The panel**, under the box (on a phone the fields stack and the chips wrap): its
     title "Misprint in the book" with ✕; "Which word is misprinted? (drag or shift+click
     for several)"; the box's words as chips, by position, as the server counts them (a
     word of zero-width characters alone is skipped), the chosen ones amber and words
     already marked underlined with dots; "As printed (stays in the box)" ⇄ "Should be";
-    "Mark misprint ⏎" and "Cancel (Esc)"; and "Only for a wrong letter the printer set.
+    "Mark misprint ⏎" and "Cancel (Esc)" (on a touch screen "(drag for several)", "Mark
+    misprint", "Replace mark" and "Cancel", worded by device as the rest of the screen
+    is; maintainer, 2026-12-21); and "Only for a wrong letter the printer set.
     A faded or broken letter isn't a misprint: type the letter meant in the box, with no
     mark." With the box empty it says, in the panel, "Put the line in the box first:
     press a reading's number, or type it."
   - **Where it opens:** the words a selection in the box touches; else the word the caret
     is in, unless the caret is at the very end of the box's text; else exactly one place
-    where the box differs from another reading shown; else nothing: the prompt reads "Tap
-    the misprinted word", the fields are disabled, and the chips have the focus. A
+    where the box differs from another reading shown, when it has at most 3 words
+    (maintainer, 2026-12-21; `TYPO_PLACE_MAX` in `labeler_app/web/app.js`); else nothing,
+    both fields empty: the prompt reads "Tap the misprinted word", the fields are
+    disabled, and the chips have the focus. A
     mark's chip opens the panel on that mark, with its reading.
   - **Prefills:** As printed, the chosen words; Should be, what another reading shown
     has there when exactly the chosen words differ from it (the correctors often fix a
@@ -1141,14 +1145,17 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     first build guessed "46․ զհոգի" for 46․ before a differing զհողի); else the chosen
     words with the caret at the end. Mark is disabled until Should be differs from As printed
     as the server reads them in the line (the fold, chapter numerals' case and the `՚ի`
-    rule): "Should be is the same as the print. If the print is right, cancel." When
-    Should be is typed as the box has the word where another reading had it otherwise,
-    "The box has the corrected word. Type the misprint, as the book has it, in As
-    printed.", and Enter takes the focus to As printed with its text selected.
+    rule). Once Should be was changed from its prefill (so nothing is shown or read out
+    as the panel opens), the panel says why: "Should be is the same as the print. If the
+    print is right, cancel.", or, when As printed is still the box's words, "The box has
+    the corrected word. Type the misprint, as the book has it, in As printed.", and Enter
+    then takes the focus to As printed with its text selected.
   - **Choosing words:** a click or tap on a chip chooses that word; a drag across the
     chips, or shift+click, the words between; ←/→ move the choice and Shift+←/→ extend
     it. A new choice prefills both fields again. A choice that overlaps a mark makes the
-    button "Replace mark". ⇄ swaps the two fields and is always shown.
+    button "Replace mark ⏎". ⇄ swaps the two fields and is always shown. A touch chooses
+    on lifting, or on its first sideways move (a drag), never on landing, so a scroll
+    that starts on a chip changes nothing.
   - **Mark:** an edited As printed replaces the chosen words in the box; the checks (the
     text rules, the allowlist, the cap of 8); the mark `{word, count, printed, intended}`
     is kept, `count` the words of As printed; the panel closes and the box has the focus,
@@ -1168,9 +1175,11 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     word as the book has it in As printed."
   - **Keys and touch:** the fast path is ⌥T, the place chosen and Should be focused, Enter
     marks, Enter saves the line. Esc cancels and gives the box its caret back. Tab goes
-    the chips (one stop, the arrows inside), As printed, ⇄, Should be, Mark. Chips are at
-    least 44 px, and their row pans the page only vertically. On a touch screen no field
-    takes the focus when the panel opens.
+    to the chips (one stop, the arrows inside), then As printed, ⇄, Should be and Mark.
+    The chips are a listbox, each with an id, and the listbox names the end that moves
+    (`aria-activedescendant`); a mark's "Misprint: X → Y" chip is in the Tab order.
+    Chips are at least 44 px, and their row pans the page only vertically. On a touch
+    screen no field takes the focus when the panel opens.
   - Marks wait in the offline queue with their save, stay with a refused one, and come
     back from the package; a reading picked with marks comes back prefilled. Practice and
     the pick screen take no marks and show no panel; the pick screen lists the words the

@@ -1042,7 +1042,7 @@ def test_the_misprint_link_sits_under_the_box_and_opens_the_panel() -> None:
     row = section.split('class="typo-row"')[1].split("</div>\n")[1]
     assert re.findall(r'id="([^"]+)"', row) == ["typo"], row
     assert ('<button id="typo" class="link" type="button" title="Mark a word the printer set '
-            'wrong (⌥T)">Misprint in the book?</button>') in row
+            'wrong (⌥T / Alt+T)">Misprint in the book?</button>') in row
     field = section.split('id="typo-field"')[1].split('<p id="typo-notice"')[0]
     text = " ".join(re.sub(r"<[^>]+>", " ", field).split())
     for words in ("Misprint in the book", "Which word is misprinted?",
@@ -1092,7 +1092,17 @@ def test_the_panel_says_misprint_and_its_texts_are_the_maintainers() -> None:
     assert "`Misprint: ${m.printed} → ${m.intended || \"∅\"}`" in chips
     assert "open.onclick = () => typoOpen(m);" in chips
     render = _function(js, "typoRender")
-    assert '$("typo-ok").textContent = st.replaces ? "Replace mark" : "Mark misprint ⏎";' in render
+    assert ('$("typo-ok").textContent = (st.replaces ? "Replace mark" : "Mark misprint") + '
+            '(touch ? "" : " ⏎");') in render
+    # by device, as prompts() words the rest (maintainer, 2026-12-21): no shift+click, Enter
+    # or Esc to name on a touch screen
+    assert ('$("typo-how").textContent = touch ? "(drag for several)" : '
+            '"(drag or shift+click for several)";') in render
+    assert '$("typo-cancel").textContent = touch ? "Cancel" : "Cancel (Esc)";' in render
+    assert "if (S.typoAt) typoRender();" in _function(js, "prompts")
+    # "same as the print" waits until Should be was changed from its prefill, so nothing is
+    # shown or announced as the panel opens; Mark stays disabled either way
+    assert "if (intended === at.guess) return { replaces };" in _function(js, "typoState")
     assert "$(\"typo-ok\").disabled = !st.mark;" in render
     # the box empty: said in the panel, not under the box
     assert "TYPO_EMPTY" in render and "line-error" not in render
@@ -1131,7 +1141,7 @@ def test_the_panel_opens_on_a_chosen_place_and_prefills_both_fields() -> None:
     assert "const replaces = others.length < S.typos.length;" in state
     assert "if (others.length >= MAX_TYPOS) return { msg: TYPO_FULL, replaces };" in state
     confirm = _function(js, "typoConfirm")
-    assert "box.value = box.value.slice(0, at.words[lo].start) + st.mark.printed" in confirm
+    assert "typoRewrite(box.value, at.words, S.typos, at.sel, st.mark)" in confirm
     assert "S.typoText = box.value;" in confirm and "box.setSelectionRange(end, end);" in confirm
     assert '$("typo-printed").select();' in confirm
     # the chips: a tap, a drag or shift+click, the arrows; 44 px, and the page pans vertically
@@ -1141,8 +1151,33 @@ def test_the_panel_opens_on_a_chosen_place_and_prefills_both_fields() -> None:
     assert "min-width: 44px; min-height: 44px;" in chip
     assert "background: var(--warn)" in re.search(r"\n\.typo-words \.w\.on \{([^}]*)\}", css)[1]
     assert "underline dotted" in re.search(r"\n\.typo-words \.w\.marked \{([^}]*)\}", css)[1]
-    assert "typoPick(i, e.shiftKey);" in _function(js, "wireTypoWords")
+    wired = _function(js, "wireTypoWords")
+    assert "typoPick(i, e.shiftKey);" in wired
     assert "typoArrow(e);" in _function(js, "typoKeys")
+    # a touch chooses on lifting or on its first sideways move, never on landing, so a
+    # scroll that starts on a chip changes nothing
+    down = wired.split('row.addEventListener("pointerdown"')[1].split("});")[0]
+    branch = down.split('if (e.pointerType === "touch") {')[1].split("\n    }")[0]
+    assert branch.split() == ["touch", "=", "{", "i,", "x:", "e.clientX,", "y:", "e.clientY", "};", "return;"]
+    assert "if (dx < TOUCH_SLOP || dx <= dy) return;" in wired
+    assert "if (touch) typoPick(touch.i, false); // a tap" in wired
+    assert 'row.addEventListener("pointercancel", () => { drag = false; touch = null; });' in wired
+
+
+def test_the_chips_speak_to_a_screen_reader_and_marks_are_in_the_tab_order() -> None:
+    """Each word chip has an id, and the listbox points at the end that moves
+    (aria-activedescendant); a mark's "Misprint: X → Y" chip is a button in the Tab order,
+    so the panel can be reopened from the keyboard."""
+    js = (WEB / "app.js").read_text()
+    render = _function(js, "typoRender")
+    assert "c.id = `typo-w-${i}`;" in render
+    assert ('row.setAttribute("aria-activedescendant", `typo-w-${at.anchor === sel[0] ? sel[1] : '
+            'sel[0]}`);') in render
+    assert 'row.removeAttribute("aria-activedescendant");' in render
+    chips = _function(js, "typoChips")
+    opener = chips.split('const open = document.createElement("button");')[1].split("const x =")[0]
+    assert "tabIndex" not in opener
+    assert "x.tabIndex = -1;" in chips
 
 
 def _run_js(js: str, names: list[str], run: str) -> object:
@@ -1151,10 +1186,46 @@ def _run_js(js: str, names: list[str], run: str) -> object:
     if node is None:
         pytest.skip("no node")
     consts = "".join(re.search(rf"\nconst {c} = [^\n]+\n", js)[0]
-                     for c in ("ZERO_WIDTH", "WORD", "MAX_TYPOS"))
+                     for c in ("ZERO_WIDTH", "WORD", "MAX_TYPOS", "TYPO_PLACE_MAX"))
     src = consts + "".join(f"function {n}(" + _function(js, n) for n in names)
     out = subprocess.run([node, "-e", src + run], capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
+
+
+def test_the_as_printed_rewrite_runs() -> None:
+    """typoRewrite, run: As printed in place of the chosen words, the marks they overlap
+    replaced, and the marks after them moved by the change in the word count, so each mark
+    still names its words in the new box."""
+    js = (WEB / "app.js").read_text()
+    box = "ա բ գ դ ե զ"
+    mk = lambda word, printed, intended="օ": {  # noqa: E731
+        "word": word, "count": len(printed.split(" ")), "printed": printed, "intended": intended}
+    cases = {
+        # 2 words to 1: բ գ printed as բգ; the mark on ե moves back one
+        "shrink": ([mk(0, "ա"), mk(4, "ե")], [1, 2], mk(1, "բգ", "բ գ")),
+        # 1 word to 3: գ printed as գ x y; the marks on ե and զ move on two
+        "grow": ([mk(4, "ե"), mk(5, "զ")], [2, 2], mk(2, "գ x y", "գ")),
+        # a mark on դ replaced by a 2-word As printed; the mark on զ moves on one
+        "replace": ([mk(3, "դ"), mk(5, "զ")], [3, 3], mk(3, "դ դ", "դ")),
+        # As printed unedited: the text stays, a mark across the choice goes, others stay
+        "same": ([mk(1, "բ գ"), mk(4, "ե")], [2, 2], mk(2, "գ")),
+    }
+    run = f"""
+const box = {json.dumps(box)}, ws = boxWords(box), cases = {json.dumps(cases)};
+const out = {{}};
+for (const [k, [marks, sel, mark]] of Object.entries(cases)) {{
+  const r = typoRewrite(box, ws, marks, sel, mark);
+  const now = boxWords(r.text).map((w) => w.text);
+  out[k] = {{ text: r.text, marks: r.marks.map((m) => [m.word, m.printed]),
+    stand: r.marks.every((m) => now.slice(m.word, m.word + m.count).join(" ") === m.printed) }};
+}}
+console.log(JSON.stringify(out));"""
+    out = _run_js(js, ["boxWords", "typoRewrite"], run)
+    assert out["shrink"] == {"text": "ա բգ դ ե զ", "marks": [[0, "ա"], [1, "բգ"], [3, "ե"]], "stand": True}
+    assert out["grow"] == {"text": "ա բ գ x y դ ե զ", "marks": [[2, "գ x y"], [6, "ե"], [7, "զ"]],
+                           "stand": True}
+    assert out["replace"] == {"text": "ա բ գ դ դ ե զ", "marks": [[3, "դ դ"], [6, "զ"]], "stand": True}
+    assert out["same"] == {"text": box, "marks": [[2, "գ"], [4, "ե"]], "stand": True}
 
 
 def test_the_default_choice_runs() -> None:
@@ -1165,6 +1236,9 @@ def test_the_default_choice_runs() -> None:
     js = (WEB / "app.js").read_text()
     box = "վուեսցէ. Տեառէ է երկիր. Առ քեզ տէր"
     fixed = box.replace("Տեառէ", "Տեառն")
+    # a place of three words opens chosen, one of four opens with nothing (TYPO_PLACE_MAX)
+    three = "վուեսցէ. Տեառն էր երկիրս. Առ քեզ տէր"
+    four = "վուեսցէ. Տեառն էր երկիրս. Առն քեզ տէր"
     box46 = "եւ այլ վ 46․ զհողի իմ։ Եւ տեառնա֊"
     reading46 = box46.replace("զհողի", "զհոգի")
     run = f"""
@@ -1181,6 +1255,8 @@ console.log(JSON.stringify({{
   twoPlaces: def([{json.dumps(fixed)}, {json.dumps(box.replace("քեզ", "քէզ"))}], end, end),
   samePlace: def([{json.dumps(fixed)}, {json.dumps(fixed.replace("Տեառն է", "Տեառն եւ"))}], end, end),
   wordMore: def([{json.dumps(box + " ամէն")}], end, end),
+  threeWords: def([{json.dumps(three)}], end, end),
+  fourWords: def([{json.dumps(four)}], end, end),
   places: typoPlaces(words, [w({json.dumps(fixed)}), w({json.dumps(box.replace("Առ քեզ", "Առ"))})]),
   guess: counterpart(words, w({json.dumps(fixed)}), 1, 1),
   guesses: [[1, 1], [0, 1], [1, 2]].map(([f, c]) => typoGuess(words, f, c)),
@@ -1208,6 +1284,9 @@ console.log(JSON.stringify({{
     assert out["twoPlaces"] is None
     assert out["samePlace"] == [1, 2]  # two readings' overlapping runs are one place
     assert out["wordMore"] is None  # a reading's extra word: nothing in the box to choose
+    assert int(re.search(r"const TYPO_PLACE_MAX = (\d+);", js)[1]) == 3
+    assert out["threeWords"] == [1, 3]
+    assert out["fourWords"] is None
     assert out["places"] == [[1, 1], [5, 5]]
     assert out["guess"] == ["Տեառն"]
     # Should be's guess only where exactly the chosen words differ: a neighbouring word

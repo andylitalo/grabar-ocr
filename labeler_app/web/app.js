@@ -1276,6 +1276,7 @@ function prompts() {
   $("text").placeholder = (n && !touch ? `Press ${keyList(n)}, or type the line` : "Type the line")
     + ", then Enter to save";
   $("palette-label").textContent = touch ? "Tap to insert a character:" : "Insert a character:";
+  if (S.typoAt) typoRender(); // the misprint panel's words follow the device too
 }
 
 // The line statuses' buttons and the status each saves (STATUS_NAMES names them).
@@ -1469,8 +1470,7 @@ function pills() {
 
 function applyCharMap() {
   const box = $("text");
-  const map = S.rules.char_map;
-  const mapped = [...box.value].map((c) => map[c] || c).join("");
+  const mapped = mapChars(box.value);
   if (mapped !== box.value) {
     const pos = box.selectionStart;
     box.value = mapped;
@@ -1557,6 +1557,11 @@ const TYPO_FIXED = "The box has the corrected word. Type the misprint, as the bo
   + "As printed.";
 const TYPO_SPLIT = "The text rules would split or join words here: mark the words around it too.";
 const TYPO_NO_PRINT = "Type the word as the book has it in As printed.";
+const TOUCH_SLOP = 8; // px a touch moves sideways on the chips before it is a drag
+// The most words the place where the box differs from the readings may have for the panel
+// to open on it (maintainer, 2026-12-21): a longer one, a reading's whole other line say,
+// opens with nothing chosen.
+const TYPO_PLACE_MAX = 3;
 
 function boxWords(raw) {
   // [{text, start, end}]: the words of `raw` as typos.tokens counts them
@@ -1589,10 +1594,9 @@ function wordMatch(a, b) {
   return match;
 }
 
-function counterpart(a, b, first, count) {
+function counterpart(a, b, first, count, match = wordMatch(a, b)) {
   // b's words where a's words first..first+count-1 stand: between the nearest words the
-  // two share (wordMatch) before and after them.
-  const match = wordMatch(a, b);
+  // two share (wordMatch, or `match` when the caller has it) before and after them.
   const m = b.length;
   let lo = -1, hi = m;
   for (let i = first - 1; i >= 0; i--) if (match[i] >= 0) { lo = match[i]; break; }
@@ -1612,7 +1616,7 @@ function typoGuess(words, first, count) {
     const before = first === 0 || match[first - 1] >= 0;
     const after = first + count === words.length || match[first + count] >= 0;
     if (!before || !after || match.slice(first, first + count).some((j) => j >= 0)) continue;
-    const there = counterpart(words, b, first, count);
+    const there = counterpart(words, b, first, count, match);
     if (there.length && there.length <= count + 1 && there.join(" ") !== printed) return there.join(" ");
   }
   return null;
@@ -1647,7 +1651,8 @@ function typoDefault(raw, ws, a, b, places) {
   // The words the panel opens on, [lo, hi], or null (maintainer, 2026-12-21): those a
   // selection in the box touches; else the word the caret is in, unless the caret is at
   // the very end of the box (where it sits after a reading is put in, or the line typed);
-  // else the one place where the box differs from the readings shown (typoPlaces).
+  // else the one place where the box differs from the readings shown (typoPlaces), when it
+  // has at most TYPO_PLACE_MAX words.
   if (a !== b) {
     const hit = ws.flatMap((w, i) => (w.start < b && w.end > a ? [i] : []));
     if (hit.length) return [hit[0], hit[hit.length - 1]];
@@ -1655,7 +1660,9 @@ function typoDefault(raw, ws, a, b, places) {
     const i = ws.findIndex((w) => w.start <= a && a <= w.end);
     if (i >= 0) return [i, i];
   }
-  return places.length === 1 && places[0][0] <= places[0][1] ? places[0] : null;
+  if (places.length !== 1) return null;
+  const [lo, hi] = places[0];
+  return lo <= hi && hi - lo + 1 <= TYPO_PLACE_MAX ? places[0] : null;
 }
 
 function typoOpen(from = null) {
@@ -1738,7 +1745,7 @@ function typoArrow(e) {
 }
 
 function typoState() {
-  // What Mark would store, {mark, others, replaces}, or why it can't, {msg}: the cap, As
+  // What Mark would store, {mark, replaces}, or why it can't, {msg}: the cap, As
   // printed empty, a word split or joined, Should be read as the print (the text rules,
   // readIn), a character outside the allowlist. `replaces`: the words chosen overlap a
   // mark, which this one replaces.
@@ -1760,14 +1767,17 @@ function typoState() {
   const asPrinted = readIn(toks, lo, printed.length, printed.join(" "));
   if (meant === null || asPrinted === null) return { msg: TYPO_SPLIT, replaces };
   if (meant === asPrinted) {
-    // Should be typed as the box has it: the box has the corrected word, not the print
-    const fixed = intended !== at.guess && printed.join(" ") === words.slice(lo, hi + 1).join(" ");
+    // Mark waits; said only once Should be was changed from its prefill, so nothing is
+    // shown or read out as the panel opens. Should be typed as the box has it: the box has
+    // the corrected word, not the print.
+    if (intended === at.guess) return { replaces };
+    const fixed = printed.join(" ") === words.slice(lo, hi + 1).join(" ");
     return { msg: fixed ? TYPO_FIXED : TYPO_SAME, fixed, replaces };
   }
   const bad = [...new Set([...meant].filter((c) => !S.rules.allowed.includes(c)))];
   if (bad.length) return { msg: `Not in the allowlist: ${bad.join(" ")}`, replaces };
   return { mark: { word: lo, count: printed.length, printed: printed.join(" "), intended },
-    others, replaces };
+    replaces };
 }
 
 function mapChars(s) {
@@ -1788,19 +1798,27 @@ function typoRender() {
     c.classList.toggle("on", on);
     c.classList.toggle("marked", S.typos.some((m) => m.word <= i && i < m.word + m.count));
     c.dataset.i = `${i}`;
+    c.id = `typo-w-${i}`;
     c.setAttribute("role", "option");
     c.setAttribute("aria-selected", `${on}`);
     c.textContent = w.text;
     return c;
   }));
+  // the end that moves (the arrows, a drag), for a screen reader
+  if (sel) row.setAttribute("aria-activedescendant", `typo-w-${at.anchor === sel[0] ? sel[1] : sel[0]}`);
+  else row.removeAttribute("aria-activedescendant");
   const empty = !at.words.length;
   row.hidden = empty;
   $("typo-how").hidden = empty;
+  // by device (maintainer, 2026-12-21): no shift+click, Enter or Esc on a touch screen
+  const touch = TOUCH.matches;
+  $("typo-how").textContent = touch ? "(drag for several)" : "(drag or shift+click for several)";
+  $("typo-cancel").textContent = touch ? "Cancel" : "Cancel (Esc)";
   $("typo-prompt").textContent = empty ? TYPO_EMPTY : sel ? TYPO_ASK : TYPO_TAP;
   for (const id of ["typo-printed", "typo-swap", "typo-meant"]) $(id).disabled = !sel;
   const st = typoState();
   $("typo-ok").disabled = !st.mark;
-  $("typo-ok").textContent = st.replaces ? "Replace mark" : "Mark misprint ⏎";
+  $("typo-ok").textContent = (st.replaces ? "Replace mark" : "Mark misprint") + (touch ? "" : " ⏎");
   $("typo-msg").textContent = st.msg || "";
 }
 
@@ -1811,10 +1829,23 @@ function typoSwap() {
   typoRender();
 }
 
+function typoRewrite(raw, ws, marks, sel, mark) {
+  // The box with `mark` made on the chosen words `sel` of `raw` (its words `ws`): As
+  // printed (mark.printed) in their place, the marks they overlap replaced by `mark`, and
+  // the marks after them moved by the change in the word count. {text, marks}.
+  const [lo, hi] = sel;
+  const text = raw.slice(0, ws[lo].start) + mark.printed + raw.slice(ws[hi].end);
+  const shift = mark.count - (hi - lo + 1);
+  const kept = marks.filter((m) => m.word + m.count <= lo || hi < m.word)
+    .map((m) => (m.word > hi ? { ...m, word: m.word + shift } : m));
+  return { text, marks: [...kept, mark].sort((x, y) => x.word - y.word) };
+}
+
 function typoConfirm() {
-  // Mark: As printed, if edited, replaces the chosen words in the box; the mark is stored
-  // (count: As printed's words), and the box gets the focus back, the caret after the
-  // marked words. Should be typed as the box has it sends the focus to As printed.
+  // Mark: As printed, if edited, replaces the chosen words in the box (typoRewrite); the
+  // mark is stored (count: As printed's words), and the box gets the focus back, the caret
+  // after the marked words. Should be typed as the box has it sends the focus to As
+  // printed.
   const at = S.typoAt;
   if (!at) return;
   const st = typoState();
@@ -1825,19 +1856,16 @@ function typoConfirm() {
     }
     return;
   }
-  const [lo, hi] = at.sel;
   const box = $("text");
-  let others = st.others;
-  if (st.mark.printed !== at.words.slice(lo, hi + 1).map((w) => w.text).join(" ")) {
-    box.value = box.value.slice(0, at.words[lo].start) + st.mark.printed + box.value.slice(at.words[hi].end);
-    const shift = st.mark.count - (hi - lo + 1);
-    others = others.map((m) => (m.word > hi ? { ...m, word: m.word + shift } : m));
+  const { text, marks } = typoRewrite(box.value, at.words, S.typos, at.sel, st.mark);
+  if (text !== box.value) {
+    box.value = text;
     edited();
     hint();
   }
-  S.typos = [...others, st.mark].sort((x, y) => x.word - y.word);
+  S.typos = marks;
   S.typoText = box.value;
-  const end = boxWords(box.value)[lo + st.mark.count - 1].end;
+  const end = boxWords(box.value)[at.sel[0] + st.mark.count - 1].end;
   typoHide();
   typoChips();
   box.focus();
@@ -1876,10 +1904,12 @@ function typoKeys(e) {
 
 function wireTypoWords() {
   // A click or tap on a chip chooses its word; shift+click, or a drag across the chips,
-  // the words between. The row pans the page vertically only (app.css), so a sideways
-  // drag on a touch screen chooses. With a mouse, Should be then takes the focus.
+  // the words between. The row pans the page vertically only (app.css). A touch chooses on
+  // lifting, or on its first sideways move (a drag), never on landing, so a scroll that
+  // starts on a chip changes nothing. With a mouse, Should be then takes the focus.
   const row = $("typo-words");
   let drag = false;
+  let touch = null; // a touch that landed on a chip: {i, x, y}, until it moves or lifts
   const chipAt = (e) => {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const c = el && el.closest(".typo-words .w");
@@ -1888,22 +1918,36 @@ function wireTypoWords() {
   row.addEventListener("pointerdown", (e) => {
     const i = chipAt(e);
     if (!S.typoAt || i < 0) return;
+    if (e.pointerType === "touch") {
+      touch = { i, x: e.clientX, y: e.clientY };
+      return;
+    }
     e.preventDefault();
     drag = true;
     row.setPointerCapture(e.pointerId);
     typoPick(i, e.shiftKey);
   });
   row.addEventListener("pointermove", (e) => {
+    if (touch) {
+      const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y);
+      if (dx < TOUCH_SLOP || dx <= dy) return;
+      typoPick(touch.i, false); // sideways: a drag from the chip it landed on
+      touch = null;
+      drag = true;
+      row.setPointerCapture(e.pointerId); // the row: the chips are drawn again as it goes
+    }
     if (!drag) return;
     const i = chipAt(e);
     if (i >= 0) typoPick(i, true);
   });
   row.addEventListener("pointerup", (e) => {
+    if (touch) typoPick(touch.i, false); // a tap
+    touch = null;
     if (!drag) return;
     drag = false;
     if (e.pointerType === "mouse" && S.typoAt && S.typoAt.sel) focusEnd($("typo-meant"));
   });
-  row.addEventListener("pointercancel", () => { drag = false; });
+  row.addEventListener("pointercancel", () => { drag = false; touch = null; }); // a scroll
 }
 
 function readIn(toks, word, count, words) {
@@ -1986,7 +2030,6 @@ function typoChips() {
   for (const m of S.typos) {
     const open = document.createElement("button");
     open.type = "button";
-    open.tabIndex = -1;
     open.className = "open";
     open.textContent = `Misprint: ${m.printed} → ${m.intended || "∅"}`;
     open.title = "Change this mark";
