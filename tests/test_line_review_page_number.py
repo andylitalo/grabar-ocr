@@ -49,8 +49,8 @@ def test_ignores_a_section_heading_at_the_top():
 
 
 def test_ignores_a_narrow_title_word():
-    # "ԿԱՆՈՆ" alone is centred and short, but wider and lower than a number (p.483).
-    s = seg(*BODY, line("line_000", 900, 300, 1313, 397, text="ԿԱՆՈՆ"))
+    # "ԿԱՆՈՆ" alone is centred and short, but lower than a number (p.483).
+    s = seg(*BODY, line("line_000", 900, 817, 1313, 914, text="ԿԱՆՈՆ"))
     assert pn.detect(s) is None
 
 
@@ -131,11 +131,13 @@ def test_finds_the_chashots_wider_running_header():
         assert pn.detect(s) == "line_094"
 
 
-def test_a_title_word_at_the_top_is_not_a_number():
-    # A short title within the size limits is told apart by Paddle's reading: no digit
-    # or bracket.
-    s = seg(*BODY, line("line_000", 900, 200, 1313, 297, text="ԿԱՆՈՆ"))
-    assert pn.detect(s) is None
+def test_a_title_at_the_top_is_not_a_number():
+    # A short title within a Paddle box's limits is told apart by its reading (no digit or
+    # bracket); a kraken fill has no reading, so a title-sized fill (~400 x 102, Տօնացոյց
+    # pp.497, 515, 531) is refused by its size.
+    assert pn.detect(seg(*BODY, line("line_000", 900, 200, 1313, 297, text="ԿԱՆՈՆ"))) is None
+    fill = line("line_000", 900, 200, 1300, 302, source="kraken-fill")
+    assert pn.detect(seg(*BODY, fill)) is None
 
 
 # The Ճաշոց's pages whose top line isn't a number: its two openings (PDF 7, 427), blanks
