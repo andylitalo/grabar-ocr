@@ -34,6 +34,34 @@ def test_an_unknown_book_is_refused():
         books.current({"GRABAR_BOOK": "nope"})
 
 
+@pytest.mark.parametrize("book", sorted(books.registry()))
+def test_every_book_defines_its_rules(book):
+    rules = books.rules(books.registry()[book])
+    assert callable(rules.printed_page)
+    assert isinstance(rules.EXCLUDED_PAGES, frozenset)
+    assert rules.DROP_CAP_KINDS is None or rules.DROP_CAP_KINDS.is_file()
+
+
+def test_a_book_lacking_a_rule_is_refused(monkeypatch):
+    import books.chashots as ch
+    monkeypatch.delattr(ch, "EXCLUDED_PAGES")
+    with pytest.raises(AttributeError, match="lacks EXCLUDED_PAGES"):
+        books.rules(books.registry()["chashots"])
+
+
+def test_tonatsoyts_rules():
+    r = books.rules(books.registry()["tonatsoyts"])
+    assert r.printed_page(458) == "454" and r.EXCLUDED_PAGES == {641}
+
+
+def test_chashots_prints_two_paginations():
+    """As read from the running headers (books/chashots.py)."""
+    pp = books.rules(books.registry()["chashots"]).printed_page
+    assert [pp(p) for p in (7, 8, 13, 101, 424)] == ["1", "2", "7", "95", "418"]
+    assert [pp(p) for p in (425, 426)] == [None, None]
+    assert [pp(p) for p in (427, 428, 431, 500, 824)] == ["1", "2", "5", "74", "398"]
+
+
 # The modules the book pipeline runs, whose data root is the chosen book's.
 DATA_MODULES = [
     "dev.line_review.layout",
@@ -103,6 +131,9 @@ out["code_paths"] = [str(p) for p in (common.CODE_ROOT, run_hyocr.TESSDATA,
                                       inspect.signature(outputs.in_worktree).parameters["repo"].default,
                                       sections.INDEX_PATH)]
 out["private"] = str(transcribe.PRIVATE_ROOT)
+from dev.ocr_eval import ceiling
+out["rules"] = {"excluded": sorted(ceiling.EXCLUDED_PAGES), "excluded_tr": sorted(transcribe.EXCLUDED_PAGES),
+                "printed_824": storage.expected_page_number(824)}
 print(json.dumps(out))
 """
 
@@ -123,6 +154,7 @@ def test_the_pipeline_reads_the_tonatsoyts_from_this_checkout_by_default():
     assert set(out["data"].values()) == {str(REPO)}
     assert all(p.startswith(str(REPO) + "/") for p in out["book_paths"])
     assert len(out["loaded"]) == len(PIPELINE) + len(SCRIPTS)
+    assert out["rules"] == {"excluded": [641], "excluded_tr": [641], "printed_824": "820"}
 
 
 def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tmp_path):
@@ -136,6 +168,25 @@ def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tm
     assert all(p.startswith(str(REPO) + "/") or p == str(REPO) for p in code[1:4])
     assert code[4].startswith(str(REPO.parent / "armenian-lectionary"))
     assert out["private"] == str(REPO.parent / "grabar-ocr-private" / "books" / "chashots")
+    assert out["rules"] == {"excluded": [], "excluded_tr": [], "printed_824": "398"}
+
+
+# The one book-id test outside books/: the private checkout's folder layout, not a book's fact.
+ALLOWED_BRANCHES = {("dev/line_review/transcribe.py", "_BOOK.id == books.DEFAULT")}
+BRANCH = re.compile(r"(?:current\(\)|\bbook|_BOOK)\.id\s*(?:[!=]=|\bin\b)|[!=]=\s*books\.DEFAULT|GRABAR_BOOK\b")
+
+
+def test_only_books_branches_on_a_book_id():
+    """A book's facts live in books/<id>.py; the shared code asks books.rules() and never
+    reads GRABAR_BOOK itself."""
+    hits = set()
+    for p in sorted([*REPO.glob("dev/**/*.py"), *REPO.glob("experiments/**/*.py")]):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            m = BRANCH.search(line)
+            if m and not line.lstrip().startswith("#"):
+                hits.add((str(p.relative_to(REPO)), line.strip()))
+    assert {(f, t) for f, t in hits if not any(f == af and at in t for af, at in ALLOWED_BRANCHES)} == set()
+    assert len(hits) == len(ALLOWED_BRANCHES)
 
 
 def test_another_checkout_of_the_answers_keeps_the_book_folder(tmp_path):

@@ -34,8 +34,8 @@ REPO = common.REPO_ROOT  # the chosen book's data root (books/)
 OUT = REPO / "runs" / "drop_caps" / "sweep"
 
 LIST = common.DROP_CAPS
-# Hand-sorted Տօնացոյց lines; every other line is a drop cap, as is every line of another book.
-KINDS = Path(__file__).resolve().parent / "kinds.txt"
+# The book's hand-sorted lines (books/<id>.py, DROP_CAP_KINDS); every other line is a drop cap.
+KINDS = books.rules().DROP_CAP_KINDS
 
 
 def rule(r: dict) -> str | None:
@@ -166,7 +166,7 @@ def cmd_detect() -> None:
     feats = [json.loads(x) for x in (OUT / "features.jsonl").read_text().splitlines()]
     found = [(r, rule(r)) for r in feats if rule(r)]
     hand = (dict(x.split() for x in KINDS.read_text().splitlines() if x.strip() and not x.startswith("#"))
-            if books.current().id == books.DEFAULT else {})
+            if KINDS is not None else {})
     kind = {r["id"]: hand.get(r["id"], "drop_cap") for r, _ in found}
     stale = set(hand) - set(kind)
     if stale:

@@ -119,3 +119,20 @@ UNNUMBERED = {453, 454, 455, 456, 457, 481, 482, 483, 495, 496, 497, 501, 502, 5
 def test_book_wide_detection_matches_the_survey():
     marked = {p for p in storage.list_pages() if pn.detect(storage.load_baseline(p))}
     assert marked == set(storage.list_pages()) - UNNUMBERED
+
+
+def test_a_fresh_review_marks_no_page_number_where_the_book_has_none(monkeypatch):
+    """A page off the book's pagination (``printed_page`` None: the Ճաշոց's blank pages)
+    starts with no page-number op, whatever ``detect`` finds; a numbered page starts with
+    one carrying the book's number."""
+    called = []
+    monkeypatch.setattr(storage, "load_baseline", lambda page: {"lines": []})
+    monkeypatch.setattr(storage, "baseline_sha256", lambda page: "x")
+    monkeypatch.setattr(storage, "_initial_ops", lambda page, ops: [])
+    monkeypatch.setattr(storage, "_unclip_ops", lambda page, ops: [])
+    monkeypatch.setattr(storage.pn, "auto_ops", lambda seg, value: called.append(value) or [
+        {"op": "page_number", "line": "line_001", "value": value, "auto": True}])
+    monkeypatch.setattr(storage, "expected_page_number", lambda page: None)
+    assert storage.new_review(425)["ops"] == [] and called == []
+    monkeypatch.setattr(storage, "expected_page_number", lambda page: "398")
+    assert [op["value"] for op in storage.new_review(824)["ops"]] == ["398"]

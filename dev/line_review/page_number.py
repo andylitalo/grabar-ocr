@@ -6,7 +6,8 @@ usually boxes it (its text reads like ``-( 459)``, digits often misread); where 
 missed it, a kraken fill covers the digits. Section openings and title pages put a
 heading or a hymn's first line on top instead, which is wider or lower.
 
-The value comes from the PDF page (printed = PDF − 4), never from Paddle's reading.
+The value comes from the PDF page, by the book's rule (``books/<id>.py``, ``printed_page``:
+the Տօնացոյց prints PDF − 4), never from Paddle's reading.
 Thresholds are in render pixels (pp.453–643 render at ~2190 px wide) and were set from
 the survey of every page's top line; ``tests/test_line_review_page_number.py`` checks the
 whole book.

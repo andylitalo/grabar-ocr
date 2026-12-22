@@ -16,15 +16,21 @@ Stdlib only: the engine venvs import it, and they don't have ``grabar_shared``.
 
 from __future__ import annotations
 
+import importlib
 import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 CODE_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = Path(__file__).with_name("books.toml")
 DEFAULT = "tonatsoyts"
+# What the shared pipeline asks a book (books/<id>.py defines each; tonatsoyts.py documents
+# them): the printed number of a PDF page, the pages the OCR leaves out, and the drop-cap
+# sweep's hand-sorted kinds file (None: every line it finds is a drop cap).
+RULES = ("printed_page", "EXCLUDED_PAGES", "DROP_CAP_KINDS")
 
 
 @dataclass(frozen=True)
@@ -60,3 +66,14 @@ def current(env: Mapping[str, str] = os.environ, path: Path = REGISTRY) -> Book:
 def root() -> Path:
     """The chosen book's data root."""
     return current().root
+
+
+def rules(book: Book | None = None) -> ModuleType:
+    """The book's rules module, ``books/<id>.py`` (default the chosen book's). Refuses one
+    that lacks any of ``RULES``."""
+    book = book or current()
+    mod = importlib.import_module(f"{__name__}.{book.id}")
+    missing = [r for r in RULES if not hasattr(mod, r)]
+    if missing:
+        raise AttributeError(f"books/{book.id}.py lacks {', '.join(missing)}")
+    return mod
