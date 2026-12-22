@@ -244,19 +244,41 @@
     </div>
     <div id="prefill" hidden>Prefill with:</div>
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
-    <!-- a typo in the print (app.js, typoOpen): the word as printed, and what was meant -->
-    <div id="typo-field" class="typo-field" hidden>
-      <label for="typo-meant">Typo in the print: «<span id="typo-word" lang="hy"></span>», meant:</label>
-      <input id="typo-meant" spellcheck="false" autocomplete="off" lang="hy">
-      <button id="typo-ok" type="button" tabindex="-1">Mark ⏎</button>
-      <button id="typo-cancel" type="button" class="ghost" tabindex="-1">Cancel (Esc)</button>
-      <p class="hint">Faded or poorly printed? Type the letter the context makes clear: no
-        mark needed.</p>
-      <p id="typo-error" class="error"></p>
+    <!-- under the box: the line's misprint marks, and the way to add one, a quiet link
+         (Phase 12, "Typo in print"; maintainer, 2026-12-21) -->
+    <div class="typo-row">
+      <div id="typos" class="typos" hidden></div>
+      <button id="typo" class="link" type="button" title="Mark a word the printer set wrong (⌥T / Alt+T)">Misprint in the book?</button>
     </div>
-    <div id="typos" class="typos" hidden></div>
+    <!-- a misprint in the book (app.js, typoOpen): the box's words as chips, the words as
+         printed and what they should be -->
+    <div id="typo-field" class="typo-field" role="group" aria-labelledby="typo-title" hidden>
+      <div class="typo-head">
+        <strong id="typo-title">Misprint in the book</strong>
+        <button id="typo-close" type="button" class="x" tabindex="-1" title="Cancel (Esc)" aria-label="Cancel">✕</button>
+      </div>
+      <p class="typo-ask"><span id="typo-prompt">Which word is misprinted?</span> <span
+        id="typo-how" class="typo-how">(drag or shift+click for several)</span></p>
+      <div id="typo-words" class="typo-words" tabindex="0" role="listbox"
+        aria-multiselectable="true" aria-labelledby="typo-prompt" lang="hy"></div>
+      <div class="typo-pair">
+        <label class="typo-side"><span>As printed (stays in the box)</span>
+          <input id="typo-printed" spellcheck="false" autocomplete="off" lang="hy"></label>
+        <button id="typo-swap" type="button" class="ghost" title="Swap As printed and Should be"
+          aria-label="Swap As printed and Should be">⇄</button>
+        <label class="typo-side"><span>Should be</span>
+          <input id="typo-meant" spellcheck="false" autocomplete="off" lang="hy"></label>
+      </div>
+      <p id="typo-msg" class="typo-msg" aria-live="polite"></p>
+      <div class="typo-actions">
+        <button id="typo-ok" type="button" class="primary">Mark misprint ⏎</button>
+        <button id="typo-cancel" type="button" class="ghost">Cancel (Esc)</button>
+      </div>
+      <p class="hint">Only for a wrong letter the printer set. A faded or broken letter isn't
+        a misprint: type the letter meant in the box, with no mark.</p>
+    </div>
     <p id="typo-notice" class="typo-notice" aria-live="polite"></p>
-    <!-- the pick screen: the words a reading's contributor marked as a typo -->
+    <!-- the pick screen: the words a reading's contributor marked as a misprint -->
     <ul id="pick-typos" class="pick-typos" hidden></ul>
     <div id="hint" class="hint"></div>
     <div id="line-error" class="error"></div>
@@ -285,10 +307,6 @@
           <button id="illegible" class="quiet">Illegible</button>
           <button id="bad-crop" class="quiet">Bad crop</button>
           <button id="unlisted" class="quiet">Unlisted character</button></span>
-        <!-- last, apart and neutral: a note about the book, for the rare line whose print
-             clearly has a typo, not a faded letter or the scan (maintainer, 2026-12-09,
-             2026-12-15) -->
-        <button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
       </div>
     </div>
     <div class="buttons save-row">

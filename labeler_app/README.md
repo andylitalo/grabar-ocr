@@ -637,21 +637,39 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the reason on its line, red, until the line is saved again. Saves are never dropped:
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
-- **Typo in print** (Phase 12, "Typo in print"; maintainer, 2026-12-08): with the cursor
-  in a word of the box, or words selected, ⌥/Alt+T (by `e.code`) or the "Typo in print"
-  button (last in the line statuses, low-key: for the rare line whose print clearly has a
-  typo; maintainer, 2026-12-09) opens a field under the box, prefilled with what another reading has there when
-  it differs, else with the word, the letters selected in the box selected. Enter marks,
-  Esc cancels; each mark shows as a chip, "Typo: X → Y ×". Marks are on the box's words
-  as `typos.tokens` counts them (a word of zero-width characters alone is skipped); an
-  edit of the box keeps a mark on its words where they still stand, or stand once, and
-  drops it otherwise, with a notice; a save checks them again first, so a stale mark
-  never gets the line refused. The intended reading is read in its line as the server
-  reads it (the fold, chapter numerals' case and the `՚ի` rule), so one the rules read as
-  the printed word is refused in the field. They ride with a line saved done, in the queue and a refused save,
-  and come back from the package (a reading picked with marks comes back prefilled). A
-  reading is marked from the box: prefill it (⌥ + its number) first. A line with no mark
-  sends nothing more; practice and the pick screen take no marks;
+- **Misprint in the book** (Phase 12, "Typo in print"; maintainer, 2026-12-08; the panel
+  2026-12-21): the screen says "misprint", the code and the API `typo`. "Misprint in the
+  book?", a quiet link just under the box on the right, or ⌥/Alt+T (by `e.code`) opens a
+  panel under the box: the box's words as chips, as `typos.tokens` counts them (a word
+  of zero-width characters alone is skipped), then *As printed (stays in the box)* ⇄
+  *Should be*, Mark and Cancel. It opens on the words a selection in the box touches,
+  else the word the caret is in (not at the box's very end, where it sits after a
+  prefill), else the one place where the box differs from the readings shown when it has
+  at most `TYPO_PLACE_MAX` (3) words, else none, both fields empty ("Tap the misprinted
+  word"); a mark's chip opens it on that mark. A click or tap on a chip chooses a word,
+  a drag or shift+click several, ←/→ move and Shift+←/→ extend; a change prefills both
+  fields again, *Should be* with what another reading has there when exactly the chosen
+  words differ from it (a neighbouring word that differs never joins the guess), else
+  the words. Mark is disabled while *Should be* reads as the print under the text rules
+  (the fold, chapter numerals' case, the `՚ի` rule; said only once *Should be* was
+  changed from its prefill), past the cap of 8 (unless the choice replaces a mark,
+  "Replace mark ⏎"), across a split or join, or with a character outside the allowlist.
+  An edited *As printed* replaces the chosen words in the box. Enter marks, Esc cancels
+  (the caret comes back); marked, the focus is back in the box after the word, and Enter
+  saves the line. Each mark shows as a chip, "Misprint: X → Y ×": its text reopens the
+  panel, × takes it off. An edit of the box keeps a mark on its words where they still
+  stand, or stand once, and drops it otherwise with a notice naming the word, and an
+  open panel shows the new words, its choice kept where they still stand; a save checks
+  the marks again first, so a stale mark never gets the line refused. Marks ride with a
+  line saved done, in the queue and a refused save, and come back from the package (a
+  reading picked with marks comes back prefilled). A reading is marked from the box:
+  prefill it (⌥ + its number) first. A line with no mark sends nothing more; practice
+  and the pick screen take no marks. On a touch screen no field takes the focus when the
+  panel opens, its words name no shift+click, Enter or Esc ("(drag for several)", "Mark
+  misprint", "Cancel"), the chips are at least 44 px, and a touch chooses on lifting or
+  on its first sideways move (a drag), never on landing, so a scroll that starts on a
+  chip changes nothing. The chips are a listbox with `aria-activedescendant` on the end
+  that moves, and a mark's chip is in the Tab order;
 - ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
   text in the box stays. Illegible, Bad crop and Unlisted character, under "Having
   trouble?", save the line with that status, and are grey until the line's latest save
@@ -659,8 +677,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   then releases the page. A 429 is retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
-  92") and image, the planted change and what to look for; on one I marked as a typo in
-  the print, a hint: check the page before marking a typo;
+  92") and image, the planted change and what to look for; on one I marked as a misprint
+  in the book, a hint: check the page before marking a misprint;
 - home lists every page I finished that I can still correct, and the 50 others I finished
   most recently, in printed page order, with Results (its reveal again), and says how
   many earlier ones aren't listed; one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
@@ -673,7 +691,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   correct a done line from the admin page (Correct a line);
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen, with
   the same confirm, and a decision's `seconds` from the item shown to Enter), which
-  lists the words the change's contributor marked as a typo in the print, and the
+  lists the words the change's contributor marked as a misprint in the book, and the
   readings that have them. Set back to contributor mid-queue, a decision or the next item
   is refused (403) and the screen goes home saying why.
 - **Practice** (Phase 12, "Contributors"; maintainer, 2026-12-07): a contributor whose

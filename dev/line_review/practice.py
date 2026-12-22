@@ -278,7 +278,7 @@ where the key is right.
 - A poorly printed letter (faded, poorly inked, or blurred by the scan, so that on its
   own it looks like another letter) is keyed as the letter the context makes clear: mark
   the line `agree` and tell the maintainer, who records it with `practice worn`. Type a
-  letter as printed only when the print clearly has a typo: for ճոնաւորութիւն, type the
+  letter as printed only when the print clearly has a misprint: for ճոնաւորութիւն, type the
   ո, even though ճգնաւորութիւն is obviously meant. Mark `key-wrong` if the key corrected
   one.
 - Open `context/<id>.png` (the page around the line) when the crop alone doesn't settle

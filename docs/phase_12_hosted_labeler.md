@@ -1011,7 +1011,7 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     labeling: start or continue "practice page k of n" of their set. The page opens on
     the label screen (its readings, prefill buttons, box, palette and context view; a line
     shown blank has no readings) with a "Practice set N: page k of n" banner, and no Can't
-    finish, Typo in print, Illegible, Bad crop or Unlisted character (every practice save
+    finish, Misprint in the book, Illegible, Bad crop or Unlisted character (every practice save
     is done; maintainer, 2026-12-15). Saves wait for the server. A first save judged right
     (it matches the key, no plant slipped by) goes straight on to the next line, or the
     page's result after the last, with a tick beside the progress that fades, no click
@@ -1107,29 +1107,83 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
   `invalid` instead of submitting), under "Having trouble?", quiet until the line is
   saved with one (maintainer, 2026-12-15).
-- **Typo in print** (maintainer, 2026-12-08): with the cursor in a word, or
-  letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
-  (last in the line statuses, after Unlisted character, and low-key: it is for the rare
-  line whose print clearly has a typo, not poor print or the scan; maintainer,
-  2026-12-09) opens a small field under the box, "Typo in the print: «word», meant:",
-  prefilled with the word from another option shown when it differs there (the
-  correctors often fix typos), else with the word itself, the selected letters selected
-  so typing replaces them. Enter confirms and Esc cancels; the mark shows under the box
-  as "Typo: X → Y ×", and Enter saves the line as usual. To mark a reading that would be
-  picked, prefill it (⌥ + its number) first: saved unedited, it is still that reading
-  picked. The field says "Faded or poorly printed? Type the letter the context makes
-  clear: no mark needed." A line with no typo costs nothing more. What a mark is and where
-  it goes: "Typos in the print". Built: the server side, then the screen and the admin
-  queue. A mark counts the box's words as the server does (a word of zero-width
-  characters alone is skipped); an edit of the box keeps a mark on its words where they
-  still stand, or stand once in the line, and drops it otherwise with a notice, and a
-  save checks the marks again first, so a stale mark never gets the line refused. The
-  field reads the intended reading in its line as the server does (chapter numerals'
-  case and the `՚ի` rule too) and refuses one the rules read as the printed word. Marks wait in the
-  offline queue with their save, stay with a refused one, and come back from the
-  package; a reading picked with marks comes back prefilled. Practice and the pick screen
-  take no marks; the pick screen lists the words the change's contributor marked, and
-  the readings that have them.
+- **Typo in print** (maintainer, 2026-12-08; on the screen "Misprint in the book", the
+  panel below, maintainer, 2026-12-21): a true typo is typed as printed and marked on the
+  line as it is saved. A line with no typo costs nothing more. What a mark is and where it
+  goes: "Typos in the print". Built: the server side, then the screen and the admin queue.
+  The first screen (2026-12-08, 2026-12-09) opened a one-field bar on the word at the
+  text cursor; the cursor usually sits at the end of the box, so it opened on the last
+  word, and the flow was hard to follow. An expert UX review proposed the panel, and the
+  maintainer approved it (2026-12-21):
+  - **The name and the trigger.** Everything the contributor sees says "misprint", not
+    "typo" (the code and the API keep `typo`). "**Misprint in the book?**", a quiet link
+    just under the box, right-aligned (the line's marks on its left), tooltip "Mark a
+    word the printer set wrong (⌥T / Alt+T)", and ⌥/Alt+T (by `e.code`, `KeyT`) in the box or
+    the readings open the panel.
+  - **The panel**, under the box (on a phone the fields stack and the chips wrap): its
+    title "Misprint in the book" with ✕; "Which word is misprinted? (drag or shift+click
+    for several)"; the box's words as chips, by position, as the server counts them (a
+    word of zero-width characters alone is skipped), the chosen ones amber and words
+    already marked underlined with dots; "As printed (stays in the box)" ⇄ "Should be";
+    "Mark misprint ⏎" and "Cancel (Esc)" (on a touch screen "(drag for several)", "Mark
+    misprint", "Replace mark" and "Cancel", worded by device as the rest of the screen
+    is; maintainer, 2026-12-21); and "Only for a wrong letter the printer set.
+    A faded or broken letter isn't a misprint: type the letter meant in the box, with no
+    mark." With the box empty it says, in the panel, "Put the line in the box first:
+    press a reading's number, or type it."
+  - **Where it opens:** the words a selection in the box touches; else the word the caret
+    is in, unless the caret is at the very end of the box's text; else exactly one place
+    where the box differs from another reading shown, when it has at most 3 words
+    (maintainer, 2026-12-21; `TYPO_PLACE_MAX` in `labeler_app/web/app.js`); else nothing,
+    both fields empty: the prompt reads "Tap the misprinted word", the fields are
+    disabled, and the chips have the focus. A
+    mark's chip opens the panel on that mark, with its reading.
+  - **Prefills:** As printed, the chosen words; Should be, what another reading shown
+    has there when exactly the chosen words differ from it (the correctors often fix a
+    typo): the reading shares none of them and shares the words on either side, so a
+    neighbouring word that differs never joins the guess (maintainer, 2026-12-21: the
+    first build guessed "46․ զհոգի" for 46․ before a differing զհողի); else the chosen
+    words with the caret at the end. Mark is disabled until Should be differs from As printed
+    as the server reads them in the line (the fold, chapter numerals' case and the `՚ի`
+    rule). Once Should be was changed from its prefill (so nothing is shown or read out
+    as the panel opens), the panel says why: "Should be is the same as the print. If the
+    print is right, cancel.", or, when As printed is still the box's words, "The box has
+    the corrected word. Type the misprint, as the book has it, in As printed.", and Enter
+    then takes the focus to As printed with its text selected.
+  - **Choosing words:** a click or tap on a chip chooses that word; a drag across the
+    chips, or shift+click, the words between; ←/→ move the choice and Shift+←/→ extend
+    it. A new choice prefills both fields again. A choice that overlaps a mark makes the
+    button "Replace mark ⏎". ⇄ swaps the two fields and is always shown. A touch chooses
+    on lifting, or on its first sideways move (a drag), never on landing, so a scroll
+    that starts on a chip changes nothing.
+  - **Mark:** an edited As printed replaces the chosen words in the box; the checks (the
+    text rules, the allowlist, the cap of 8); the mark `{word, count, printed, intended}`
+    is kept, `count` the words of As printed; the panel closes and the box has the focus,
+    the caret after the marked words. The mark shows under the box as "Misprint: X → Y
+    ×": its text reopens the panel, × takes it off. Enter then saves the line as usual.
+    To mark a reading that would be picked, prefill it (⌥ + its number) first: saved
+    unedited, it is still that reading picked.
+  - **Edits and limits:** the box edited while the panel is open shows its words again,
+    the choice kept where its words still stand, else cleared. An edit of the box keeps a
+    mark on its words where they still stand, or stand once in the line, and drops it
+    otherwise: "The misprint mark on «X» was removed: that word changed. Mark it again if
+    you need to." A save checks the marks again first, so a stale mark never gets the
+    line refused. With 8 marks the panel says "This line has 8 misprints marked, the most
+    a line can take. Remove one to add another.", and Mark waits for a choice that
+    replaces a mark. A choice the rules would split or join: "The text rules would split
+    or join words here: mark the words around it too." With As printed empty: "Type the
+    word as the book has it in As printed."
+  - **Keys and touch:** the fast path is ⌥T, the place chosen and Should be focused, Enter
+    marks, Enter saves the line. Esc cancels and gives the box its caret back. Tab goes
+    to the chips (one stop, the arrows inside), then As printed, ⇄, Should be and Mark.
+    The chips are a listbox, each with an id, and the listbox names the end that moves
+    (`aria-activedescendant`); a mark's "Misprint: X → Y" chip is in the Tab order.
+    Chips are at least 44 px, and their row pans the page only vertically. On a touch
+    screen no field takes the focus when the panel opens.
+  - Marks wait in the offline queue with their save, stay with a refused one, and come
+    back from the package; a reading picked with marks comes back prefilled. Practice and
+    the pick screen take no marks and show no panel; the pick screen lists the words the
+    change's contributor marked, and the readings that have them.
 - **Optimistic submit:** the next line shows at once; the save runs in the background,
   is kept in browser storage and retried until the server confirms. A pill turns green
   only once the server confirms; until then it shows "unsaved". The end-of-page reveal
@@ -1361,7 +1415,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   letter is faded, poorly inked or blurred by the scan, so that on its own it looks like
   another letter, and the word makes the intended letter clear, type the intended letter.
   Such a letter is not a misprint: it doesn't look like a typo, only like a faded letter.
-  Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն,
+  Type a letter as printed only when the print clearly has a misprint: for ճոնաւորութիւն,
   type the ո, even though ճգնաւորութիւն is obviously meant. Misprints are listed in
   `corpus/TYPOS.md`.
   - **The practice keys** keep the intended letter, and each such letter is recorded in
@@ -1466,7 +1520,7 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   and didn't check the page, which doesn't have the change. The export reverts the plant,
   which changes the word, so the mark is dropped and never reaches the queue or the list.
   The reveal and the admin page's plants say so (`typo_marked`), and the reveal adds a
-  hint: check the page before marking a typo.
+  hint: check the page before marking a misprint.
 - **Gold** stays private: the save's response, the reveal and the queue never compare a mark
   with a gold answer or say a line is gold. A gold answer typed with the intended form
   before the convention raises the gold-disagreement alert on a save typed as printed;
