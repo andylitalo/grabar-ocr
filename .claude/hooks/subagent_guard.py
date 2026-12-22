@@ -18,7 +18,7 @@ script saved as ``.md`` and run, new code in a file that already names the path,
 ``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
 inside the private repo, and a path built from pieces all get past them. One false
 positive is left in: a shallow search of the root, its ``books/`` or a book's folder
-(``find ../grabar-ocr-private -maxdepth``) is blocked too. ``dev/ocr_eval/bookwide.py``
+(``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
 
