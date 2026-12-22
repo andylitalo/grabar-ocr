@@ -9,8 +9,11 @@
 </head>
 <body>
 <header>
-  <strong>Grabar OCR labeler</strong>
+  <!-- home, as the label screen's Home button goes (app.js, toHome) -->
+  <a id="title-home" class="title" href="/">Grabar OCR labeler</a>
   <span id="who"></span>
+  <!-- the agreement again, and the credit choice (its "settings"; app.js, agreementScreen) -->
+  <button id="agreement-link" class="link" hidden>Agreement and credit</button>
   <button id="sign-out" hidden>Sign out</button>
 </header>
 
@@ -35,6 +38,27 @@
           for the email and password the hosted labeler asks for.</p>
       </form>
       <p id="signin-msg" class="error"></p>
+    </div>
+  </section>
+
+  <!-- the contributor agreement and privacy note (GET /api/agreement): until the current
+       version is accepted, nothing else opens; later, from the header, to reread them and
+       change the credit choice -->
+  <section id="agreement" hidden>
+    <div class="card agreement-card">
+      <h1 id="agreement-title">The contributor agreement</h1>
+      <p id="agreement-lead" class="lead"></p>
+      <article id="agreement-text" class="legal"></article>
+      <article id="privacy-text" class="legal"></article>
+      <form id="agreement-form" class="agreement-form">
+        <label class="check"><input type="checkbox" id="agreement-credit">
+          <span>Credit me by name<span id="agreement-name"></span> in the credits list
+            published with each release. Unticked, you're counted as an anonymous
+            contributor.</span></label>
+        <p class="cta"><button id="agreement-ok" class="primary round big">I agree</button></p>
+        <p class="cta"><button type="button" id="agreement-home" class="ghost" hidden>Home</button></p>
+        <p id="agreement-msg" class="error"></p>
+      </form>
     </div>
   </section>
 
@@ -178,6 +202,19 @@
       <ul id="acc-missing" class="acc-missing hint"></ul>
     </div>
     <p id="acc-note" class="hint" hidden>The accuracy panel isn't available right now.</p>
+    <!-- admins: open a chosen page for pass A (GET /api/pages?q=, POST /api/claims {page}) -->
+    <div id="open-card" class="card open-card" hidden>
+      <h2>Open a page</h2>
+      <p class="hint">Out of the queue's order: a PDF page, a printed page number or a
+        section title. A free page opens for pass A, as Continue labeling would.</p>
+      <form id="open-form" class="open-form">
+        <input id="open-q" autocomplete="off" placeholder="616, 612 or a title"
+               aria-label="PDF page, printed page or section title">
+        <button>Find</button>
+      </form>
+      <ul id="open-list" class="line-list"></ul>
+      <p id="open-msg" class="error" aria-live="polite"></p>
+    </div>
     <p id="admin-link" class="admin-link" hidden><a href="admin.html">Admin page</a>: catch
       rates, contributors, alerts and plants</p>
     <p id="home-error" class="error"></p>
@@ -194,31 +231,54 @@
       <button id="release">Can't finish</button>
     </div>
     <p id="practice-banner" class="practice-banner" hidden><strong id="practice-at"></strong><span
-      id="practice-try"></span><span class="practice-rule">Each line's first save is judged
-      against the answer key; after it you see the key.</span></p>
+      class="practice-rule">Your first save on each line is
+      scored. Then you'll see the answer.</span></p>
     <div id="pills"></div>
     <p id="banner" class="error banner" hidden></p>
     <div id="line-wrap"><canvas id="line" width="1200" height="80"></canvas></div>
     <div id="options-wrap" hidden>
+      <!-- "Machine readings. Press 1 or 2 …", its keys following the readings shown
+           (app.js, caption; maintainer, 2026-12-15) -->
+      <p id="caption" class="caption"></p>
       <ol id="options" tabindex="0"></ol>
-      <p class="directions">Put the reading that matches the page in the box (its number),
-        check the whole line against the page, then Enter saves it. Or type the line.</p>
     </div>
     <div id="prefill" hidden>Prefill with:</div>
     <input id="text" spellcheck="false" autocomplete="off" lang="hy">
-    <!-- a typo in the print (app.js, typoOpen): the word as printed, and what was meant -->
-    <div id="typo-field" class="typo-field" hidden>
-      <label for="typo-meant">Typo in the print: «<span id="typo-word" lang="hy"></span>», meant:</label>
-      <input id="typo-meant" spellcheck="false" autocomplete="off" lang="hy">
-      <button id="typo-ok" type="button" tabindex="-1">Mark ⏎</button>
-      <button id="typo-cancel" type="button" class="ghost" tabindex="-1">Cancel (Esc)</button>
-      <p class="hint">Faded or poorly printed? Type the letter the context makes clear: no
-        mark needed.</p>
-      <p id="typo-error" class="error"></p>
+    <!-- under the box: the line's misprint marks, and the way to add one, a quiet link
+         (Phase 12, "Typo in print"; maintainer, 2026-12-21) -->
+    <div class="typo-row">
+      <div id="typos" class="typos" hidden></div>
+      <button id="typo" class="link" type="button" title="Mark a word the printer set wrong (⌥T / Alt+T)">Misprint in the book?</button>
     </div>
-    <div id="typos" class="typos" hidden></div>
+    <!-- a misprint in the book (app.js, typoOpen): the box's words as chips, the words as
+         printed and what they should be -->
+    <div id="typo-field" class="typo-field" role="group" aria-labelledby="typo-title" hidden>
+      <div class="typo-head">
+        <strong id="typo-title">Misprint in the book</strong>
+        <button id="typo-close" type="button" class="x" tabindex="-1" title="Cancel (Esc)" aria-label="Cancel">✕</button>
+      </div>
+      <p class="typo-ask"><span id="typo-prompt">Which word is misprinted?</span> <span
+        id="typo-how" class="typo-how">(drag or shift+click for several)</span></p>
+      <div id="typo-words" class="typo-words" tabindex="0" role="listbox"
+        aria-multiselectable="true" aria-labelledby="typo-prompt" lang="hy"></div>
+      <div class="typo-pair">
+        <label class="typo-side"><span>As printed (stays in the box)</span>
+          <input id="typo-printed" spellcheck="false" autocomplete="off" lang="hy"></label>
+        <button id="typo-swap" type="button" class="ghost" title="Swap As printed and Should be"
+          aria-label="Swap As printed and Should be">⇄</button>
+        <label class="typo-side"><span>Should be</span>
+          <input id="typo-meant" spellcheck="false" autocomplete="off" lang="hy"></label>
+      </div>
+      <p id="typo-msg" class="typo-msg" aria-live="polite"></p>
+      <div class="typo-actions">
+        <button id="typo-ok" type="button" class="primary">Mark misprint ⏎</button>
+        <button id="typo-cancel" type="button" class="ghost">Cancel (Esc)</button>
+      </div>
+      <p class="hint">Only for a wrong letter the printer set. A faded or broken letter isn't
+        a misprint: type the letter meant in the box, with no mark.</p>
+    </div>
     <p id="typo-notice" class="typo-notice" aria-live="polite"></p>
-    <!-- the pick screen: the words a reading's contributor marked as a typo -->
+    <!-- the pick screen: the words a reading's contributor marked as a misprint -->
     <ul id="pick-typos" class="pick-typos" hidden></ul>
     <div id="hint" class="hint"></div>
     <div id="line-error" class="error"></div>
@@ -227,19 +287,26 @@
       <div id="fb-verdict" class="fb-verdict"></div>
       <div id="fb-lines"></div>
       <ul id="fb-plant" class="plants" hidden></ul>
+      <!-- the key looks wrong (app.js, disputeRow): a flag the maintainer rules on -->
+      <p id="fb-dispute-row" class="hint" hidden><button id="fb-dispute" class="link"
+        type="button">The key looks wrong</button> <span id="fb-dispute-msg"></span></p>
       <p class="hint">Only a line's first save counts. You can save the line again to try
         it, but that save isn't judged.</p>
       <p class="fb-next-row"><button id="fb-next" class="primary round">Next line ⏎</button></p>
     </div>
     <div class="buttons tools-row">
-      <div id="palette"></div>
+      <div class="palette-row">
+        <span id="palette-label" class="row-label">Insert a character:</span>
+        <div id="palette"></div>
+      </div>
       <div class="line-status">
-        <button id="illegible">Illegible</button>
-        <button id="bad-crop" class="danger">Bad crop</button>
-        <button id="unlisted">Unlisted character</button>
-        <!-- last and low-key: for the rare line whose print clearly has a typo, not a faded
-             letter or the scan (maintainer, 2026-12-09) -->
-        <button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">Typo in print</button>
+        <!-- quiet until the line is saved with one of them, then red (app.js, statusMarks;
+             maintainer, 2026-12-15) -->
+        <span id="trouble" class="trouble" role="group" aria-labelledby="trouble-label"><span
+          id="trouble-label" class="row-label">Having trouble?</span>
+          <button id="illegible" class="quiet">Illegible</button>
+          <button id="bad-crop" class="quiet">Bad crop</button>
+          <button id="unlisted" class="quiet">Unlisted character</button></span>
       </div>
     </div>
     <div class="buttons save-row">

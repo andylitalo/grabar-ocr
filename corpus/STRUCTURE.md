@@ -1,9 +1,12 @@
 # Տօնացոյց (Tōnatsooyts) — Structure & Master Index
 
 **Read this first.** This is the guide to the digitized Armenian lectionary
-(*Tōnatsooyts*, the Calendar/Typikon of the Armenian Church, 4th Jerusalem ed. 1915) held
-in this `corpus/`. It explains the book's two-volume structure, indexes every section to a
-page, and links out to the deeper liturgical canons. An agent that reads this file can
+(*Tōnatsooyts*, the Calendar/Typikon of the Armenian Church) held in this `corpus/`. The
+scan is the 4th Jerusalem printing (1915) of Catholicos Simeon of Yerevan's arrangement,
+first printed at Etchmiadzin in 1774–75: 1915 dates the printing, not the text
+([`../docs/backlog/edition_date.md`](../docs/backlog/edition_date.md)). It explains the
+book's two-volume structure, indexes every section to a page, and links out to the deeper
+liturgical canons. An agent that reads this file can
 answer where any reading, feast, or year-type rule lives and how to trace it to the source.
 
 - Text: [`book.english.md`](book.english.md), [`book.grabar.md`](book.grabar.md)

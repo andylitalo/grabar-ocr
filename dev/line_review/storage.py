@@ -40,7 +40,7 @@ import cv2
 from . import layout
 from . import materialize as mz
 from . import page_number as pn
-from . import unclip
+from . import initials, unclip
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RENDER_DIR = REPO_ROOT / "dev" / "kraken_review" / "data"
@@ -200,11 +200,33 @@ def _unclip_ops(page: int, ops: list[dict]) -> list[dict]:
     return copy.deepcopy(_unclip_cache[key])
 
 
+def _initial_ops(page: int, ops: list[dict]) -> list[dict]:
+    """``initials.auto_ops`` on the page as ``ops`` leave it: each capital's group kept
+    only if the page still materializes with it (an ``initial`` that would cut another
+    line in two is refused); none without a page render."""
+    path = render_path(page)
+    if not path.exists():
+        return []
+    gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    lines = materialized_page(page, ops, [], cache=False)["lines"]
+    kept: list[dict] = []
+    for group in initials.auto_ops(lines, gray):
+        try:
+            materialized_page(page, ops + kept + group, [], cache=False)
+        except mz.OpError as e:
+            log.warning("p%d: drop capital not attached automatically (%s)", page, e)
+            continue
+        kept += group
+    return kept
+
+
 def new_review(page: int) -> dict:
     """A page's review before any edit: the printed page number already marked, when the
-    top line looks like one (``page_number.detect``), then every box pushed out over the
-    letters it cuts (``unclip``). The reviewer can remove either."""
+    top line looks like one (``page_number.detect``), its drop capitals attached to their
+    lines (``initials``), then every box pushed out over the letters it cuts (``unclip``).
+    The reviewer can remove any of them."""
     ops = pn.auto_ops(load_baseline(page), expected_page_number(page))
+    ops += _initial_ops(page, ops)
     ops += _unclip_ops(page, ops)
     return {
         "schema": SCHEMA, "page": page, "status": "unreviewed",

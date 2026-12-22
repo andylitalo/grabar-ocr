@@ -198,10 +198,14 @@ holds that knowledge as prose. "Trace every line to a section" has no field to w
 re-generating segmentation renumbers ids on 78 pages. Any public citation minted on it
 breaks on the next re-run.
 
-**(f) Zero measured accuracy on this book.** All 161 pages carry `cer: null`. Every CER
-number in the repo (4.4%/1.0% TrOCR, 4.9%/4.6% hye-calfa-n, 17.6% Phase 4) was measured
-on *Ժամագիրք Ատենի* — a different book, different printing. There is no evidence base
-for the phrase "true to the original."
+**(f) No measured accuracy for the corpus's own output.** All 161 pages carry `cer: null`.
+The CER numbers in the repo (4.4%/1.0% TrOCR, 4.9%/4.6% hye-calfa-n, 17.6% Phase 4) were
+measured on lines cut from this same 1915 volume, not on the corpus pipeline's
+output. They are not from another book, though the source PDF's name, `Ժամագիրք
+ԱՏԵՆԻ.pdf`, suggested so. Part of them are Տօնացոյց pages: 41 of the frozen set's 100
+lines come from pp.499, 543 and 559, and the Phase 2 and Phase 5 evals used page_0499. The
+rest come from the Psalter (p.51) and the Ժամագիրք (pp.200–451; `edition_date.md`). There
+is still no evidence base for the phrase "true to the original."
 
 **(g) English.** 25 of 154 content pages carry untranslated Armenian (3,291 chars);
 13 explicit `[corrupt…]` markers (p568 alone has 6).
@@ -375,9 +379,9 @@ Three findings, in order of consequence for us:
 
 **Transfer caveat, stated plainly:** these are full-page pipeline numbers on 20th-century
 Western-Armenian newspapers. Our 4.9% for `hye-calfa-n` is on *pre-cropped single lines
-at PSM 13*, a much easier task, on a different book. **The absolute numbers are not
-comparable and must not be quoted as if they were.** The transferable signal is the
-*ordering*, and that ordering is stable and clear.
+at PSM 13*, a much easier task, on this 1915 volume and not on newspapers. **The absolute
+numbers are not comparable and must not be quoted as if they were.** The transferable
+signal is the *ordering*, and that ordering is stable and clear.
 
 **GlotOCR Bench** (arXiv 2604.12978, LMU Munich, 100+ Unicode scripts) supplies the
 failure mode. Most models perform well on fewer than ten scripts; even frontier models
@@ -411,9 +415,9 @@ beside every corrected line, and no VLM pass treated as self-certifying.
 defines NonCommercial as "not primarily intended for or directed towards commercial
 advantage or monetary compensation." Neither `grabar-ocr` nor `armenian-lectionary` will
 ever receive money; both are free scholarly/ecclesial publications of a public-domain
-(1915) book. That is squarely within NC. Complying with Calfa's licence does **not**
-require making either project NC — whether to licence the corpus NC is a separate choice
-about how others may reuse it.
+book (a 1915 printing). That is squarely within NC. Complying with Calfa's licence does
+**not** require making either project NC — whether to licence the corpus NC is a separate
+choice about how others may reuse it.
 
 **Downstream: resolved (2026-09-30).** The corpus is a *build-time* input to
 `armenian-lectionary`: `dev/` scripts read it to derive rules, and the engine never reads
@@ -447,7 +451,7 @@ design — just the rules to build it under:
 | Service code | Apache-2.0 | Same as the other repos. |
 | Grabar OCR transcription (`ocr_raw` and corrected) | **CC BY-NC 4.0** | Produced with Calfa's CC BY-NC models. Licensing it CC BY-NC is the conservative match to Calfa's terms, whether or not model output is legally a derivative. Applies to `corpus/` in this repo too. |
 | English translation (Gemini) | Label as **machine translation**; ship under the same CC BY-NC notice for simplicity | Gemini API terms permit publishing output; likely not copyrightable in the US absent human authorship, so the licence is a notice, not a strong claim. Human-corrected overlays (`*.corrected.md`) are ours and are covered. |
-| Page images | 1915 book is public domain; scans used with **full permission from the person who scanned them**, no contract terms | Keep a private record that permission was given (who, when). The scanner need not be named in public provenance; "used with the scanner's permission" is enough. Faithful scans of a public-domain page are generally not copyrightable (*Bridgeman v. Corel*; EU DSM Directive Art. 14). |
+| Page images | The 1915 printing is public domain; scans used with **full permission from the person who scanned them**, no contract terms | Keep a private record that permission was given (who, when). The scanner need not be named in public provenance; "used with the scanner's permission" is enough. Faithful scans of a public-domain page are generally not copyrightable (*Bridgeman v. Corel*; EU DSM Directive Art. 14). |
 
 **Build rules:**
 

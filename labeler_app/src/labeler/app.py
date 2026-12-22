@@ -5,20 +5,22 @@ Run locally (a database from ``LABELER_DATABASE_URL``, dev sign-in)::
     LABELER_AUTH=dev LABELER_DATABASE_URL=postgresql://… \\
         uv run uvicorn labeler.app:create_app --factory --port 8093
 
-Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking; every
-``/api/`` response carries ``Cache-Control: no-store`` and
-``X-Content-Type-Options: nosniff``. Saves and claims are rate-limited
-per contributor (``limits``: 429).
+Every route but ``/api/health`` and ``/api/text-rules`` checks who is asking, and every
+work route also that they accepted the current contributor agreement (``agreement``: 403
+with ``code`` ``agreement-required``); ``/api/me``, ``/api/agreement`` and the admin
+routes don't ask for it, but for the admin's report, which records work. Every
+``/api/`` response carries ``Cache-Control: no-store`` and ``X-Content-Type-Options:
+nosniff``. Saves and claims are rate-limited per contributor (``limits``: 429).
 """
 
 # No `from __future__ import annotations`: FastAPI must see the Annotated dependencies
 # defined inside create_app.
 import threading
 import time
-from typing import Annotated, Iterator
+from typing import Annotated, Callable, Iterator, TypeVar
 
 import psycopg
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -26,7 +28,8 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, claims, db, known, practice, typo_review
+from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
+from . import snapshot, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
 from .config import Settings
@@ -34,6 +37,8 @@ from .errors import Forbidden, Invalid, LabelerError, NotFound
 from .images import BucketImages
 from .limits import CLAIMS, SAVES, Limiter
 
+
+T = TypeVar("T")
 
 # Caps on the free text a client sends (422 over them): ``plants.lev`` and difflib are
 # quadratic in its length, so an unbounded line could stall a request. A line: 4× the
@@ -79,6 +84,10 @@ class ReportRequest(BaseModel):
     text: Line
 
 
+class AdminReportRequest(BaseModel):
+    text: Line  # the line's corrected text
+
+
 class TypoVerdictRequest(BaseModel):
     """The maintainer's verdict on a typo (``typo_review.judge``): words ``word``..
     (``printed``) of line ``line_id``, whose final text the queue showed as ``text``."""
@@ -105,6 +114,11 @@ class RoleRequest(BaseModel):
     note: Annotated[str, Field(max_length=NOTE_MAX)]
 
 
+class AgreementRequest(BaseModel):
+    version: int  # the version the screen showed
+    credit: bool  # named in the release notes' credits
+
+
 def create_app(
     settings: Settings | None = None,
     pool: ConnectionPool | None = None,
@@ -115,6 +129,11 @@ def create_app(
     pool = pool or db.pool(settings.database_url)
     if settings.auth != "dev":
         refuse_dev_data(pool)
+    # the agreement and privacy note, rendered once; without the contact address only a
+    # dev run starts
+    texts = agreement.load(
+        settings.texts_dir(), settings.contact_email, dev=settings.auth == "dev"
+    )
     app = FastAPI(title="grabar-ocr labeler")
     app.state.pool = pool
     limiter = Limiter()
@@ -122,7 +141,10 @@ def create_app(
 
     @app.exception_handler(LabelerError)
     def _error(request: Request, e: LabelerError) -> JSONResponse:
-        return JSONResponse({"detail": str(e)}, status_code=e.status)
+        body = {"detail": str(e)}
+        if code := getattr(e, "code", None):  # what the screen acts on (agreement)
+            body["code"] = code
+        return JSONResponse(body, status_code=e.status)
 
     @app.exception_handler(RequestValidationError)
     def _invalid(request: Request, e: RequestValidationError) -> JSONResponse:
@@ -148,12 +170,28 @@ def create_app(
     # means the save is in the database (with the default scope it commits after).
     Conn = Annotated[psycopg.Connection, Depends(conn, scope="function")]
 
-    def me(request: Request, c: Conn) -> dict:
+    def signed_in(request: Request, c: Conn) -> dict:
+        """The contributor asking, with ``agreement_version``: the latest version of the
+        agreement they accepted, or None."""
         uid = auth.uid(request)
-        row = c.execute("SELECT * FROM contributor WHERE uid = %s", (uid,)).fetchone()
+        row = c.execute(
+            "SELECT contributor.*, (SELECT max(version) FROM agreement_acceptance a "
+            "WHERE a.contributor = contributor.id) AS agreement_version "
+            "FROM contributor WHERE uid = %s",
+            (uid,),
+        ).fetchone()
         if row is None or row["disabled"]:
             raise Forbidden("this account has no access")
         return row
+
+    # Signed in, agreement or not: /api/me, the agreement's routes and the admin routes
+    # (an admin is never locked out of the admin page).
+    SignedIn = Annotated[dict, Depends(signed_in)]
+
+    def me(who: SignedIn) -> dict:
+        """Signed in and past the current agreement: every work route."""
+        agreement.require(who, texts.version)
+        return who
 
     Me = Annotated[dict, Depends(me)]
 
@@ -176,7 +214,7 @@ def create_app(
         return {"char_map": tx.CHAR_MAP, "allowed": "".join(sorted(tx.ALLOWED))}
 
     @app.get("/api/me")
-    def get_me(c: Conn, who: Me) -> dict:
+    def get_me(c: Conn, who: SignedIn) -> dict:
         claim, notice = claims.current(c, who)
         return {
             "first_name": who["first_name"],
@@ -185,7 +223,26 @@ def create_app(
             "practice": practice.status(c, who),
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
+            "agreement": agreement.status(c, who, texts),
         }
+
+    @app.get("/api/agreement")
+    def get_agreement(c: Conn, who: SignedIn) -> dict:
+        """The contributor agreement and privacy note as HTML, the contact address
+        filled in, with where I stand (``agreement.status``) and my name as the credits
+        list would show it."""
+        return {
+            **agreement.status(c, who, texts),
+            "credit_name": " ".join(x for x in (who["first_name"], who["last_name"]) if x),
+            "agreement_html": texts.agreement,
+            "privacy_html": texts.privacy,
+        }
+
+    @app.post("/api/agreement")
+    def post_agreement(req: AgreementRequest, c: Conn, who: SignedIn) -> dict:
+        """I accept the version shown, with my credit choice (``agreement.accept``); again
+        later, it only changes the credit choice. 409 if the text changed since."""
+        return agreement.accept(c, who, texts, req.version, req.credit)
 
     @app.get("/api/progress")
     def get_progress(c: Conn, who: Me) -> dict:
@@ -276,52 +333,63 @@ def create_app(
         return claims.reveal(c, who, claim_id)
 
     def admin(who: dict) -> None:
+        """The admin routes take ``SignedIn``, not ``Me``: an admin reaches the admin page
+        before accepting the agreement (the labeling screen still asks them)."""
         if who["role"] != "admin":
             raise Forbidden("admins only")
 
     @app.get("/api/admin/queue")
-    def admin_queue(c: Conn, who: Me) -> list[dict]:
+    def admin_queue(c: Conn, who: SignedIn) -> list[dict]:
         admin(who)
         return claims.admin_queue(c)
 
     @app.get("/api/admin/catch-rate")
-    def catch_rate(c: Conn, who: Me, alpha: float) -> dict:
+    def catch_rate(c: Conn, who: SignedIn, alpha: float) -> dict:
         admin(who)
         return adjudicate.catch_rate(c, alpha)
 
     @app.get("/api/admin/stats")
-    def stats(c: Conn, who: Me, alpha: float | None = None) -> dict:
+    def stats(c: Conn, who: SignedIn, alpha: float | None = None) -> dict:
         """The admin page (``web/admin.html``): the catch rate at ``alpha`` (default:
         the audit plan's α per look), each contributor's numbers, every alert and every
         scored plant (labeler.admin). Never a gold answer."""
         admin(who)
         return admin_stats.stats(c, alpha)
 
-    accuracy_cache: dict = {}
-    accuracy_lock = threading.Lock()  # one computation at a time
+    def reusing(ttl: float, compute: Callable[[], T]) -> Callable[[], T]:
+        """``compute``, reused for ``ttl`` seconds on this instance (it reads every line
+        and save). One computation at a time: while another request computes it, a request
+        gets the value before (waiting only when there is none yet), so requests don't
+        pile up on the pool."""
+        cache: dict = {}
+        lock = threading.Lock()
 
-    def accuracy_view() -> dict:
-        """``accuracy.admin_view``, reused for ``accuracy_ttl`` seconds: it reads every
-        line and save. While another request computes it, a request gets the view before
-        (waiting only when there is none yet), so requests don't pile up on the pool."""
-        hit = accuracy_cache.get("view")
-        if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
-            return hit[1]
-        if not accuracy_lock.acquire(blocking=hit is None):
-            return hit[1]
-        try:
-            hit = accuracy_cache.get("view")  # computed while this one waited
-            if hit is not None and time.monotonic() - hit[0] < settings.accuracy_ttl:
+        def get() -> T:
+            hit = cache.get("v")
+            if hit is not None and time.monotonic() - hit[0] < ttl:
                 return hit[1]
-            with pool.connection() as snap:  # its own snapshot, read only
-                view = accuracy.admin_view(snap, settings.plans_dir())
-            accuracy_cache["view"] = (time.monotonic(), view)
-            return view
-        finally:
-            accuracy_lock.release()
+            if not lock.acquire(blocking=hit is None):
+                return hit[1]
+            try:
+                hit = cache.get("v")  # computed while this one waited
+                if hit is not None and time.monotonic() - hit[0] < ttl:
+                    return hit[1]
+                value = compute()
+                cache["v"] = (time.monotonic(), value)
+                return value
+            finally:
+                lock.release()
+
+        return get
+
+    def compute_accuracy() -> dict:
+        with pool.connection() as snap:  # its own snapshot, read only
+            return accuracy.admin_view(snap, settings.plans_dir())
+
+    accuracy_view = reusing(settings.accuracy_ttl, compute_accuracy)  # ``accuracy.admin_view``
 
     @app.get("/api/admin/accuracy")
-    def get_accuracy(c: Conn, who: Me) -> dict:
+    def get_accuracy(c: Conn, who: SignedIn) -> dict:
         """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
         book's estimate as the export computes it, the kinds of line, and the team's lines
         to each release bar; aggregates only."""
@@ -336,22 +404,63 @@ def create_app(
         view = accuracy_view()
         return accuracy.team_view(view, accuracy.held(c, view))
 
+    code = snapshot.code()  # once: the code this instance runs
+
+    def take_snapshot() -> snapshot.Snapshot:
+        with pool.connection() as c:  # its own transaction, read only
+            return snapshot.take(c, code)
+
+    snapshot_now = reusing(settings.snapshot_ttl, take_snapshot)  # ``snapshot.take``
+
+    @app.get("/api/admin/snapshot")
+    def admin_snapshot(
+        request: Request, fmt: Annotated[str, Query(alias="format")] = "txt"
+    ) -> Response:
+        """The working snapshot, for admins only (``labeler.snapshot``; maintainer,
+        2026-12-15): every line's final text as the export has it, and in ``jsonl`` its
+        status, as a download. Read only: no release, no lock. Contributors get none for
+        now: their file would point to the plants and give away the checks' answers
+        (Phase 12, "Download a snapshot")."""
+        # a connection only for the check: a snapshot can take seconds, and the request
+        # mustn't hold one of the pool's meanwhile; signed in, agreement or not, as every
+        # admin route
+        with pool.connection() as c:
+            admin(signed_in(request, c))
+        if fmt not in snapshot.FORMATS:
+            raise Invalid(f"format: one of {', '.join(snapshot.FORMATS)}")
+        s = snapshot_now()
+        return Response(
+            snapshot.render(s, fmt),
+            media_type=snapshot.MEDIA[fmt],
+            headers={"Content-Disposition": f'attachment; filename="{snapshot.filename(s, fmt)}"'},
+        )
+
     @app.get("/api/admin/typos")
-    def get_typos(c: Conn, who: Me) -> list[dict]:
+    def get_typos(c: Conn, who: SignedIn) -> list[dict]:
         """Admins: the typo queue (``typo_review.queue``): each place of a final text
         marked as a typo or judged, unjudged first. Never a gold answer."""
         admin(who)
         return typo_review.queue(c)
 
     @app.get("/api/admin/typos/lines/{line_id}")
-    def get_typo_line(line_id: str, c: Conn, who: Me) -> dict:
+    def get_typo_line(line_id: str, c: Conn, who: SignedIn) -> dict:
         """Admins: a live line for a verdict on a place nobody marked
         (``typo_review.line``): its final text, its geometry and its places."""
         admin(who)
         return typo_review.line(c, line_id)
 
+    @app.post("/api/admin/lines/{line_id}/reports")
+    def post_admin_report(line_id: str, req: AdminReportRequest, c: Conn, who: Me) -> dict:
+        """Admins: report a correction of a done line, with no claim
+        (``adjudicate.admin_report``): it goes to adjudication, where the admin may decide
+        it themselves. Past the agreement, as every route that records work."""
+        admin(who)
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return adjudicate.admin_report(c, who, line_id, req.text)
+
     @app.get("/api/admin/pages/{page}/image")
-    def get_admin_image(page: int, c: Conn, who: Me) -> Response:
+    def get_admin_image(page: int, c: Conn, who: SignedIn) -> Response:
         """Admins: a page's image, as ``/api/claims/{id}/image`` sends it, for the line
         images on the admin page."""
         admin(who)
@@ -360,7 +469,7 @@ def create_app(
         return _image(c, page)
 
     @app.post("/api/admin/typos")
-    def post_typo(req: TypoVerdictRequest, c: Conn, who: Me) -> dict:
+    def post_typo(req: TypoVerdictRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: a verdict on a typo (``typo_review.judge``): typo (with its class),
         not-typo, or misread (corrects the line by a decision)."""
         admin(who)
@@ -378,7 +487,7 @@ def create_app(
         )
 
     @app.post("/api/admin/contributors/{contributor}/trust")
-    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: Me) -> dict:
+    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: set a contributor's trust (``practice.set_trust``): practice, trained
         or paused, with an optional note; recorded in ``trust_change``."""
         admin(who)
@@ -392,7 +501,7 @@ def create_app(
         }
 
     @app.post("/api/admin/contributors/{contributor}/role")
-    def post_role(contributor: int, req: RoleRequest, c: Conn, who: Me) -> dict:
+    def post_role(contributor: int, req: RoleRequest, c: Conn, who: SignedIn) -> dict:
         """Admins: make a contributor a trusted labeler or set them back
         (``admin.set_role``: ``trusted`` or ``contributor``, with a required note;
         recorded in ``role_change``). 409 on an admin's row."""
@@ -400,7 +509,7 @@ def create_app(
         return admin_stats.set_role(c, contributor, req.role, admin=who["id"], note=req.note)
 
     @app.get("/api/admin/contributors/{contributor}/practice")
-    def get_practice_report(contributor: int, c: Conn, who: Me) -> dict:
+    def get_practice_report(contributor: int, c: Conn, who: SignedIn) -> dict:
         """Admins: a contributor's trust, its changes and every practice attempt, each
         line's first save against the key and its plant (``practice.report``), and their
         role with its changes (``admin.role_report``)."""
@@ -438,6 +547,14 @@ def create_app(
             status=req.status,
             seconds=req.seconds,
         )
+
+    @app.post("/api/practice/{attempt_id}/lines/{page_key}/{geom}/dispute")
+    def post_practice_dispute(attempt_id: int, page_key: str, geom: str, c: Conn, who: Me) -> dict:
+        """The key looks wrong: flag a line whose first save differs from it, for the
+        maintainer to rule on (``practice.dispute``). Answers with the line's feedback."""
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return practice.dispute(c, who, attempt_id, f"{page_key}/{geom}")
 
     @app.get("/api/practice/{attempt_id}/result")
     def get_practice_result(attempt_id: int, c: Conn, who: Me) -> dict:

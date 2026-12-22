@@ -24,7 +24,15 @@ from grabar_shared import text as tx
 from grabar_shared.stats import clopper_pearson_lower, clopper_pearson_upper
 
 from . import adjudicate
-from .claims import MISS_ALERT, MISS_WINDOW, PERSON_PLANTS, plant_view, saved_text, typo_on_plant
+from .claims import (
+    MISS_ALERT,
+    MISS_WINDOW,
+    PERSON_PLANTS,
+    PRACTICE_PLANTS,
+    plant_view,
+    saved_text,
+    typo_on_plant,
+)
 from .errors import Conflict, Invalid, NotFound
 from .export import plan_alpha
 
@@ -81,17 +89,24 @@ def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
 def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
     """Each contributor: their role, trust and when it was set, done claims (``pages_done``),
     Can't Finish count, the lines saved (distinct lines per claim), the time of every save, their
-    plants (claims' and practice pages': practice plants count for the person, "Contributors")
-    scored, caught, missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss
-    alert's window (the last ``MISS_WINDOW`` checked plants, alerting at ``MISS_ALERT`` misses),
+    plants of every source (claims', known-answer items' and practice pages') scored, caught,
+    missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window
+    (the last ``MISS_WINDOW`` checked plants in real work, practice left out, alerting at
+    ``MISS_ALERT`` misses),
     their gold lines (the latest done save of each gold line in each claim) agreeing with the
     answer or not, their decisions on the adjudication queue (``audit:`` and ``report:``
     items; a typo verdict's correction is not one), their known-answer items answered
-    (``checks``: ``{found, of}``, as home shows them; they are among the plants too), and
-    their alerts."""
+    (``checks``: ``{found, of}``, as home shows them; they are among the plants too),
+    their alerts, the latest version of the contributor agreement they accepted and when
+    (``agreement``, null before any; ``labeler.agreement``), and their credit choice."""
     people = conn.execute(
-        "SELECT id, first_name, last_name, role, disabled, trust, trust_at FROM contributor "
-        "ORDER BY id"
+        """SELECT id, first_name, last_name, role, disabled, trust, trust_at, credit,
+                  a.version AS agreement_version, a.agreed_at
+           FROM contributor LEFT JOIN LATERAL (
+               SELECT version, agreed_at FROM agreement_acceptance
+               WHERE contributor = contributor.id ORDER BY version DESC LIMIT 1
+           ) a ON true
+           ORDER BY id"""
     ).fetchall()
     claims_ = {
         r["contributor"]: r
@@ -116,7 +131,7 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                       count(*) FILTER (WHERE caught) AS caught,
                       count(*) FILTER (WHERE NOT caught) AS missed,
                       count(*) FILTER (WHERE caught IS NULL) AS not_checked
-               FROM {PERSON_PLANTS} w
+               FROM (SELECT * FROM {PERSON_PLANTS} r UNION ALL SELECT * FROM {PRACTICE_PLANTS} q) w
                WHERE scored_at IS NOT NULL GROUP BY contributor"""
         )
     }
@@ -156,6 +171,12 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                 "disabled": r["disabled"],
                 "trust": r["trust"],
                 "trust_at": r["trust_at"].isoformat(),
+                "agreement": (
+                    {"version": r["agreement_version"], "agreed_at": r["agreed_at"].isoformat()}
+                    if r["agreement_version"] is not None
+                    else None
+                ),
+                "credit": r["credit"],
                 "pages_done": k.get("pages_done", 0),
                 "releases": k.get("releases", 0),
                 "lines": sv.get("lines", 0),

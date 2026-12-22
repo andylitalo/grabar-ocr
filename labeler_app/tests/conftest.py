@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from labeler import db
 from labeler.app import create_app
 from labeler.config import Settings
-from labeler_fixtures import PAGES, PEOPLE, region
+from labeler_fixtures import PAGES, PEOPLE, agree, region
 
 
 @pytest.fixture(scope="session")
@@ -104,6 +104,7 @@ def seeded(pool, tmp_path: Path) -> Path:
                 "INSERT INTO contributor (uid, first_name, trust) VALUES (%s, %s, 'trained')",
                 (uid, uid.title()),
             )
+            agree(c, uid)  # past the agreement too (test_labeler_agreement tests the gate)
     return tmp_path
 
 

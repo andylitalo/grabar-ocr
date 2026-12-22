@@ -247,7 +247,7 @@ They are aggregates only.
 
 Recalibration is not built (maintainer, 2026-12-11; "Considered and not chosen"). At the
 4% plant rate each person already gets about one rate plant per page (R0: 12 plants on
-13 claims), so the plant-miss window of 20 renews every ~20 pages. Recalibration would
+13 claims), so the plant-miss window of 6 renews every ~6 pages (20 before 2026-12-15). Recalibration would
 add 3 plants per 26, 51 or 101 pages, only 3–12% more. It is revisited if R2 shows drift
 that the plants miss. So `plant.source` stays `rate`, and `adjudicate.counted_plants` and
 the export are unchanged.
@@ -628,8 +628,9 @@ are in `labeler_app/README.md`, "Deploy".
   has no `init.json`, and the dev stub signs in; anywhere else a missing `init.json` is an
   error, never the dev stub. `init.json` carries the web app's keys only once the Hosting
   site is linked to the `labeler-web` app (a console step in the setup); `smoke` checks
-  for `apiKey` and `authDomain`. The sign-up page (first name, the agreement, the privacy
-  note, `LABELER_CONTACT_EMAIL`) and an invite command come before R2; for R0 the
+  for `apiKey` and `authDomain`. The agreement step after sign-in is built (2026-12-15,
+  "Accounts and licence"); the rest of the sign-up page (first name, last name) and an
+  invite command come before R2; for R0 the
   maintainer's account is made in the console and added with `add-contributor`.
 - **Hosting:** `labeler_app/firebase.json` serves `web/` and rewrites `/api/**` to the
   service, without `pinTag`. `deploy.py hosting` deploys `web/`, `firebase.json` and
@@ -897,31 +898,73 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   its readings above the box (the pick screen, below; maintainer, 2026-12-04).
 - **Layout** (maintainer, 2026-12-05, after the first R0 session; 2026-12-06): a dark
   theme, the local tools' (`dev/line_review/static/styles.css`), for contrast with the
-  white scans. Top to bottom: the line image, its readings with the directions under
-  them, the box, the palette (left) and Illegible / Bad crop / Unlisted character
-  (right), Save as a large centred button between Back and Next, then the context view
-  as a reference. There is no link to report a line outside the package (below). The
-  line image is the line's box alone: its bbox and 6 px, the pixels outside its polygon
-  white, as the engines' crops are cut (`dev/line_review/crops.py`). The readings and
-  the box are set about the size of the line image's text, smaller when a reading
-  wouldn't otherwise fit on one line, so they can be compared letter by letter, in Noto
-  Sans Armenian bundled with the screen (`labeler_app/web/fonts/`, v2.008, OFL), with
-  ligatures off, so `եւ` shows as two letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
+  white scans. Top to bottom: the line image, its readings with a caption above them
+  (below), the box, the palette (left, labelled "Insert a character:") and Illegible /
+  Bad crop / Unlisted character (right, under "Having trouble?"), Save as a large centred
+  button between Back and Next, then the context view as a reference. There is no link
+  to report a line outside the package (below). The line image is the line's box alone:
+  its bbox and 6 px, the pixels outside its polygon white, as the engines' crops are cut
+  (`dev/line_review/crops.py`). The readings and the box are set about the size of the
+  line image's text, smaller when a reading wouldn't otherwise fit on one line, so they
+  can be compared letter by letter, in Noto Sans Armenian bundled with the screen
+  (`labeler_app/web/fonts/`, v2.008, OFL), with ligatures off, so `եւ` shows as two
+  letters. A changed ՛ ՜ ՞ that opens a change is drawn on a see-through tint with a bar
   below, not a solid box, so the letter under it shows (2026-12-06). The screen and the
   admin page mark a change with the same code (`web/marks.js`).
+  - **Words and colours on the screen** (maintainer, 2026-12-15), word for word:
+    - the header's title, "Grabar OCR labeler", is a link home that goes as the Home
+      button does (saves still queued stay queued); the bar shows "Line 8 of 64" (the
+      line's place among the package's lines, as "N of M saved" counts them), the line id
+      on hover;
+    - the caption above the readings replaces the directions that stood under them ("Put
+      the reading that matches the page in the box (its number), check the whole line
+      against the page, then Enter saves it. Or type the line."), in small grey text,
+      only when the line has readings, practice and the pick screen too: "**Machine
+      readings.** Press 1 or 2 (or click one) to copy it into the box. Highlights show
+      where the readings disagree, but mistakes can be anywhere. Check the whole line
+      against the image before saving." The keys follow the readings shown ("Press 1, 2
+      or 3"); on a touch screen, "Tap one to copy it into the box." instead of the first
+      sentence. One reading has no highlights, so its caption is "**Machine reading.**
+      Press 1 (or click it) to copy it into the box. Mistakes can be anywhere. Check the
+      whole line against the image before saving." ("Tap it to copy it into the box." on
+      a touch screen);
+    - the box's placeholder: "Press 1 or 2, or type the line, then Enter to save" on a
+      line with readings (its keys as the caption's), "Type the line, then Enter to save"
+      on one without and on a touch screen (which has no number keys, so the "Press N"
+      part is dropped); at the typed size, ending in an ellipsis where the box is too
+      narrow;
+    - each reading has one colour, by its number: 1 blue, 2 purple, 3 cyan, 4 pink, 5
+      lime (never green, red or amber, which mean saved, an error and a difference), on
+      its number badge, its prefill button, and its row and the box's border while it is
+      in the box, unedited; the digit always shows. The row of the reading in the box is
+      tinted in its colour, and the badges are filled with their colours while the
+      readings list has the focus. Each is at least 5.6:1 on the panel (WCAG contrast;
+      3:1 asked); there is no light theme;
+    - the palette's label, "Insert a character:" ("Tap to insert a character:" on a touch
+      screen);
+    - "Having trouble?" before Illegible, Bad crop and Unlisted character, quiet grey
+      outlines; one turns red only when the line's latest save has its status (Bad crop
+      was always red before; like the others, it saves the line with its status). "Typo
+      in print", a note about the book and not a problem, stands apart after them, in the
+      same quiet grey and never red;
+    - the readings are set at 0.8 of the box's size, at least 12 px (the box keeps its
+      size, and the fit is measured at the box's size), so the line image, the readings
+      and the box fit a laptop's screen: at 1280 × 800 px with two readings the box ends
+      about 565 px down.
   - **Sizing, current tuning** (a first workable draft, not a decision; the maintainer
     doesn't commit to these numbers): on a claim's page no line is drawn larger than the
     scale that fits the page's typical (median) line to the screen's width, the label
     screen being up to 1800 px wide, nor above 3 times the page image's size; a wider
-    line, or one over 200 px tall, is shrunk to fit. The readings' size is 0.7 of the
-    page's typical line height at that line's scale, rounded down to a 2 px step from 12
-    to 88 px, so a shrunk line's readings are smaller too, and lowered until the widest
-    reading fits on one line with 4% to spare ("better a little small than a little
+    line, or one over 200 px tall, is shrunk to fit. The box's size is 0.7 of the page's
+    typical line height at that line's scale, rounded down to a 2 px step from 12 to 88
+    px, so a shrunk line's box is smaller too, and lowered until the widest reading, at
+    that size, fits on one line with 4% to spare ("better a little small than a little
     big", maintainer, 2026-12-07); the box types at that size, and at least 16 px on a
-    phone, where iOS zooms into a smaller field. Empty, its prompt is ordinary 16 px text
-    (at most 16 px on a desktop), padded so the box keeps its typed height. It is recomputed for each line and when
-    the window is resized, as is the context view: it opens on the whole line fitted to
-    its width, and after + / − it keeps its zoom relative to that fit.
+    phone, where iOS zooms into a smaller field. The readings are set at 0.8 of it, at
+    least 12 px (maintainer, 2026-12-15). Empty, its prompt is ordinary text at the typed
+    size (maintainer, 2026-12-11). It is recomputed for each line and when the window is
+    resized, as is the context view: it opens on the whole line fitted to its width, and
+    after + / − it keeps its zoom relative to that fit.
   - **Sign-in, home and the plant notice** (maintainer, 2026-12-06): sign-in is one card
     in the middle of the screen, "Welcome to the Grabar OCR Labeler"; email and password
     on the hosted labeler (a contributor id only in the local dev stub). Home greets the
@@ -950,7 +993,9 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     2026-12-07).
   - **Prefill** (maintainer, 2026-12-07): just above the box's left end, "Prefill with:"
     and a small numbered button per reading, on the label screen and the pick screen;
-    none on a line shown blank. A button puts that reading's text, as the readings show
+    none on a line shown blank. On a touch screen only, each button in its reading's
+    colour (maintainer, 2026-12-15): with a keyboard, a number key or a click on a reading
+    fills the box. A button puts that reading's text, as the readings show
     it, in the box, the cursor at its end, to fix a letter or two; the box shows nothing
     new until one is pressed. The button stays lit until the box is edited, and another
     button switches the text and the light, edited or not. Saved unedited, the line
@@ -961,59 +1006,82 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
     "R1 design", R1-3); in the box a number key types the digit unless the box holds an
     unedited reading with the caret at its end, when it switches the reading. The buttons
     stay out of the Tab order, so Enter and the number keys never land on one.
-  - **Practice** (maintainer, 2026-12-07; "Contributors"): a contributor in practice
-    gets, on home, a card instead of the dashboard and Continue labeling: start,
-    continue or retry "practice page k of n". The page opens on the label screen (its
-    readings, prefill buttons, box, palette and context view; a line shown blank has no
-    readings) with a "Practice page 1 of 2" banner ("second try" on a retry) and no
-    Can't finish. Saves wait for the server. A first save judged right (it matches the
-    key, no plant slipped by) goes straight on to the next line, or the page's result
-    after the last, with a tick beside the progress that fades, no click (maintainer,
-    2026-12-08). Any other save keeps the line, with its feedback under the box, right or
-    not, the save and the key with every difference marked (2026-12-08: a substitution on
-    both sides, a letter left out as a caret ‸ at its place, a letter extra struck
-    through, never a letter both have; from `practice.differences`, difflib's opcodes as
-    the readings' marks use), a line listing them in words ("2 differences: word 2, ղ
-    where the key has զ; word 3, ո missing."), and the line's planted mistake, found or
-    slipped by, with the change and its note. A line can be saved again; the screen says
-    that save isn't judged. A pill is green when the first save was right, outlined red
-    when not. "Next line", or Enter on the line left as it is, goes to the next line
-    without a save. At the page's end: "N of M lines
-    right the first time; planted mistakes found X of Y", Y being the page's scored
-    plants (3, or fewer on a page without places for 3), the plants as the reveal shows
-    them, then real pages ("real pages are open to you now"; Start labeling claims a page
-    as Continue labeling does) once the last page is passed, the next practice page, a
-    retry of the failed page with the plants moved, or after a second fail the message
-    that the maintainer will be in touch, which is then all home shows (and "paused" for
-    a paused contributor). A page that ended before its result showed (a reload, say) is
-    offered on home until its result is seen. A save refused because the page was
-    stopped (a trust change) goes home and says why. Admins never see it, whatever their
-    trust. The screen's texts, word for word, kept as worded (maintainer, 2026-12-07):
-    - the home card, first page: "Before real pages, you'll label 2 practice pages. After
-      each line you save, you'll see whether it matches the answer key, with the
-      differences marked, and any planted mistake on it. To pass a page, every line's
-      first save must match the key and every planted mistake must be found. A page not
-      passed can be tried once more." (the count is the number of practice pages);
-    - a retry on home: "This page wasn't passed last time. Try it once more: the
-      planted mistakes are in new places.";
+  - **Practice** (maintainer, 2026-12-07, and the sets of 2026-12-15; "Contributors"): a
+    contributor in practice gets, on home, a card instead of the dashboard and Continue
+    labeling: start or continue "practice page k of n" of their set. The page opens on
+    the label screen (its readings, prefill buttons, box, palette and context view; a line
+    shown blank has no readings) with a "Practice set N: page k of n" banner, and no Can't
+    finish, Misprint in the book, Illegible, Bad crop or Unlisted character (every practice save
+    is done; maintainer, 2026-12-15). Saves wait for the server. A first save judged right
+    (it matches the key, no plant slipped by) goes straight on to the next line, or the
+    page's result after the last, with a tick beside the progress that fades, no click
+    (maintainer, 2026-12-08): "✓ Line 7 right", the line named by its place, as the
+    header, the pills' tooltips and a refused save's banner name it (#153's review). Any
+    other save keeps the line, with its feedback under the box, right or not, the save and
+    the key with every difference marked (2026-12-08: a substitution on both sides, a
+    letter left out as a caret ‸ at its place, a letter extra struck through, never a
+    letter both have; from `practice.differences`, difflib's opcodes as the readings' marks
+    use), a line listing them in words, each new error said so ("2 differences: word 2, ղ
+    where the key has զ (a new error); word 3, ո missing."), the line's planted mistake,
+    found or slipped by, with the change and its note, and "The key looks wrong" while it
+    can be flagged. A line can be saved again; the screen says that save isn't judged. A
+    pill is green when the first save was right, outlined red when not. "Next line", or
+    Enter on the line left as it is, goes to the next line without a save. At the page's
+    end: "N of M lines right the first time, K new errors; planted mistakes found X of Y",
+    the plants as the reveal shows them, then where the set stands: its next page, with
+    the plants it still needs; real pages ("real pages are open to you now"; Start
+    labeling claims a page as Continue labeling does) once the set is passed; a failed
+    set's reason and a new set; or the message that ends practice for now (waiting for a
+    ruling, for pages, or blocked after 3 failed sets), which is then all home shows (and
+    "paused" for a paused contributor). A page that ended before its result showed (a
+    reload, say) is offered on home until its result is seen. A save refused because the
+    page was stopped (a trust change) goes home and says why. Admins never see it,
+    whatever their trust. The screen's texts, word for word (maintainer, 2026-12-15):
+    - the home card, first set: "Before real pages, you'll label a set of 2 practice
+      pages. After each line you save, you'll see whether it matches the answer key, with
+      the differences marked, and any planted mistake on it." then the rule, "To pass:
+      don't change any text that was already right, and type lines shown blank exactly.
+      Find at least half of the planted mistakes across the set's pages. A mistake
+      already in the text that slips past you won't fail you, but fix every one you
+      see.", then
+      "If a set isn't passed, you'll get new pages." and the poorly printed letter's
+      convention (the count is the set's pages);
+    - home between a set's pages: "Next: practice page 2 of 2." and the rule; after a
+      failed set: "Your last practice set wasn't passed. Here are 2 new practice pages,
+      with the same rules." and the rule;
     - no practice pages loaded: "The practice pages aren't ready yet: the maintainer
-      will let you know.";
-    - the banner: "Practice page 1 of 2", then " · second try: the planted mistakes have
-      moved" on a retry, and "Each line's first save is judged against the answer key;
-      after it you see the key.";
-    - the feedback: "Right ✓ Your line matches the key." or "Not right: your line
-      differs from the key."; a later save, "Saved again, not judged: it matches (differs
-      from) the key. Your first save, the one that counts, was right (not right)."; and
-      the hint "Only a line's first save counts. You can save the line again to try it,
-      but that save isn't judged.";
-    - a failed page's end: "To pass, every line's first save must match the key and
-      every planted mistake must be found. You get one more try at this page, with the
-      planted mistakes in new places.";
+      will let you know."; none left the person hasn't practised: "No new practice pages
+      are ready yet: the maintainer will let you know.";
+    - waiting on a flag: "Your result waits on a key you flagged: the maintainer will
+      check it and let you know.";
+    - the banner: "Practice set 1: page 1 of 2", and "Your first save on each line is
+      scored. Then you'll see the answer." (maintainer, 2026-12-15; before, "Each line's
+      first save is judged against the answer key; after it you see the key.");
+    - the feedback: "Right ✓ Your line matches the key.", "New error: you changed text
+      that was already right." on a line with readings, "New error: a line shown blank
+      must be typed exactly." on a line shown blank ("2 new errors: …" for more), or "Not right, but no new error: each
+      difference was already in the text you started from."; a later save, "Saved again,
+      not judged: it matches (differs from) the key. Your first save, the one that counts,
+      was right (not right)."; and the hint "Only a line's first save counts. You can
+      save the line again to try it, but that save isn't judged.";
+    - the flag: "The key looks wrong"; once sent, "You flagged this key: the maintainer
+      will check it. If the key is wrong, this line won't count against you.", then "You
+      flagged this key; the maintainer checked it: the key is right." or "You flagged
+      this key; the maintainer fixed it." once ruled;
+    - a page's end within a set: "Next: practice page 2 of 2. To pass, find at least 2 of
+      the planted mistakes over both pages, with no new errors."; a failed set's end:
+      "This set had 1 new error: text that was already right was changed." or "Planted
+      mistakes found: 1 of 4; at least 2 were needed.", then "You'll get 2 new practice
+      pages." and the rule, with "Start the next set";
     - blocked: "Thank you for your work on the practice pages. The maintainer will be in
       touch about next steps.";
     - paused: "Your labeling is paused: the maintainer will be in touch.";
     - a result not yet seen, on home: "A practice page ended before its result showed.
       See the result".
+    Walked through on the dev labeler with made-up keys in headless Chrome (2026-12-15):
+    a set failed at a new error on its first page, a new set with a flagged key, its
+    second page leaving the set pending, the ruling `key-right` failing it with no page
+    left (waiting), and the admin page's sets and attempts; no console errors.
 - **Context view:** below the actions, it opens on the full line, legible, with some page
   around it and the line's box drawn. Zoom with ctrl/⌘ + wheel, a trackpad pinch or ±
   (a plain wheel scrolls the page; maintainer, 2026-12-06), pan (drag), and one click
@@ -1037,30 +1105,85 @@ answers a signed URL, the page image shows, and the URL is refused once it has e
   and pick screens) and the admin page's trust note at 2000, the server's caps (#120,
   which refuses longer text with a 422); the numbers are kept in `web/limits.js`.
 - Buttons: **Illegible**, **Bad crop**, and **Unlisted character** (saves the line as
-  `invalid` instead of submitting).
-- **Typo in print** (maintainer, 2026-12-08): with the cursor in a word, or
-  letters or words selected, ⌥/Alt+T (by `e.code`, `KeyT`) or the "Typo in print" button
-  (last in the line statuses, after Unlisted character, and low-key: it is for the rare
-  line whose print clearly has a typo, not poor print or the scan; maintainer,
-  2026-12-09) opens a small field under the box, "Typo in the print: «word», meant:",
-  prefilled with the word from another option shown when it differs there (the
-  correctors often fix typos), else with the word itself, the selected letters selected
-  so typing replaces them. Enter confirms and Esc cancels; the mark shows under the box
-  as "Typo: X → Y ×", and Enter saves the line as usual. To mark a reading that would be
-  picked, prefill it (⌥ + its number) first: saved unedited, it is still that reading
-  picked. The field says "Faded or poorly printed? Type the letter the context makes
-  clear: no mark needed." A line with no typo costs nothing more. What a mark is and where
-  it goes: "Typos in the print". Built: the server side, then the screen and the admin
-  queue. A mark counts the box's words as the server does (a word of zero-width
-  characters alone is skipped); an edit of the box keeps a mark on its words where they
-  still stand, or stand once in the line, and drops it otherwise with a notice, and a
-  save checks the marks again first, so a stale mark never gets the line refused. The
-  field reads the intended reading in its line as the server does (chapter numerals'
-  case and the `՚ի` rule too) and refuses one the rules read as the printed word. Marks wait in the
-  offline queue with their save, stay with a refused one, and come back from the
-  package; a reading picked with marks comes back prefilled. Practice and the pick screen
-  take no marks; the pick screen lists the words the change's contributor marked, and
-  the readings that have them.
+  `invalid` instead of submitting), under "Having trouble?", quiet until the line is
+  saved with one (maintainer, 2026-12-15).
+- **Typo in print** (maintainer, 2026-12-08; on the screen "Misprint in the book", the
+  panel below, maintainer, 2026-12-21): a true typo is typed as printed and marked on the
+  line as it is saved. A line with no typo costs nothing more. What a mark is and where it
+  goes: "Typos in the print". Built: the server side, then the screen and the admin queue.
+  The first screen (2026-12-08, 2026-12-09) opened a one-field bar on the word at the
+  text cursor; the cursor usually sits at the end of the box, so it opened on the last
+  word, and the flow was hard to follow. An expert UX review proposed the panel, and the
+  maintainer approved it (2026-12-21):
+  - **The name and the trigger.** Everything the contributor sees says "misprint", not
+    "typo" (the code and the API keep `typo`). "**Misprint in the book?**", a quiet link
+    just under the box, right-aligned (the line's marks on its left), tooltip "Mark a
+    word the printer set wrong (⌥T / Alt+T)", and ⌥/Alt+T (by `e.code`, `KeyT`) in the box or
+    the readings open the panel.
+  - **The panel**, under the box (on a phone the fields stack and the chips wrap): its
+    title "Misprint in the book" with ✕; "Which word is misprinted? (drag or shift+click
+    for several)"; the box's words as chips, by position, as the server counts them (a
+    word of zero-width characters alone is skipped), the chosen ones amber and words
+    already marked underlined with dots; "As printed (stays in the box)" ⇄ "Should be";
+    "Mark misprint ⏎" and "Cancel (Esc)" (on a touch screen "(drag for several)", "Mark
+    misprint", "Replace mark" and "Cancel", worded by device as the rest of the screen
+    is; maintainer, 2026-12-21); and "Only for a wrong letter the printer set.
+    A faded or broken letter isn't a misprint: type the letter meant in the box, with no
+    mark." With the box empty it says, in the panel, "Put the line in the box first:
+    press a reading's number, or type it."
+  - **Where it opens:** the words a selection in the box touches; else the word the caret
+    is in, unless the caret is at the very end of the box's text; else exactly one place
+    where the box differs from another reading shown, when it has at most 3 words
+    (maintainer, 2026-12-21; `TYPO_PLACE_MAX` in `labeler_app/web/app.js`); else nothing,
+    both fields empty: the prompt reads "Tap the misprinted word", the fields are
+    disabled, and the chips have the focus. A
+    mark's chip opens the panel on that mark, with its reading.
+  - **Prefills:** As printed, the chosen words; Should be, what another reading shown
+    has there when exactly the chosen words differ from it (the correctors often fix a
+    typo): the reading shares none of them and shares the words on either side, so a
+    neighbouring word that differs never joins the guess (maintainer, 2026-12-21: the
+    first build guessed "46․ զհոգի" for 46․ before a differing զհողի); else the chosen
+    words with the caret at the end. Mark is disabled until Should be differs from As printed
+    as the server reads them in the line (the fold, chapter numerals' case and the `՚ի`
+    rule). Once Should be was changed from its prefill (so nothing is shown or read out
+    as the panel opens), the panel says why: "Should be is the same as the print. If the
+    print is right, cancel.", or, when As printed is still the box's words, "The box has
+    the corrected word. Type the misprint, as the book has it, in As printed.", and Enter
+    then takes the focus to As printed with its text selected.
+  - **Choosing words:** a click or tap on a chip chooses that word; a drag across the
+    chips, or shift+click, the words between; ←/→ move the choice and Shift+←/→ extend
+    it. A new choice prefills both fields again. A choice that overlaps a mark makes the
+    button "Replace mark ⏎". ⇄ swaps the two fields and is always shown. A touch chooses
+    on lifting, or on its first sideways move (a drag), never on landing, so a scroll
+    that starts on a chip changes nothing.
+  - **Mark:** an edited As printed replaces the chosen words in the box; the checks (the
+    text rules, the allowlist, the cap of 8); the mark `{word, count, printed, intended}`
+    is kept, `count` the words of As printed; the panel closes and the box has the focus,
+    the caret after the marked words. The mark shows under the box as "Misprint: X → Y
+    ×": its text reopens the panel, × takes it off. Enter then saves the line as usual.
+    To mark a reading that would be picked, prefill it (⌥ + its number) first: saved
+    unedited, it is still that reading picked.
+  - **Edits and limits:** the box edited while the panel is open shows its words again,
+    the choice kept where its words still stand, else cleared. An edit of the box keeps a
+    mark on its words where they still stand, or stand once in the line, and drops it
+    otherwise: "The misprint mark on «X» was removed: that word changed. Mark it again if
+    you need to." A save checks the marks again first, so a stale mark never gets the
+    line refused. With 8 marks the panel says "This line has 8 misprints marked, the most
+    a line can take. Remove one to add another.", and Mark waits for a choice that
+    replaces a mark. A choice the rules would split or join: "The text rules would split
+    or join words here: mark the words around it too." With As printed empty: "Type the
+    word as the book has it in As printed."
+  - **Keys and touch:** the fast path is ⌥T, the place chosen and Should be focused, Enter
+    marks, Enter saves the line. Esc cancels and gives the box its caret back. Tab goes
+    to the chips (one stop, the arrows inside), then As printed, ⇄, Should be and Mark.
+    The chips are a listbox, each with an id, and the listbox names the end that moves
+    (`aria-activedescendant`); a mark's "Misprint: X → Y" chip is in the Tab order.
+    Chips are at least 44 px, and their row pans the page only vertically. On a touch
+    screen no field takes the focus when the panel opens.
+  - Marks wait in the offline queue with their save, stay with a refused one, and come
+    back from the package; a reading picked with marks comes back prefilled. Practice and
+    the pick screen take no marks and show no panel; the pick screen lists the words the
+    change's contributor marked, and the readings that have them.
 - **Optimistic submit:** the next line shows at once; the save runs in the background,
   is kept in browser storage and retried until the server confirms. A pill turns green
   only once the server confirms; until then it shows "unsaved". The end-of-page reveal
@@ -1292,7 +1415,7 @@ until a real case appears; maintainer, 2026-12-04); non-breaking spaces made pla
   letter is faded, poorly inked or blurred by the scan, so that on its own it looks like
   another letter, and the word makes the intended letter clear, type the intended letter.
   Such a letter is not a misprint: it doesn't look like a typo, only like a faded letter.
-  Type a letter as printed only when the print clearly has a typo: for ճոնաւորութիւն,
+  Type a letter as printed only when the print clearly has a misprint: for ճոնաւորութիւն,
   type the ո, even though ճգնաւորութիւն is obviously meant. Misprints are listed in
   `corpus/TYPOS.md`.
   - **The practice keys** keep the intended letter, and each such letter is recorded in
@@ -1397,7 +1520,7 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   and didn't check the page, which doesn't have the change. The export reverts the plant,
   which changes the word, so the mark is dropped and never reaches the queue or the list.
   The reveal and the admin page's plants say so (`typo_marked`), and the reveal adds a
-  hint: check the page before marking a typo.
+  hint: check the page before marking a misprint.
 - **Gold** stays private: the save's response, the reveal and the queue never compare a mark
   with a gold answer or say a line is gold. A gold answer typed with the intended form
   before the convention raises the gold-disagreement alert on a save typed as printed;
@@ -1568,16 +1691,18 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   - **4% of checked lines** (maintainer, 2026-12-04; 1% from 2026-11-30): every
     line a reviewer is asked to check (flagged, audit, flagged-audit) carries a plant
     independently with probability 4%, about one per 25 lines, on both strata. A page may
-    have none or several, so there is no count per page to rely on. About 3 per practice
-    page. Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that is
+    have none or several, so there is no count per page to rely on. A practice page has
+    its own count, 2 (maintainer, 2026-12-15; "Practice pages"). Over the whole review (19,961 checked lines; Phase 11, "Catch rate *c*") that is
     ~775 plants, ~577 on single-option and ~198 on multi-option lines, and at a 90% catch
     rate the strata's limits reach 0.85 and 0.82 (0.74 and 0.76 by the first consensus
     bound; strata recounted 2026-12-06, Phase 11 "Plant count"). The rate may change later
     for workload, never because of what the plants showed.
   - Planted prefills are kept out of the engine's own error figures.
-  - **Plant-miss alert** (maintainer, 2026-12-04): 2 or more misses among a person's last
-    20 scored plants (every source) alert the maintainer, again on each new miss while
-    the window holds 2 or more. A done save on a gold line that differs from its answer
+  - **Plant-miss alert** (maintainer, 2026-12-15; before, 2 or more of the last 20 from
+    2026-12-04): 3 or more misses among a person's last 6 scored plants in real work
+    (claims and known-answer items; practice plants left out, since a practice set is
+    judged on its own plants) alert the maintainer, again on each new miss while the
+    window holds 3 or more. A done save on a gold line that differs from its answer
     alerts too; the answer is never shown.
 - **Every miss** sends that page for an extra pass, even during pass A. So the draft
   has some `verified` pages.
@@ -1590,14 +1715,46 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
 
 ### Contributors
 
-- **Practice first:** two fixed practice pages ("Practice pages"), with 3 plants each and
-  feedback after every line. **Passing means 100%:** every line matches the key exactly
-  as saves are stored (`text.normalize`: folded, then the `՚ի` rule), and every plant is caught, judged on each line's first submission
-  (before its feedback). A fail allows one retry with the plants moved, of the failed
-  page only (maintainer, 2026-12-07: a page passed once isn't redone). A page failed
-  twice blocks the contributor and alerts the maintainer, and the contributor is told
-  the maintainer will check in about next steps. Practice work is kept for internal
-  analysis only. Admins never practise (maintainer, 2026-12-07).
+- **Practice first** (maintainer, 2026-12-15; before, two fixed pages each passed at 100%
+  with one retry, from 2026-12-07): practice pages in **sets of two** ("Practice pages"),
+  with 2 plants a page and feedback after every line. Every save is `done`: practice pages
+  have no Illegible, Bad crop or Unlisted. **A set passes** with no new error and at least
+  half its plants caught (caught × 2 ≥ scored, over the whole set), each line judged on
+  its first save, as saves are stored (`text.normalize`). A **new error** is a difference
+  from the key the contributor made: on a line shown blank, any; on a line with readings,
+  one at a place where the save differs from every reading shown too, judged place by
+  place in the save's own positions (orchestrator, 2026-12-15, from the maintainer's
+  "only if a blank is wrong against the key or something different than the machine
+  suggestion is typed in"). Picking or keeping a reading as shown is never one: an OCR
+  error left in is a missed error, and only the plants test catching, so fixing one OCR
+  error and missing another fails no one. **A set fails** as soon as a page ends with a new error (its untouched page
+  leads the next set), or at its end with fewer than half its plants caught. Every
+  failed set alerts the maintainer; the next set takes pages the contributor has never
+  practised, never a page again. After 3 failed sets (`MAX_SETS`) the contributor is
+  blocked, with an alert, and told the maintainer will be in touch; with no page left
+  before that, they wait for new practice pages. **The key looks wrong:** a line whose
+  first save differs from the key can be flagged; it counts for neither pass nor fail
+  until the maintainer rules (`practice-dispute`): `key-right`, or `key-fixed` once the
+  fixed key is loaded, which judges that line again. A set whose outcome turns on a flag
+  waits (`pending`), judged on the flagged lines' best case (their new errors left out,
+  their plants caught). A flag on a set that has already failed (and alerted) doesn't
+  reopen it; the ruling re-scores it as if the key had been right from the start
+  (maintainer, 2026-12-15: "if someone gets docked for a wrong key and it gets fixed,
+  they end up getting their score updated to correct"). It may pass; or, failed before
+  its other pages began, it reopens and the person carries on with its next page, with no
+  new alert and no longer counted as a failed set, while a newer set they began
+  meanwhile stops. It reopens only with no new error left even counting every flag
+  still unruled as judged: a set whose result still turns on an unruled flag stays
+  failed until that flag is ruled (#154 review). If that next page was practised in the newer set meanwhile, it is
+  swapped for the next page they have never practised, and with none left they wait
+  (decision 3: never a page again). Failing again alerts again. A set that ends stops its pages still
+  open (#154 review). Practice work is kept for internal analysis only. Admins never
+  practise (maintainer, 2026-12-07).
+  - **Built** (#154; `labeler_app/src/labeler/practice.py`, `cli.py`
+    `promote-practice` and `practice-dispute`, `schema.sql` "practice sets"): the sets,
+    new errors, the 2 plants, the failed set's alert and the block after 3, the flag and
+    its ruling, promoted pages; open attempts from before sets stopped by the schema
+    (counted as no try), the trained untouched.
   - **The feedback** (maintainer, 2026-12-07), at once after each save: right or not,
     the key line with the spans where it differs from the save marked, and the line's
     plant, found or slipped by, with its "what to look for" note. Exact match fails
@@ -1632,8 +1789,9 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   states were added are trained. Only trained contributors and admins claim pages, save
   on them, report and decide. Leaving trained releases the person's active claim
   (not counted as a Can't Finish); setting practice again starts the practice pages
-  afresh. The block after a second fail is not a state of its own: the contributor stays
-  in practice, blocked, until the maintainer sets their trust. The maintainer makes
+  afresh. The block after 3 failed sets is not a state of its own: the contributor stays
+  in practice, blocked, until the maintainer sets their trust (which starts the sets
+  afresh, on pages not yet practised). The maintainer makes
   contributors trusted labelers.
 - **Recalibration** (dropped, maintainer, 2026-12-11; "R1 design", "Considered and not
   chosen"): a real page with ~3 extra plants (it counts as real work), after 25 pages,
@@ -1641,11 +1799,13 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   interval to 25. These extra plants, like practice plants, would have counted for the
   person's alerts and schedule but not toward the bound's *c* (Phase 11, "Catch rate").
 - **Alerts** (to the maintainer only; nothing happens automatically to the person):
-  - 2 or more misses in the person's last 20 plants. With about a dozen contributors, a
-    person sees about 7 plants in pass A (about 14 if pass B runs), so in practice this
-    means 2 misses at all;
+  - 3 or more misses in the person's last 6 plants in real work (maintainer, 2026-12-15:
+    half the window; practice plants left out). Before, 2 or more of the last 20, which
+    with about 7 plants a person in pass A meant 2 misses at all;
   - any gold-line disagreement;
-  - a practice page failed twice (`practice failed twice`);
+  - every failed practice set (`practice set failed`, saying whether a new set comes
+    next, no page is left, or the person is blocked after 3 sets);
+  - a practice key flagged as wrong (`practice key disputed`);
   - a page released twice.
 
   Each alert links to the person's report (pages, lines, time, catch rate, gold
@@ -1653,17 +1813,48 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   something that needs a conversation. Thresholds are adjusted if they prove noisy.
   Each alert's email says what happened in its subject, one sentence naming the person
   by **first name and id, never an email** (maintainer, 2026-12-08), the page and the
-  counts: "Andy (contributor 1) missed 2 of the last 20 plants — p521 (printed 517)"
+  counts: "Andy (contributor 1) missed 3 of the last 6 plants — p521 (printed 517)"
   (`claims.alert_summary`; "Cloud", "Alerts").
   **Built** as the admin page (maintainer, 2026-12-07; `labeler_app/web/admin.html`,
   `GET /api/admin/stats`, `labeler.admin`): a row per contributor (pages done, Can't
-  Finish, lines, time, plants scored, caught, missed and not checked with ĉ, misses in
-  the alert's window of 20, gold lines agreeing out of those saved, alerts), every alert
+  Finish, lines, time, plants scored, caught, missed and not checked with ĉ (practice
+  plants included), misses in the alert's window of 6 (real work only), gold lines agreeing out of those saved, alerts), every alert
   newest first, every scored plant newest first as the reveal shows it, with its note on
   what to look for (2026-12-07), and the catch
   rate per stratum and pooled at the plan's α per look, with the lowest stratum's limit
   the bounds use. A name shows only that person's alerts and plants. Plant answers are
   shown; gold answers never leave the server, even to an admin.
+  - **The admin's tools** (built, 2026-12-21; admins only, contributors see nothing new;
+    `labeler_app/README.md`). *Open a page*, on home: a PDF page, a printed page number
+    or a section title (`GET /api/pages?q=`), each match with its state, and a free one
+    claimed for pass A through `POST /api/claims {page}`, whose refusals (a practice page,
+    a page held or done, gold not ready, no lines to check) show as the server gives them.
+    So the maintainer reaches a page out of the queue's priority order, such as a Volume
+    II page that must finish R0 before it pairs with a Volume I page in a practice set
+    (maintainer, 2026-12-21). The server still takes a chosen page from any worker: the
+    screen offers it to admins only, and a chosen page biases nothing the bound rests on
+    (the audit lines, blanks and plants are drawn per line, gold is hidden, practice
+    pages are refused, and a page with a known-answer item drawn is done, so refused).
+    *Correct a line*, on the admin page: a line by its id with its crop and final text,
+    and the corrected text sent as a report with no claim of the admin's own
+    (`POST /api/admin/lines/{line_id}/reports`, `adjudicate.admin_report`, with a
+    report's checks: the line cap, the allowlist, not the current text, no identical
+    open report), on a page whose pass A is done and not on a practice page (any line
+    there, keyed or left out of the key). The admin then decides it on the pick screen:
+    an admin may decide a correction report they filed, also on a page they reviewed
+    (maintainer, 2026-12-21), since a report is a fix, never an audit find, as a typo
+    verdict's misread corrects a line. Audit items, and items anyone else made, keep the
+    rule that nobody decides an item they made. The admin's own open reports come first
+    on their pick screen, after an item they hold (orchestrator, 2026-12-21). Once
+    decided it is the line's final text, which the export and `promote-practice` read:
+    the report-then-decision trail that fixes a practice key at its source before its
+    page is promoted. The report row names the page's latest done pass-A claim, so no
+    schema change. A report's current text is now the line's latest
+    decision when it has one, as the export's final text takes it, not the save that
+    decision overruled. A typo in the print is entered as printed (the key keeps it as
+    printed) and recorded as the maintainer's `typo` verdict under Typos marked, which
+    changes no text. An admin's self-decided report would count as confirmed in report
+    precision, when that is built.
 - **Report precision:** the share of a person's reports a second person confirms, shown
   to the maintainer (for the optional shortcut under "The labeling screen").
 - **Stats** (pages, lines, catches) are shown to the contributor and to the maintainer.
@@ -1682,6 +1873,24 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   - Both texts live in `docs/labeler/` and write the contact address as `{contact_email}`.
     The app fills it in from the `LABELER_CONTACT_EMAIL` environment variable, so the
     address is shown only to invited contributors, never published in this public repo.
+  - **The agreement step: built** (maintainer, 2026-12-15; `labeler/agreement.py`), ahead of
+    R2 because a new contributor joined. After sign-in, a contributor who hasn't accepted
+    the current version sees both texts, the credit checkbox and "I agree"; every work
+    route refuses them until then (403, `code` `agreement-required`), while `/api/me`,
+    `GET`/`POST /api/agreement` and the admin routes still answer, so an admin is never
+    locked out of the admin page (the labeling screen asks admins too). The version is the
+    agreement's own "Version N" line: a new one asks everyone again. A privacy-note change
+    doesn't by itself; for one that matters, raise the agreement's version too
+    (maintainer, 2026-12-15). Each acceptance is a
+    row of `agreement_acceptance` (contributor, version, time), kept per version because
+    earlier work stays under the version accepted then ("If these terms change"); one log
+    line each, id and first name only. The texts are served as committed, rendered by the
+    module's own small Markdown renderer; without `LABELER_CONTACT_EMAIL` only a dev run
+    starts, and `deploy.py app` stops first. The header's "Agreement and credit" reopens
+    the screen to reread it and change the credit choice (the "settings" both texts
+    name). The admin page's agreement column, that reopen link and the log line are kept
+    (maintainer, 2026-12-15). The rest of the sign-up page (first name, last name) and invites still come
+    before R2.
   - The grant runs to Andy Ylitalo as maintainer, and to anyone he passes the project to,
     so the relicensing right survives a handover.
   - **Collective attribution:** contributors agree that crediting "grabar-ocr, Andy
@@ -1842,7 +2051,19 @@ Both are scripts the maintainer runs from the Mac; no scheduled jobs.
     it would show contributors which lines are checks), each line's group until the final
     release, gold answers, alert history, the public id → credit name map, the practice
     keys (`practice_keys.jsonl`), the practice attempts (`practice.jsonl`), and every typo
-    mark on a save and every verdict (`typo_marks.jsonl`). It never
+    mark on a save and every verdict (`typo_marks.jsonl`). **Who accepted the contributor
+    agreement** (maintainer, 2026-12-15; built): `agreements.jsonl`, one record per
+    acceptance, `{contributor, first_name, last_name, version, agreed_at}` under the public
+    id, so the licence's provenance doesn't live only in the database and its backups. The
+    names are filled only for contributors credited by name, as `contributors.json` carries
+    them (maintainer, 2026-12-15: the private repo's history can't erase a name when an
+    account is deleted). Its header's `work_before_acceptance` flags each contributor whose
+    saves, decisions or reports on real pages include some made before their first
+    acceptance of any version, or who has none on record (R0's work predates the agreement
+    step): the count of each, the first and last, and when they first accepted. A flag,
+    never a refusal; an admin's decisions are flagged too, until they accept. The machine
+    draft writes the file too, with public ids only, since it names nobody (maintainer,
+    2026-12-15). It never
     writes the audit seed (`audit/.../seed.json`). The certainty score joins it when it is
     built. Emails are never exported.
 
@@ -1949,6 +2170,57 @@ the panel's reasons say. At the plan's group sizes (`data/audit/review-2026-cycl
 11,210 consensus lines at 1.81%, 2,917 flagged at 9.52%) the rough estimate is about 481
 of the 14,127 lines wrong, ≈96.6% right. The 95% bound tile has no rough value.
 **Built** (#127).
+
+### Download a snapshot (maintainer, 2026-12-15)
+
+The maintainer asked for a way to download the current transcription with its
+corrections. Decided:
+
+- **The export's text, read only.** Each live line's final text as the export reads it
+  (`export.read_state`, `export.finals_of`): missed plants reverted, a change on an audit
+  line waiting for its decision kept back (the machine text). `final` and the export are
+  unchanged. Nothing is written: no release is recorded and no page is locked. One
+  REPEATABLE READ, READ ONLY transaction, so a download never holds up a save.
+- **Two formats.** Text: the pages in printed order, each under a heading naming the page
+  and its printed number, then one row per line in reading order. JSON lines: one record
+  per line in reading order, with its line id and text. Both open with a header: "working
+  snapshot as of <UTC time>, not a release, not certified", and the code it ran from when
+  known.
+- **Admins only** (`GET /api/admin/snapshot?format=txt|jsonl`): the JSON lines carry
+  each line's `status` from `final` (machine, single, verified, resolved, invalid); the
+  text file has none. Practice pages come out as their keys.
+- **A button**: "Download current text", in both formats, on the admin page, served as a
+  file download (`Content-Disposition: attachment`, the UTC date in the name). Reused
+  for 60 s per instance (`snapshot_ttl`), as the accuracy view.
+- **No contributor download for now** (maintainer, 2026-12-15). The design first gave contributors the text alone, with no status. But a
+  contributor's file can be compared with what they see, and it would point to the plants
+  and give away the known-answer checks' answers, which would make *c* and the checks
+  meaningless:
+  1. **Plants.** Every line not yet reviewed comes out as its machine text, without its
+     plant: compared with a package's options, it shows each plant on the page. The
+     published machine draft does the same, and contributors are trusted not to consult
+     it while labeling ("What is public, and what we trust"); the snapshot would put it a
+     click from the labeling screen, and with the corrections that the draft lacks.
+  2. **Deciders.** A known-answer item's gold line usually comes out as its pass-A text,
+     without the item's plant: copying it passes the check, and a line whose file text
+     is the non-machine reading is likely a check (or a report), since a real audit
+     item's line shows the machine text.
+  3. **Their own audit lines.** A change of theirs on an audit line shows as the machine
+     text until it is decided, which marks it as an audit line. The public export shows
+     the same sign ("`final.status` shows which past lines were audited", accepted
+     2026-12-04); the snapshot would show it as soon as the page is done.
+  4. **Pass B** (step 12): the file would show pass A's text to a pass-B reviewer, whose
+     pass is meant to be blind. Releases will publish the same, for released pages.
+
+  The options weighed: (a) accept the file under the trust rule; (b) show each
+  contributor their own latest saves, which closes 3 only; (c) admins only for now,
+  chosen; (d) the last release's text only (none yet). The machine draft is already
+  public (published during R0), and the checks' answers are still the reason to wait:
+  when contributors get a download is the maintainer's to set (2026-12-15).
+
+**Built** (#146; `labeler.snapshot`; `labeler_app/README.md`): the admin route and the admin
+page's buttons; there is no contributor route. The header names the checkout's commit,
+else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commit.
 
 ### Non-functional
 
@@ -2274,12 +2546,33 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
   audit stays a random sample of the lines that remain. `certainty.json` counts them under
   `practice`. The machine draft publishes their machine text, so there they stay in their
   groups. Adjudication raises no item on a keyed line.
-- **Plants** (maintainer, 2026-12-07): 3 per attempt, not the rate, on distinct types
-  where the page allows, the types the contributor's latest attempt on the other page
-  didn't use first; each where every shown option and the key agree, so undoing it gives
-  the key. A retry draws them on lines that carried none in the earlier tries when it
-  can. Their count isn't told. They count in the plant-miss alert's window, never in *c*;
-  two misses in practice already put a person at the alert's threshold.
+- **Plants** (maintainer, 2026-12-15; 3 per attempt from 2026-12-07): 2 per page, not
+  the rate, so 4 in a set of two, on distinct types where the page allows, the types the
+  contributor's latest attempt didn't use first; each where every shown option and the
+  key agree, so undoing it gives the key. Their count isn't told. They count for the set's
+  pass (half of them caught) and in the admin page's totals; never in the plant-miss
+  alert's window nor in *c*.
+- **Sets** (maintainer, 2026-12-15): a contributor takes the pages in their order, two at
+  a time, the first two they have never practised (a page saved on, ever), fewer when
+  fewer are left. A set is judged once all its pages have ended, or at once when a page
+  ends with a new error. A page is never practised twice by the same person, so the
+  pages run out: p497 and p610 make one set, and promoted pages make the rest. The
+  maintainer will promote 4 pages, giving 3 sets.
+- **Promoted pages** (maintainer, 2026-12-15): a page reviewed in R0 becomes a practice
+  page. `labeler.cli promote-practice N --transcriptions …` writes its key from each
+  line's final text, as the export reads it (`--check` writes nothing); a gold line and a
+  line marked other than done are left out of the key, and it refuses a page with an
+  open adjudication item, an unanswered known-answer item, an active claim, or a line
+  without final text. The key is then rechecked line by line on its crop (`practice
+  check`, verdicts in `verify_<N>.jsonl`, and the maintainer's look) and loaded with
+  `load-practice --add --rechecked NOTE`, which refuses a key no longer equal to the
+  line's final text. The consequences, accepted: a promoted page leaves the review's
+  groups and the bound as the typed pages do, its known-answer checks drop out with it,
+  and home's count of pages done drops by one per page.
+- **Lines left out of a key** (maintainer, 2026-12-15): with no Illegible, Bad crop or
+  Unlisted on practice pages, a key line marked so is left out of the key by
+  `load-practice`, as gold lines are, in the p497/p610 keys and in promoted pages alike.
+  Such a line shows as machine text, outside the practice.
 
 ## Order of work
 
@@ -2453,4 +2746,5 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
 The review design beyond the trusted-labeler queue; a load balancer and Cloud Armor; D;
 mobile and tablet layouts; a custom email sender; admin tools beyond the admin page and
 its accuracy panel (#112, #124): accounts, settings and loads stay with `labeler.cli` and
-the cloud consoles (the maintainer is the only admin); translation.
+the cloud consoles (the maintainer is the only admin); translation; a second book (the
+Ճաշոց), designed in `docs/backlog/second_book.md`.

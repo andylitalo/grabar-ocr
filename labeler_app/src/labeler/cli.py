@@ -8,6 +8,11 @@
     python -m labeler.cli load-gold ../grabar-ocr-private/transcriptions [--tasks ceiling,testset] [--no-exclude-docs]
     python -m labeler.cli refold runs/labeler_seed/cycle1 [--apply --log ../grabar-ocr-private/labeler/refold-DATE.jsonl]
     python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages 497,610
+    python -m labeler.cli promote-practice PAGES --transcriptions ../grabar-ocr-private/transcriptions
+    python -m labeler.cli promote-practice [PAGES] --check
+    python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages N --add --rechecked "NOTE"
+    python -m labeler.cli practice-dispute list [--all]
+    python -m labeler.cli practice-dispute rule ID key-right|key-fixed [--note …]
     python -m labeler.cli remove-practice PAGE
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin|contributor] [--credit]
     python -m labeler.cli trust UID practice|trained|paused [--note …]
@@ -27,11 +32,20 @@ It also copies the audit plan's fixed inputs (``--plan``, by default
 ``load-gold`` adds the typed lines of the private transcriptions as gold lines, leaving
 out every line whose answer was published beside its id ("Seed and export").
 
-``load-practice`` loads the practice pages, in the order given, with their answer keys
-from ``practice/`` in the private transcriptions (``load_practice``).
+``load-practice`` loads the practice pages, in the order given (``--add``: after the
+ones loaded), with their answer keys from ``practice/`` in the private transcriptions
+(``load_practice``); a promoted page's key loads only with ``--rechecked``.
 
-``remove-practice`` takes a practice page no one has tried out of the practice pages,
-with its keys (``labeler.practice.remove``); a page anyone has tried is refused.
+``promote-practice`` writes the key of a page reviewed in R0 from its final text, into
+the private transcriptions, for the maintainer to recheck line by line and load
+(``promote_practice``); ``--check`` says which pages qualify and writes nothing.
+
+``practice-dispute`` lists the practice keys contributors flagged as wrong, and rules on
+one (``labeler.practice.rule``): ``key-right``, or ``key-fixed`` once the fixed key is
+loaded.
+
+``remove-practice`` takes a practice page no one has tried, and in no open set, out of
+the practice pages, with its keys (``labeler.practice.remove``).
 
 ``trust`` sets a contributor's trust (``labeler.practice.set_trust``), recorded with the
 note; a new contributor starts in ``practice``.
@@ -63,6 +77,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import capitals as caps
+from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared import text as tx
@@ -620,22 +635,38 @@ PRACTICE_TASK = "practice"  # the practice keys' task in the private transcripti
 
 
 def load_practice(
-    conn: psycopg.Connection, transcriptions: Path, pages: list[int], repo: Path = REPO
+    conn: psycopg.Connection,
+    transcriptions: Path,
+    pages: list[int],
+    repo: Path = REPO,
+    *,
+    add: bool = False,
+    rechecked: str | None = None,
 ) -> dict:
     """Load the practice pages ``pages``, in that order, with their answer keys
-    (Phase 12, "Practice pages"; maintainer, 2026-12-07). The keys are
+    (Phase 12, "Practice pages"; maintainer, 2026-12-07 and 2026-12-15). The keys are
     ``<transcriptions>/practice/page_<N>.json`` (the ``/transcribe`` records ``{region:
-    {text, status, prefill, typed_as, …}}``), their verdicts ``verify_<N>.jsonl`` and
-    their poorly printed letters ``worn_<N>.jsonl`` (optional), read and checked with
-    ``grabar_shared.practice`` (``parse``, ``unverified``, ``parse_worn``,
-    ``worn_problems``), as the layout tools check them. A page is refused, and nothing is
-    loaded, unless every live line of it has a key typed blank (``prefill`` null, no
-    ``choice``), saved ``done``, with no character outside the allowlist, and marked
-    ``agree`` at the key's current text (``unverified`` gets the page's live regions and
-    the keys' raw texts), and every poorly printed letter fits its key line; a verify or
-    worn file with any format error is refused whole. A page with an active
-    claim (being labeled in a pass) is refused too. Loading again updates the keys and
-    the order. Counts: pages, keys."""
+    {text, status, prefill, typed_as, …}}``, or ``promote_practice``'s), their verdicts
+    ``verify_<N>.jsonl`` and their poorly printed letters ``worn_<N>.jsonl`` (optional),
+    read and checked with ``grabar_shared.practice`` (``parse``, ``unverified``,
+    ``parse_worn``, ``worn_problems``), as the layout tools check them.
+
+    A line marked anything but ``done`` (illegible, bad crop, unlisted), and a gold line,
+    is left out of the key (``left_out``): practice pages have no such status, and a gold
+    answer never leaves the server. Every other live line needs a key saved ``done``,
+    with no character outside the allowlist, marked ``agree`` at the key's current text
+    (``unverified``), typed blank (``prefill`` null, no ``choice``) or, on a promoted page
+    (records with ``promoted``), on its first load equal to the line's live final text
+    (``export.final``; a reload, say of a key fixed after "the key looks wrong", rests on
+    the verdicts), and loaded with ``rechecked``, the maintainer's note that they rechecked it line by
+    line. Every poorly printed letter recorded must fit its key line. A verify or worn
+    file with any format error is refused whole, and so is a page with an active claim
+    (being labeled in a pass), and a reload that would drop a key from a page someone has
+    tried. Nothing is loaded unless every page passes.
+
+    ``add``: the pages go after the practice pages already loaded (a page already loaded
+    keeps its place); without it, the pages given are the order, from the first. Loading
+    again updates the keys. Counts: pages, keys, left out."""
     if transcriptions.resolve().is_relative_to(repo.resolve()):
         raise SeedError(
             f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
@@ -645,8 +676,15 @@ def load_practice(
         raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
     if not pages or len(set(pages)) != len(pages):
         raise SeedError("name each practice page once, in the order they are taken")
+    if rechecked is not None and not rechecked.strip():
+        raise SeedError("--rechecked needs a note")
     problems: list[str] = []
     keys: list[tuple] = []
+    sources: dict[int, str] = {}
+    left_out = 0
+    gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
+    practising = {r["page"] for r in conn.execute("SELECT page FROM practice_page")}
+    finals: dict[str, dict] | None = None
     for page in pages:
         # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
         # claim is made on the page between this check and the commit
@@ -684,17 +722,44 @@ def load_practice(
             problems.append(f"p{page}: {worn_file.name}: {'; '.join(errors[:3])}")
             continue
         records = json.loads(path.read_text(encoding="utf-8"))
+        promoted = {bool((rec or {}).get("promoted")) for rec in records.values()}
+        if len(promoted) > 1:
+            problems.append(f"p{page}: some records promoted and some typed")
+            continue
+        source = "promoted" if promoted == {True} else "typed"
+        sources[page] = source
+        if source == "promoted" and rechecked is None:
+            problems.append(
+                f"p{page}: a promoted key: load it with --rechecked NOTE once you have "
+                "rechecked it line by line"
+            )
+        # a promoted page's first load: each key must be the line's final text. Once it
+        # is a practice page its final text is its key, so a reload (a key fixed after
+        # "the key looks wrong") rests on the verify verdicts and --rechecked
+        first = source == "promoted" and page not in practising
+        if first and finals is None:
+            finals = ex.finals_of(ex.read_state(conn))
         lines = conn.execute(
             "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
             (page,),
         ).fetchall()
+        out = {  # left out of the key: gold lines, and lines marked other than done
+            r["region"]
+            for r in lines
+            if r["region"] in gold
+            or (
+                records.get(r["region"]) is not None
+                and records[r["region"]].get("status") != "done"
+            )
+        }
+        left_out += len(out)
+        keyed = [r for r in lines if r["region"] not in out]
         typed = {  # the raw texts of the lines typed done, as the page file holds them
             r["region"]: records[r["region"]]["text"]
-            for r in lines
-            if (records.get(r["region"]) or {}).get("status") == "done"
-            and isinstance(records[r["region"]].get("text"), str)
+            for r in keyed
+            if isinstance((records.get(r["region"]) or {}).get("text"), str)
         }
-        stale = shared_practice.unverified([r["region"] for r in lines], typed, verdicts)
+        stale = shared_practice.unverified([r["region"] for r in keyed], typed, verdicts)
         latest = shared_practice.current(verdicts)
         live = {r["region"]: r["line_id"] for r in lines}
         problems += [
@@ -702,13 +767,12 @@ def load_practice(
             for reg, why in shared_practice.worn_problems(typed, worn)
         ]
         places = shared_practice.worn_places(worn)
-        for r in lines:
+        page_keys = []
+        for r in keyed:
             rec, why = records.get(r["region"]), None
             if rec is None:
                 why = "no key"
-            elif rec.get("status") != "done":
-                why = f"key saved {rec.get('status')!r}, not done"
-            elif rec.get("prefill") is not None or "choice" in rec:
+            elif source == "typed" and (rec.get("prefill") is not None or "choice" in rec):
                 why = "key not typed blank"
             elif not tx.normalize(rec.get("text") or ""):
                 why = "key empty"
@@ -716,10 +780,14 @@ def load_practice(
                 why = "key has a character outside the allowlist"
             elif r["region"] in stale:
                 why = f"not verified ({stale[r['region']]})"
+            elif first and tx.normalize(rec["text"]) != (
+                (finals or {}).get(r["region"]) or {}
+            ).get("text"):
+                why = "key differs from the line's final text now: promote the page again"
             if why:
                 problems.append(f"{r['line_id']}: {why}")
             else:
-                keys.append(
+                page_keys.append(
                     (
                         r["region"],
                         page,
@@ -730,14 +798,41 @@ def load_practice(
                         json.dumps(places.get(r["region"], []), ensure_ascii=False),
                     )
                 )
+        dropped = {
+            k["region"]
+            for k in conn.execute("SELECT region FROM practice_key WHERE page = %s", (page,))
+        } - {k[0] for k in page_keys}
+        tried = conn.execute(
+            "SELECT 1 FROM practice_attempt WHERE page = %s LIMIT 1", (page,)
+        ).fetchone()
+        if dropped and tried:
+            problems.append(
+                f"p{page}: {len(dropped)} key(s) would be dropped from a page someone has tried"
+            )
+        keys += page_keys
     if problems:
         more = f"; and {len(problems) - 20} more" if len(problems) > 20 else ""
         raise SeedError(f"practice pages not loaded: {'; '.join(problems[:20])}{more}")
+    loaded = {r["page"]: r["ord"] for r in conn.execute("SELECT page, ord FROM practice_page")}
+    after = max(loaded.values(), default=-1) + 1
     for i, page in enumerate(pages):
+        ord_ = (loaded.get(page, after + i)) if add else i
         conn.execute(
-            "INSERT INTO practice_page (page, ord) VALUES (%s, %s) "
-            "ON CONFLICT (page) DO UPDATE SET ord = EXCLUDED.ord",
-            (page, i),
+            "INSERT INTO practice_page (page, ord, source, rechecked) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (page) DO UPDATE SET ord = EXCLUDED.ord, source = EXCLUDED.source, "
+            "rechecked = coalesce(EXCLUDED.rechecked, practice_page.rechecked)",
+            (
+                page,
+                ord_,
+                sources[page],
+                json.dumps({"note": rechecked.strip(), "at": datetime.now(UTC).isoformat()})
+                if sources[page] == "promoted"
+                else None,
+            ),
+        )
+        conn.execute(
+            "DELETE FROM practice_key WHERE page = %s AND NOT region = ANY(%s)",
+            (page, [k[0] for k in keys if k[1] == page]),
         )
     for k in keys:
         conn.execute(
@@ -748,7 +843,126 @@ def load_practice(
             "loaded_at = now()",
             k,
         )
-    return {"pages": len(pages), "keys": len(keys)}
+    return {"pages": len(pages), "keys": len(keys), "left_out": left_out}
+
+
+def promote_practice(
+    conn: psycopg.Connection,
+    transcriptions: Path | None,
+    pages: list[int] | None = None,
+    repo: Path = REPO,
+) -> list[dict]:
+    """Promote pages reviewed in R0 to practice pages, step one (Phase 12, "Practice
+    pages", "Promoted pages"; maintainer, 2026-12-15): write each page's key,
+    ``<transcriptions>/practice/page_<N>.json``, from its lines' final text as the export
+    reads it (``export.finals_of``), in the ``/transcribe`` records' shape with
+    ``promoted: {final_status}``. Reads the database and writes nothing to it. Without
+    ``transcriptions`` it is a check: nothing is written. ``pages`` None: every page with
+    a done pass-A claim that isn't a practice page.
+
+    A page is refused (``problems``) when it is a practice page already, has no done
+    pass-A claim, has an active claim, an open adjudication item (an audit change waiting
+    for its decision, or a report: keyed lines leave adjudication, so the change would be
+    lost) or an unanswered known-answer item, a line with no final text or one outside
+    the allowlist, or a key file typed blank already. Left out of the key (``left_out``):
+    gold lines (no record: their answers never leave the server) and lines whose final
+    text is ``invalid`` (their record keeps the status the line was marked). The key is
+    then rechecked line by line (``dev.line_review.practice check``, verdicts, the
+    maintainer's look) and loaded with ``load-practice --add --rechecked``. One entry per
+    page: ``{page, lines, keys, left_out, problems, written}``."""
+    from . import adjudicate
+
+    if transcriptions is not None:
+        if transcriptions.resolve().is_relative_to(repo.resolve()):
+            raise SeedError(
+                f"{transcriptions} is inside this public repo: answers live in "
+                "grabar-ocr-private"
+            )
+        if not (transcriptions / PRACTICE_TASK).is_dir():
+            raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
+    practice_pages = set(practice.pages(conn))
+    done = {
+        r["page"]
+        for r in conn.execute("SELECT DISTINCT page FROM claim WHERE pass = 'A' AND state = 'done'")
+    }
+    if pages is None:
+        pages = sorted(done - practice_pages)
+    st = ex.read_state(conn)
+    finals = ex.finals_of(st)
+    gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
+    items: dict[int, int] = {}
+    for it in adjudicate.items(conn):
+        items[it["page"]] = items.get(it["page"], 0) + 1
+    now = datetime.now(UTC).isoformat()
+    out = []
+    for page in pages:
+        problems: list[str] = []
+        if page in practice_pages:
+            problems.append("already a practice page")
+        if page not in done:
+            problems.append("no done pass-A claim")
+        active = conn.execute(
+            "SELECT id, pass FROM claim WHERE page = %s AND state = 'active'", (page,)
+        ).fetchone()
+        if active is not None:
+            problems.append(f"being labeled in pass {active['pass']} (claim {active['id']})")
+        if items.get(page):
+            problems.append(f"{items[page]} open adjudication item(s)")
+        known = conn.execute(
+            "SELECT count(*) AS n FROM known_item k JOIN region r ON r.region = k.region "
+            "WHERE r.page = %s AND k.answered_at IS NULL",
+            (page,),
+        ).fetchone()["n"]
+        if known:
+            problems.append(f"{known} unanswered known-answer item(s)")
+        lines = [r for r in st.regions if r["page"] == page and r["state"] == "live"]
+        records: dict[str, dict] = {}
+        left: dict[str, int] = {}
+        for r in lines:
+            reg = r["region"]
+            if reg in gold:
+                left["gold"] = left.get("gold", 0) + 1
+                continue
+            f = finals[reg]
+            base = {"at": now, "by": "promote-practice", "prefill": r["prefill"],
+                    "typed_as": r["line_id"]}
+            if f["status"] == "invalid":
+                subs = st.subs.get(reg, [])
+                last = ex.latest(subs, "B") or ex.latest(subs, "A")
+                why = last["status"] if last else "invalid"
+                left[why] = left.get(why, 0) + 1
+                records[reg] = {"text": None, "status": why, **base,
+                                "promoted": {"final_status": f["status"]}}
+                continue
+            if not f["text"]:
+                problems.append(f"{r['line_id']}: no final text")
+            elif tx.unlisted(f["text"]):
+                problems.append(f"{r['line_id']}: a character outside the allowlist")
+            records[reg] = {"text": f["text"], "status": "done", **base,
+                            "promoted": {"final_status": f["status"]}}
+        path = None if transcriptions is None else (
+            transcriptions / PRACTICE_TASK / f"page_{page}.json"
+        )
+        if path is not None and path.exists():
+            had = json.loads(path.read_text(encoding="utf-8"))
+            if any(not (rec or {}).get("promoted") for rec in had.values()):
+                problems.append(f"{path.name} holds a key typed blank")
+        written = None
+        if path is not None and not problems:
+            # the transcriptions' format, byte for byte (transcribe._write_page)
+            path.write_text(jsonfmt.dumps(dict(sorted(records.items()))), encoding="utf-8")
+            written = str(path)
+        out.append(
+            {
+                "page": page,
+                "lines": len(lines),
+                "keys": sum(1 for x in records.values() if x["status"] == "done"),
+                "left_out": left,
+                "problems": problems,
+                "written": written,
+            }
+        )
+    return out
 
 
 # The roles add-contributor sets; ``trusted`` comes from the admin page only.
@@ -831,6 +1045,36 @@ def main(argv: list[str] | None = None) -> None:
     lp.add_argument(
         "--pages", required=True, help="the practice pages, comma-separated, in order (497,610)"
     )
+    lp.add_argument(
+        "--add",
+        action="store_true",
+        help="put the pages after the practice pages already loaded (default: the pages "
+        "given are the whole order)",
+    )
+    lp.add_argument(
+        "--rechecked",
+        metavar="NOTE",
+        help="for a promoted page's key: your note that you rechecked it line by line",
+    )
+    pp = sub.add_parser(
+        "promote-practice",
+        help="write a reviewed page's key from its final text, to recheck and load",
+    )
+    pp.add_argument(
+        "pages", nargs="?", help="pages, comma-separated (default with --check: every "
+        "page with a done pass-A claim)"
+    )
+    pp_out = pp.add_mutually_exclusive_group(required=True)
+    pp_out.add_argument("--transcriptions", type=Path, help="the private transcriptions")
+    pp_out.add_argument("--check", action="store_true", help="say what qualifies; write nothing")
+    pd = sub.add_parser("practice-dispute", help="the practice keys flagged as wrong")
+    pd_sub = pd.add_subparsers(dest="action", required=True)
+    pdl = pd_sub.add_parser("list", help="the flagged keys not yet ruled on")
+    pdl.add_argument("--all", action="store_true", help="the ruled ones too")
+    pdr = pd_sub.add_parser("rule", help="rule on a flagged key")
+    pdr.add_argument("id", type=int)
+    pdr.add_argument("ruling", choices=practice.RULINGS)
+    pdr.add_argument("--note")
     rp = sub.add_parser(
         "remove-practice", help="take a practice page no one has tried out, with its keys"
     )
@@ -921,7 +1165,30 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps(counts))
         elif args.cmd == "load-practice":
             pages = [int(p) for p in args.pages.split(",") if p.strip()]
-            print(json.dumps(load_practice(conn, args.transcriptions, pages)))
+            print(
+                json.dumps(
+                    load_practice(
+                        conn, args.transcriptions, pages, add=args.add, rechecked=args.rechecked
+                    )
+                )
+            )
+        elif args.cmd == "promote-practice":
+            if args.pages is None and not args.check:
+                raise SeedError("name the pages to promote")
+            pages = None if args.pages is None else [
+                int(p) for p in args.pages.split(",") if p.strip()
+            ]
+            got = promote_practice(conn, None if args.check else args.transcriptions, pages)
+            for entry in got:
+                print(json.dumps(entry, ensure_ascii=False))
+            if not args.check and any(e["problems"] for e in got):
+                raise SeedError("not written: see each page's problems")
+        elif args.cmd == "practice-dispute":
+            if args.action == "list":
+                for d in practice.disputes(conn, open_only=not args.all):
+                    print(json.dumps(d))
+            else:
+                print(json.dumps(practice.rule(conn, args.id, args.ruling, args.note)))
         elif args.cmd == "remove-practice":
             print(json.dumps(practice.remove(conn, args.page)))
         elif args.cmd == "trust":

@@ -67,7 +67,19 @@ are unchanged), and records the list and the cut in the settings
 be replayed over a paid run instead of paying for it again. A run's settings record the
 request parameters that shape an answer (``CALL_SETTINGS``). An Anthropic answer from a
 server-side fallback model is rejected (the page fails; a resumed run asks again), so an
-arm's answers are all its own model's.
+arm's answers are all its own model's. A Gemini answer from another model than the one
+asked for is rejected the same way (``gemini_answer``: from 2026-12-21 at the latest,
+requests for ``gemini-4-argon`` are answered by ``gemini-4-carbon``).
+
+**Gemini's cost.** Gemini 4 bills a line image by its resolution setting, not its size:
+about 1,120 tokens at its default (high), 560 at medium, 280 at low. ``--image-res``
+sets it, and a run with it set is its own engine (``corr-<model>-<prompt>-<res>res``).
+``--batch`` sends each page's first request in Gemini batch jobs, at half the price
+(``gemini_batch``); the retry of a misaligned answer and the re-asks, which depend on it,
+go the standard way. The jobs are recorded in the run's directory as they are made, so a
+run stopped while it waits resumes with ``--batch-resume RUN_DIR`` instead of paying again:
+
+    uv run python -m dev.ocr_eval.correct --set book --model gemini-4-carbon --prompt v4 --image-res low --batch
 
 **Fallback lines.** An answer is matched to the page's lines by number when its rows are
 numbered exactly 1..N, else by edit distance (``align_rows``: a dropped row and the rest
@@ -93,6 +105,7 @@ from __future__ import annotations
 import argparse
 import base64
 import fcntl
+import functools
 import io
 import itertools
 import json
@@ -103,6 +116,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 
 from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
@@ -299,6 +313,7 @@ class Meter:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.tokens = {"in": 0, "out": 0, "thoughts": 0}  # thoughts: Gemini's, within out
+        self.batch = {"in": 0, "out": 0}  # the share of ``tokens`` billed at batch price
         self.calls = 0
         self.unmetered_calls = 0
         self.served_by: set[str] = set()
@@ -309,6 +324,9 @@ class Meter:
             self.tokens["in"] += usage["in"]
             self.tokens["out"] += usage["out"]
             self.tokens["thoughts"] += usage.get("thoughts", 0)
+            if usage.get("batch"):
+                self.batch["in"] += usage["in"]
+                self.batch["out"] += usage["out"]
             if usage.get("served_by"):
                 self.served_by.add(usage["served_by"])
 
@@ -359,28 +377,55 @@ def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images =
     return text, usage
 
 
-def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
-    from google import genai
+IMAGE_RES = {"low": "MEDIA_RESOLUTION_LOW", "medium": "MEDIA_RESOLUTION_MEDIUM",
+             "high": "MEDIA_RESOLUTION_HIGH"}  # Gemini; unset = the model's default (high)
+
+
+def gemini_request(user: str, system: str = SYSTEM, images: Images = (),
+                   image_res: str | None = None) -> tuple[list, object]:
+    """``(contents, config)`` of one Gemini request, the same for a standard call and a
+    batch job. ``image_res``: each line image's resolution (``IMAGE_RES``). Gemini 4 bills
+    an image by this setting, not by its size: about 1,120 tokens at high (the default),
+    560 at medium, 280 at low, for a 1,000×100 px line crop as for a larger one."""
     from google.genai import types
 
     contents: list = [user]
     for n, png in images:
-        contents += [f"Line {n}", types.Part.from_bytes(data=png, mime_type="image/png")]
+        part = types.Part.from_bytes(data=png, mime_type="image/png")
+        if image_res:
+            part.media_resolution = types.PartMediaResolution(level=IMAGE_RES[image_res])
+        contents += [f"Line {n}", part]
+    config = types.GenerateContentConfig(
+        system_instruction=system, max_output_tokens=CALL_SETTINGS["gemini"]["max_output_tokens"],
+        thinking_config=types.ThinkingConfig(
+            thinking_budget=CALL_SETTINGS["gemini"]["thinking_budget"]))
+    return contents, config
 
-    client = genai.Client(http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_S * 1000))
-    resp = client.models.generate_content(
-        model=model, contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=system, max_output_tokens=CALL_SETTINGS["gemini"]["max_output_tokens"],
-            thinking_config=types.ThinkingConfig(
-                thinking_budget=CALL_SETTINGS["gemini"]["thinking_budget"])))
+
+def gemini_answer(resp, model: str) -> tuple[str, dict]:
+    """``(text, usage)`` of a Gemini response. Raises ``Declined`` when another model
+    answered: a request for ``gemini-4-argon`` was served by ``gemini-4-carbon`` from
+    2026-12-21 at the latest, and such an answer isn't this model's vote."""
     um = resp.usage_metadata
     # Thought tokens are billed as output but counted apart from the answer's: ``out`` holds
     # both, so a run's cost isn't undercounted; ``thoughts`` says how many were thinking.
     thoughts = um.thoughts_token_count or 0
-    return resp.text or "", {"in": um.prompt_token_count or 0,
-                             "out": (um.candidates_token_count or 0) + thoughts,
-                             "thoughts": thoughts, "served_by": resp.model_version}
+    usage = {"in": um.prompt_token_count or 0, "out": (um.candidates_token_count or 0) + thoughts,
+             "thoughts": thoughts, "served_by": resp.model_version}
+    if resp.model_version and not resp.model_version.startswith(model):
+        raise Declined(f"answered by {resp.model_version}, not {model}", usage)
+    return resp.text or "", usage
+
+
+def call_gemini(model: str, user: str, system: str = SYSTEM, images: Images = (),
+                image_res: str | None = None) -> tuple[str, dict]:
+    from google import genai
+    from google.genai import types
+
+    contents, config = gemini_request(user, system, images, image_res)
+    client = genai.Client(http_options=types.HttpOptions(timeout=HTTP_TIMEOUT_S * 1000))
+    return gemini_answer(client.models.generate_content(model=model, contents=contents,
+                                                        config=config), model)
 
 
 def call_openai(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
@@ -927,6 +972,15 @@ def main() -> None:
     ap.add_argument("--no-reask", action="store_true",
                     help="don't re-ask misaligned lines one at a time after the page's retry "
                          "(the page retry itself still runs only for misaligned answers)")
+    ap.add_argument("--image-res", choices=list(IMAGE_RES),
+                    help="Gemini only: the line images' resolution (default: the model's, high); "
+                         "a run with it set is its own engine, corr-<model>-<prompt>-<res>res")
+    ap.add_argument("--batch", action="store_true",
+                    help="Gemini only: send each page's first request in batch jobs (half "
+                         "price, answers within a day); retries and re-asks go the standard way")
+    ap.add_argument("--batch-resume", metavar="RUN_DIR",
+                    help="wait for the batch jobs a stopped --batch run made (RUN_DIR/jobs.json) "
+                         "instead of making new ones")
     common.add_drop_caps_arg(ap)
     a = ap.parse_args()
     if a.replay:
@@ -941,13 +995,17 @@ def main() -> None:
         ap.error("--model is required (or --replay)")
     _load_env()
     provider, model = MODELS[a.model]
+    if provider != "gemini" and (a.image_res or a.batch or a.batch_resume):
+        ap.error("--image-res, --batch and --batch-resume are for Gemini models only")
+    call = functools.partial(call_gemini, image_res=a.image_res) if provider == "gemini" else CALL[provider]
     context = 0 if a.no_reask else REASK_CONTEXT
     common.use_set(a.set)
     preds = {e: common.load_predictions(e)["lines"] for e in ENGINES}
     pages = select_pages(a.set, a.pages, a.all)
 
     system = PROMPTS[a.prompt]
-    engine = f"corr-{a.model}" + ("" if a.prompt == "v2" else f"-{a.prompt}")
+    engine = (f"corr-{a.model}" + ("" if a.prompt == "v2" else f"-{a.prompt}")
+              + (f"-{a.image_res}res" if a.image_res else ""))
     try:
         common.hold(common.PREDICTIONS_DIR / f"{engine}.json")  # one writer per file
     except common.Busy as e:
@@ -955,6 +1013,8 @@ def main() -> None:
     settings = {"model": model, "provider": provider, "prompt_version": a.prompt,
                 "prompt": system, "inputs": list(ENGINES), "reask_context": context,
                 "call": CALL_SETTINGS[provider]}
+    if a.image_res:  # only when set, so earlier runs' settings still match theirs
+        settings["image_res"] = a.image_res
     scaled: dict = {}
     if a.drop_caps:
         settings["drop_caps"] = common.drop_caps_settings()
@@ -979,7 +1039,8 @@ def main() -> None:
     print(f"{engine}: {len(todo)} pages to correct, {sum(len(missing[p]) for p in todo)} lines "
           f"({len(pages) - len(todo)} pages done)")
     keep_answer = a.prompt in NO_READINGS
-    run_dir = (common.REPO_ROOT / "runs" / "correct" / engine
+    run_dir = (Path(a.batch_resume) if a.batch_resume else
+               common.REPO_ROOT / "runs" / "correct" / engine
                / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
     seq = itertools.count(1)  # next() on a count is atomic: the workers share it
     # page -> fallbacks: {key: reason} of the lines that fell back after the page's attempts
@@ -990,13 +1051,29 @@ def main() -> None:
     meter = Meter()
     failed: list[int] = []
 
-    def ask(page: int, page_lines: list[dict]):
-        """One request for these lines (a page, or a re-ask window), formatted as a page."""
+    def request(page: int, page_lines: list[dict]) -> tuple[str, Images]:
+        """The prompt and images of one request for these lines (a page, or a re-ask
+        window), formatted as a page."""
         images = (page_images(page, page_lines, preds, *WITH_IMAGES[a.prompt], scaled=scaled)
                   if a.prompt in WITH_IMAGES else [])
         prompt = (layout_prompt(page_lines) if a.prompt in NO_READINGS
                   else page_prompt([line["key"] for line in page_lines], preds))
-        text, u = with_retries(lambda: meter.call(lambda: CALL[provider](model, prompt, system, images)))
+        return prompt, images
+
+    # page -> (text, usage) of its first request, answered in a batch job (already metered)
+    first: dict[int, tuple[str, dict]] = {}
+    if (a.batch or a.batch_resume) and todo:
+        first = batch_first_asks(model, todo, lambda p: request(p, layout_lines(p)), system,
+                                 a.image_res, run_dir, bool(a.batch_resume), engine, meter)
+
+    def ask(page: int, page_lines: list[dict], whole: bool = False):
+        """One request for these lines; ``whole``: the page's first, answered by its batch
+        job when there is one."""
+        if whole and page in first:
+            text, u = first.pop(page)
+        else:
+            prompt, images = request(page, page_lines)
+            text, u = with_retries(lambda: meter.call(lambda: call(model, prompt, system, images)))
         save_reply(run_dir, seq, page, [line["key"] for line in page_lines], text, u,
                    ids=[line["id"] for line in page_lines])
         return text, u
@@ -1005,7 +1082,8 @@ def main() -> None:
         lines_ = layout_lines(page)
         by_key = {line["key"]: line for line in lines_}
         keys = list(by_key)
-        corrected, page_reasons, _ = correct_page(lambda: ask(page, lines_), keys, preds,
+        whole = iter([True])  # the page's first ask only; a retry goes the standard way
+        corrected, page_reasons, _ = correct_page(lambda: ask(page, lines_, next(whole, False)), keys, preds,
                                                   label=f"p{page}", keep_answer=keep_answer)
         reasons = page_reasons
         bad = misaligned(page_reasons)
@@ -1059,6 +1137,36 @@ def main() -> None:
         raise SystemExit(130)
 
 
+def batch_first_asks(model: str, pages: list[int], build, system: str, image_res: str | None,
+                     run_dir, resume: bool, label: str, meter: Meter) -> dict[int, tuple[str, dict]]:
+    """Each page's first request answered in Gemini batch jobs (``gemini_batch``):
+    ``{page: (text, usage)}``, every answer metered as it is collected, billed refusals
+    included. ``build(page) -> (prompt, images)``. ``resume``: wait for the jobs recorded in
+    ``run_dir`` (a run stopped while waiting) instead of making new ones; pages they don't
+    hold are asked the standard way, like pages whose answer failed or was refused."""
+    from google import genai
+
+    from . import gemini_batch
+
+    client = genai.Client()
+    if resume:
+        jobs = gemini_batch.load_jobs(run_dir)
+    else:
+        requests = []
+        for p in pages:
+            prompt, images = build(p)
+            requests.append((p, *gemini_request(prompt, system, images, image_res)))
+        jobs = gemini_batch.submit(client, model, requests, run_dir, label)
+    done = gemini_batch.wait(client, jobs)
+    got, missing, billed = gemini_batch.answers(jobs, done, lambda r: gemini_answer(r, model))
+    for u in [u for _, u in got.values()] + billed:
+        meter.add(u)
+    if missing:
+        print(f"  {len(missing)} pages without a batch answer, asked the standard way: "
+              + "; ".join(f"p{p}: {why[:80]}" for p, why in sorted(missing.items())[:5]), flush=True)
+    return got
+
+
 def book_pages() -> list[int]:
     """Every page of the layout with lines, but the Paschal table (``ceiling.export``'s)."""
     return [p for p in layout.pages() if p not in EXCLUDED_PAGES and layout_lines(p)]
@@ -1108,6 +1216,8 @@ def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter:
              "pages": len(per_page),
              "pages_failed": len(set(failed) - set(per_page)),
              "served_by": sorted(meter.served_by)}
+    if any(meter.batch.values()):  # billed at the batch price: ``in``/``out`` include them
+        usage["batch_in"], usage["batch_out"] = meter.batch["in"], meter.batch["out"]
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
     entry = {"engine": engine, "set": set_name,
              "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}

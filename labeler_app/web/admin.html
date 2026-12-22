@@ -17,6 +17,22 @@
 <main>
   <p id="msg" class="notice" hidden></p>
 
+  <!-- the working snapshot (GET /api/admin/snapshot; maintainer, 2026-12-15); outside
+       #stats, as the α form: it needs no audit plan -->
+  <section id="snapshot" hidden>
+    <div class="head">
+      <h2>Download current text</h2>
+      <span>
+        <button id="snapshot-txt" data-format="txt">Text (.txt)</button>
+        <button id="snapshot-jsonl" data-format="jsonl">Lines with status (.jsonl)</button>
+      </span>
+    </div>
+    <p id="snapshot-msg" class="hint">Every line's final text as the export reads it (a
+      missed plant reverted, an audit change waiting for its decision kept back), the
+      practice pages with their keys; the JSON lines add each line's status. A working
+      snapshot, read only: no release is recorded and no page is locked.</p>
+  </section>
+
   <section id="alpha-section" hidden>
     <div class="head">
       <h2>Catch rate</h2>
@@ -58,13 +74,14 @@
     <section>
       <h2>Contributors</h2>
       <p class="hint">Trust: practice (a new contributor, on the practice pages), trained
-        (real pages) or paused. Plants of every source count here. “Recent”: misses among the person's
-        last checked plants, the plant-miss alert's window; red once they reach its
+        (real pages) or paused. Plants of every source count here, practice plants
+        too. “Recent”: misses among the person's last checked plants in real work (no
+        practice plants), the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
         that match the answer (the answers stay on the server). Click a name to show only
         their alerts and plants. Decisions: changes they decided on the pick screen.</p>
       <table id="people">
-        <thead><tr><th>name</th><th>trust</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
+        <thead><tr><th>name</th><th>trust</th><th title="the latest contributor agreement accepted, when, and the credit choice">agreement</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
           <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
           <th class="num">recent</th><th class="num">gold</th><th class="num">decisions</th><th class="num" title="known-answer items on the pick screen: plants undone of those answered">checks</th><th class="num">alerts</th><th>last save</th></tr></thead>
         <tbody></tbody>
@@ -115,10 +132,19 @@
         <thead><tr><th>when</th><th>role</th><th>by</th><th>note</th></tr></thead>
         <tbody></tbody>
       </table>
+      <h3>Practice sets</h3>
+      <p class="hint">A set passes with no new error and at least half its planted mistakes
+        found; it waits (pending) on a key flagged as wrong whose ruling decides it. Rule
+        with <code>labeler.cli practice-dispute rule ID key-right|key-fixed</code>.</p>
+      <table id="sets">
+        <thead><tr><th>started</th><th class="num">set</th><th>pages</th><th>state</th>
+          <th class="num">new errors</th><th class="num">plants found</th><th>keys flagged</th></tr></thead>
+        <tbody></tbody>
+      </table>
       <h3>Practice attempts</h3>
       <p class="hint">Each line's first save against the key, and the planted mistakes.</p>
       <table id="attempts">
-        <thead><tr><th>started</th><th>page</th><th class="num">try</th><th>state</th>
+        <thead><tr><th>started</th><th>page</th><th class="num">set</th><th>state</th>
           <th class="num">right first time</th><th class="num">plants found</th><th>lines not right, plants</th></tr></thead>
         <tbody></tbody>
       </table>
@@ -141,6 +167,23 @@
           <th>result</th><th>shown / before</th></tr></thead>
         <tbody></tbody>
       </table>
+    </section>
+
+    <!-- correct a done line: a report the admin then decides (POST /api/admin/lines/{id}/reports) -->
+    <section id="correct-section">
+      <h2>Correct a line</h2>
+      <p class="hint">A line of a page whose pass A is done, by its id: its final text and its
+        crop. The corrected text goes to adjudication as a report, which you then decide on
+        the pick screen (Labeling, Decide changes); once decided it is the line's final
+        text. This is how a practice key is fixed at its source before its page is
+        promoted. A line on a practice page is refused: its key is its final text. A typo in
+        the print is entered as printed, then judged a typo under Typos marked.</p>
+      <form id="correct-find" class="inline">
+        <label>Line id <input id="correct-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>
+        <button>Show the line</button>
+        <span id="correct-find-msg" class="hint"></span>
+      </form>
+      <div id="correct-card"></div>
     </section>
 
     <section id="typos-section">
