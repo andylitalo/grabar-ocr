@@ -171,9 +171,6 @@ def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tm
     assert out["rules"] == {"excluded": [], "excluded_tr": [], "printed_824": "398"}
 
 
-
-
-
 # The one book-id test outside books/: the private checkout's folder layout, not a book's fact.
 ALLOWED_BRANCHES = {("dev/line_review/transcribe.py", "_BOOK.id == books.DEFAULT")}
 BRANCH = re.compile(r"(?:current\(\)|\bbook|_BOOK)\.id\s*(?:[!=]=|\bin\b)|[!=]=\s*books\.DEFAULT|GRABAR_BOOK\b")

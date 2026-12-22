@@ -16,7 +16,7 @@ PRINTED_OFFSET = 4
 
 def printed_page(pdf: int) -> str | None:
     """PDF page ``pdf``'s number in the book's pagination (whether it is printed on the page
-    is ``page_number.detect``'s to find); None where the page has none."""
+    is ``page_number.detect``'s to find)."""
     return str(pdf - PRINTED_OFFSET)
 
 

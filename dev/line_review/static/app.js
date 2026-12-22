@@ -722,7 +722,7 @@ function openLetterModal(tool, box, lineKey) {
   $("letter-hint").textContent = {
     title: "Type the section letter (required), then Enter.",
     initial: "Type the letter (optional), then Enter. It joins the upper line on its right.",
-    page: "The number printed on the page. Pre-filled with PDF page \u2212 4; Enter to confirm.",
+    page: "The number printed on the page. Pre-filled with the book's number for this page; Enter to confirm.",
   }[tool];
   $("letter-hint").classList.remove("error");
   $("letter-input").value = tool === "page" ? state.data.expected_page_number || "" : "";

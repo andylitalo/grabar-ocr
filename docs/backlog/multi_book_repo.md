@@ -195,9 +195,9 @@ clone; private books are checked locally.
      - part 2 is PDF 427–824, printed 1–398 (PDF − 426).
 
      The book-wide run's layout recorded PDF − 4 (p.824 as 820). Step 3 rewrites those
-     values when it moves the layout into `grabar-chashots`. Before that,
-     `page_number.detect`'s thresholds, set on Տօնացոյց renders about 2,190 px wide, are
-     checked on the Ճաշոց's, which are 2,546 px wide. The line ids and geometry don't
+     values when it moves the layout into `grabar-chashots`, and as part of that checks
+     `page_number.detect`'s thresholds (set on Տօնացոյց renders about 2,190 px wide) on the
+     Ճաշոց's 2,546 px renders. The line ids and geometry don't
      change.
    - **Left as Տօնացոյց modules** that no other book runs:
      - Vol I/II sections (`sections.py`, `section_heads.py`);
