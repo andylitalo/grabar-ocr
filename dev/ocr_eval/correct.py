@@ -118,6 +118,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import books
 from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
@@ -268,6 +269,20 @@ PROMPTS = {"v2": SYSTEM, "v3": SYSTEM + COMMON_ERRORS, "v4": SYSTEM + COMMON_ERR
 WITH_IMAGES = {"v4": ("line", False), "v5": ("context", False), "v4-all": ("line", True),
                "image-only": ("line", True)}
 NO_READINGS = {"image-only"}  # versions shown no engine readings: a fallback is no reading
+
+
+def _add_book_prompts() -> None:
+    """Add the chosen book's own prompts (``books/<id>.py``, ``corrector_prompts``)."""
+    base = {"SYSTEM": SYSTEM, "LINE_IMAGES": LINE_IMAGES, "ALL_LINE_IMAGES": ALL_LINE_IMAGES}
+    for version, (text, images) in books.rules().corrector_prompts(base).items():
+        if version in PROMPTS:
+            raise ValueError(f"books/{books.current().id}.py: prompt {version!r} is a shared one")
+        PROMPTS[version] = text
+        if images is not None:
+            WITH_IMAGES[version] = images
+
+
+_add_book_prompts()
 CONTEXT_MARGIN = 1.3  # line heights above and below: one neighbour each side
 
 Images = list[tuple[int, bytes]]  # (line number, PNG) for the lines with two readings
@@ -1219,6 +1234,7 @@ def _log_usage(engine: str, per_page: dict[int, dict], interrupted: bool, meter:
     if any(meter.batch.values()):  # billed at the batch price: ``in``/``out`` include them
         usage["batch_in"], usage["batch_out"] = meter.batch["in"], meter.batch["out"]
     log = common.REPO_ROOT / "reports" / "phase11_correction_usage.json"
+    log.parent.mkdir(exist_ok=True)  # a book's own root may have no reports/ yet
     entry = {"engine": engine, "set": set_name,
              "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **usage}
     # Runs of different arms finish independently: wait for any other run's read-append-write,
