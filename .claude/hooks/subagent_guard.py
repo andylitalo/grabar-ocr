@@ -7,18 +7,18 @@ call; exits 0 to allow it. The master session isn't guarded: it does the merges
 and publishing that the maintainer approves.
 
 Both roles are kept out of the private repo's ``audit/`` directory (the audit seed), and
-out of each book's ``books/<id>/audit/`` in it (docs/backlog/multi_book_repo.md).
-File tools are checked by the resolved path, and by an ``audit/review-<year>`` in it,
-which catches a copy; Grep and Glob are checked too, for sessions where those tools
-exist. Bash is checked by the command's text, and by copies or recursive searches of
-the private repo's root, its ``books/`` or a book's folder. A non-Markdown Write or Edit is checked by the text it writes.
-These checks are a tripwire, not a sandbox: shell wildcards (``aud*``), ``cd`` in steps
-(into the private repo, then into ``audit``), a script saved as ``.md`` and run, new code
-in a file that already names the path, ``grep -r`` from a parent directory, a Grep-tool
-search at a copy's root, ``git`` run inside the private repo, and a path built from
-pieces all get past them. One false positive is left in: a shallow search of the root,
-its ``books/`` or a book's folder (``find ../grabar-ocr-private -maxdepth 1``) is blocked
-too. ``dev/ocr_eval/bookwide.py``
+out of each book's ``books/<id>/audit/`` in it (docs/backlog/multi_book_repo.md). File
+tools are checked by the resolved path, and by an ``audit/review-<year>`` in it, which
+catches a copy; Grep and Glob are checked too, for sessions where those tools exist.
+Bash is checked by the command's text, and by copies or recursive searches of the
+private repo's root, its ``books/`` or a book's folder. A non-Markdown Write or Edit is
+checked by the text it writes. These checks are a tripwire, not a sandbox: shell
+wildcards (``aud*``), ``cd`` in steps (into the private repo, then into ``audit``), a
+script saved as ``.md`` and run, new code in a file that already names the path,
+``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
+inside the private repo, and a path built from pieces all get past them. One false
+positive is left in: a shallow search of the root, its ``books/`` or a book's folder
+(``find ../grabar-ocr-private -maxdepth``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
 
