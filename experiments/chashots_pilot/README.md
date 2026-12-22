@@ -200,3 +200,35 @@ retry): about $41 for the book's 818 pages** at argon's list price.
   low-res run got 3: one more `ղ/զ`-type slip, run to run). **Skipping the lines where
   Gemini matches an engine** skips 81.9%, with 1 of the 105 typed skipped lines wrong
   (95% upper 4.4%): under the 5% target. The rest go to review.
+
+## The book-wide run (2026-12-21 → 22)
+
+`setup_root.py --pages 7-824 --code <#162's branch>` → `run_book.sh` (local, free) →
+`correct.py --model gemini-4-carbon --prompt jv4 --image-res low --batch --drop-caps`, in two
+stages: PDF 7–106 first, the bill checked, then the rest.
+
+- **Layout, no review:** 818 pages, 72,938 lines (median 90 a page); pp.425, 426, 620 and
+  662 are blank. 1,530 drop capitals attached automatically, and 1,716 lines are read from a
+  scaled crop. Kraken took 3.1 h, Paddle 8 h (~40 s a page), the rest 1.8 h.
+- **Gemini:** every line has a reading. 1,665 calls in all, 0 pages failed; 33 lines have no
+  usable Gemini reading after the re-ask and go to review.
+
+| | pages | input tokens | output tokens | cost |
+|---|---|---|---|---|
+| stage 1 (PDF 7–106) | 100 | 1.66 M | 0.22 M | $5.64 (the bill: $5.64) |
+| stage 2 (the rest but p.641) | 714 | 9.94 M | 1.53 M | $35.97 ($1.49 of it re-asks at the standard price) |
+| p.641 (standard) | 1 | 11 k | 2 k | $0.08 |
+| **the book** | **815** | **11.6 M** | **1.76 M** | **$41.69** |
+
+- **Routing:** Gemini matches an engine on **60,537 lines (83.0%)**, which are skipped. That
+  leaves **12,401 lines for review** (81.1% skipped on PDF 7–427, 85.1% on 428–824; median
+  page 84%, lowest p.19 at 28%). The pilot's typed lines put the skipped lines' letter error
+  at 1/105 (95% upper 4.4%).
+- **Two Տօնացոյց settings in the code** tripped the run. Both are listed for the per-book
+  hooks (`docs/backlog/multi_book_repo.md`, step 2):
+  - `ceiling.EXCLUDED_PAGES = {641}`, the Paschal table, silently left this book's p.641
+    (86 ordinary lines) out of the engines and the corrector. It is patched in the book
+    root's copy only.
+  - The page-number op writes PDF − 4: p.824 is labelled 820, and the print says 398.
+- **Five batch jobs (~190 pages) waited 2.5 h** until the API project's spending cap was
+  raised; they then finished within minutes, at batch price.
