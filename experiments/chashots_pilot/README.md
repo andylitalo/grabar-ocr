@@ -15,15 +15,22 @@ and the corrector's prompts `jv3`–`jv5` (v4 and v4-all with the book's own des
 without the Տօնացոյց's tone and weekday codes).
 
 The pilot itself (2026-12-15 → 21) ran in a copy of the code (`setup_root.py`, retired by
-multi-book step 3), whose root `runs/chashots_pilot/root/` keeps the pilot's own layout and
-readings: to look at them again, set `GRABAR_BOOK_ROOT` to it.
+multi-book step 3). Its root, `runs/chashots_pilot/root/` in the `grabar-ocr-chashots`
+worktree (gitignored, local only), keeps the pilot's own layout and readings for reference.
+It changed after the typed lines were scored (the drop-capital lines reopened, #162), and
+the answers have since moved onto the book-wide layout, so the numbers below are a record
+of then, not something these commands reproduce. The answers as typed are in
+`grabar-ocr-private` at 04a07e0.
 
 ## Steps
 
-From a checkout; venvs are the main checkout's (`M=../grabar-ocr`, relative to a worktree).
+From the main checkout, or a worktree with its gitignored `ml_vision/tessdata` and `.env`
+linked in; venvs are the main checkout's (`M=../grabar-ocr`, relative to a worktree). The
+pilot runs on a fresh root of its own, never the book's: `grabar-chashots` holds the pinned
+baseline, and the correctors there would read the whole book (~$375 for this trio).
 
 ```bash
-export GRABAR_BOOK=chashots PYTHONPATH=.
+export GRABAR_BOOK=chashots PYTHONPATH=. GRABAR_BOOK_ROOT=$(mktemp -d)
 P=13,101,180,260,340,428,520,610,701,790
 $M/.venv/bin/python -m data_prep.cut_book_pages --pdf "../resources/Ճաշոց Գիրք.pdf" --pages $P
 $M/dev/venv-grabar/bin/python dev/kraken_segment.py --pages $P            # 300-DPI renders + kraken
@@ -45,7 +52,9 @@ $M/.venv/bin/python experiments/chashots_pilot/bible_check.py --arak29 ../docs/v
 Typed lines: 150, picked by `sample.py` at random in two strata (100 the trio reads alike,
 50 it doesn't), typed blank at `/transcribe?set=ceiling`. The answers stay out of this
 public repo, in `books/chashots/` of the private checkout (moved onto the book-wide layout
-in multi-book step 3: 143 typed lines kept their boxes, 2 were set aside to be retyped):
+in multi-book step 3: 143 answers, 141 typed and 2 bad crops, kept their boxes; 2 typed
+lines were set aside to be retyped). `sample.py` and the typing screen use them as they
+are; `score_typed.py` scores whichever root `GRABAR_BOOK_ROOT` names:
 
 ```bash
 $M/.venv/bin/python experiments/chashots_pilot/sample.py
@@ -53,8 +62,8 @@ $M/.venv/bin/python -m dev.line_review.app --port 8093           # then type
 $M/.venv/bin/python experiments/chashots_pilot/score_typed.py
 ```
 
-The pilot is not checked by drop caps (no `--drop-caps`: this book has no drop-cap list
-yet), nor by the `՚ի` rule (`bible_check.py` compares letters only).
+The pilot is not checked by drop caps (no `--drop-caps`: it ran before the book had a
+drop-cap list), nor by the `՚ի` rule (`bible_check.py` compares letters only).
 
 ## Findings (2026-12-15)
 
@@ -228,7 +237,9 @@ stages: PDF 7–106 first, the bill checked, then the rest.
 
 - **The draft:** `make_draft.py` writes every page's lines in reading order into
   `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
-  engines' readings: what other agents read while no labeler serves the book.
+  engines' readings: what other agents read while no labeler serves the book. On the
+  re-derived layout (step 3: 80 running headers no longer read as text): 72,858 lines,
+  12,337 flagged, 8 not read yet.
 - **Routing:** Gemini matches an engine on **60,537 lines (83.0%)**, which are skipped. That
   leaves **12,401 lines for review** (81.1% skipped on PDF 7–427, 85.1% on 428–824; median
   page 84%, lowest p.19 at 28%). The pilot's typed lines put the skipped lines' letter error

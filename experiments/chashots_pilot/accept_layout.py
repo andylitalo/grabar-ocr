@@ -16,8 +16,21 @@ from __future__ import annotations
 from dev.line_review import storage
 
 
+def pin_baseline() -> None:
+    """Pin each new page's baseline (``baseline_sha256.json``). A page already pinned keeps
+    its pin: one whose baseline has since changed is refused, not re-pinned, since its
+    layout was verified against the pinned bytes."""
+    pinned, current = storage.baseline_manifest(), storage.current_baseline_hashes()
+    changed = sorted(p for p, h in pinned.items() if current.get(p) != h)
+    if changed:
+        raise SystemExit(f"baseline changed since it was pinned on pages {changed[:10]}: "
+                         "restore it, don't re-pin")
+    if set(current) - set(pinned):
+        storage.write_manifest({**pinned, **current})
+
+
 def main() -> None:
-    storage.write_manifest(storage.current_baseline_hashes())
+    pin_baseline()
     for page in storage.list_pages():
         if storage.load_review(page)["status"] == "verified":
             continue

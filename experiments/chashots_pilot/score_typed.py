@@ -10,11 +10,12 @@ mark that is not a letter or digit dropped, i.e. punctuation, the accent marks �
 abbreviation mark and the apostrophe ՚; case and spelling still count). The Bible check (``bible_check.py``) is scored as a detector: of the typed
 consensus lines it flags (off the Bible), how many are wrong.
 
-Run from a checkout after typing, on the root whose readings were typed against (the
-pilot's, ``runs/chashots_pilot/root``, for the pilot's numbers):
+Run from a checkout after typing, on the root whose readings were typed against; a typed
+line that root has no reading for is counted apart. The pilot's numbers in the README
+were taken on its root as it stood then (README, "Ճաշոց Գիրք pilot").
 
-    GRABAR_BOOK=chashots GRABAR_BOOK_ROOT=runs/chashots_pilot/root PYTHONPATH=. \
-        <main checkout>/.venv/bin/python experiments/chashots_pilot/score_typed.py
+    GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python \
+        experiments/chashots_pilot/score_typed.py
 """
 
 from __future__ import annotations
@@ -54,12 +55,12 @@ def report(typed: dict, streams: dict, weight: dict, n: Counter, eq, label: str)
         print(f"{name:32} {by} {sum(weight[i] for i in wrong):>16.1%}")
     cons = [i for i, (s, _) in typed.items() if s == "consensus"]
     first = streams[f"{TRIO[0]}+rules"]
-    bad = [i for i in cons if not eq(typed[i][1], first[i])]
+    bad = [i for i in cons if not eq(typed[i][1], first.get(i, ""))]
     upper = clopper_pearson_upper(len(bad), len(cons), 0.05)
     print(f"\nconsensus (+rules): {len(bad)} of {len(cons)} wrong, {len(bad) / len(cons):.2%} "
           f"(95% upper {upper:.1%})")
     for i in bad:
-        print(f"  {i}\n    typed: {typed[i][1]}\n    trio:  {first[i]}")
+        print(f"  {i}\n    typed: {typed[i][1]}\n    trio:  {first.get(i, '(no reading)')}")
     return bad
 
 
@@ -87,7 +88,9 @@ def main() -> None:
     for s in TRIO:
         streams[f"{s}+rules"] = {i: apostrophe_i(t) for i, t in raw[s].items()}
 
-    print(f"{len(typed)} typed ({dict(n)}); left out: {dict(skipped) or 'none'}")
+    unread = sum(i not in raw[TRIO[0]] for i in typed)
+    print(f"{len(typed)} typed ({dict(n)}); left out: {dict(skipped) or 'none'}; "
+          f"no reading on this root: {unread}")
     print("the Տօնացոյց's consensus (exact): 3 of 166, 1.81% (95% upper 4.6%)")
     bad = report(typed, streams, weight, n, same, "EXACT (the Phase 11 comparison)")
     report(typed, streams, weight, n, bare_same, "LETTERS ONLY (marks dropped)")

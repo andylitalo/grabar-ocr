@@ -3,8 +3,8 @@ into the private ``grabar-chashots``' ``draft/``: what other agents read while n
 serves the book. A line where Gemini matches an engine is plain; any other is flagged ⚑
 with the engines' readings below it (the routing of the book-wide run).
 
-    GRABAR_BOOK=chashots PYTHONPATH=. .venv/bin/python experiments/chashots_pilot/make_draft.py \
-        ../grabar-chashots/draft
+    GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python \
+        experiments/chashots_pilot/make_draft.py ../grabar-chashots/draft
 """
 
 from __future__ import annotations
