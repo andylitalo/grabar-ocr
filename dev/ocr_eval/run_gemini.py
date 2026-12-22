@@ -20,7 +20,7 @@ import time
 from google import genai
 from google.genai import types
 
-from .common import REPO_ROOT, run
+from .common import CODE_ROOT, run
 
 MODELS = {"pro": "gemini-3.1-pro-preview", "flash": "gemini-3.5-flash"}
 TIMEOUT_MS = 180_000  # a call with no timeout hung the first run
@@ -63,7 +63,7 @@ def recognize_with(client, model: str, config, png) -> str:
 def _api_key() -> None:
     if os.environ.get("GEMINI_API_KEY"):
         return
-    env = REPO_ROOT / ".env"
+    env = CODE_ROOT / ".env"
     for line in env.read_text().splitlines() if env.exists() else []:
         if line.startswith("GEMINI_API_KEY="):
             os.environ["GEMINI_API_KEY"] = line.split("=", 1)[1].strip().strip('"')

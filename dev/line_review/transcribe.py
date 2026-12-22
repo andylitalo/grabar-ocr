@@ -36,15 +36,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+import books
+
 from . import jsonfmt, layout, storage
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 # Answers (ceiling, test set, stale, sample picks, pick lists) are kept out of this public
 # repo, in the private repo ``grabar-ocr-private`` cloned beside it
-# (docs/phase_12_hosted_labeler.md, "Where the data lives"). ``GRABAR_OCR_PRIVATE`` names
-# another checkout of it; a relative path is taken from this repo's root.
-PRIVATE_ROOT = REPO_ROOT / Path(os.environ.get("GRABAR_OCR_PRIVATE")
-                                or REPO_ROOT.parent / "grabar-ocr-private").expanduser()
+# (docs/phase_12_hosted_labeler.md, "Where the data lives"): the Տօնացոյց's at its top,
+# another book's in ``books/<id>/``. ``GRABAR_OCR_PRIVATE`` names the answers' folder
+# instead; a relative path is taken from this checkout's root.
+_BOOK = books.current()
+PRIVATE_ROOT = books.CODE_ROOT / Path(
+    os.environ.get("GRABAR_OCR_PRIVATE")
+    or books.CODE_ROOT.parent / "grabar-ocr-private"
+    / ("" if _BOOK.id == books.DEFAULT else f"books/{_BOOK.id}")).expanduser()
 TRANSCRIPTIONS_DIR = PRIVATE_ROOT / "transcriptions"
 
 

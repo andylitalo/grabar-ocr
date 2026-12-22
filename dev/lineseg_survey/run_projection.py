@@ -26,7 +26,7 @@ import cv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
 
-sys.path.insert(0, str(common.REPO_ROOT))
+sys.path.insert(0, str(common.CODE_ROOT))
 from data_prep.column_detector import detect_regions  # noqa: E402
 from data_prep.line_cropper import (  # noqa: E402
     find_line_boundaries,

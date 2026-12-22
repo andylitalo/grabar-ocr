@@ -33,6 +33,8 @@ This matters because early phases test assumptions (e.g., "does off-the-shelf Tr
 
 ## Repository Layout
 ```
+books/              The book registry (books.toml): each book's data root; GRABAR_BOOK picks
+                    one (default the Տօնացոյց, rooted here; docs/backlog/multi_book_repo.md)
 corpus/             Productionized deliverable: the digitized + translated book,
                     per-page md + per-line json + manifest (committed). Built from the
                     blessed runs by `python -m pipeline.promote` (see corpus/README.md).
