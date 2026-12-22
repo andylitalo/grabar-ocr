@@ -578,3 +578,24 @@ OCR, transcription ground truth, entries, and the citation UI (see `docs/backlog
   change. The field is in `rewrite_verified.PAGE_FIELDS` (a change to it is content), and
   is written only when a page has marks, so the existing files reproduce unchanged.
   Tests: `tests/test_line_review_section_heads.py`.
+- **2026-12-21: drop capitals start attached to their lines (`initials.py`).** For a
+  second book with no layout review (the Ճաշոց pilot, `experiments/chashots_pilot/`).
+  Paddle never boxes a drop capital with its line: it leaves the capital outside every
+  box, in a box of its own, or with the line below the one it opens. The line's crop then
+  holds a sliver of it, and the line loses its first letter. On the pilot's 10 pages, 5 of
+  the 7 lines typed as "bad crop" were such lines. A fresh review now starts with an
+  `initial` op (`"auto": true`, no letter) for each capital, after the page number and
+  before the unclip reshapes (`storage.new_review`); a box of the capital alone is deleted
+  first, and a group that doesn't materialize is left out with a warning. The capital is
+  a blob 1.8-4.5 line heights tall; its line is the topmost one beside it, placed by its
+  own letters outside the capital rather than by its box (p.610: Paddle boxed the capital
+  with the second line, and that box reached up over the first). The thresholds are in the
+  module docstring.
+  - **Measured on the pilot** (applied to its verified pages by reopening them, 2026-12-21):
+    17 capitals on 9 of the 10 pages, every one a drop capital joined to the line it opens
+    (contact sheet), and all 5 bad-crop lines among them; one capital-only box deleted
+    (p.428). The drop-cap sweep (`experiments/drop_caps/sweep.py detect`) then lists 18
+    lines, and both engines read the capital from the scaled crop (`Եւ նստաւ…`, `Իսկ
+    Սօղոս…`, `Յակովբոս…`, where they had dropped it).
+  - **The Տօնացոյց is unaffected:** every page has a review, and only a page without one
+    is seeded.

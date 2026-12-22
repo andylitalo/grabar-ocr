@@ -38,9 +38,11 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import books
 from dev.line_review import jsonfmt, layout
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
+CODE_ROOT = books.CODE_ROOT  # this checkout: .env, tessdata, the git commit
 CROPS_DIR = REPO_ROOT / "runs" / "ocr_eval" / "crops"
 PREDICTIONS_DIR = REPO_ROOT / "data" / "ocr_predictions"
 # The drop-cap lines of the layout and their capitals' boxes (experiments/drop_caps/sweep.py)

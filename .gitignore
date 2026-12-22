@@ -105,6 +105,14 @@ runs/
 # dev/ocr_eval/paschal_table.py): the closed form's cells and the typed lines.
 !/data/paschal_table/
 !/data/paschal_table/*.jsonl
+# The reading edition's hand-written inputs (data/edition/: the sources list, later the
+# lexicon and the rulings; docs/phase_13_reading_edition.md). Builds go to a scratch
+# folder, never here.
+!/data/edition/
+!/data/edition/*.json
+!/data/edition/*.jsonl
+!/data/edition/checks/
+!/data/edition/checks/*.jsonl
 # Answers (transcriptions, sample picks, pick lists) live in the private repo
 # grabar-ocr-private, cloned beside this one (dev/line_review/transcribe.py,
 # TRANSCRIPTIONS_DIR); never commit them here, nor a private checkout inside this one.

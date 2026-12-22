@@ -36,15 +36,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+import books
+
 from . import jsonfmt, layout, storage
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 # Answers (ceiling, test set, stale, sample picks, pick lists) are kept out of this public
 # repo, in the private repo ``grabar-ocr-private`` cloned beside it
-# (docs/phase_12_hosted_labeler.md, "Where the data lives"). ``GRABAR_OCR_PRIVATE`` names
-# another checkout of it; a relative path is taken from this repo's root.
-PRIVATE_ROOT = REPO_ROOT / Path(os.environ.get("GRABAR_OCR_PRIVATE")
-                                or REPO_ROOT.parent / "grabar-ocr-private").expanduser()
+# (docs/phase_12_hosted_labeler.md, "Where the data lives"): the Տօնացոյց's at its top,
+# another book's in its ``books/<id>/``. ``GRABAR_OCR_PRIVATE`` names another checkout of
+# it; a relative path is taken from this checkout's root.
+_BOOK = books.current()
+_CHECKOUT = books.CODE_ROOT / Path(os.environ.get("GRABAR_OCR_PRIVATE")
+                                   or books.CODE_ROOT.parent / "grabar-ocr-private").expanduser()
+PRIVATE_ROOT = _CHECKOUT if _BOOK.id == books.DEFAULT else _CHECKOUT / "books" / _BOOK.id
 TRANSCRIPTIONS_DIR = PRIVATE_ROOT / "transcriptions"
 
 
@@ -65,7 +70,7 @@ PRACTICE_PAGES = (497, 610)
 
 STATUSES = ("done", "illegible", "bad-crop")
 VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
-EXCLUDED_PAGES = {641}      # the Paschal table: cells, not lines
+EXCLUDED_PAGES = books.rules().EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
 DISPLAY_RATIO = 1.4         # line height / page median height for display type
 QUOTAS = {"vol1-body": 110, "vol2-body": 110, "display": 50, "drop-cap": 30}
 # Max picks per stratum per page, so each stratum spreads through the book as pages are

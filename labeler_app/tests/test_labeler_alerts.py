@@ -22,13 +22,6 @@ def test_a_plant_miss_alert() -> None:
     assert s == "Andy (contributor 1) missed 4 of the last 20 plants — p488 (printed 484)"
 
 
-def test_a_plant_miss_alert_from_a_practice_page() -> None:
-    s = claims.alert_summary(
-        "plant misses", 3, "Ani", 497, "493", {"practice_attempt": 2, "misses": 2, "of": 5}
-    )
-    assert s == "Ani (contributor 3) missed 2 of the last 5 plants — p497 (printed 493), practice"
-
-
 def test_a_gold_disagreement_alert() -> None:
     s = claims.alert_summary(
         "gold disagreement", 1, "Andy", 488, "484", {"claim": 7, "region": "p488/ab"},
@@ -51,15 +44,34 @@ def test_a_page_released_twice_alert() -> None:
     assert s == "Bob (contributor 2) released p488, now released 3 times in pass B"
 
 
-def test_a_practice_failed_twice_alert() -> None:
+def test_a_practice_set_failed_alert() -> None:
+    """Every failed set alerts (maintainer, 2026-12-15), saying what comes next."""
+    detail = {"practice_set": 9, "n": 1, "new_errors": 1, "plants": 4, "caught": 2}
+    s = claims.alert_summary("practice set failed", 4, "Ani", 497, "493", detail)
+    assert s == (
+        "Ani (contributor 4) didn't pass practice set 1 (1 new error, 2 of 4 planted "
+        "mistakes found); a new set comes next"
+    )
     s = claims.alert_summary(
-        "practice failed twice", 4, "Ani", 497, "493",
-        {"practice_attempt": 9, "lines_wrong": 1, "plants_missed": 2},
+        "practice set failed", 4, "Ani", 497, "493",
+        detail | {"n": 2, "new_errors": 0, "caught": 1, "no_pages_left": True},
     )
     assert s == (
-        "Ani (contributor 4) failed practice page p497 (printed 493) twice and is blocked "
-        "(last try: 1 line wrong, 2 plants missed)"
+        "Ani (contributor 4) didn't pass practice set 2 (0 new errors, 1 of 4 planted "
+        "mistakes found); no practice pages left for a new set"
     )
+    s = claims.alert_summary(
+        "practice set failed", 4, "Ani", 497, "493", detail | {"n": 3, "blocked": True}
+    )
+    assert s.endswith("; blocked after 3 sets")
+
+
+def test_a_practice_key_disputed_alert() -> None:
+    s = claims.alert_summary(
+        "practice key disputed", 4, "Ani", 497, "493",
+        {"practice_attempt": 9, "region": "p497/ab"}, line_id="p497.012",
+    )
+    assert s == "Ani (contributor 4) flagged a practice key as wrong — p497 (printed 493), line p497.012"
 
 
 def test_a_missing_first_name_and_an_unknown_kind() -> None:
@@ -77,8 +89,9 @@ def test_a_summary_stays_well_under_the_subject_limit() -> None:
     policy's subject is ``labeler: `` and the summary. A long name is capped."""
     name = "Աստուածատուր " * 10
     s = claims.alert_summary(
-        "practice failed twice", 123456, name, 643, "639",
-        {"practice_attempt": 99999, "lines_wrong": 120, "plants_missed": 12},
+        "practice set failed", 123456, name, 643, "639",
+        {"practice_set": 99999, "n": 3, "new_errors": 120, "plants": 12, "caught": 0,
+         "blocked": True},
     )
     assert len(("labeler: " + s).encode()) < 200
     assert "\n" not in s

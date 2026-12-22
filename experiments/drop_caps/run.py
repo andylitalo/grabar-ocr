@@ -39,8 +39,11 @@ import statistics
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO))
+CODE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(CODE))
+import books  # noqa: E402
+
+REPO = books.root()  # the chosen book's data root (books/)
 OUT = REPO / "runs" / "drop_caps"
 VARIANTS = ("orig", "blank", "body", "scaled")
 NO_CAP = ("blank", "body")  # the crops whose readings lack the capital
@@ -269,7 +272,7 @@ def cmd_tess() -> None:
 
     from PIL import Image
 
-    sys.path.insert(0, str(REPO / "ml_vision" / "scripts"))
+    sys.path.insert(0, str(CODE / "ml_vision" / "scripts"))
     from predict_lines_tesseract import recognize  # Phase 11's settings via run_tesseract
 
     jobs = [(v, p) for v in VARIANTS for p in sorted((OUT / v).glob("*.png"))]

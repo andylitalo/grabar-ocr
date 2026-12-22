@@ -18,11 +18,16 @@ Stdlib only, so every tool venv can import it (``sys.path`` insert of this dir).
 from __future__ import annotations
 
 import json
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 SURVEY_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SURVEY_DIR.parent.parent
+CODE_ROOT = SURVEY_DIR.parent.parent
+sys.path.insert(0, str(CODE_ROOT))  # the runners are run as scripts: import books from here
+import books  # noqa: E402
+
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 KRAKEN_DATA = REPO_ROOT / "dev" / "kraken_review" / "data"
 SURVEY_DATA = REPO_ROOT / "data" / "lineseg_survey"
 

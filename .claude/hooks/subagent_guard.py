@@ -6,16 +6,18 @@ Reads the hook event on stdin. Exits 2 with a reason on stderr to block the
 call; exits 0 to allow it. The master session isn't guarded: it does the merges
 and publishing that the maintainer approves.
 
-Both roles are kept out of the private repo's ``audit/`` directory (the audit seed).
-File tools are checked by the resolved path, and by an ``audit/review-<year>`` in it,
-which catches a copy; Grep and Glob are checked too, for sessions where those tools
-exist. Bash is checked by the command's text, and by copies or recursive searches of
-the private repo's root. A non-Markdown Write or Edit is checked by the text it writes.
-These checks are a tripwire, not a sandbox: shell wildcards (``aud*``), ``cd`` in steps
-(into the private repo, then into ``audit``), a script saved as ``.md`` and run, new code
-in a file that already names the path, ``grep -r`` from a parent directory, a Grep-tool
-search at a copy's root, ``git`` run inside the private repo, and a path built from
-pieces all get past them. One false positive is left in: a shallow search of the root
+Both roles are kept out of the private repo's ``audit/`` directory (the audit seed), and
+out of each book's ``books/<id>/audit/`` in it (docs/backlog/multi_book_repo.md). File
+tools are checked by the resolved path, and by an ``audit/review-<year>`` in it, which
+catches a copy; Grep and Glob are checked too, for sessions where those tools exist.
+Bash is checked by the command's text, and by copies or recursive searches of the
+private repo's root, its ``books/`` or a book's folder. A non-Markdown Write or Edit is
+checked by the text it writes. These checks are a tripwire, not a sandbox: shell
+wildcards (``aud*``), ``cd`` in steps (into the private repo, then into ``audit``), a
+script saved as ``.md`` and run, new code in a file that already names the path,
+``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
+inside the private repo, and a path built from pieces all get past them. One false
+positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
@@ -42,17 +44,20 @@ AUDIT_REASON = (
 )
 # The layout directory under audit/, in any copy (not data/audit/review-2026-cycle1.json).
 AUDIT_LAYOUT = r"(^|[^\w-])audit/+review-\d{4}(?![\w.-])"
-# The audit directory named in text: through the private repo's name or its env var,
-# or by the layout directory under it.
+# The audit directory named in text: through the private repo's name or its env var (its
+# own audit/ or a book's books/<id>/audit/), or by the layout directory under it.
 AUDIT_TEXT = re.compile(
-    r"(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)[\"']?/+audit(?![\w.-])|" + AUDIT_LAYOUT,
+    r"(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)[\"']?/+(books/+[^/\s\"']+/+)?audit(?![\w.-])|"
+    + AUDIT_LAYOUT,
     re.IGNORECASE,
 )
 AUDIT_LAYOUT_TEXT = re.compile(AUDIT_LAYOUT, re.IGNORECASE)
 # The private repo's root by name, as one shell word (quotes stripped): `../grabar-ocr-private`,
-# `$GRABAR_OCR_PRIVATE/`, `~/x/grabar-ocr-private/.`, `grabar-ocr-private/*`.
+# `$GRABAR_OCR_PRIVATE/`, `~/x/grabar-ocr-private/.`, `grabar-ocr-private/*`; and the
+# folders above a book's audit/: `grabar-ocr-private/books`, `.../books/chashots/`.
 PRIVATE_ROOT_WORD = re.compile(
-    r"(^|/|=)(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)/*(\.|\*)?$", re.IGNORECASE
+    r"(^|/|=)(grabar-ocr-private|\$\{?GRABAR_OCR_PRIVATE\}?)(/+books(/+[^/\s]+)?)?/*(\.|\*)?$",
+    re.IGNORECASE,
 )
 RECURSIVE_FLAG = re.compile(r"^(-[A-Za-z]*[rR][A-Za-z]*|--recursive|--dereference-recursive)$")
 COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}  # and cp -r, git clone
@@ -69,8 +74,10 @@ def _words(segment: str) -> list[str]:
 
 
 def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
-    """A recursive copy or search of the private repo's root by name: it would reach audit/."""
-    args = [w.strip("'\"") for w in rest]
+    """A recursive copy or search of the private repo's root, its ``books/`` or a book's
+    folder, by name: it would reach an audit/. Quotes anywhere in a word are dropped
+    (``"$GRABAR_OCR_PRIVATE"/books``)."""
+    args = [w.replace("'", "").replace('"', "") for w in rest]
     if not any(PRIVATE_ROOT_WORD.search(a) for a in args):
         return None
     if head in COPY_TOOLS or head in SEARCH_TOOLS or (head == "git" and "clone" in args):
@@ -149,13 +156,35 @@ def _resolve(path: str, cwd: Path) -> Path:
     return (p if p.is_absolute() else cwd / p).resolve()
 
 
-def audit_dirs(project_dir: Path) -> list[Path]:
-    """The private repo's ``audit/``: beside the main checkout, and under
-    ``$GRABAR_OCR_PRIVATE`` (a relative value is taken from the main checkout)."""
+def private_roots(project_dir: Path) -> list[Path]:
+    """The private repo: beside the main checkout, and ``$GRABAR_OCR_PRIVATE`` (a relative
+    value is taken from the main checkout)."""
     roots = [project_dir.parent / "grabar-ocr-private"]
     if env := os.environ.get("GRABAR_OCR_PRIVATE"):
         roots.append(project_dir / Path(env).expanduser())
-    return [(root / "audit").resolve() for root in roots]
+    return [root.resolve() for root in roots]
+
+
+def audit_dirs(project_dir: Path) -> list[Path]:
+    """The private repo's ``audit/``, and every book's ``books/<id>/audit/`` that exists."""
+    out = []
+    for root in private_roots(project_dir):
+        out.append((root / "audit").resolve())
+        out += sorted(p.resolve() for p in root.glob("books/*/audit"))
+    return out
+
+
+def _in_book_audit(path: Path, roots: list[Path]) -> bool:
+    """``path`` is inside ``<private>/books/<id>/audit``, whether or not that exists yet."""
+    for root in roots:
+        n = len(root.parts)
+        if (
+            _within(path, root / "books")
+            and len(path.parts) > n + 2
+            and path.parts[n + 2].casefold() == "audit"
+        ):
+            return True
+    return False
 
 
 def _within(path: Path, root: Path) -> bool:
@@ -188,6 +217,7 @@ def audit_reason(tool: str, tool_input: dict, project_dir: Path, cwd: Path) -> s
     whose text names it. A file in a worktree that already names it (``dev/ocr_eval/bookwide.py``'s
     docstring) stays editable, so its unrelated edits aren't blocked."""
     audit = audit_dirs(project_dir)
+    roots = private_roots(project_dir)
     targets: list[Path] = []
     path = tool_input.get("file_path") or tool_input.get("notebook_path") or tool_input.get("path")
     if path:
@@ -202,11 +232,18 @@ def audit_reason(tool: str, tool_input: dict, project_dir: Path, cwd: Path) -> s
             if GLOB_CHARS.search(part):
                 break
             literal.append(part)
+        base = _resolve(str(path), cwd) if path else cwd
         if literal:
-            base = _resolve(str(path), cwd) if path else cwd
             targets.append(_resolve(str(Path(*literal)), base))
+        # A wildcard book id (``books/*/audit/*``) has no literal prefix that reaches it.
+        if _in_book_audit(_resolve(pattern, base), roots):
+            return AUDIT_REASON
     for target in targets:
-        if AUDIT_LAYOUT_TEXT.search(str(target)) or any(_within(target, a) for a in audit):
+        if (
+            AUDIT_LAYOUT_TEXT.search(str(target))
+            or any(_within(target, a) for a in audit)
+            or _in_book_audit(target, roots)
+        ):
             return AUDIT_REASON
         # Grep searches below its path: one above audit/ would print the seed.
         if tool == "Grep" and any(_within(a, target) for a in audit):

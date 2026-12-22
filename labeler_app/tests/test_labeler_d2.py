@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from grabar_shared.stats import clopper_pearson_lower
 from labeler_fixtures import as_, region, texts
 
-from labeler import adjudicate, cli, plants
+from labeler import adjudicate, claims, cli, plants
 from labeler import readings as rd
 
 R1, R2, R3 = region(520, 1), region(520, 2), region(520, 3)
@@ -332,22 +332,37 @@ def test_a_typed_line_is_scored_against_the_closest_option(client, pool) -> None
     assert rev["plants"][0]["found"] is True and rev["plants"][0]["shown"] == dot["text"]
 
 
-def test_two_misses_in_the_last_twenty_plants_alert(client, pool) -> None:
+def test_three_misses_in_the_last_six_plants_alert(client, pool) -> None:
+    """Half the window (maintainer, 2026-12-15): p521's two plants missed are 2 of the
+    last 6, no alert; p522's makes 3, and alerts. Catching all three of p520's after
+    keeps 3 misses in the window, but only a new miss alerts again."""
+    assert (claims.MISS_WINDOW, claims.MISS_ALERT) == (6, 3)
     set_config(pool, plant_rate_single=1.0)
     with pool.connection() as c:
         c.execute("UPDATE region SET prefill = %s", (AGREED,))
-    for page in (521, 522):
-        pkg = claim(client, "alice", page)
-        for ln in pkg["lines"]:
-            put(client, pkg["claim"]["id"], ln["region"], key=ln["options"][0]["key"])
+
+    def plant_alerts() -> list[tuple[int, int, int]]:
+        with pool.connection() as c:
+            rows = c.execute("SELECT page, detail FROM alert WHERE kind = 'plant misses' "
+                             "ORDER BY id").fetchall()
+        return [(a["page"], a["detail"]["misses"], a["detail"]["of"]) for a in rows]
+
+    pkg = claim(client, "alice", 521)
+    for ln in pkg["lines"]:
+        put(client, pkg["claim"]["id"], ln["region"], key=ln["options"][0]["key"])
+    assert plant_alerts() == []
+    pkg = claim(client, "alice", 522)
+    (ln,) = pkg["lines"]
+    put(client, pkg["claim"]["id"], ln["region"], key=ln["options"][0]["key"])
+    assert plant_alerts() == [(522, 3, 3)]
+    pkg = claim(client, "alice", 520)
+    for ln in pkg["lines"]:
+        put(client, pkg["claim"]["id"], ln["region"], text=AGREED)
+    assert plant_alerts() == [(522, 3, 3)]
     with pool.connection() as c:
-        n = c.execute("SELECT count(*) AS n FROM plant WHERE caught = false").fetchone()["n"]
-        alerts = c.execute("SELECT kind, page, detail FROM alert ORDER BY id").fetchall()
-    assert n == 3  # p521's two lines, p522's one
-    assert [(a["kind"], a["page"], a["detail"]["misses"]) for a in alerts] == [
-        ("plant misses", 521, 2),
-        ("plant misses", 522, 3),
-    ]
+        alice = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        window = claims.recent_plants(c, alice)
+    assert len(window) == 6 and sum(not w for w in window) == 3
 
 
 def test_a_done_save_that_differs_from_gold_alerts_without_the_answer(client, pool) -> None:

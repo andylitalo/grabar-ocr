@@ -3,9 +3,10 @@
 // 2(a)), each contributor's numbers, every alert and every scored plant, from GET
 // /api/admin/stats. A name shows that person alone: their alerts and plants, their trust
 // and role with their controls and changes, and their practice attempts (GET and POST
-// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, the typos
-// marked in the print and the verdicts on them (GET and POST /api/admin/typos; "Typos in
-// the print"). The server checks the caller is an admin (403 otherwise) and never sends a
+// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, a done line
+// corrected by a report the admin then decides (POST /api/admin/lines/{id}/reports), and
+// the typos marked in the print and the verdicts on them (GET and POST /api/admin/typos;
+// "Typos in the print"). The server checks the caller is an admin (403 otherwise) and never sends a
 // gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
 // so a maintainer signed in there is signed in here; locally the dev stub's id.
 
@@ -243,11 +244,15 @@ async function person() {
   let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
   const st = d.practice;
   if (st) {
-    const pages = st.pages.map((p) => `p${p.page}: ${p.passed ? "passed"
-      : p.tries ? `failed ${p.failed} of ${st.tries}` : "not tried"}`).join(", ");
-    const where = { todo: "to do", active: "a page open", blocked: "blocked (a page failed twice)",
+    const where = { todo: "to do", active: "a page open",
+      pending: "waiting on your ruling on a flagged key",
+      waiting: "no practice pages left they haven't practised",
+      blocked: `blocked after ${st.failed_sets} failed sets`,
       passed: "passed", none: "no practice pages loaded" }[st.state] || st.state;
-    state += ` Practice (${where})` + (pages ? `: ${pages}.` : ".");
+    const next = st.pages.map((p) => `p${p.page}${p.done ? " (done)" : ""}`).join(", ");
+    state += ` Practice (${where}; ${st.failed_sets} of ${st.max_sets} sets failed)`
+      + (next && !["blocked", "passed", "waiting"].includes(st.state)
+        ? `: ${st.set ? `set ${st.set.n}` : "next set"} ${next}.` : ".");
   }
   if (d.claim) state += ` Holds ${page(d.claim.page, d.claim.page_number)}.`;
   if (!admin) state += ` Role: ${d.role === "trusted" ? "trusted labeler" : d.role}.`;
@@ -259,7 +264,7 @@ async function person() {
   tc.replaceChildren();
   for (const c of d.changes) {
     const by = c.source === "admin" ? `${nameOf(c.admin)} (admin page)`
-      : c.source === "practice" ? "passing the practice pages" : "the CLI";
+      : c.source === "practice" ? "passing a practice set" : "the CLI";
     tc.append(row(when(c.at), c.trust, by, c.note || "–"));
   }
   if (!d.changes.length) tc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
@@ -268,6 +273,27 @@ async function person() {
   rc.replaceChildren();
   for (const c of d.role_changes) rc.append(row(when(c.at), c.role, nameOf(c.admin), c.note));
   if (!d.role_changes.length) rc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
+
+  const ts = $("sets").tBodies[0];
+  ts.replaceChildren();
+  const setN = Object.fromEntries(d.sets.map((x) => [x.id, x.n]));
+  for (const x of [...d.sets].reverse()) {
+    const v = x.verdict || {};
+    const flagged = el("td", { class: "texts" });
+    for (const f of d.disputes.filter((f) => f.set === x.id)) {
+      flagged.append(el("div", {}, el("span", { class: "id" }, f.line_id),
+        ` #${f.id} ${f.ruling || "not ruled"}${f.ruling ? "" : f.key_changed ? " (key reloaded)" : ""}`
+        + (f.note ? `: ${f.note}` : "")));
+    }
+    const cls = x.state === "passed" ? "ok" : x.state === "failed" ? "bad" : "";
+    // a set that failed at a page's new error leaves its other pages unstarted
+    const pages = x.pages.map((p) => (x.state !== "active" && v.pages && !v.pages.includes(p)
+      ? `p${p} (not started)` : `p${p}`)).join(", ");
+    ts.append(row(when(x.started_at), num(x.n), pages,
+      el("td", { class: cls }, x.state), num(v.new_errors ?? "–"),
+      num(v.plants === undefined ? "–" : `${v.caught} of ${v.plants}`), flagged));
+  }
+  if (!d.sets.length) ts.append(row(el("td", { colspan: "7", class: "empty" }, "No practice sets.")));
 
   const ta = $("attempts").tBodies[0];
   ta.replaceChildren();
@@ -278,9 +304,12 @@ async function person() {
     const found = a.plants.filter((p) => p.caught === true).length;
     const details = el("td", { class: "texts" });
     for (const l of a.lines.filter((x) => x.correct === false)) {
+      const notes = [l.new_errors ? `${l.new_errors} new` : "no new error",
+        l.disputed ? `flagged, ${l.ruling || "not ruled"}` : ""].filter(Boolean).join("; ");
       details.append(el("div", { class: "attempt-line" }, el("span", { class: "id" }, l.line_id),
         l.status === "done" ? el("span", { class: "armenian" }, l.first) : `marked ${l.status}`,
-        el("span", { class: "role" }, "key"), el("span", { class: "armenian" }, l.key)));
+        el("span", { class: "role" }, "key"), el("span", { class: "armenian" }, l.key),
+        el("span", { class: "role" }, notes)));
     }
     for (const p of a.plants) {
       const res = p.caught === true ? "found" : p.caught === false ? "slipped by" : "not scored";
@@ -289,7 +318,7 @@ async function person() {
         ` ${res}`));
     }
     const stateCell = el("td", { class: a.state === "passed" ? "ok" : a.state === "failed" ? "bad" : "" }, a.state);
-    ta.append(row(when(a.started_at), page(a.page), num(a.try), stateCell,
+    ta.append(row(when(a.started_at), page(a.page), num(a.set ? setN[a.set] : "–"), stateCell,
       num(`${right} of ${a.lines.length}`), num(`${found} of ${scored.length || a.plants.length}`), details));
   }
   if (!d.attempts.length) ta.append(row(el("td", { colspan: "7", class: "empty" }, "No practice attempts.")));
@@ -522,6 +551,60 @@ async function findLine(e) {
   show();
 }
 
+// --- correcting a done line --------------------------------------------------------------
+
+async function findCorrect(e) {
+  // A live line by its id (GET /api/admin/typos/lines/{id}: its final text, status and
+  // crop), with a box for the corrected text: sent as a report (POST
+  // /api/admin/lines/{id}/reports, adjudicate.admin_report), which the admin then decides
+  // on the pick screen. The server refuses a practice page's line, a page not reviewed
+  // yet, the line's own text and a correction already waiting.
+  e.preventDefault();
+  const id = $("correct-line-id").value.trim();
+  const card = $("correct-card");
+  $("correct-find-msg").textContent = "";
+  card.replaceChildren();
+  if (!id) return;
+  const r = await api(`/api/admin/typos/lines/${encodeURIComponent(id)}`);
+  if (r.status !== 200) {
+    $("correct-find-msg").textContent = detail(r);
+    return;
+  }
+  const ln = r.data;
+  const box = el("input", { class: "armenian", size: "48", autocomplete: "off", spellcheck: "false",
+    lang: "hy", "aria-label": "the corrected text" });
+  box.maxLength = LINE_MAX;
+  box.value = ln.text || "";
+  const msg = el("span", { class: "hint", "aria-live": "polite" });
+  const send = el("button", { type: "submit" }, "Report the correction");
+  const form = el("form", { class: "typo-form" }, el("label", {}, "Corrected ", box), send, msg);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = box.value.trim();
+    if (!text || text === ln.text) {
+      msg.textContent = "Change the text first.";
+      return;
+    }
+    send.disabled = true;
+    msg.textContent = "…";
+    const rr = await api(`/api/admin/lines/${encodeURIComponent(ln.line_id)}/reports`,
+      { method: "POST", body: { text } });
+    send.disabled = false;
+    if (rr.status !== 200) {
+      msg.textContent = detail(rr);
+      return;
+    }
+    box.disabled = true;
+    send.disabled = true;
+    msg.textContent = `Reported «${rr.data.text}»: decide it on the pick screen (Labeling, `
+      + "Decide changes); the line's final text changes once it is decided.";
+  });
+  const current = ln.text
+    ? el("div", { class: "armenian" }, ln.text)
+    : el("div", { class: "muted" }, `No text (${ln.status}).`);
+  card.replaceChildren(el("div", { class: "typo-card" }, placeHead(ln), lineImage(ln), current, form));
+}
+
 // --- the working snapshot ----------------------------------------------------------------
 
 async function downloadSnapshot(button) {
@@ -592,6 +675,7 @@ async function main() {
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
   $("role-note").maxLength = NOTE_MAX;
   $("typo-find").addEventListener("submit", findLine);
+  $("correct-find").addEventListener("submit", findCorrect);
   $("snapshot-txt").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   $("snapshot-jsonl").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   const m = location.hash.match(/^#c(\d+)$/);

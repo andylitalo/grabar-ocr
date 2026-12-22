@@ -12,6 +12,8 @@ import json
 
 import pytest
 
+import books
+
 from dev.line_review import page_number as pn
 from dev.line_review import storage
 
@@ -119,3 +121,51 @@ UNNUMBERED = {453, 454, 455, 456, 457, 481, 482, 483, 495, 496, 497, 501, 502, 5
 def test_book_wide_detection_matches_the_survey():
     marked = {p for p in storage.list_pages() if pn.detect(storage.load_baseline(p))}
     assert marked == set(storage.list_pages()) - UNNUMBERED
+
+
+def test_finds_the_chashots_wider_running_header():
+    # The Ճաշոց renders wider (~2540 px) and its header boxes run ~385 x 70 (p.150), up
+    # to ~450 with a stray mark (p.398, ``-"(392)"``).
+    for x1, x2, y2 in ((1100, 1481, 239), (1072, 1521, 249)):
+        s = seg(*BODY, line("line_094", x1, 169, x2, y2, text="-( 144 )-"), width=2546)
+        assert pn.detect(s) == "line_094"
+
+
+def test_a_title_word_at_the_top_is_not_a_number():
+    # A short title within the size limits is told apart by Paddle's reading: no digit
+    # or bracket.
+    s = seg(*BODY, line("line_000", 900, 200, 1313, 297, text="ԿԱՆՈՆ"))
+    assert pn.detect(s) is None
+
+
+# The Ճաշոց's pages whose top line isn't a number: its two openings (PDF 7, 427), blanks
+# (425, 426, 620, 662), section openings under a title (621, 663), pages topped by an
+# ornament (273, 475, 567), and p.12, whose header Paddle didn't box.
+CHASHOTS_UNNUMBERED = {7, 12, 273, 425, 426, 427, 475, 567, 620, 621, 662, 663}
+CHASHOTS_BASELINE = (books.registry()["chashots"].root / "data" / "lineseg_survey"
+                     / "paddle-filled" / "pages")
+
+
+@pytest.mark.skipif(not CHASHOTS_BASELINE.exists(), reason="grabar-chashots not cloned")
+def test_chashots_detection_matches_its_survey():
+    pages = {int(d.name.split("_")[1]): d for d in CHASHOTS_BASELINE.glob("page_*")}
+    unmarked = {p for p, d in pages.items()
+                if pn.detect(json.loads((d / "segmentation.json").read_text())) is None}
+    assert len(pages) == 818 and unmarked == CHASHOTS_UNNUMBERED
+
+
+def test_a_fresh_review_marks_no_page_number_where_the_book_has_none(monkeypatch):
+    """A page off the book's pagination (``printed_page`` None: the Ճաշոց's blank pages)
+    starts with no page-number op, whatever ``detect`` finds; a numbered page starts with
+    one carrying the book's number."""
+    called = []
+    monkeypatch.setattr(storage, "load_baseline", lambda page: {"lines": []})
+    monkeypatch.setattr(storage, "baseline_sha256", lambda page: "x")
+    monkeypatch.setattr(storage, "_initial_ops", lambda page, ops: [])
+    monkeypatch.setattr(storage, "_unclip_ops", lambda page, ops: [])
+    monkeypatch.setattr(storage.pn, "auto_ops", lambda seg, value: called.append(value) or [
+        {"op": "page_number", "line": "line_001", "value": value, "auto": True}])
+    monkeypatch.setattr(storage, "expected_page_number", lambda page: None)
+    assert storage.new_review(425)["ops"] == [] and called == []
+    monkeypatch.setattr(storage, "expected_page_number", lambda page: "398")
+    assert [op["value"] for op in storage.new_review(824)["ops"]] == ["398"]

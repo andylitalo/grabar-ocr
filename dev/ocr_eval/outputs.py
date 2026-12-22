@@ -256,7 +256,7 @@ def parse_page(data: bytes) -> tuple[dict, dict[str, str | None]]:
     return head, {r: row["text"] for r, row in rows.items()}
 
 
-def in_worktree(repo: Path = common.REPO_ROOT) -> bool:
+def in_worktree(repo: Path = common.CODE_ROOT) -> bool:
     """Whether ``repo`` is a linked git worktree rather than the main checkout."""
     def rev(arg: str) -> Path:
         out = subprocess.run(["git", "-C", str(repo), "rev-parse", arg], check=True,
@@ -265,7 +265,7 @@ def in_worktree(repo: Path = common.REPO_ROOT) -> bool:
     return rev("--git-dir") != rev("--git-common-dir")
 
 
-def git_commit(repo: Path = common.REPO_ROOT) -> tuple[str, bool]:
+def git_commit(repo: Path = common.CODE_ROOT) -> tuple[str, bool]:
     """HEAD and whether the working tree differs from it: changed or new files, except
     the outputs' own (gitignored files, such as ``runs/``, don't count)."""
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True,

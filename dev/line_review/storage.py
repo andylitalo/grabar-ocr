@@ -37,12 +37,14 @@ from pathlib import Path
 
 import cv2
 
+import books
+
 from . import layout
 from . import materialize as mz
 from . import page_number as pn
-from . import unclip
+from . import initials, unclip
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 RENDER_DIR = REPO_ROOT / "dev" / "kraken_review" / "data"
 BASELINE_TOOL = "paddle-filled"
 BASELINE_DIR = REPO_ROOT / "data" / "lineseg_survey" / BASELINE_TOOL / "pages"
@@ -52,9 +54,6 @@ MANIFEST_PATH = REPO_ROOT / "data" / "lineseg_survey" / BASELINE_TOOL / "baselin
 BLANK_DIR = REPO_ROOT / "data" / "pages" / "blank"
 
 SCHEMA = 2
-# Printed page number = PDF page - PRINTED_OFFSET throughout the Տօնացոյց (p.458 is
-# printed "454"). Only a default for the page-number prompt; a mismatch is flagged.
-PRINTED_OFFSET = 4
 STATUSES = ("unreviewed", "fixing", "fixed", "verified")
 # Vol I (the festal cycle) is PDF pp.453-551; its sections are seasons opened by a display
 # heading, marked by hand (``set_section_heads``; docs/backlog/book_structure.md).
@@ -171,9 +170,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def expected_page_number(page: int) -> str:
-    """The number printed on PDF page ``page`` (PDF page - PRINTED_OFFSET)."""
-    return str(page - PRINTED_OFFSET)
+def expected_page_number(page: int) -> str | None:
+    """PDF page ``page``'s number in the book's pagination (``books/<id>.py``,
+    ``printed_page``); None off it (a blank page), and then a fresh review marks no page
+    number. Only a default for the page-number prompt; a mismatch is flagged."""
+    return books.rules().printed_page(page)
 
 
 # (page, baseline sha256, render mtime) -> the unclip ops of a fresh review. They read the
@@ -200,11 +201,34 @@ def _unclip_ops(page: int, ops: list[dict]) -> list[dict]:
     return copy.deepcopy(_unclip_cache[key])
 
 
+def _initial_ops(page: int, ops: list[dict]) -> list[dict]:
+    """``initials.auto_ops`` on the page as ``ops`` leave it: each capital's group kept
+    only if the page still materializes with it (an ``initial`` that would cut another
+    line in two is refused); none without a page render."""
+    path = render_path(page)
+    if not path.exists():
+        return []
+    gray = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    lines = materialized_page(page, ops, [], cache=False)["lines"]
+    kept: list[dict] = []
+    for group in initials.auto_ops(lines, gray):
+        try:
+            materialized_page(page, ops + kept + group, [], cache=False)
+        except mz.OpError as e:
+            log.warning("p%d: drop capital not attached automatically (%s)", page, e)
+            continue
+        kept += group
+    return kept
+
+
 def new_review(page: int) -> dict:
     """A page's review before any edit: the printed page number already marked, when the
-    top line looks like one (``page_number.detect``), then every box pushed out over the
-    letters it cuts (``unclip``). The reviewer can remove either."""
-    ops = pn.auto_ops(load_baseline(page), expected_page_number(page))
+    top line looks like one (``page_number.detect``), its drop capitals attached to their
+    lines (``initials``), then every box pushed out over the letters it cuts (``unclip``).
+    The reviewer can remove any of them."""
+    value = expected_page_number(page)
+    ops = pn.auto_ops(load_baseline(page), value) if value is not None else []
+    ops += _initial_ops(page, ops)
     ops += _unclip_ops(page, ops)
     return {
         "schema": SCHEMA, "page": page, "status": "unreviewed",

@@ -128,8 +128,10 @@ const S = {
   typos: [],            // the line's typo marks, [{word, count, printed, intended}] on the
                         // box's words (boxWords), kept on them as the box is edited
   typoText: "",         // the box's text the marks stand on
-  typoAt: null,         // {word, count, printed, cursor}: the place the typo field is open
-                        // on, and the box's selection [start, end] to give back on closing
+  typoAt: null,         // the misprint panel, open: {words, sel, anchor, cursor, guess}, the
+                        // box's words (boxWords), the chosen ones [lo, hi] or null, the end
+                        // a shift+click extends from, the box's selection [start, end] to
+                        // give back on closing, and Should be as last prefilled
   agreementNote: null,  // home's notice after "I agree", when it cut a practice save off
   done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
                         // plants, loaded after it, land on it and not on a later one
@@ -419,6 +421,11 @@ function home(me) {
   }
   // the admin page (admin.html) for admins only; its route refuses anyone else
   $("admin-link").hidden = me.role !== "admin";
+  // admins: open a chosen page (the server takes `page` from any worker; only admins get
+  // the control)
+  $("open-card").hidden = me.role !== "admin";
+  $("open-msg").textContent = "";
+  $("open-list").innerHTML = ""; // a page's state may have changed since
   S.practice = me.practice || null;
   // admins are never gated (practice.gate), whatever their trust says
   const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");
@@ -441,15 +448,29 @@ function home(me) {
 
 // The convention for a poorly printed letter (maintainer, 2026-12-08; Phase 12, "Text
 // rules"): the practice intro says it before page 1, and each worn note repeats its end.
-const TYPO_RULE = "Type a letter as printed only when the print clearly has a typo: for "
+const TYPO_RULE = "Type a letter as printed only when the print clearly has a misprint: for "
   + "ճոնաւորութիւն, type the ո, even though ճգնաւորութիւն is obviously meant.";
 const CONVENTION = "Where a letter is faded or poorly printed and looks like another letter, "
   + "type the letter the word clearly needs. " + TYPO_RULE;
 
+// The practice rule, as home's intro and a set's end state it (maintainer, 2026-12-15;
+// Phase 12, "Contributors").
+const PRACTICE_RULE = "To pass: don't change any text that was already right, and type lines "
+  + "shown blank exactly. Find at least half of the planted mistakes across the set's pages. "
+  + "A mistake already in the text that slips past you won't fail you, but fix every one you "
+  + "see.";
+const WAITING = "No new practice pages are ready yet: the maintainer will let you know.";
+const PENDING = "Your result waits on a key you flagged: the maintainer will check it and "
+  + "let you know.";
+const BLOCKED = "Thank you for your work on the practice pages. The maintainer will be in "
+  + "touch about next steps.";
+
+const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 function practiceHome(me) {
   // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
-  // on: start, continue or retry a practice page. Blocked after a page failed twice, or
-  // paused by the maintainer, home shows only that message.
+  // on: start or continue a practice page of a set. Blocked after 3 failed sets, waiting
+  // for pages or for a ruling, or paused by the maintainer, home shows only that message.
   const st = me.practice;
   const go = $("practice-go");
   $("practice-cta").hidden = true;
@@ -457,30 +478,36 @@ function practiceHome(me) {
   if (!st) {
     text = "Your labeling is paused: the maintainer will be in touch.";
   } else if (st.state === "blocked") {
-    text = "Thank you for your work on the practice pages. The maintainer will be in "
-      + "touch about next steps.";
+    text = BLOCKED;
   } else if (st.state === "none" || st.state === "passed") {
     text = "The practice pages aren't ready yet: the maintainer will let you know.";
+  } else if (st.state === "waiting") {
+    text = WAITING;
+  } else if (st.state === "pending") {
+    title = "Practice";
+    text = PENDING;
   } else {
-    const at = practiceAt(st.next); // an open page is the next one not passed
-    const p = st.pages.find((x) => x.page === st.next);
+    const at = practiceAt(st.next);
     $("practice-cta").hidden = false;
     if (st.state === "active") {
       title = "Practice";
       text = "You have a practice page open.";
       go.textContent = `Continue practice page ${at}`;
-    } else if (p && p.failed) {
-      title = `Practice page ${at}: one more try`;
-      text = "This page wasn't passed last time. Try it once more: the planted mistakes "
-        + "are in new places.";
-      go.textContent = `Try practice page ${at} again`;
+    } else if (st.set) {
+      title = `Practice set ${st.set.n}`;
+      text = `Next: practice page ${at}. ${PRACTICE_RULE}`;
+      go.textContent = `Start practice page ${at}`;
+    } else if (st.last) {
+      title = `Practice set ${st.last.n + 1}`;
+      text = `Your last practice set wasn't passed. Here are ${count(st.pages.length, "new "
+        + "practice page")}, with the same rules. ${PRACTICE_RULE}`;
+      go.textContent = `Start practice page ${at}`;
     } else {
-      title = at.startsWith("1 ") ? "Practice first" : `Practice page ${at}`;
-      text = `Before real pages, you'll label ${st.pages.length} practice pages. After each `
-        + "line you save, you'll see whether it matches the answer key, with the "
-        + "differences marked, and any planted mistake on it. To pass a page, every line's "
-        + "first save must match the key and every planted mistake must be found. A page "
-        + "not passed can be tried once more. " + CONVENTION;
+      title = "Practice first";
+      text = `Before real pages, you'll label a set of ${count(st.pages.length, "practice page")}. `
+        + "After each line you save, you'll see whether it matches the answer key, with the "
+        + `differences marked, and any planted mistake on it. ${PRACTICE_RULE} If a set isn't `
+        + "passed, you'll get new pages. " + CONVENTION;
       go.textContent = `Start practice page ${at}`;
     }
   }
@@ -499,20 +526,20 @@ function unseenResult() {
   $("practice-result").onclick = id ? () => practiceResult(Number(id)) : null;
 }
 
-function practiceAt(page) {
-  // "k of n": the practice page's place in the order.
-  const st = S.practice;
-  if (!st) return "";
-  const i = st.pages.findIndex((x) => x.page === page);
-  return `${i < 0 ? "?" : i + 1} of ${st.pages.length}`;
+function practiceAt(page, pages = (S.practice?.pages || []).map((x) => x.page)) {
+  // "k of n": the practice page's place in its set (`pages`, by default the open set's or
+  // the next set's).
+  const i = pages.indexOf(page);
+  return `${i < 0 ? "?" : i + 1} of ${pages.length}`;
 }
 
 async function practiceGo() {
-  // My open practice page, else my next one (POST /api/practice).
+  // My open practice page, else my set's next one, else a new set's first (POST
+  // /api/practice).
   $("home-error").textContent = "";
   const r = await api("/api/practice", { method: "POST" });
   if (r.status !== 200) {
-    // from home, or from a practice page's end (its Next and Try again)
+    // from home, or from a practice page's end (its Next)
     const out = $("done").hidden ? $("home-error") : $("done-outcome");
     out.hidden = false;
     out.textContent = detail(r);
@@ -989,14 +1016,75 @@ function toHome() {
   goHome();
 }
 
-async function claim(page) {
-  // No page: my page in progress, else the next free one (POST /api/claims).
+async function claim(page, error = "home-error") {
+  // No page: my page in progress, else the next free one (POST /api/claims); a refusal's
+  // reason goes in `error`.
   const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
   if (r.status !== 200) {
-    $("home-error").textContent = detail(r);
+    $(error).textContent = detail(r);
     return;
   }
   await enter(r.data);
+}
+
+// a page's state in the search (claims.search_pages), as Open a page shows it
+const PAGE_STATES = { claimed: "being labeled", done: "done", practice: "a practice page" };
+const OPEN_SHOWN = 20; // matches listed, at most
+
+async function findPages(e) {
+  // Admins: Open a page (home). The pages matching a PDF page, a printed page number or a
+  // section title (GET /api/pages?q=), each with its state; a free one opens for pass A
+  // through POST /api/claims {page}, whose refusal (gold not ready, no lines to check, a
+  // page already held) shows as the server gives it.
+  e.preventDefault();
+  const q = $("open-q").value.trim();
+  const ul = $("open-list");
+  $("open-msg").textContent = "";
+  ul.innerHTML = "";
+  if (!q) return;
+  const r = await api(`/api/pages?q=${encodeURIComponent(q)}`);
+  if (r.status !== 200) {
+    $("open-msg").textContent = detail(r);
+    return;
+  }
+  if (!r.data.length) { // not an error: the list's muted line
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = "No page matches.";
+    ul.appendChild(li);
+    return;
+  }
+  for (const p of r.data.slice(0, OPEN_SHOWN)) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "id";
+    name.textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
+    const title = document.createElement("span");
+    title.className = "text";
+    // the layout's section titles: each a letter with its box (strings in older seeds)
+    const titles = (p.section_titles || []).map((t) => (typeof t === "string" ? t : t.letter))
+      .filter(Boolean);
+    title.textContent = titles.length ? `section ${titles.join(", ")}` : "";
+    let state;
+    if (p.state === "free") {
+      state = document.createElement("button");
+      state.className = "link state";
+      state.textContent = "Open";
+      state.onclick = () => claim(p.page, "open-msg");
+    } else {
+      state = document.createElement("span");
+      state.className = "state";
+      state.textContent = PAGE_STATES[p.state] || p.state;
+    }
+    li.append(name, title, state);
+    ul.appendChild(li);
+  }
+  if (r.data.length > OPEN_SHOWN) {
+    const li = document.createElement("li");
+    li.className = "more";
+    li.textContent = "More pages match: narrow the search.";
+    ul.appendChild(li);
+  }
 }
 
 async function openClaim(id) {
@@ -1023,11 +1111,13 @@ async function enter(pkg, mode = "label") {
   const practice = mode === "practice";
   $("release").hidden = practice;
   $("typo").hidden = practice; // practice takes no marks (the server refuses them)
+  // nor Illegible, Bad crop or Unlisted: every practice save is done (maintainer,
+  // 2026-12-15; the server refuses the others)
+  $("trouble").hidden = practice;
   $("practice-banner").hidden = !practice;
   if (practice) {
-    $("practice-at").textContent = `Practice page ${practiceAt(pkg.attempt.page)}`;
-    $("practice-try").textContent = pkg.attempt.try > 1
-      ? " · second try: the planted mistakes have moved" : "";
+    $("practice-at").textContent = `Practice set ${pkg.set.n}: page `
+      + practiceAt(pkg.attempt.page, pkg.set.pages);
   }
   show("label");
   // The line shows before the page image loads (a background tab can hold up decoding).
@@ -1186,6 +1276,7 @@ function prompts() {
   $("text").placeholder = (n && !touch ? `Press ${keyList(n)}, or type the line` : "Type the line")
     + ", then Enter to save";
   $("palette-label").textContent = touch ? "Tap to insert a character:" : "Insert a character:";
+  if (S.typoAt) typoRender(); // the misprint panel's words follow the device too
 }
 
 // The line statuses' buttons and the status each saves (STATUS_NAMES names them).
@@ -1357,7 +1448,7 @@ function pills() {
     const st = status(l);
     const b = document.createElement("span");
     b.className = `pill ${st} ${i === S.idx ? "current" : ""}`;
-    b.title = `${l.line_id}${{ pending: " (unsaved)", error: " (refused)",
+    b.title = `Line ${i + 1}${{ pending: " (unsaved)", error: " (refused)",
       wrong: " (not right the first time)" }[st] || ""}`;
     b.onclick = () => { if (i !== S.idx) go(i); }; // the line shown: nothing, as step()
     div.appendChild(b);
@@ -1379,8 +1470,7 @@ function pills() {
 
 function applyCharMap() {
   const box = $("text");
-  const map = S.rules.char_map;
-  const mapped = [...box.value].map((c) => map[c] || c).join("");
+  const mapped = mapChars(box.value);
   if (mapped !== box.value) {
     const pos = box.selectionStart;
     box.value = mapped;
@@ -1448,12 +1538,30 @@ function insert(c) {
   hint();
 }
 
-// --- typos in the print -----------------------------------------------------------------
+// --- misprints in the book ---------------------------------------------------------------
 // (docs/phase_12_hosted_labeler.md, "Typo in print" and "Typos in the print"; maintainer,
-// 2026-12-08). A true typo is typed as printed and marked: ⌥/Alt+T or the button opens a
-// field on the word at the cursor (or the words selected), prefilled with what another
-// reading has there, else with the word itself. The marks ride with the line's save, on
-// word indices of the box's text, as the server anchors them; a line with none sends none.
+// 2026-12-08, the panel 2026-12-21). A true typo in the print, a "misprint" on the screen
+// (the code and the API say typo), is typed as printed and marked: ⌥/Alt+T or "Misprint
+// in the book?" opens a panel with the box's words as chips, on a place chosen as
+// typoDefault says, with the words as printed and what they should be. The marks ride
+// with the line's save, on word indices of the box's text, as the server anchors them; a
+// line with none sends none.
+
+const TYPO_ASK = "Which word is misprinted?";
+const TYPO_TAP = "Tap the misprinted word";
+const TYPO_EMPTY = "Put the line in the box first: press a reading's number, or type it.";
+const TYPO_FULL = `This line has ${MAX_TYPOS} misprints marked, the most a line can take. `
+  + "Remove one to add another.";
+const TYPO_SAME = "Should be is the same as the print. If the print is right, cancel.";
+const TYPO_FIXED = "The box has the corrected word. Type the misprint, as the book has it, in "
+  + "As printed.";
+const TYPO_SPLIT = "The text rules would split or join words here: mark the words around it too.";
+const TYPO_NO_PRINT = "Type the word as the book has it in As printed.";
+const TOUCH_SLOP = 8; // px a touch moves sideways on the chips before it is a drag
+// The most words the place where the box differs from the readings may have for the panel
+// to open on it (maintainer, 2026-12-21): a longer one, a reading's whole other line say,
+// opens with nothing chosen.
+const TYPO_PLACE_MAX = 3;
 
 function boxWords(raw) {
   // [{text, start, end}]: the words of `raw` as typos.tokens counts them
@@ -1469,9 +1577,9 @@ function typoKey(e) {
   return e.code === "KeyT" && e.altKey && !e.ctrlKey && !e.metaKey;
 }
 
-function counterpart(a, b, first, count) {
-  // b's words where a's words first..first+count-1 stand: between the nearest words the
-  // two share (a longest common subsequence of the words) before and after them.
+function wordMatch(a, b) {
+  // For each of a's words, the index of b's word it is paired with in a longest common
+  // subsequence of the words, or -1.
   const n = a.length, m = b.length;
   const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
@@ -1483,105 +1591,367 @@ function counterpart(a, b, first, count) {
     else if (L[i + 1][j] >= L[i][j + 1]) i++;
     else j++;
   }
+  return match;
+}
+
+function counterpart(a, b, first, count, match = wordMatch(a, b)) {
+  // b's words where a's words first..first+count-1 stand: between the nearest words the
+  // two share (wordMatch, or `match` when the caller has it) before and after them.
+  const m = b.length;
   let lo = -1, hi = m;
   for (let i = first - 1; i >= 0; i--) if (match[i] >= 0) { lo = match[i]; break; }
-  for (let i = first + count; i < n; i++) if (match[i] >= 0) { hi = match[i]; break; }
+  for (let i = first + count; i < a.length; i++) if (match[i] >= 0) { hi = match[i]; break; }
   return b.slice(lo + 1, hi);
 }
 
 function typoGuess(words, first, count) {
-  // What another reading shown has where the marked words stand, when it differs (the
-  // correctors often fix a typo); null when none does.
+  // What another reading shown has where the chosen words stand, when exactly those words
+  // differ there (the correctors often fix a typo): the reading shares none of them, and
+  // shares the words on either side (or the line ends there), so a neighbouring word that
+  // differs never joins the guess (maintainer, 2026-12-21). null when no reading does.
   const printed = words.slice(first, first + count).join(" ");
   for (const o of shown()) {
-    const there = counterpart(words, o.text.split(" ").filter(Boolean), first, count);
+    const b = o.text.split(" ").filter(Boolean);
+    const match = wordMatch(words, b);
+    const before = first === 0 || match[first - 1] >= 0;
+    const after = first + count === words.length || match[first + count] >= 0;
+    if (!before || !after || match.slice(first, first + count).some((j) => j >= 0)) continue;
+    const there = counterpart(words, b, first, count, match);
     if (there.length && there.length <= count + 1 && there.join(" ") !== printed) return there.join(" ");
   }
   return null;
 }
 
-function typoOpen() {
-  // The field on the word at the cursor, or the words selected.
+function typoPlaces(words, readings) {
+  // Where the box's words differ from the readings': each [lo, hi], a run of the box's
+  // words that a reading doesn't share, between two words they do share (hi < lo: the
+  // reading has words where the box has none), the readings' runs merged where they
+  // overlap.
+  const places = [];
+  for (const b of readings) {
+    const match = wordMatch(words, b);
+    const shared = [[-1, -1], ...match.map((j, i) => [i, j]).filter(([, j]) => j >= 0),
+      [words.length, b.length]];
+    for (let k = 1; k < shared.length; k++) {
+      const [i0, j0] = shared[k - 1], [i1, j1] = shared[k];
+      if (i1 - i0 > 1 || j1 - j0 > 1) places.push([i0 + 1, i1 - 1]);
+    }
+  }
+  places.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const out = [];
+  for (const p of places) {
+    const q = out[out.length - 1];
+    if (q && q[0] <= q[1] && p[0] <= q[1]) q[1] = Math.max(q[1], p[1]);
+    else if (!q || q[0] !== p[0] || q[1] !== p[1]) out.push([...p]);
+  }
+  return out;
+}
+
+function typoDefault(raw, ws, a, b, places) {
+  // The words the panel opens on, [lo, hi], or null (maintainer, 2026-12-21): those a
+  // selection in the box touches; else the word the caret is in, unless the caret is at
+  // the very end of the box (where it sits after a reading is put in, or the line typed);
+  // else the one place where the box differs from the readings shown (typoPlaces), when it
+  // has at most TYPO_PLACE_MAX words.
+  if (a !== b) {
+    const hit = ws.flatMap((w, i) => (w.start < b && w.end > a ? [i] : []));
+    if (hit.length) return [hit[0], hit[hit.length - 1]];
+  } else if (a < raw.length) {
+    const i = ws.findIndex((w) => w.start <= a && a <= w.end);
+    if (i >= 0) return [i, i];
+  }
+  if (places.length !== 1) return null;
+  const [lo, hi] = places[0];
+  return lo <= hi && hi - lo + 1 <= TYPO_PLACE_MAX ? places[0] : null;
+}
+
+function typoOpen(from = null) {
+  // The panel on `from` (a mark's chip: its words and its reading) or on typoDefault's
+  // place. Without a keyboard, no field takes the focus (it would bring up the on-screen
+  // keyboard over the panel).
   if (S.mode !== "label") return;
   const box = $("text");
   const ws = boxWords(box.value);
-  if (!ws.length) {
-    $("line-error").textContent = line().options.length
-      ? "To mark a typo, put the reading in the box (its number) or type the line first."
-      : "Type the line as printed first, then mark the typo.";
-    return;
-  }
   const a = box.selectionStart, b = box.selectionEnd;
-  const hit = ws.map((w, i) => [w, i]).filter(([w]) => (a === b
-    ? w.start <= a && a <= w.end : w.start < b && w.end > a)).map(([, i]) => i);
-  if (!hit.length) {
-    $("line-error").textContent = "Put the cursor in a word, or select the words, to mark a typo.";
+  const words = ws.map((w) => w.text);
+  let sel = null;
+  if (from) sel = [from.word, from.word + from.count - 1];
+  else if (ws.length) {
+    sel = typoDefault(box.value, ws, a, b,
+      typoPlaces(words, shown().map((o) => o.text.split(" ").filter(Boolean))));
+  }
+  S.typoAt = { words: ws, sel: null, anchor: sel ? sel[0] : 0, cursor: [a, b], guess: "" };
+  $("line-error").textContent = "";
+  $("typo-field").hidden = false;
+  typoSelect(sel, from ? from.intended : null);
+  if (TOUCH.matches) {
+    if (document.activeElement) document.activeElement.blur();
+  } else if (S.typoAt.sel) {
+    focusEnd($("typo-meant"));
+  } else if (ws.length) {
+    $("typo-words").focus();
+  }
+  $("typo-field").scrollIntoView({ block: "nearest" });
+}
+
+function focusEnd(field) {
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+}
+
+function typoSelect(sel, intended = null) {
+  // The words chosen (the default, a chip, a drag, the arrows): both fields prefilled
+  // again, As printed with the words, Should be with `intended`, else their mark's
+  // reading, else what another reading has there (typoGuess), else the words.
+  const at = S.typoAt;
+  at.sel = sel;
+  let printed = "", meant = "";
+  if (sel) {
+    const words = at.words.map((w) => w.text);
+    const [lo, hi] = sel;
+    printed = words.slice(lo, hi + 1).join(" ");
+    const had = S.typos.find((m) => m.word === lo && m.count === hi - lo + 1);
+    if (intended !== null) meant = intended;
+    else if (had) meant = had.intended;
+    else meant = typoGuess(words, lo, hi - lo + 1) ?? printed;
+  }
+  $("typo-printed").value = printed;
+  $("typo-meant").value = meant;
+  at.guess = meant;
+  typoRender();
+}
+
+function typoPick(i, extend) {
+  // A chip clicked or tapped (extend: shift+click, a drag, Shift + an arrow): that word,
+  // or the words from the anchor to it.
+  const at = S.typoAt;
+  const sel = extend && at.sel ? [Math.min(at.anchor, i), Math.max(at.anchor, i)] : [i, i];
+  if (!extend || !at.sel) at.anchor = i;
+  if (at.sel && at.sel[0] === sel[0] && at.sel[1] === sel[1]) return;
+  typoSelect(sel);
+}
+
+function typoArrow(e) {
+  // ←/→ on the chips move the choice a word; Shift + ←/→ extend it.
+  const at = S.typoAt;
+  const n = at.words.length;
+  if (!n) return;
+  e.preventDefault();
+  const d = e.key === "ArrowLeft" ? -1 : 1;
+  const clamp = (i) => Math.max(0, Math.min(n - 1, i));
+  if (!at.sel) typoPick(d < 0 ? n - 1 : 0, false);
+  else if (e.shiftKey) typoPick(clamp((at.anchor === at.sel[0] ? at.sel[1] : at.sel[0]) + d), true);
+  else typoPick(clamp(d < 0 ? at.sel[0] - 1 : at.sel[1] + 1), false);
+}
+
+function typoState() {
+  // What Mark would store, {mark, replaces}, or why it can't, {msg}: the cap, As
+  // printed empty, a word split or joined, Should be read as the print (the text rules,
+  // readIn), a character outside the allowlist. `replaces`: the words chosen overlap a
+  // mark, which this one replaces.
+  const at = S.typoAt;
+  if (!at.words.length) return {};
+  const sel = at.sel;
+  const others = sel ? S.typos.filter((m) => m.word + m.count <= sel[0] || sel[1] < m.word) : S.typos;
+  const replaces = others.length < S.typos.length;
+  if (others.length >= MAX_TYPOS) return { msg: TYPO_FULL, replaces };
+  if (!sel) return {};
+  const [lo, hi] = sel;
+  const words = at.words.map((w) => w.text);
+  const printed = boxWords(mapChars($("typo-printed").value)).map((w) => w.text);
+  if (!printed.length) return { msg: TYPO_NO_PRINT, replaces };
+  // the line as it will be: As printed in place of the words chosen
+  const toks = [...words.slice(0, lo), ...printed, ...words.slice(hi + 1)];
+  const intended = $("typo-meant").value.trim().split(/\s+/).filter(Boolean).join(" ");
+  const meant = readIn(toks, lo, printed.length, intended);
+  const asPrinted = readIn(toks, lo, printed.length, printed.join(" "));
+  if (meant === null || asPrinted === null) return { msg: TYPO_SPLIT, replaces };
+  if (meant === asPrinted) {
+    // Mark waits; said only once a field was changed from its prefill, so nothing is
+    // shown or read out as the panel opens. Should be changed to the box's words, As
+    // printed untouched: the box has the corrected word, not the print.
+    const untouched = printed.join(" ") === words.slice(lo, hi + 1).join(" ");
+    if (intended === at.guess && untouched) return { replaces };
+    return { msg: untouched ? TYPO_FIXED : TYPO_SAME, fixed: untouched, replaces };
+  }
+  const bad = [...new Set([...meant].filter((c) => !S.rules.allowed.includes(c)))];
+  if (bad.length) return { msg: `Not in the allowlist: ${bad.join(" ")}`, replaces };
+  return { mark: { word: lo, count: printed.length, printed: printed.join(" "), intended },
+    replaces };
+}
+
+function mapChars(s) {
+  // the box's character map (applyCharMap), on text put into the box
+  return [...s].map((c) => S.rules.char_map[c] || c).join("");
+}
+
+function typoRender() {
+  // The chips (chosen ones amber, marked words underlined), the fields and Mark as the
+  // choice allows, and what stops a mark.
+  const at = S.typoAt;
+  const sel = at.sel;
+  const row = $("typo-words");
+  row.replaceChildren(...at.words.map((w, i) => {
+    const c = document.createElement("span");
+    const on = !!sel && sel[0] <= i && i <= sel[1];
+    c.className = "w";
+    c.classList.toggle("on", on);
+    c.classList.toggle("marked", S.typos.some((m) => m.word <= i && i < m.word + m.count));
+    c.dataset.i = `${i}`;
+    c.id = `typo-w-${i}`;
+    c.setAttribute("role", "option");
+    c.setAttribute("aria-selected", `${on}`);
+    c.textContent = w.text;
+    return c;
+  }));
+  // the end that moves (the arrows, a drag), for a screen reader
+  if (sel) row.setAttribute("aria-activedescendant", `typo-w-${at.anchor === sel[0] ? sel[1] : sel[0]}`);
+  else row.removeAttribute("aria-activedescendant");
+  const empty = !at.words.length;
+  row.hidden = empty;
+  $("typo-how").hidden = empty;
+  // by device (maintainer, 2026-12-21): no shift+click, Enter or Esc on a touch screen
+  const touch = TOUCH.matches;
+  $("typo-how").textContent = touch ? "(drag for several)" : "(drag or shift+click for several)";
+  $("typo-cancel").textContent = touch ? "Cancel" : "Cancel (Esc)";
+  $("typo-prompt").textContent = empty ? TYPO_EMPTY : sel ? TYPO_ASK : TYPO_TAP;
+  for (const id of ["typo-printed", "typo-swap", "typo-meant"]) $(id).disabled = !sel;
+  const st = typoState();
+  $("typo-ok").disabled = !st.mark;
+  $("typo-ok").textContent = (st.replaces ? "Replace mark" : "Mark misprint") + (touch ? "" : " ⏎");
+  $("typo-msg").textContent = st.msg || "";
+}
+
+function typoSwap() {
+  // ⇄: As printed and Should be trade places
+  const p = $("typo-printed"), m = $("typo-meant");
+  [p.value, m.value] = [m.value, p.value];
+  typoRender();
+}
+
+function typoRewrite(raw, ws, marks, sel, mark) {
+  // The box with `mark` made on the chosen words `sel` of `raw` (its words `ws`): As
+  // printed (mark.printed) in their place when it was edited, the marks they overlap
+  // replaced by `mark`, and the marks after them moved by the change in the word count.
+  // Unedited, the box is kept as it is, its spacing too, so a reading in it unedited
+  // still counts as picked. {text, marks}.
+  const [lo, hi] = sel;
+  const chosen = ws.slice(lo, hi + 1).map((w) => w.text).join(" ");
+  const text = mark.printed === chosen ? raw
+    : raw.slice(0, ws[lo].start) + mark.printed + raw.slice(ws[hi].end);
+  const shift = mark.count - (hi - lo + 1);
+  const kept = marks.filter((m) => m.word + m.count <= lo || hi < m.word)
+    .map((m) => (m.word > hi ? { ...m, word: m.word + shift } : m));
+  return { text, marks: [...kept, mark].sort((x, y) => x.word - y.word) };
+}
+
+function typoConfirm() {
+  // Mark: As printed, if edited, replaces the chosen words in the box (typoRewrite); the
+  // mark is stored (count: As printed's words), and the box gets the focus back, the caret
+  // after the marked words. Should be typed as the box has it sends the focus to As
+  // printed.
+  const at = S.typoAt;
+  if (!at) return;
+  const st = typoState();
+  if (!st.mark) {
+    if (st.fixed) {
+      $("typo-printed").focus();
+      $("typo-printed").select();
+    }
     return;
   }
-  const first = hit[0], count = hit[hit.length - 1] - first + 1;
-  const words = ws.map((w) => w.text);
-  const printed = words.slice(first, first + count).join(" ");
-  const had = S.typos.find((m) => m.word === first && m.count === count);
-  const guess = had ? had.intended : typoGuess(words, first, count);
-  S.typoAt = { word: first, count, printed, cursor: [a, b] };
-  $("line-error").textContent = "";
-  $("typo-error").textContent = "";
-  $("typo-word").textContent = printed;
-  const field = $("typo-meant");
-  field.value = guess ?? printed;
-  $("typo-field").hidden = false;
-  field.focus();
-  if (guess === null && count === 1) {
-    // the word itself: the letters selected in the box selected here, so typing replaces them
-    const w = ws[first];
-    field.setSelectionRange(Math.max(a, w.start) - w.start, Math.min(b, w.end) - w.start);
-  } else {
-    field.setSelectionRange(field.value.length, field.value.length);
+  const box = $("text");
+  const { text, marks } = typoRewrite(box.value, at.words, S.typos, at.sel, st.mark);
+  if (text !== box.value) {
+    box.value = text;
+    edited();
+    hint();
   }
+  S.typos = marks;
+  S.typoText = box.value;
+  const end = boxWords(box.value)[at.sel[0] + st.mark.count - 1].end;
+  typoHide();
+  typoChips();
+  box.focus();
+  box.setSelectionRange(end, end);
+}
+
+function typoHide() {
+  S.typoAt = null;
+  $("typo-field").hidden = true;
 }
 
 function typoClose() {
+  // Cancel, Esc or ✕: the panel closes and the box's caret comes back
   if (!S.typoAt) return;
   const [a, b] = S.typoAt.cursor;
-  S.typoAt = null;
-  $("typo-field").hidden = true;
+  typoHide();
   const box = $("text");
   box.focus();
   box.setSelectionRange(a, b);
 }
 
-function typoConfirm() {
-  const at = S.typoAt;
-  if (!at) return;
-  const toks = boxWords($("text").value).map((w) => w.text);
-  if (toks.slice(at.word, at.word + at.count).join(" ") !== at.printed) {
-    // the box changed under the field (typoEdited closes it; this guards the rest)
+function typoKeys(e) {
+  // In the panel: Esc cancels; Enter in a field or on the chips marks; ←/→ on the chips
+  // choose. None of them reaches the line's save.
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
     typoClose();
-    typoNotice("The word changed: mark it again.");
-    return;
+  } else if (e.key === "Enter" && (e.target.tagName === "INPUT" || e.target.id === "typo-words")) {
+    e.preventDefault();
+    if (!e.repeat) typoConfirm();
+  } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.id === "typo-words") {
+    typoArrow(e);
   }
-  const intended = $("typo-meant").value.trim().split(/\s+/).filter(Boolean).join(" ");
-  const meant = readIn(toks, at.word, at.count, intended);
-  if (meant === null || meant === readIn(toks, at.word, at.count, at.printed)) {
-    $("typo-error").textContent = "The text rules read that as the word printed: type what was "
-      + "meant (Esc to cancel).";
-    return;
-  }
-  const bad = [...new Set([...meant].filter((c) => !S.rules.allowed.includes(c)))];
-  if (bad.length) {
-    $("typo-error").textContent = `Not in the allowlist: ${bad.join(" ")}`;
-    return;
-  }
-  const others = S.typos.filter((m) => m.word + m.count <= at.word || at.word + at.count <= m.word);
-  if (others.length >= MAX_TYPOS) {
-    $("typo-error").textContent = `At most ${MAX_TYPOS} typos on a line.`;
-    return;
-  }
-  S.typos = [...others, { word: at.word, count: at.count, printed: at.printed, intended }]
-    .sort((x, y) => x.word - y.word);
-  S.typoText = $("text").value;
-  typoClose();
-  typoChips();
+}
+
+function wireTypoWords() {
+  // A click or tap on a chip chooses its word; shift+click, or a drag across the chips,
+  // the words between. The row pans the page vertically only (app.css). A touch chooses on
+  // lifting, or on its first sideways move (a drag), never on landing, so a scroll that
+  // starts on a chip changes nothing. With a mouse, Should be then takes the focus.
+  const row = $("typo-words");
+  let drag = false;
+  let touch = null; // a touch that landed on a chip: {i, x, y}, until it moves or lifts
+  const chipAt = (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const c = el && el.closest(".typo-words .w");
+    return c ? Number(c.dataset.i) : -1;
+  };
+  row.addEventListener("pointerdown", (e) => {
+    const i = chipAt(e);
+    if (!S.typoAt || i < 0) return;
+    if (e.pointerType === "touch") {
+      touch = { i, x: e.clientX, y: e.clientY };
+      return;
+    }
+    e.preventDefault();
+    drag = true;
+    row.setPointerCapture(e.pointerId);
+    typoPick(i, e.shiftKey);
+  });
+  row.addEventListener("pointermove", (e) => {
+    if (touch) {
+      const dx = Math.abs(e.clientX - touch.x), dy = Math.abs(e.clientY - touch.y);
+      if (dx < TOUCH_SLOP || dx <= dy) return;
+      typoPick(touch.i, false); // sideways: a drag from the chip it landed on
+      touch = null;
+      drag = true;
+      row.setPointerCapture(e.pointerId); // the row: the chips are drawn again as it goes
+    }
+    if (!drag) return;
+    const i = chipAt(e);
+    if (i >= 0) typoPick(i, true);
+  });
+  row.addEventListener("pointerup", (e) => {
+    if (touch) typoPick(touch.i, false); // a tap
+    touch = null;
+    if (!drag) return;
+    drag = false;
+    if (e.pointerType === "mouse" && S.typoAt && S.typoAt.sel) focusEnd($("typo-meant"));
+  });
+  row.addEventListener("pointercancel", () => { drag = false; touch = null; }); // a scroll
 }
 
 function readIn(toks, word, count, words) {
@@ -1599,14 +1969,49 @@ function typoNotice(text) {
   $("typo-notice").textContent = text;
 }
 
+function typoDropped(marks) {
+  // The notice for marks taken off because their words changed, naming the words
+  const words = marks.map((m) => `«${m.printed}»`).join(", ");
+  return marks.length === 1
+    ? `The misprint mark on ${words} was removed: that word changed. Mark it again if you need to.`
+    : `The misprint marks on ${words} were removed: those words changed. Mark them again if you need to.`;
+}
+
+function standing(now, words, i, free = () => true) {
+  // Where `words` stand in the box's words `now`: at i, else at their one place elsewhere
+  // in the line; -1 if neither. `free(j)`: j is open to them.
+  const at = (j) => words.every((w, k) => now[j + k] === w);
+  if (at(i) && free(i)) return i;
+  const all = now.map((_, j) => j).filter((j) => at(j) && free(j));
+  return all.length === 1 ? all[0] : -1;
+}
+
 function typoEdited() {
-  // The box was edited (typed, the palette, a prefill): an open field closes, since its
-  // words may have changed, and the marks follow their words.
-  if (S.typoAt) {
-    S.typoAt = null;
-    $("typo-field").hidden = true;
-  }
+  // The box was edited (typed, the palette, a prefill): the marks follow their words, and
+  // an open panel shows the box's words again, its choice kept where its words still
+  // stand (standing) and cleared otherwise.
   typoFollow();
+  const at = S.typoAt;
+  if (!at) return;
+  const box = $("text");
+  const ws = boxWords(box.value);
+  at.cursor = [box.selectionStart, box.selectionEnd];
+  let sel = null;
+  if (at.sel) {
+    const [lo, hi] = at.sel;
+    const i = standing(ws.map((w) => w.text), at.words.slice(lo, hi + 1).map((w) => w.text), lo);
+    if (i >= 0) {
+      sel = [i, i + hi - lo];
+      at.anchor += i - lo;
+    }
+  }
+  at.words = ws;
+  if (sel) {
+    at.sel = sel;
+    typoRender(); // the fields keep what was typed in them
+  } else {
+    typoSelect(null);
+  }
 }
 
 function typoStale() {
@@ -1615,32 +2020,40 @@ function typoStale() {
   const now = boxWords($("text").value).map((w) => w.text);
   const kept = S.typos.filter((m) => now.slice(m.word, m.word + m.count).join(" ") === m.printed);
   if (kept.length === S.typos.length) return false;
+  typoNotice(typoDropped(S.typos.filter((m) => !kept.includes(m))));
   S.typos = kept;
   typoChips();
-  typoNotice("Typo mark removed: the word changed. Mark it again, or save the line.");
   return true;
 }
 
 function typoChips() {
-  // The line's marks under the box, "Typo: X → Y ×"; × takes one off.
+  // The line's marks under the box, "Misprint: X → Y ×": the text opens the panel on the
+  // mark, × takes it off.
   const div = $("typos");
   div.replaceChildren();
   for (const m of S.typos) {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "open";
+    open.textContent = `Misprint: ${m.printed} → ${m.intended || "∅"}`;
+    open.title = "Change this mark";
+    open.onclick = () => typoOpen(m);
     const x = document.createElement("button");
     x.type = "button";
     x.tabIndex = -1;
     x.className = "x";
     x.textContent = "×";
-    x.title = "Not a typo: take the mark off";
+    x.title = "Not a misprint: take the mark off";
     x.onclick = () => {
       S.typos = S.typos.filter((t) => t !== m);
       typoChips();
+      if (S.typoAt) typoRender();
       $("text").focus();
     };
     const chip = document.createElement("span");
     chip.className = "chip";
     chip.lang = "hy";
-    chip.append(`Typo: ${m.printed} → ${m.intended || "∅"} `, x);
+    chip.append(open, x);
     div.appendChild(chip);
   }
   div.hidden = !S.typos.length;
@@ -1648,23 +2061,20 @@ function typoChips() {
 
 function typoFollow() {
   // The box changed: each mark stays on its words, where they still stand at its place or
-  // stand once elsewhere in the line; otherwise it is dropped (its words were edited).
+  // stand once elsewhere in the line (standing); otherwise it is dropped (its words were
+  // edited), with a notice naming them.
   const box = $("text").value;
   if (box === S.typoText) return;
   const now = boxWords(box).map((w) => w.text);
-  const kept = [];
+  const kept = [], dropped = [];
   for (const m of S.typos) {
     const p = m.printed.split(" ");
-    const at = (i) => p.every((w, k) => now[i + k] === w);
     const free = (i) => kept.every((k) => k.word + k.count <= i || i + p.length <= k.word);
-    let i = at(m.word) && free(m.word) ? m.word : -1;
-    if (i < 0) {
-      const all = now.map((_, j) => j).filter((j) => at(j) && free(j));
-      if (all.length === 1) [i] = all;
-    }
+    const i = standing(now, p, m.word, free);
     if (i >= 0) kept.push({ ...m, word: i });
+    else dropped.push(m);
   }
-  if (kept.length < S.typos.length) typoNotice("Typo mark removed: the word changed.");
+  if (dropped.length) typoNotice(typoDropped(dropped));
   S.typos = kept.sort((x, y) => x.word - y.word);
   S.typoText = box;
   typoChips();
@@ -1673,8 +2083,7 @@ function typoFollow() {
 function typoRestore(marks) {
   // The line's marks as last saved (the queue, a refused save, the package), each kept
   // where its words stand in the box (typoFollow).
-  S.typoAt = null;
-  $("typo-field").hidden = true;
+  typoHide();
   typoNotice("");
   S.typos = (marks || []).map(({ word, printed, intended }) => ({ word, printed, intended,
     count: printed.split(" ").length }));
@@ -1702,7 +2111,7 @@ function pickTypos(opts) {
     li.lang = "hy";
     const which = t.readings.length === opts.length ? "every reading"
       : `reading ${t.readings.join(" and ")}`;
-    li.textContent = `«${t.printed}» marked as a typo in the print (meant «${t.intended || "∅"}»), `
+    li.textContent = `«${t.printed}» marked as a misprint in the book (meant «${t.intended || "∅"}»), `
       + `in ${which}. Check the page.`;
     ul.appendChild(li);
   }
@@ -1746,6 +2155,7 @@ async function submit(status_) {
   if (S.mode === "label" && status_ === "done" && typoStale()) return;
   if (status_ === "done" && prefilled()) return pick(prefilled());
   if (S.mode === "pick") return status_ === "done" ? decide({ text: $("text").value }) : null;
+  if (S.mode === "practice" && status_ !== "done") return; // no line statuses in practice
   if (S.mode === "practice" && status_ === "done" && line().saved
       && $("text").value === textFor(line())) {
     // Enter on a saved practice line left as it is moves on; edited, it is saved again
@@ -1759,7 +2169,7 @@ async function submit(status_) {
     $("line-error").textContent = "This line has characters outside the allowlist (above).";
     return;
   }
-  if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });
+  if (S.mode === "practice") return practiceSave({ text: $("text").value });
   const l = line();
   const seconds = (Date.now() - S.shownAt) / 1000;
   const item = { claim: S.pkg.claim.id, region: l.region, client_id: crypto.randomUUID(),
@@ -1779,7 +2189,7 @@ function answered(item, r) {
   const l = S.lines.find((x) => x.region === item.region);
   if (!l) return;
   if (r.status === 200) l.saved = r.data;
-  else if (r.status === 409) banner(`${detail(r)} (${l.line_id})`);
+  else if (r.status === 409) banner(`${detail(r)} (Line ${S.lines.indexOf(l) + 1})`);
   if ($("label").hidden) return;
   pills();
   if (r.status === 200 && r.data.claim_state === "done" && !pendingFor(item.claim).length
@@ -1892,8 +2302,8 @@ function plantItem(p, full = false) {
     div("note", p.note));
   // marked as a typo in the print, which the page doesn't have (typos.carry drops the mark)
   if (p.typo_marked) {
-    li.append(div("note typo-note", "You marked this word as a typo in the print, but the "
-      + "page doesn't have it: the change was planted. Check the page before marking a typo."));
+    li.append(div("note typo-note", "You marked this word as a misprint in the book, but the "
+      + "page doesn't have it: the change was planted. Check the page before marking a misprint."));
   }
   return li;
 }
@@ -1956,12 +2366,12 @@ async function practiceSave(body) {
     return;
   }
   if (r.status !== 200) {
-    // refused: an unlisted character (422)
+    // refused: an unlisted character, or a status other than done (422)
     if (line() === l) $("line-error").textContent = `Not saved: ${detail(r)}`;
     return;
   }
   l.saved = r.data;
-  S.pkg.attempt = r.data.attempt; // passed or failed once every line has a first save
+  S.pkg.attempt = r.data.attempt; // ended once every line has a first save
   if (r.data.attempt.state !== "active") localStorage.setItem(resultKey(), `${a.id}`);
   pills();
   if (line() !== l) return;
@@ -1982,10 +2392,10 @@ async function practiceSave(body) {
 }
 
 function flashRight(l) {
-  // "✓ p530.007 right" beside the progress for a moment (app.css, .fb-flash), as the
+  // "✓ Line 7 right" beside the progress for a moment (app.css, .fb-flash), as the
   // screen moves on from a line right the first time.
   const flash = $("fb-flash");
-  flash.textContent = `✓ ${l.line_id} right`
+  flash.textContent = `✓ Line ${S.lines.indexOf(l) + 1} right`
     + (l.saved.feedback.plant ? ", planted mistake found" : "");
   flash.classList.remove("on");
   void flash.offsetWidth; // restart the fade when two lines are right in a row
@@ -2002,11 +2412,18 @@ function feedback(l) {
   if (!s) return;
   const f = s.feedback;
   const verdict = $("fb-verdict");
+  // a difference is a new error only where the text started from was right
+  // (practice.marked): a mistake left in from the readings is not one
   verdict.className = `fb-verdict ${!s.judged ? "again" : f.correct ? "ok" : "bad"}`;
-  verdict.textContent = s.judged
-    ? (f.correct ? "Right ✓ Your line matches the key." : "Not right: your line differs from the key.")
-    : `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
-      + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`;
+  verdict.textContent = !s.judged
+    ? `Saved again, not judged: it ${f.correct ? "matches" : "differs from"} the key. `
+      + `Your first save, the one that counts, was ${f.first_correct ? "right" : "not right"}.`
+    : f.correct ? "Right ✓ Your line matches the key."
+    // a line shown blank has no readings: its own wording (maintainer, 2026-12-15)
+    : f.new_errors ? `${f.new_errors === 1 ? "New error" : `${f.new_errors} new errors`}: `
+      + (l.options.length ? "you changed text that was already right."
+        : "a line shown blank must be typed exactly.")
+    : "Not right, but no new error: each difference was already in the text you started from.";
   const rows = $("fb-lines");
   rows.innerHTML = "";
   const row = (label, ...nodes) => {
@@ -2029,7 +2446,46 @@ function feedback(l) {
   plant.innerHTML = "";
   if (f.plant) plant.appendChild(plantItem(f.plant, true));
   plant.hidden = !f.plant;
+  disputeRow(l);
   $("fb-next").textContent = S.pkg.attempt.state === "active" ? "Next line ⏎" : "See the result ⏎";
+}
+
+function disputeRow(l) {
+  // "The key looks wrong" (practice.dispute): offered on a line whose first save differs
+  // from the key while its set is open or failed (the feedback's `can_dispute`); once
+  // sent, what became of it. The ruling re-scores the set as if the key had been right.
+  const f = l.saved.feedback;
+  const btn = $("fb-dispute");
+  const msg = $("fb-dispute-msg");
+  btn.hidden = !f.can_dispute;
+  msg.textContent = !f.dispute ? ""
+    : f.dispute.ruling === "key-right" ? "You flagged this key; the maintainer checked it: "
+      + "the key is right."
+    : f.dispute.ruling === "key-fixed" ? "You flagged this key; the maintainer fixed it."
+    : "You flagged this key: the maintainer will check it. If the key is wrong, this line "
+      + "won't count against you.";
+  $("fb-dispute-row").hidden = btn.hidden && !msg.textContent;
+  btn.onclick = () => practiceDispute(l);
+}
+
+async function practiceDispute(l) {
+  // POST …/dispute: the line's latest save comes back with its feedback.
+  const a = S.pkg.attempt;
+  $("fb-dispute").disabled = true;
+  let r;
+  try {
+    r = await api(`/api/practice/${a.id}/lines/${l.region}/dispute`, { method: "POST" });
+  } catch (e) {
+    r = null;
+  }
+  $("fb-dispute").disabled = false;
+  if (S.mode !== "practice" || !S.pkg || S.pkg.attempt.id !== a.id) return;
+  if (!r || r.status !== 200) {
+    $("fb-dispute-msg").textContent = `Not sent (${r ? detail(r) : "no connection"}).`;
+    return;
+  }
+  l.saved = { ...l.saved, ...r.data };
+  if (line() === l) disputeRow(l);
 }
 
 function differenceList(saved, key, diffs) {
@@ -2051,6 +2507,7 @@ function differenceList(saved, key, diffs) {
     if (yours && keyed) out.append(chars(yours), " where the key has ", chars(keyed));
     else if (keyed) out.append(chars(keyed), " missing");
     else out.append(chars(yours), " extra");
+    if (d.new) out.append(" (a new error)");
   });
   out.append(".");
   return out;
@@ -2093,9 +2550,10 @@ function practiceNext() {
 
 async function practiceResult(attemptId) {
   // The end of a practice page (GET /api/practice/{id}/result): its lines right the first
-  // time and its planted mistakes found, then the way on: real pages once every practice
-  // page is passed, the next practice page, one retry of a failed page with the plants
-  // moved, or after a second fail the maintainer's message (home then shows only that).
+  // time, its new errors and its planted mistakes found, then where its set stands and
+  // the way on: the set's next page, real pages once the set is passed, a new set after a
+  // failed one, or the message that ends practice for now (waiting for pages or for a
+  // ruling, or blocked after 3 failed sets).
   doneScreen("Practice page");
   const seq = S.done;
   const r = await api(`/api/practice/${attemptId}/result`);
@@ -2106,14 +2564,21 @@ async function practiceResult(attemptId) {
   }
   localStorage.removeItem(resultKey());
   const d = r.data;
-  const at = practiceAt(d.attempt.page);
-  const passed = d.attempt.state === "passed";
-  $("done-title").textContent = `Practice page ${at}: ${passed ? "passed" : "not passed"}`;
+  const set = d.set; // null only for a page from before sets
+  const at = set ? practiceAt(d.attempt.page, set.pages) : "";
   const found = d.plants.filter((p) => p.found === true).length;
-  $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time; `
-    + `planted mistakes found ${found} of ${d.plants.length}.`;
+  // a set not failed with a new error has it on a key flagged and not yet ruled on
+  const flagged = d.new_errors && set && set.state !== "failed" ? " (on a key you flagged)" : "";
+  $("done-summary").textContent = `${d.right} of ${d.lines} lines right the first time, `
+    + `${count(d.new_errors, "new error")}${flagged}; planted mistakes found ${found} of `
+    + `${d.plants.length}.`;
   S.practice = d.practice; // null once trained (or paused meanwhile)
   const st = d.practice;
+  const state = set ? set.state : d.attempt.state;
+  $("done-title").textContent = !set ? "Practice page" : state === "active"
+    ? `Practice page ${at}: done`
+    : `Practice set ${set.n}: ${{ passed: "passed", failed: "not passed",
+      pending: "waiting on a flagged key" }[state] || state}`;
   const button = $("done-home");
   let text;
   if (d.trust === "trained") {
@@ -2122,19 +2587,26 @@ async function practiceResult(attemptId) {
     button.onclick = async () => { await goHome(); claim(null); }; // as Continue labeling
   } else if (!st) {
     text = "Your labeling is paused: the maintainer will be in touch.";
-  } else if (st.state === "blocked") {
-    text = "Thank you for your work on the practice pages. The maintainer will be in touch "
-      + "about next steps.";
-  } else if (passed) {
-    text = `Next: practice page ${practiceAt(st.next)}.`;
-    button.textContent = `Start practice page ${practiceAt(st.next)}`;
+  } else if (state === "pending" || st.state === "pending") {
+    text = PENDING;
+  } else if (state === "active" && st.state === "todo") {
+    const left = set.pages.length > 1 ? ` To pass, find at least ${set.needed} `
+      + `of the planted mistakes over ${set.pages.length === 2 ? "both" : `its ${set.pages.length}`} `
+      + "pages, with no new errors." : "";
+    text = `Next: practice page ${practiceAt(st.next, set.pages)}.${left}`;
+    button.textContent = `Start practice page ${practiceAt(st.next, set.pages)}`;
     button.onclick = practiceGo;
   } else {
-    text = "To pass, every line's first save must match the key and every planted mistake "
-      + "must be found. You get one more try at this page, with the planted mistakes in "
-      + "new places.";
-    button.textContent = "Try again";
-    button.onclick = practiceGo;
+    const why = !set ? "" : set.new_errors
+      ? `This set had ${count(set.new_errors, "new error")}: text that was already right was changed. `
+      : `Planted mistakes found: ${set.caught} of ${set.plants}; at least ${set.needed} were needed. `;
+    if (st.state === "blocked") text = why + BLOCKED;
+    else if (st.state === "waiting") text = why + WAITING;
+    else {
+      text = `${why}You'll get ${count(st.pages.length, "new practice page")}. ${PRACTICE_RULE}`;
+      button.textContent = "Start the next set";
+      button.onclick = practiceGo;
+    }
   }
   $("done-outcome").textContent = text;
   $("done-outcome").hidden = false;
@@ -2519,6 +2991,7 @@ function wire() {
     if (e.key === "Escape" && !$("told").hidden) { e.preventDefault(); closeTold(); }
   });
   $("continue").onclick = () => claim(null);
+  $("open-form").onsubmit = findPages;
   $("practice-go").onclick = practiceGo;
   $("fb-next").onclick = practiceNext;
   $("home-btn").onclick = toHome;
@@ -2578,16 +3051,18 @@ function wire() {
   $("back").onclick = () => step(-1);
   $("next").onclick = () => step(1);
   $("illegible").onclick = () => submit("illegible");
-  $("typo").onclick = typoOpen;
+  $("typo").onclick = () => typoOpen();
   $("typo-ok").onclick = typoConfirm;
   $("typo-cancel").onclick = typoClose;
+  $("typo-close").onclick = typoClose;
+  $("typo-swap").onclick = typoSwap;
+  $("typo-printed").maxLength = LINE_MAX;
   $("typo-meant").maxLength = LINE_MAX;
-  $("typo-meant").addEventListener("input", () => { $("typo-error").textContent = ""; });
-  $("typo-meant").addEventListener("keydown", (e) => {
-    // Enter marks the typo, Esc closes the field: neither reaches the line's save
-    if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) typoConfirm(); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); typoClose(); }
-  });
+  $("typo-printed").addEventListener("input", typoRender);
+  $("typo-meant").addEventListener("input", typoRender);
+  // Enter marks the misprint, Esc closes the panel: neither reaches the line's save
+  $("typo-field").addEventListener("keydown", typoKeys);
+  wireTypoWords();
   $("bad-crop").onclick = () => submit("bad-crop");
   $("unlisted").onclick = () => submit("invalid");
   $("zoom-in").onclick = () => zoom(1.25);

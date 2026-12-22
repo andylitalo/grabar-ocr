@@ -454,3 +454,101 @@ def test_accepted_before_is_the_numbered_guard():
     answer = "1\tԱՁ. Տէր ողորմեա\n2\tA: x ‖ B: y\n4\tՓառք Հօր\n5\tՓառք Հօր"
     # row 3 missing, row 2 echoed, row 4 holds line 5's text (drifted): only 1 and 5 pass
     assert correct._accepted_before(answer, keys, preds) == {"k1": CODES["k1"], "k5": CODES["k5"]}
+
+
+# --- Gemini: image resolution, the served model, batch jobs --------------------------------
+
+
+class _Usage:
+    prompt_token_count, candidates_token_count, thoughts_token_count = 100, 20, 5
+
+
+class _Resp:
+    def __init__(self, model_version: str, text: str = "1\tա") -> None:
+        self.usage_metadata, self.model_version, self.text = _Usage(), model_version, text
+
+
+def test_image_res_sets_each_line_images_resolution_only_when_asked():
+    contents, config = correct.gemini_request("rows", "sys", [(1, b"png1"), (3, b"png3")], "low")
+    assert contents[0] == "rows" and contents[1] == "Line 1" and contents[3] == "Line 3"
+    assert {p.media_resolution.level.value for p in (contents[2], contents[4])} == {"MEDIA_RESOLUTION_LOW"}
+    assert config.system_instruction == "sys"
+    plain, _ = correct.gemini_request("rows", "sys", [(1, b"png1")])
+    assert plain[2].media_resolution is None  # unset: the model's default
+
+
+def test_a_gemini_answer_from_another_model_is_declined_but_billed():
+    text, usage = correct.gemini_answer(_Resp("gemini-4-carbon"), "gemini-4-carbon")
+    assert text == "1\tա" and usage == {"in": 100, "out": 25, "thoughts": 5,
+                                         "served_by": "gemini-4-carbon"}
+    try:
+        correct.gemini_answer(_Resp("gemini-4-carbon"), "gemini-4-argon")
+        raise AssertionError("not declined")
+    except correct.Declined as e:
+        assert e.usage["in"] == 100 and "gemini-4-carbon" in str(e)
+
+
+def test_batch_jobs_are_cut_by_image_bytes_in_order():
+    from dev.ocr_eval import gemini_batch
+
+    reqs = [(p, [], None) for p in range(1, 6)]
+    size = {1: 6, 2: 4, 3: 25, 4: 5, 5: 5}
+    jobs = gemini_batch.chunks(reqs, lambda r: size[r[0]], limit=10)
+    assert [[p for p, *_ in j] for j in jobs] == [[1, 2], [3], [4, 5]]  # 3 alone: over the limit
+
+
+def test_batch_answers_keep_order_and_say_why_a_page_has_none():
+    from types import SimpleNamespace as NS
+
+    from dev.ocr_eval import gemini_batch
+
+    ok, other = _Resp("gemini-4-carbon", "1\tok"), _Resp("gemini-4-argon-x")
+    job = NS(state=NS(name="JOB_STATE_SUCCEEDED"), dest=NS(inlined_responses=[
+        NS(response=ok, error=None), NS(response=None, error="quota"), NS(response=other, error=None)]))
+    jobs = [{"name": "j1", "pages": [10, 11, 12, 13]}]  # 13: no response at all
+    got, missing, billed = gemini_batch.answers(
+        jobs, {"j1": job}, lambda r: correct.gemini_answer(r, "gemini-4-carbon"))
+    assert got[10][0] == "1\tok" and got[10][1]["batch"] is True
+    assert set(missing) == {11, 12, 13} and "quota" in missing[11] and "Declined" in missing[12]
+    assert billed == [{"in": 100, "out": 25, "thoughts": 5, "served_by": "gemini-4-argon-x",
+                       "batch": True}]
+
+
+def _gemini_run(tmp_path, monkeypatch, test_layout, batch_answer, answer):
+    """``_fake_run`` on a Gemini model with ``--batch``: ``batch_answer`` is p.520's first
+    ask's answer (from its batch job), ``answer`` every standard call's."""
+    calls = []
+
+    def fake_batch(model, pages, build, system, image_res, run_dir, resume, label, meter):
+        u = {"in": 10, "out": 5, "served_by": model, "batch": True}
+        meter.add(u)
+        return {p: (batch_answer, u) for p in pages}
+
+    def call(model, prompt, system, images, image_res=None):
+        calls.append(image_res)
+        return answer, {"in": 10, "out": 5, "served_by": model}
+
+    monkeypatch.setattr(correct, "batch_first_asks", fake_batch)
+    monkeypatch.setattr(correct, "call_gemini", call)
+    R, _ = _fake_run(tmp_path, monkeypatch, test_layout, lambda p, i: "",
+                     argv=("--model", "gemini-4-carbon", "--batch", "--image-res", "low"))
+    return R, calls
+
+
+def test_a_batch_answer_is_the_pages_first_ask(tmp_path, monkeypatch, test_layout):
+    answer = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    R, calls = _gemini_run(tmp_path, monkeypatch, test_layout, answer, answer)
+    assert calls == []  # nothing asked the standard way
+    rec = json.loads((PRED(tmp_path) / "corr-gemini-4-carbon-lowres.json").read_text())
+    assert rec["lines"] == {R[i]: t for i, t in zip(R, TEXTS.values())}
+    assert rec["settings"]["image_res"] == "low"
+    (log,) = json.loads((tmp_path / "reports" / "phase11_correction_usage.json").read_text())
+    assert log["batch_in"] == 10 and log["in"] == 10
+
+
+def test_a_misaligned_batch_answer_is_retried_the_standard_way(tmp_path, monkeypatch, test_layout):
+    good = "1\tԲշ. Ճաշու սաղ.\n2\tԵւ առաւօտու օրհնութիւն\n3\tՏէր թագաւորեաց"
+    R, calls = _gemini_run(tmp_path, monkeypatch, test_layout, "1\tԲշ. Ճաշու սաղ.", good)
+    assert calls == ["low"]  # one retry, at the run's image resolution
+    rec = json.loads((PRED(tmp_path) / "corr-gemini-4-carbon-lowres.json").read_text())
+    assert rec["lines"] == {R[i]: t for i, t in zip(R, TEXTS.values())}

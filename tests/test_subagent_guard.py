@@ -186,6 +186,57 @@ def test_audit_file_tools_blocked(dirs: tuple[Path, Path], private: Path, role: 
 
 
 @pytest.mark.parametrize("role", ROLES)
+def test_a_books_audit_blocked(dirs: tuple[Path, Path], private: Path, role: str) -> None:
+    """Each book's answers sit in ``books/<id>/`` with its own ``audit/`` (multi_book_repo.md):
+    blocked like the root's, whether it exists yet or not; the book's other answers stay open."""
+    main, wt = dirs
+    (private / "books" / "chashots" / "audit").mkdir(parents=True)
+    (private / "books" / "chashots" / "audit" / "seed.json").write_text("{}")
+    (private / "books" / "chashots" / "transcriptions").mkdir()
+    (wt / "book-link").symlink_to(private / "books" / "chashots" / "audit")
+    for tool, tool_input in [
+        ("Read", {"file_path": str(private / "books" / "chashots" / "audit" / "seed.json")}),
+        ("Read", {"file_path": "../grabar-ocr-private/books/chashots/audit/seed.json"}),
+        ("Read", {"file_path": str(wt / "book-link" / "seed.json")}),
+        ("Read", {"file_path": str(private / "books" / "later" / "audit" / "s.json")}),
+        (
+            "Write",
+            {"file_path": str(private / "books" / "later" / "audit" / "s.json"), "content": "{}"},
+        ),
+        ("Grep", {"pattern": "x", "path": str(private / "books")}),
+        ("Grep", {"pattern": "x", "path": str(private / "books" / "chashots")}),
+        ("Glob", {"pattern": "books/chashots/audit/*", "path": str(private)}),
+        ("Glob", {"pattern": "books/*/audit/*", "path": str(private)}),
+        ("Glob", {"pattern": "*/audit/*", "path": str(private / "books")}),
+    ]:
+        assert audit_guard(role, tool, tool_input, main, wt) == 2, (tool, tool_input)
+    for command in [
+        "cat ../grabar-ocr-private/books/chashots/audit/seed.json",
+        'ls "$GRABAR_OCR_PRIVATE/books/chashots/audit"',
+        "grep -rn x ../grabar-ocr-private/books",
+        "cp -R ../grabar-ocr-private/books/chashots /tmp/s/",
+        "rg x ../grabar-ocr-private/books/chashots/",
+        'grep -rn x "$GRABAR_OCR_PRIVATE"/books',
+        'cp -R "$GRABAR_OCR_PRIVATE"/books/chashots /tmp/s',
+        "grep -rn x '../grabar-ocr-private'/books/chashots",
+    ]:
+        assert audit_guard(role, "Bash", {"command": command}, main, wt) == 2, command
+    for tool, tool_input in [
+        ("Read", {"file_path": str(private / "books" / "chashots" / "transcriptions" / "p.json")}),
+        ("Grep", {"pattern": "x", "path": str(private / "books" / "chashots" / "transcriptions")}),
+        ("Glob", {"pattern": "**/seed.json"}),
+        ("Glob", {"pattern": "*/transcriptions/*", "path": str(private / "books")}),
+    ]:
+        assert run_guard(role, tool, tool_input, main, wt) == 0, (tool, tool_input)
+    for command in [
+        "cat ../grabar-ocr-private/books/chashots/transcriptions/p.json",
+        "grep -rn x ../grabar-ocr-private/books/chashots/transcriptions",
+        "ls ../grabar-ocr-private/books/chashots",
+    ]:
+        assert run_guard(role, "Bash", {"command": command}, main, wt) == 0, command
+
+
+@pytest.mark.parametrize("role", ROLES)
 def test_audit_env_var_blocked(dirs: tuple[Path, Path], tmp_path: Path, role: str) -> None:
     main, wt = dirs
     other = tmp_path / "elsewhere" / "priv"

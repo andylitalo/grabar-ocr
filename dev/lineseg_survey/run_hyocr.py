@@ -32,7 +32,7 @@ import common  # noqa: E402
 
 from armenian_ocr import OcrPipeline  # noqa: E402
 
-TESSDATA = common.REPO_ROOT / "ml_vision" / "tessdata"
+TESSDATA = common.CODE_ROOT / "ml_vision" / "tessdata"
 
 
 def build(config: str) -> OcrPipeline:

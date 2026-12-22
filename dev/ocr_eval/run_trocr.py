@@ -13,9 +13,9 @@ import sys
 import torch
 from PIL import Image
 
-from .common import REPO_ROOT, args, run
+from .common import CODE_ROOT, args, run
 
-sys.path.insert(0, str(REPO_ROOT / "ml_vision" / "scripts"))
+sys.path.insert(0, str(CODE_ROOT / "ml_vision" / "scripts"))
 from grabar_generation import NUM_BEAMS, configure_generation  # noqa: E402
 from predict_lines import BASE_ID, DEFAULT_CKPT_DIR, pick_checkpoint  # noqa: E402
 from transformers import TrOCRProcessor, VisionEncoderDecoderModel  # noqa: E402
@@ -37,7 +37,7 @@ def main() -> None:
             ids = model.generate(pixels, max_length=MAX_LENGTH, num_beams=NUM_BEAMS)
         return processor.batch_decode(ids, skip_special_tokens=True)[0].strip()
 
-    run("trocr-ft", {"checkpoint": str(ckpt.relative_to(REPO_ROOT)), "base": BASE_ID,
+    run("trocr-ft", {"checkpoint": str(ckpt.relative_to(CODE_ROOT)), "base": BASE_ID,
                      "num_beams": NUM_BEAMS, "max_length": MAX_LENGTH}, recognize, only_missing=not a.redo)
 
 

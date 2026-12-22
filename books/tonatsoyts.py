@@ -1,0 +1,40 @@
+"""The Տօնացոյց's rules: what the shared pipeline needs to know about this book alone.
+
+Every book module defines the same names (``books.RULES``); ``books.rules()`` returns the
+chosen book's.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import books
+
+# Printed page number = PDF page - 4 throughout (p.458 is printed 454).
+PRINTED_OFFSET = 4
+
+
+def printed_page(pdf: int) -> str | None:
+    """PDF page ``pdf``'s number in the book's pagination (whether it is printed on the page
+    is ``page_number.detect``'s to find)."""
+    return str(pdf - PRINTED_OFFSET)
+
+
+# The Great Paschal table (p.641): table cells, not lines. The OCR leaves it out; its text
+# comes from the closed form (dev/ocr_eval/paschal_table.py).
+EXCLUDED_PAGES: frozenset[int] = frozenset({641})
+
+# The drop-cap sweep's hand-sorted lines (day headings, heading capitals); every other line
+# it finds is a drop cap.
+# Hand-made line ids in the code repo for now; with the Տօնացոյց's data (multi_book_repo.md,
+# step 4) it moves to that book's root.
+DROP_CAP_KINDS: Path | None = books.CODE_ROOT / "experiments" / "drop_caps" / "kinds.txt"
+
+
+def corrector_prompts(base: dict[str, str]) -> dict[str, tuple[str, tuple[str, bool] | None]]:
+    """The corrector's prompts for this book alone, beside ``correct.PROMPTS``: version ->
+    (system prompt, the image setting of ``correct.WITH_IMAGES`` or None). ``base`` holds
+    the shared pieces (``SYSTEM``, ``LINE_IMAGES``, ``ALL_LINE_IMAGES``). None here: the
+    Տօնացոյց's prompts (v2-v5, ``image-only``) are ``correct.py``'s own, written before a
+    second book, and they stay there (multi_book_repo.md, step 3)."""
+    return {}

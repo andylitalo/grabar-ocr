@@ -141,6 +141,11 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 #home .cta { margin: 2.4rem 0 1rem; }
 #finished-pages { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
 .admin-link { color: var(--muted); font-size: .9rem; margin: 2rem 0 0; }
+/* admins: open a chosen page */
+#home > .open-card { margin: 2rem 0 0; }
+.open-form { display: flex; gap: .6rem; margin: .8rem 0 0; }
+.open-form input { flex: 1; }
+.line-list .state { color: var(--muted); font-size: .85rem; margin-left: auto; }
 #finished-pages li { display: flex; align-items: center; gap: .1rem; }
 /* a finished page past pass B or released: its reveal only (Results) */
 .closed { color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: .3rem .9rem; }
@@ -292,22 +297,52 @@ mark.sign {
   color: var(--rc, var(--muted)); border-color: var(--rc, var(--border));
 }
 #prefill button.on { background: var(--rc, var(--accent)); border-color: var(--rc, var(--accent)); color: var(--bg); }
-/* A typo in the print (app.js, typoOpen): the field under the box, then the line's marks
-   as chips, "Typo: X → Y ×". The pick screen lists a reading's marked words. */
+/* A misprint in the book (app.js, typoOpen; maintainer, 2026-12-21): under the box, the
+   line's marks as chips, "Misprint: X → Y ×", and a quiet link on the right that opens the
+   panel: the box's words as chips (chosen ones amber, marked ones underlined with dots),
+   then As printed ⇄ Should be, side by side, stacked on a phone. The pick screen lists a
+   reading's marked words. */
+.typo-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin: .3rem 0 0; }
+#typo { margin-left: auto; color: var(--muted); font-size: .85rem; }
+#typo:hover { color: var(--ink); }
 .typo-field {
-  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .6rem 0 0;
-  padding: .6rem .8rem; background: var(--panel); border: 1px solid var(--warn); border-radius: 10px;
+  display: grid; gap: .6rem; margin: .6rem 0 0; padding: .7rem .9rem;
+  background: var(--panel); border: 1px solid var(--warn); border-radius: 10px;
 }
-.typo-field label { color: var(--muted); }
-.typo-field label span { color: var(--ink); font-family: var(--armenian); font-size: 1.2rem; }
-#typo-meant { flex: 1 1 12rem; min-width: 0; font-family: var(--armenian); font-size: 1.2rem; }
-.typo-field .hint, .typo-field .error { flex-basis: 100%; margin: 0; }
-.typo-field .error:empty { display: none; }
-.typos { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 0; }
+.typo-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.typo-head .x { border: none; background: none; padding: .1rem .4rem; color: var(--muted); font-size: 1rem; }
+.typo-head .x:hover { color: var(--ink); }
+.typo-ask { margin: 0; }
+.typo-how { color: var(--muted); font-size: .85rem; }
+.typo-words { display: flex; flex-wrap: wrap; gap: .4rem; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.typo-words:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.typo-words .w {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
+  padding: 0 .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+  font-family: var(--armenian); font-size: 1.2rem; cursor: pointer;
+}
+.typo-words .w:hover { border-color: var(--warn); }
+.typo-words .w.marked { text-decoration: underline dotted var(--warn); text-underline-offset: .25em; }
+.typo-words .w.on { background: var(--warn); border-color: var(--warn); color: var(--bg); }
+.typo-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: .6rem; }
+.typo-side { display: flex; flex-direction: column; gap: .2rem; min-width: 0; color: var(--muted); font-size: .85rem; }
+.typo-side input { min-width: 0; font-family: var(--armenian); font-size: 1.2rem; }
+#typo-swap { padding: .45rem .7rem; font-size: 1.1rem; }
+.typo-msg { margin: 0; color: var(--warn); font-size: .9rem; }
+.typo-msg:empty { display: none; }
+.typo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.typo-field .hint { margin: 0; }
+@media (max-width: 640px) {
+  .typo-pair { grid-template-columns: minmax(0, 1fr); }
+  #typo-swap { justify-self: start; transform: rotate(90deg); }
+}
+.typos { display: flex; flex-wrap: wrap; gap: .4rem; }
 .typos .chip {
-  display: inline-flex; align-items: center; gap: .3rem; padding: .15rem .3rem .15rem .6rem;
+  display: inline-flex; align-items: center; gap: .1rem; padding: 0 .2rem 0 0;
   border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font-family: var(--armenian);
 }
+.typos .chip .open { border: none; background: none; padding: .15rem .3rem .15rem .6rem; color: var(--warn); font-size: .95rem; }
+.typos .chip .open:hover { text-decoration: underline; }
 .typos .chip .x { border: none; background: none; padding: 0 .3rem; color: var(--muted); font-size: 1rem; }
 .typos .chip .x:hover { color: var(--ink); }
 .typo-notice { color: var(--warn); font-size: .85rem; margin: .3rem 0 0; }
@@ -322,10 +357,7 @@ mark.sign {
 #palette button { font-size: 1.2rem; min-width: 2.5rem; }
 .line-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.6rem; margin-left: auto; justify-content: flex-end; }
 /* "Having trouble?": quiet grey outlines, red only once the line is saved with that
-   status (app.js, statusMarks); "Typo in print" apart, quiet too and never red: a note
-   about the book, not a problem (maintainer, 2026-12-15) */
-#typo { background: transparent; color: var(--muted); border-color: var(--border); }
-#typo:hover { color: var(--ink); border-color: var(--muted); }
+   status (app.js, statusMarks; maintainer, 2026-12-15) */
 .trouble { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 button.quiet { background: transparent; color: var(--muted); border-color: var(--border); }
 button.quiet:hover { color: var(--ink); border-color: var(--muted); }

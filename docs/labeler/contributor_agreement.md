@@ -6,12 +6,17 @@
      docs/backlog/citable_corpus_roadmap.md §4.6.1.
      {contact_email} is filled in by the labeler when it shows this page, from its deploy
      config (the LABELER_CONTACT_EMAIL environment variable), so the address isn't
-     published in this public repo. -->
+     published in this public repo.
+     Edited 2026-12-15 without a new version (maintainer: no one accepts again): the
+     practice bullet describes the practice rules of 2026-12-15, and "1915" became "1915
+     printing" (the date of this printing, not of the text). The version is the
+     "**Version N · date**" line below alone (labeler.agreement.VERSION_LINE); this comment
+     isn't shown. -->
 
 **Version 1 · 2026-11-19**
 
-Thank you for helping digitize the Տօնացոյց (1915)! Before you start, here's what we're
-asking of you, and what happens to the corrections you make.
+Thank you for helping digitize the Տօնացոյց (1915 printing)! Before you start, here's
+what we're asking of you, and what happens to the corrections you make.
 
 ## The project
 
@@ -27,10 +32,11 @@ donations, which would only go toward hosting costs.
 - Please type what you see. Do not paste from elsewhere or fill lines in with other
   software. Other digitized texts may be under copyright, and we want this text to come
   from this book alone.
-- You'll start with two practice pages. To pass, every line needs to match and every
-  planted error needs to be caught. If the first try doesn't pass, you get a second one;
-  if that doesn't pass either, your access pauses and Andy will get in touch about next
-  steps.
+- You'll start with practice pages, two at a time. To pass, your corrections must not
+  add new errors to text that was already right, and you need to catch at least half of
+  the errors planted across the pages. If a set doesn't pass, you'll get new practice
+  pages, and Andy will hear about it so he can help. After three sets that don't pass,
+  your access pauses and Andy will get in touch about next steps.
 
 ## Your corrections and their licence
 

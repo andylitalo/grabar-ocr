@@ -33,13 +33,15 @@ src/labeler/
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
   agreement.py the contributor agreement: the texts rendered with the contact address, the
                gate on work routes, each acceptance recorded
-  practice.py  practice pages and trust: the gate on real work, attempts, feedback, the
-               practice plants, passing, the retry and the block; the admin's report
+  practice.py  practice pages and trust: the gate on real work, sets and attempts,
+               feedback with new errors, the practice plants, passing, a failed set and
+               the block, "the key looks wrong" and its ruling; the admin's report
   typos.py     typo marks: made from a save, anchored by word, carried to the final
                text; the public and private typo lists
   typo_review.py  the maintainer's typo queue and verdicts
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
-               remove-practice, add-contributor, trust, export
+               promote-practice, practice-dispute, remove-practice, add-contributor,
+               trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
@@ -61,20 +63,21 @@ database. The bundle format is `labeler.bundle`.
 checks who is asking also refuses a contributor who hasn't accepted the current
 contributor agreement: 403 with `{"detail": …, "code": "agreement-required"}`, which the
 screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
-`/api/agreement` and every `/api/admin/` route, so an admin always reaches the admin page
-(the labeling screen asks admins to accept too). The version is the agreement's own
+`/api/agreement` and every `/api/admin/` route but the admin's report (which records
+work), so an admin always reaches the admin page (the labeling screen asks admins to
+accept too). The version is the agreement's own
 `**Version N · date**` line: committing a new version asks everyone again.
 
 | route | what |
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|blocked\|passed\|none, attempt, next, pages: [{page, page_number, tries, failed, passed}], tries}`, else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `GET /api/me` | name, role, `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `last` the latest set judged; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
-| `GET /api/pages?q=` | pages by PDF page, printed number or section title, free or not |
-| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package |
+| `GET /api/pages?q=` | pages by PDF page, printed number or section title, each with its `state` (`free`, `claimed`, `done`, `practice`), at most 50; home's Open a page (admins) |
+| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package. A chosen `page` is refused (409, with the reason) when it is a practice page, being labeled or done, its gold lines aren't ready, or it has no lines to check; any worker may send one, but only admins get the control (home's Open a page) |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves (each with its `typos`) |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
@@ -87,18 +90,20 @@ screen acts on. Not refused: `/api/health`, `/api/text-rules`, `/api/me`,
 | `GET /api/admin/queue` | admins: lines whose latest save needs the maintainer (a pativ, bad crop, unlisted character) |
 | `GET /api/admin/typos` | admins: the typo queue (`typo_review.queue`): each place of a line's final text (as the export computes it) marked as a typo or judged, `{region, line_id, page, page_number, bbox, boundary, text, status, word, count, printed, at, end, intended [{text, marks [{by, pass, at}]}], verdict, waiting}`, unjudged first; `waiting`: the line has a change awaiting a decision. Only each done claim's latest save on a line adds marks (a page in progress waits; a released or lapsed claim adds none). Never a gold answer, nor whether a line is gold |
 | `GET /api/admin/typos/lines/{line_id}` | admins: a live line for a verdict on a place nobody marked (`typo_review.line`): `{region, line_id, page, page_number, bbox, boundary, text, status, waiting, places}`, `places` its rows of the queue; 404 for no live line |
+| `POST /api/admin/lines/{line_id}/reports` `{text}` | admins, past the agreement: report a correction of a done line, with no claim (`adjudicate.admin_report`): the live line `line_id` on a page whose pass A is done. It goes to adjudication as a report (recorded under the page's latest done pass-A claim), which the admin who filed it may decide themselves, also on a page they reviewed (maintainer, 2026-12-21): a report is a fix, never an audit find. Once decided, the line's final text is the decision's. Returns `{line_id, id, region, text, at}` (`text` stored folded). 404 for no live line; 409 for a line on a practice page (a keyed line's final text is its key; a line left out of the key, gold or marked invalid, too), a page with no done pass-A claim, or the same correction already open; 422 for the line's current text, an empty text, a character outside the allowlist, or over 400 characters. Shares the saves' rate limit |
 | `GET /api/admin/pages/{page}/image` | admins: the page image, as the claim's image route sends it, for the line images on the admin page; 404 for no page |
 | `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
-| `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish) and lets go any pick item they hold; any change stops an open practice page; 422 for another value |
+| `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish) and lets go any pick item they hold; any change stops an open practice page and set; 422 for another value |
 | `POST /api/admin/contributors/{id}/role` `{role, note}` | admins: make a contributor a trusted labeler (`trusted`) or set them back (`contributor`), with a required note (`admin.set_role`; R1, maintainer 2026-12-11): recorded in `role_change` and logged as one JSON line `{role_change, contributor, role, admin}` (ids only, never the note); set back, an item they hold on the pick screen is let go at once. Returns `{contributor, role}`. 422 for an empty note or another role (`admin` included), 409 on an admin's row (admins are set by `add-contributor`), 404 for no contributor |
-| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), every practice attempt with each line's key, first save, whether it matched, and its plants; and their `role` with its changes, `role_changes [{role, admin, note, at}]`, oldest first |
-| `POST /api/practice` | a contributor in `practice`: my open practice page, else my next one (403 when blocked or not in practice, 404 with no practice pages loaded); returns its package: every keyed line of the page, with its options. An open page whose every remaining line has a first save (its last unsaved line retired by a bad-crop fix) ends here, and its package comes back with the attempt `passed` or `failed` |
+| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), their practice `sets` (`{id, n, pages, state, verdict, started_at, ended_at}`), every practice attempt (with its `set`) with each line's key, first save, whether it matched, its `new_errors`, whether it was flagged and the ruling, and its plants; their flagged keys (`disputes`); and their `role` with its changes, `role_changes [{role, admin, note, at}]`, oldest first |
+| `POST /api/practice` | a contributor in `practice`: my open practice page, else the next page of my open set, else the first of a new set (403 when blocked or not in practice, 404 with no practice pages loaded or none left I haven't practised, 409 while my set waits for a ruling); returns its package: every keyed line of the page, with its options, and its `set {id, n, pages}`. An open page whose every remaining line has a first save (its last unsaved line retired by a bad-crop fix) ends here, and its package comes back with the attempt `ended` |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
-| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text` and `status`); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, plant}` (`diffs`: every place a done save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last], worn}]`, an empty span a gap on that side; `practice.differences`; `worn` is `{intended, looks_like}` where the save has the look-alike at one of the key's poorly printed letters, else null: `practice.worn`): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended, or for a line a bad-crop fix has retired ("replaced: reload") |
-| `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, time, its plants, and my trust and practice state now |
+| `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text`), always `done` (another `status` is 422: practice pages have no Illegible, Bad crop or Unlisted, nor a reading with a character outside the allowlist picked); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, new_errors, plant, dispute, can_dispute}` (`diffs`: every place the save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last], new, worn}]`, an empty span a gap on that side; `practice.differences`; `new` whether it is a new error, `practice.marked`; `worn` is `{intended, looks_like}` where the save has the look-alike at one of the key's poorly printed letters, else null: `practice.worn`; `dispute` `{ruling}` once flagged; `can_dispute` whether "the key looks wrong" can still be sent): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended, or for a line a bad-crop fix has retired ("replaced: reload") |
+| `POST /api/practice/{id}/lines/{p530}/{geom}/dispute` | the key looks wrong: flag a line whose first save differs from the key, while its set is my latest and not passed (`practice.dispute`; 422 for a line right on its first save, 409 once a newer set began); alerts the maintainer (`practice key disputed`), judges the set again, and answers with the line's latest save and feedback; again, the same answer |
+| `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, its `new_errors`, time, its plants, its `set {id, n, state, pages, new_errors, plants, caught, needed}` (`needed`: plants to catch for half the set's), and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
-| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants and known-answer items included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares), `decisions` (their decisions on the adjudication queue, `audit:` and `report:` items; a typo verdict's correction is not one), `checks {found, of}` (their known-answer items answered, and the plants undone among them), and alert count; `both_wrong` (`admin.both_wrong`; R1 design, Part 2(a)): pass A's plants on lines shown with several options, among those the catch rate counts (`adjudicate.counted_plants`), checked, and the known-answer items answered, `plants`, `undone`, `kept`, `typed_first` and `picked_first` (how the first done save of an undone plant's line was made; a known-answer item is undone only typed), `kept_pages` of `pages` (done pass-A pages), `known {plants, undone}` (the known-answer items among them), `single {plants, undone}` (one-option lines, outside the rule), and the rule's one-sided 95% Clopper–Pearson `lower` and `upper` with its `reading`: `needed` (upper below 0.90), `not needed` (lower at least 0.75) or `collect more` (`admin.confirm_reading`); every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`, and `typo_marked`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum; a known-answer item has `source` `known`, status `done`, and no claim, attempt, pass or stratum. Plant answers are shown; a gold answer is never shown as one, but a known-answer item's row shows the reading it was scored against with the plant undone, which may be the gold answer: admins can see checks' answers that way (orchestrator, 2026-12-11; revisit if a second admin is added) |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants and known-answer items included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`: real work only, no practice plants), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares), `decisions` (their decisions on the adjudication queue, `audit:` and `report:` items; a typo verdict's correction is not one), `checks {found, of}` (their known-answer items answered, and the plants undone among them), and alert count; `both_wrong` (`admin.both_wrong`; R1 design, Part 2(a)): pass A's plants on lines shown with several options, among those the catch rate counts (`adjudicate.counted_plants`), checked, and the known-answer items answered, `plants`, `undone`, `kept`, `typed_first` and `picked_first` (how the first done save of an undone plant's line was made; a known-answer item is undone only typed), `kept_pages` of `pages` (done pass-A pages), `known {plants, undone}` (the known-answer items among them), `single {plants, undone}` (one-option lines, outside the rule), and the rule's one-sided 95% Clopper–Pearson `lower` and `upper` with its `reading`: `needed` (upper below 0.90), `not needed` (lower at least 0.75) or `collect more` (`admin.confirm_reading`); every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`, and `typo_marked`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum; a known-answer item has `source` `known`, status `done`, and no claim, attempt, pass or stratum. Plant answers are shown; a gold answer is never shown as one, but a known-answer item's row shows the reading it was scored against with the plant undone, which may be the gold answer: admins can see checks' answers that way (orchestrator, 2026-12-11; revisit if a second admin is added) |
 | `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `machine {lines, point}` (the machine draft's book estimate: the machine text before review at the stage-0 rates, as its `certainty.json` has it), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
 | `GET /api/accuracy` | trained contributors and admins: the slim accuracy panel on home (`accuracy.team_view`; Phase 12, "Accuracy panel", PR 2): `as_of`, `lines`, `slices {machine, reviewed, practice}` (the book's lines in three kinds, from the admin panel's numbers), and, held from one look to the next in `config` (`team_view_look`, `accuracy.held`: written by the first contributor request at the latest look, from the admin panel's numbers it sees; the admin route never writes it; the same on every instance), `estimate {basis, point, bound, look}`, `catch_rate {plants, caught}` (the look's, pooled over the strata) and `bars [{bar, lines}]` (the team's lines to each release bar, rounded up to 100). Before the first look: the machine draft's rough estimate, `basis: "rough"`, with no bound, and no catch rate or bars. Aggregates only: no contributor is named or counted |
 | `GET /api/admin/snapshot?format=txt\|jsonl` | admins: the working snapshot (`snapshot.py`; Phase 12, "Download a snapshot"; maintainer, 2026-12-15), a download (`Content-Disposition: attachment`, `grabar-ocr-snapshot-<UTC date>.<format>`): every live line's final text as the export reads it (`export.read_state`, `export.finals_of`: missed plants reverted, an audit change waiting for its decision kept back), the practice pages with their keys. `txt`: a header ("Working snapshot as of <UTC time>, not a release, not certified.", and the code: the checkout's commit, else the Cloud Run revision), then each page in printed order under `== Page <N> (printed <n>) ==`, its lines in reading order, one per row. `jsonl`: a header `{format: "grabar-ocr snapshot", version: 1, note, as_of, code}`, then `{page, line_id, text, status}` per line in reading order. One REPEATABLE READ, READ ONLY transaction: no release, no lock, never in a save's way. Reused for 60 s per instance (`snapshot_ttl`, beside `accuracy_ttl`); 422 for another format, after the admin check. Contributors have no snapshot route for now (maintainer, 2026-12-15): their file would point to the plants and give away the known-answer checks' answers |
@@ -172,15 +177,17 @@ checked: it is scored with `caught` null and left out of the catch rate. `GET
 the lines that could carry a plant, the plants placed (the realized rate) and the skips.
 Every bound takes the same limit, the lowest over all strata (`single`, `multi`), and
 the point estimates each stratum's *c* (`grabar_shared.bound`; maintainer, 2026-12-04,
-Phase 12 "Audit: gold lines and plants"). Two misses among a person's last 20 scored
-plants alert the maintainer, again on each new miss while that holds.
+Phase 12 "Audit: gold lines and plants"). Three or more misses among a person's last 6
+scored plants in real work (half of them; claims and known-answer items, not practice
+plants: `claims.MISS_WINDOW`, `MISS_ALERT`; maintainer, 2026-12-15) alert the maintainer,
+again on each new miss while that holds.
 
 **Adjudication** (`adjudicate.py`). Items are derived from the latest saves: an audit
 line whose done pass-A save differs from the machine text (a missed plant put back
 first, as the export reverts it; a planted line's change is a fix, not an audit find),
 and a report against the
-line's current text (its latest done save, a missed plant reverted as the export
-reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
+line's current text (its latest decision, as the export's final text takes it; else its
+latest done save, a missed plant reverted as the export reverts it). A trusted labeler or admin takes one with a 5-minute lease (`FOR
 UPDATE SKIP LOCKED`), sees the two texts shuffled and marked, and picks or types. Nobody
 decides an item they made, or one on a page whose pass-A or pass-B claim they hold or
 held (released or lapsed claims included). The first decision settles it, if the item
@@ -189,7 +196,13 @@ line's stratum (`single`, `multi`, or `none` for a line shown an empty box), and
 it touches a drop cap's letter (`capital`). An audit change
 counts whether the line was shown blank or with options. A report identical to an open
 one on the same line is refused (409). There is no override for an admin's own pages: a
-confirmed audit change counts as a find, so it needs a second person. A contributor
+confirmed audit change counts as a find, so it needs a second person. The one exception
+(maintainer, 2026-12-21): an admin may decide a correction report they filed themselves,
+also on a page they reviewed, since a report is a fix, never an audit find
+(`adjudicate._mine`; the admin's report, `POST /api/admin/lines/{line_id}/reports`).
+Audit items, and items anyone else made, keep the rule. Items come in the order they were
+first listed, after an item I hold; an admin's own open reports come before the rest
+(`adjudicate._own_report`; orchestrator, 2026-12-21). A contributor
 becomes a trusted labeler on the admin page (`admin.set_role`, `role_change`), not by a
 CLI command: `add-contributor` sets only `contributor` or `admin` (`--role trusted` is
 refused), and an existing row keeps its role unless `--role` is given.
@@ -259,29 +272,47 @@ privacy note beside it and their credit choice. What an admin does:
   never goes in the repo.
 
 **Practice pages and trust** (Phase 12, "Contributors" and "Practice pages"; maintainer,
-2026-12-07; `practice.py`). A contributor's `trust` is `practice` (a new contributor),
-`trained` or `paused`. Only `trained` contributors and admins claim pages, save on
-claims, report and decide (403 otherwise); admins never practise. A contributor in
-practice takes the practice pages (`practice_page`, loaded by `load-practice`) in order,
-one attempt at a time. An attempt shows every keyed line of its page as pass A shows a
-package line (its options; an empty box at the blank rate) and carries 3 plants, on
-distinct types where the page allows, each where the options and the key agree; a retry
-moves them to lines that had none. Each save is answered at once with the feedback: right
-or not against the key (both read with `grabar_shared.text.normalize`), the key with the
-differing spans marked, and the plant. Only a line's first save is judged. When every
-line has a first save the attempt ends, `passed` if every first save matched and every
-plant was caught, else `failed`. Passing the last page makes the contributor `trained`; a
-page failed twice since the trust was last set blocks them and alerts the maintainer
-(`practice failed twice`) until the maintainer sets their trust (`trust`, or the admin
-route), which starts the practice pages afresh. Practice plants count in the plant-miss
-window, never in *c*. Practice work stays out of the public export; the private export
-has it (`practice.jsonl`) and the keys (`practice_keys.jsonl`). A practice page is never
-served for review, and its keyed lines are in no group of the bound: their final text is
-the key, `resolved` (`certainty.json`'s `practice` counts them). The machine draft keeps
-their machine text, in their groups. A line counts in an attempt only while its region is
-live and keyed: one a bad-crop fix retires mid-attempt drops out (its saves and plant
-kept, no longer judged, and a save on it refused, 409), and the attempt ends once every
-remaining line has a first save, on that save or on the next `POST /api/practice`.
+2026-12-07, and the rules of 2026-12-15; `practice.py`). A contributor's `trust` is
+`practice` (a new contributor), `trained` or `paused`. Only `trained` contributors and
+admins claim pages, save on claims, report and decide (403 otherwise); admins never
+practise. A contributor in practice takes the practice pages (`practice_page`, loaded by
+`load-practice`) in **sets** of `SET_PAGES` (2): the first pages in the order they have
+never practised (an attempt with a save, ever), fewer when fewer are left. An attempt is
+one page: every keyed line, as pass A shows a package line (its options; an empty box at
+the blank rate), with `PLANTS` (2) plants, on distinct types where the page allows, each
+where the options and the key agree. Every save is `done`: practice pages have no
+Illegible, Bad crop or Unlisted. Each save is answered at once with the feedback: right or
+not against the key (both read with `grabar_shared.text.normalize`), the key with the
+differing spans marked, each a **new error** or not, and the plant. Only a line's first
+save is judged. A new error is a difference from the key that the contributor's own text
+made: on a line shown blank, every difference; on a line with readings, each at a place
+where the save differs from every reading shown too, in the save's own positions; a
+reading picked as shown never makes one (`practice.marked`).
+When every line has a first save the attempt ends (`ended`) and its set is judged: it
+**passes** with no new error and at least half its plants caught (caught × 2 ≥ scored),
+over all its pages, and makes the contributor `trained`; it **fails** as soon as a page
+ends with a new error (its pages not started lead the next set), or at its end with fewer
+than half the plants caught. Each failed set alerts the maintainer (`practice set
+failed`); after `MAX_SETS` (3) failed sets since the trust was last set the contributor is
+blocked until the maintainer sets their trust, and with no page left before then they
+wait. **The key looks wrong**: a line whose first save differs from the key can be
+flagged (`practice key disputed`); it counts for neither pass nor fail until the
+maintainer rules (`practice-dispute`), and a set whose outcome turns on it waits
+(`pending`; judged on the flagged lines' best case, their plants caught). A flag doesn't
+reopen a set that has failed; the ruling re-scores it as if the key had been right from
+the start: it may pass, or, with no new error left counting every flag still unruled as
+judged, reopen (no new alert, no longer a failed set; a newer set the
+person began stops; a page of it practised meanwhile is swapped for a fresh one, or with
+none left they wait), and failing again alerts again. A set that ends stops its pages
+still open. A new set is numbered after the highest since the trust was last set. Practice plants count neither in the plant-miss window nor in *c*. Practice
+work stays out of the public export; the private export has it (`practice.jsonl`) and the
+keys (`practice_keys.jsonl`). A practice page is never served for review, and its keyed
+lines are in no group of the bound: their final text is the key, `resolved`
+(`certainty.json`'s `practice` counts them). The machine draft keeps their machine text,
+in their groups. A line counts in an attempt only while its region is live and keyed: one
+a bad-crop fix retires mid-attempt drops out (its saves and plant kept, no longer judged,
+and a save on it refused, 409), and the attempt ends once every remaining line has a first
+save, on that save or on the next `POST /api/practice`.
 
 ## Run locally
 
@@ -384,23 +415,49 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 
   Checking with `load` that the bundle is accepted as unchanged needs the audit seed, so
   that is the maintainer's step (`$D db -- load runs/labeler_seed/cycle1 --seed …`).
-- **`load-practice TRANSCRIPTIONS --pages 497,610`** loads the practice pages, in that
-  order, with their keys: `TRANSCRIPTIONS/practice/page_<N>.json` (the `/transcribe`
-  records, typed blank), their verdicts `verify_<N>.jsonl` and their poorly printed
-  letters `worn_<N>.jsonl` (optional; into `practice_key.worn`), checked with
-  `grabar_shared.practice` (`parse`, `unverified`, `parse_worn`, `worn_problems`) as the
-  layout tools check them. It refuses, loading nothing, a page with a live line whose key
-  is missing, not `done`, not typed blank, empty, or with a character outside the
+- **`load-practice TRANSCRIPTIONS --pages 497,610 [--add] [--rechecked NOTE]`** loads the
+  practice pages, in that order (`--add`: after the ones loaded, a page already loaded
+  keeping its place), with their keys: `TRANSCRIPTIONS/practice/page_<N>.json` (the
+  `/transcribe` records, typed blank, or `promote-practice`'s), their verdicts
+  `verify_<N>.jsonl` and their poorly printed letters `worn_<N>.jsonl` (optional; into
+  `practice_key.worn`), checked with `grabar_shared.practice` (`parse`, `unverified`,
+  `parse_worn`, `worn_problems`) as the layout tools check them. A line marked other than
+  `done` (illegible, bad crop, unlisted) and a gold line are left out of the key
+  (`left_out`). It refuses, loading nothing, a page with another live line whose key is
+  missing, typed with a prefill (a typed key), empty, or with a character outside the
   allowlist, or not marked `agree` at the key's current text (no verdict, stale,
-  `key-wrong` or `unsure`); a poorly printed letter that doesn't fit its key line (stale,
-  or the key has another letter at its offset); a verify or worn file with a format
-  error; a page with an active claim; and a folder inside this repo. Loading again
-  updates the keys and the order.
+  `key-wrong` or `unsure`); a promoted key without `--rechecked`, or, on the page's first
+  load, one that is no longer the line's final text (a reload, say of a key fixed after a
+  flag, rests on the verdicts); a poorly printed letter that doesn't fit its key line (stale, or
+  the key has another letter at its offset); a verify or worn file with a format error; a
+  page with an active claim; a reload that would drop a key from a page someone has tried;
+  and a folder inside this repo. Loading again updates the keys.
+- **`promote-practice PAGES --transcriptions TRANSCRIPTIONS`** (or **`[PAGES] --check`**)
+  promotes pages reviewed in R0 (maintainer, 2026-12-15): it writes each page's key,
+  `practice/page_<N>.json`, from its lines' final text as the export reads it, with
+  `promoted: {final_status}`, in the transcriptions' one-record-per-line format
+  (`grabar_shared.jsonfmt`), and writes nothing to the database. Gold lines get no record
+  and a line whose final text is `invalid` keeps the status it was marked: both are left
+  out of the key. It refuses a page that is a practice page already, has no done pass-A
+  claim, an active claim, an open adjudication item or an unanswered known-answer item, a
+  line with no final text or with a character outside the allowlist, or a key file typed
+  blank. `--check` (every page with a done pass-A claim, by default) prints what each page
+  would give and writes nothing. Then the key is rechecked line by line (`uv run python
+  -m dev.line_review.practice check N`, its verdicts in `verify_<N>.jsonl`, and the
+  maintainer's look; a wrong line is fixed where it came from, by the admin's report and
+  its decision (the admin page's Correct a line), and the page promoted again), and
+  loaded with `load-practice --pages N --add --rechecked "NOTE"`. A line typed with a
+  typo in the print keeps the printed letters in its final text, so in its key; the typo
+  is recorded as the maintainer's `typo` verdict (Typos marked), which changes no text.
+- **`practice-dispute list [--all]`** prints the practice keys flagged as wrong and not
+  yet ruled on (`--all`: every one), with `key_changed` once the key has been reloaded;
+  **`practice-dispute rule ID key-right|key-fixed [--note …]`** rules on one
+  (`practice.rule`): `key-fixed` only once the fixed key is loaded, judging the line's
+  saves in that attempt again; then the set is judged again.
 - **`remove-practice PAGE`** takes a practice page out of the practice pages, with its
   keys (`practice.remove`): its lines are ordinary lines again, served for review and in
   their groups. It refuses a page anyone has tried (an attempt in any state), so no
-  practice history is discarded. Anyone in practice who has then passed every remaining
-  page becomes `trained` (`source` `practice`, noted), as passing the last page does.
+  practice history is discarded, and a page in an open set.
 - **`trust UID practice|trained|paused [--note …]`** sets a contributor's trust, as the
   admin route does. A new contributor starts in `practice`; the contributors there when
   the column arrived were made `trained`.
@@ -529,7 +586,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line; my page in progress, my pages finished and lines saved, the book's pages done of
   the pages to label (e.g. "12 of 103"), and how many of the book's pages have lines to
   label (e.g. "103 of 183"). "Continue labeling" resumes my page or claims the next free
-  one. There is no page search on the screen;
+  one. Contributors have no page search. Admins get **Open a page**, to reach a page out
+  of the queue's priority order, such as a Volume II page for a practice set (sets pair a
+  Volume I page with a Volume II page; maintainer, 2026-12-21): a PDF page, a printed page number or a section title
+  (`GET /api/pages?q=`), each match (20 at most) with its section and its state; a free
+  one has Open, which claims it (`POST /api/claims {page}`), and a refusal shows the
+  server's reason beside the search;
 - the page image is loaded once per claim, and two canvases are cut from it: the line
   image on top (the line's box alone, cut like the engines' crops), and below the actions
   the page around the line, with its box drawn: ctrl/⌘ + wheel or a trackpad pinch to
@@ -575,21 +637,39 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the reason on its line, red, until the line is saved again. Saves are never dropped:
   signing out with saves pending asks first and keeps them for the next sign-in. Two tabs
   share the queue under a Web Lock, and each redraws on the other's changes;
-- **Typo in print** (Phase 12, "Typo in print"; maintainer, 2026-12-08): with the cursor
-  in a word of the box, or words selected, ⌥/Alt+T (by `e.code`) or the "Typo in print"
-  button (last in the line statuses, low-key: for the rare line whose print clearly has a
-  typo; maintainer, 2026-12-09) opens a field under the box, prefilled with what another reading has there when
-  it differs, else with the word, the letters selected in the box selected. Enter marks,
-  Esc cancels; each mark shows as a chip, "Typo: X → Y ×". Marks are on the box's words
-  as `typos.tokens` counts them (a word of zero-width characters alone is skipped); an
-  edit of the box keeps a mark on its words where they still stand, or stand once, and
-  drops it otherwise, with a notice; a save checks them again first, so a stale mark
-  never gets the line refused. The intended reading is read in its line as the server
-  reads it (the fold, chapter numerals' case and the `՚ի` rule), so one the rules read as
-  the printed word is refused in the field. They ride with a line saved done, in the queue and a refused save,
-  and come back from the package (a reading picked with marks comes back prefilled). A
-  reading is marked from the box: prefill it (⌥ + its number) first. A line with no mark
-  sends nothing more; practice and the pick screen take no marks;
+- **Misprint in the book** (Phase 12, "Typo in print"; maintainer, 2026-12-08; the panel
+  2026-12-21): the screen says "misprint", the code and the API `typo`. "Misprint in the
+  book?", a quiet link just under the box on the right, or ⌥/Alt+T (by `e.code`) opens a
+  panel under the box: the box's words as chips, as `typos.tokens` counts them (a word
+  of zero-width characters alone is skipped), then *As printed (stays in the box)* ⇄
+  *Should be*, Mark and Cancel. It opens on the words a selection in the box touches,
+  else the word the caret is in (not at the box's very end, where it sits after a
+  prefill), else the one place where the box differs from the readings shown when it has
+  at most `TYPO_PLACE_MAX` (3) words, else none, both fields empty ("Tap the misprinted
+  word"); a mark's chip opens it on that mark. A click or tap on a chip chooses a word,
+  a drag or shift+click several, ←/→ move and Shift+←/→ extend; a change prefills both
+  fields again, *Should be* with what another reading has there when exactly the chosen
+  words differ from it (a neighbouring word that differs never joins the guess), else
+  the words. Mark is disabled while *Should be* reads as the print under the text rules
+  (the fold, chapter numerals' case, the `՚ի` rule; said only once *Should be* was
+  changed from its prefill), past the cap of 8 (unless the choice replaces a mark,
+  "Replace mark ⏎"), across a split or join, or with a character outside the allowlist.
+  An edited *As printed* replaces the chosen words in the box. Enter marks, Esc cancels
+  (the caret comes back); marked, the focus is back in the box after the word, and Enter
+  saves the line. Each mark shows as a chip, "Misprint: X → Y ×": its text reopens the
+  panel, × takes it off. An edit of the box keeps a mark on its words where they still
+  stand, or stand once, and drops it otherwise with a notice naming the word, and an
+  open panel shows the new words, its choice kept where they still stand; a save checks
+  the marks again first, so a stale mark never gets the line refused. Marks ride with a
+  line saved done, in the queue and a refused save, and come back from the package (a
+  reading picked with marks comes back prefilled). A reading is marked from the box:
+  prefill it (⌥ + its number) first. A line with no mark sends nothing more; practice
+  and the pick screen take no marks. On a touch screen no field takes the focus when the
+  panel opens, its words name no shift+click, Enter or Esc ("(drag for several)", "Mark
+  misprint", "Cancel"), the chips are at least 44 px, and a touch chooses on lifting or
+  on its first sideways move (a drag), never on landing, so a scroll that starts on a
+  chip changes nothing. The chips are a listbox with `aria-activedescendant` on the end
+  that moves, and a mark's chip is in the Tab order;
 - ↑/↓ move between lines; at either end they (and Back/Next) do nothing, so unsaved
   text in the box stays. Illegible, Bad crop and Unlisted character, under "Having
   trouble?", save the line with that status, and are grey until the line's latest save
@@ -597,8 +677,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   then releases the page. A 429 is retried like a 5xx;
 - the end-of-page reveal waits until every line is confirmed: lines done, time taken, and
   each hidden error found or slipped by, with its line's place on the page ("line 71 of
-  92") and image, the planted change and what to look for; on one I marked as a typo in
-  the print, a hint: check the page before marking a typo;
+  92") and image, the planted change and what to look for; on one I marked as a misprint
+  in the book, a hint: check the page before marking a misprint;
 - home lists every page I finished that I can still correct, and the 50 others I finished
   most recently, in printed page order, with Results (its reveal again), and says how
   many earlier ones aren't listed; one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
@@ -607,10 +687,11 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   readings;
 - there is no link to report a correction on one of the page's other lines (outside the
   package; maintainer, 2026-12-06): "don't see how you would spot a mistake on another
-  line if the transcription is not shown". The report route stays on the server;
+  line if the transcription is not shown". The report route stays on the server; admins
+  correct a done line from the admin page (Correct a line);
 - trusted labelers get "Decide changes" (the adjudication queue on the same screen, with
   the same confirm, and a decision's `seconds` from the item shown to Enter), which
-  lists the words the change's contributor marked as a typo in the print, and the
+  lists the words the change's contributor marked as a misprint in the book, and the
   readings that have them. Set back to contributor mid-queue, a decision or the next item
   is refused (403) and the screen goes home saying why.
 - **Practice** (Phase 12, "Contributors"; maintainer, 2026-12-07): a contributor whose
@@ -669,7 +750,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   caught, gold agreement, decisions; not a gate), and none on an admin's row; the
   trust changes and the role changes, who made each and their notes; and
   their practice attempts, each with its lines not right the first time beside their key
-  and its plants (`GET …/{id}/practice`). Below, **Typos marked** (`GET /api/admin/typos`):
+  and its plants (`GET …/{id}/practice`). Below, **Correct a line** (the way a practice
+  key is fixed at its source, by a report and then a decision, before its page is
+  promoted): a line by its id (`GET /api/admin/typos/lines/{line_id}`) with its crop, status and final
+  text, and a box with that text to correct; "Report the correction" sends it
+  (`POST /api/admin/lines/{line_id}/reports`), and the admin decides it on the pick
+  screen (Decide changes). A typo in the print is entered as printed, then judged a typo
+  under Typos marked. Then **Typos marked** (`GET /api/admin/typos`):
   each place with its line cut from the page (`GET /api/admin/pages/{page}/image`,
   `lines.js`), the final text with the place marked, each intended reading and who gave
   it, and the verdict; a form gives one (what was meant, the class of a typo, a "Public
@@ -738,8 +825,8 @@ $D db -- trust UID trained --note "…"
   `LABELER_AUTH=dev`, and a taken 127.0.0.1:5434. The book seed's `load` needs the
   maintainer's yes.
 - **The alert policy** (`deploy/alert_log_policy.json`) is not part of `all`. Its email's
-  subject is the alert's `summary` ("labeler: Andy (contributor 1) missed 2 of the last
-  20 plants — p521 (printed 517)"; `claims.alert_summary`), and its body links to the
+  subject is the alert's `summary` ("labeler: Andy (contributor 1) missed 3 of the last
+  6 plants — p521 (printed 517)"; `claims.alert_summary`), and its body links to the
   person's report on the admin page (`admin.html#c<id>`). A change to the file reaches the
   live policy with `update`, which replaces the whole policy with the file's, so the
   channel is set again on the same command:

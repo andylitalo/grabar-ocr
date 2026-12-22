@@ -400,13 +400,15 @@ def test_the_line_shows_its_place_and_the_title_goes_home() -> None:
     assert 'S.mode = "label";' in _function(js, "toHome") and "goHome();" in _function(js, "toHome")
 
 
-def test_the_trouble_buttons_are_quiet_until_set_and_the_typo_stands_apart() -> None:
+def test_the_trouble_buttons_are_quiet_until_set() -> None:
     """Maintainer, 2026-12-15: Illegible, Bad crop and Unlisted character under "Having
-    trouble?", grey outlines, one red only once the line's latest save has its status;
-    "Typo in print" after them, apart and neutral. The palette is labelled."""
+    trouble?", grey outlines, one red only once the line's latest save has its status. The
+    misprint link sits under the box, not here (maintainer, 2026-12-21). The palette is
+    labelled."""
     section = _label_section()
     status = section.split('class="line-status"')[1].split("</div>")[0]
-    group = status.split('id="trouble"')[1].split('id="typo"')[0]
+    group = status.split('id="trouble"')[1]
+    assert 'id="typo"' not in status
     assert 'id="trouble-label" class="row-label">Having trouble?</span>' in status
     assert re.findall(r'<button id="([^"]+)" class="quiet"', group) == [
         "illegible", "bad-crop", "unlisted"]
@@ -425,8 +427,6 @@ def test_the_trouble_buttons_are_quiet_until_set_and_the_typo_stands_apart() -> 
     assert "status: l.saved.status" in _function(js, "latest")
     css = (WEB / "app.css").read_text()
     assert "button.quiet.set { color: var(--danger); border-color: var(--danger); }" in css
-    # "Typo in print": quiet grey as they are, never red
-    assert "#typo { background: transparent; color: var(--muted); border-color: var(--border); }" in css
     assert "#typo.set" not in css and "button.danger" not in css
     assert '"trouble", "typo"' in _function(js, "lineButtons")
 
@@ -647,7 +647,7 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     # the admin link is set before the practice card returns
     assert body.index('$("admin-link").hidden') < body.index(away)
     practice_home = _function(js, "practiceHome")
-    for state in ('"blocked"', '"active"', '"none"'):
+    for state in ('"blocked"', '"active"', '"none"', '"waiting"', '"pending"'):
         assert state in practice_home, state
     assert "will be in touch" in practice_home
     assert '$("practice-go").onclick = practiceGo;' in js
@@ -660,7 +660,11 @@ def test_practice_reuses_the_label_screen_with_a_banner_and_no_cant_finish() -> 
     assert "S.lines = pkg.lines.filter((l) => l.in_package);" in body
     assert '$("release").hidden = practice;' in body
     assert '$("practice-banner").hidden = !practice;' in body
-    assert "`Practice page ${practiceAt(pkg.attempt.page)}`" in body
+    assert "`Practice set ${pkg.set.n}: page `" in body
+    assert "practiceAt(pkg.attempt.page, pkg.set.pages)" in body
+    # practice pages have no Illegible, Bad crop or Unlisted (maintainer, 2026-12-15)
+    assert '$("trouble").hidden = practice;' in body
+    assert body.index("lineButtons(true);") < body.index('$("trouble").hidden = practice;')
     assert "`/api/practice/${pkg.attempt.id}/image`" in body
     assert 'enter(r.data, "practice")' in js
     section = _label_section()
@@ -673,8 +677,10 @@ def test_practice_saves_wait_for_the_server_and_are_never_queued() -> None:
     js = (WEB / "app.js").read_text()
     assert 'if (S.mode === "practice") return practiceSave({ key: o.key });' in _function(js, "pick")
     submit = js.split("async function submit(")[1].split("\nasync function ")[0]
-    to_save = 'if (S.mode === "practice") return practiceSave({ text: $("text").value, status: status_ });'
+    to_save = 'if (S.mode === "practice") return practiceSave({ text: $("text").value });'
     assert to_save in submit
+    # no line status is sent from practice (the server refuses one: 422)
+    assert 'if (S.mode === "practice" && status_ !== "done") return;' in submit
     assert submit.index(to_save) < submit.index("enqueue(")
     save = js.split("async function practiceSave(")[1].split("\nfunction ")[0]
     assert "enqueue(" not in save and "flush(" not in save
@@ -778,19 +784,60 @@ def test_a_practice_line_shown_blank_shows_no_reading() -> None:
     assert 'const s = S.mode === "practice" ? l.saved : null;' in fb
 
 
-def test_the_practice_page_end_has_its_three_outcomes() -> None:
-    """The end of a practice page: lines right the first time and planted mistakes
-    found; then real pages, the next page, a retry with the plants moved, or after a
-    second fail the maintainer's message."""
+def test_the_practice_page_end_says_where_its_set_stands() -> None:
+    """The end of a practice page (maintainer, 2026-12-15): lines right the first time,
+    new errors and planted mistakes found; then the set's next page, real pages once the
+    set is passed, a new set after a failed one, or the message that ends practice for
+    now: waiting for pages or a ruling, or blocked after 3 failed sets."""
     js = (WEB / "app.js").read_text()
     res = js.split("async function practiceResult(")[1].split("\nasync function ")[0]
     assert "`/api/practice/${attemptId}/result`" in res
-    assert "lines right the first time; " in res and "planted mistakes found ${found} of" in res
+    assert "lines right the first time, " in res and "planted mistakes found ${found} of" in res
+    assert 'count(d.new_errors, "new error")' in res
     assert "real pages are open to you now" in res
-    assert '"Try again"' in res and "new places" in res
-    assert 'st.state === "blocked"' in res and "will be in touch" in res
+    assert '"Start the next set"' in res and "new practice page" in res
+    assert "set.needed" in res  # how many plants the set still needs
+    for t in ("BLOCKED", "WAITING", "PENDING", 'st.state === "blocked"'):
+        assert t in res, t
+    assert "will be in touch" in js and "will check it" in js
+    assert "Try again" not in res and "second try" not in js  # no retries of a page
     assert "S.practice = d.practice;" in res
     assert "practiceResult(S.pkg.attempt.id)" in _function(js, "practiceNext")
+
+
+def test_the_practice_feedback_tells_a_new_error_from_one_left_in() -> None:
+    """A difference is a new error only where the text started from was right (the
+    server's ``new``; practice.marked): the verdict and the list in words say which."""
+    js = (WEB / "app.js").read_text()
+    fb = _function(js, "feedback")
+    assert "f.new_errors" in fb and '"you changed text that was already right."' in fb
+    assert "or typed a line shown blank wrong" not in fb
+    assert "a line shown blank must be typed exactly." in fb and "l.options.length" in fb
+    assert "no new error: each difference was already in the text you started from" in fb
+    assert 'if (d.new) out.append(" (a new error)");' in _function(js, "differenceList")
+
+
+def test_the_key_looks_wrong_is_offered_on_the_feedback() -> None:
+    """Maintainer, 2026-12-15: a line whose first save differs from the key can be
+    flagged (the feedback's ``can_dispute``), POST …/dispute; once sent, the feedback says
+    the line counts for neither pass nor fail until the maintainer rules."""
+    js = (WEB / "app.js").read_text()
+    assert "disputeRow(l);" in _function(js, "feedback")
+    row = _function(js, "disputeRow")
+    assert "f.can_dispute" in row and "f.dispute.ruling" in row
+    assert "/dispute`, { method: \"POST\" }" in _function(js, "practiceDispute")
+    feedback = _label_section().split('<div id="feedback"')[1].split('id="fb-next"')[0]
+    assert 'id="fb-dispute"' in feedback and "The key looks wrong" in feedback
+
+
+def test_a_line_is_named_by_its_place_not_its_id() -> None:
+    """#153's review: the practice flash, the pills' tooltips and a refused save's banner
+    say "Line N", as the header does; the id stays the header's tooltip."""
+    js = (WEB / "app.js").read_text()
+    assert "`✓ Line ${S.lines.indexOf(l) + 1} right`" in _function(js, "flashRight")
+    assert "b.title = `Line ${i + 1}" in _function(js, "pills")
+    assert "(Line ${S.lines.indexOf(l) + 1})" in _function(js, "answered")
+    assert "l.line_id" not in _function(js, "pills") + _function(js, "flashRight")
 
 
 def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> None:
@@ -932,24 +979,50 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     assert 'import { LINE_MAX } from "./limits.js";' in app
     assert '$("text").maxLength = LINE_MAX;' in _function(app, "wire")
     assert '$("typo-meant").maxLength = LINE_MAX;' in _function(app, "wire")
+    assert '$("typo-printed").maxLength = LINE_MAX;' in _function(app, "wire")
     admin = (WEB / "admin.js").read_text()
     assert 'import { LINE_MAX, NOTE_MAX } from "./limits.js";' in admin
     assert '$("trust-note").maxLength = NOTE_MAX;' in admin
     assert '$("role-note").maxLength = NOTE_MAX;' in admin
     form = _function(admin, "verdictForm")
     assert "intended.maxLength = LINE_MAX;" in form and "note.maxLength = NOTE_MAX;" in form
+    # the admin's correction of a done line (a report)
+    assert "box.maxLength = LINE_MAX;" in _function(admin, "findCorrect")
     # one text box takes every line's text (label, practice, a decision), and no other
-    # text input on the screen takes free text but sign-in's and a typo's intended words
+    # text input on the screen takes free text but sign-in's, a misprint's words and
+    # the admins' page search (a query, not stored)
     html = (WEB / "index.html").read_text()
     # (a checkbox takes no text: the agreement's credit choice)
     ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', html)
-    assert sorted(ids) == ["signin-email", "signin-password", "signin-uid", "text", "typo-meant"], ids
+    assert sorted(ids) == [
+        "open-q", "signin-email", "signin-password", "signin-uid", "text", "typo-meant",
+        "typo-printed",
+    ], ids
     admin_html = (WEB / "admin.html").read_text()
     ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
-    assert sorted(ids) == ["alpha", "role-note", "trust-note", "typo-line-id"], ids
+    assert sorted(ids) == ["alpha", "correct-line-id", "role-note", "trust-note", "typo-line-id"], ids
     for src in (app, admin):  # the numbers live in limits.js only
         assert re.search(r"maxLength = \d", src) is None
     assert "maxlength" not in html.lower() and "maxlength" not in admin_html.lower()
+
+
+def test_admins_open_a_chosen_page_and_correct_a_line() -> None:
+    """Admins only (contributors see nothing new): home's Open a page searches the pages
+    and opens a free one through the claim route, its refusal shown beside the search;
+    the admin page's Correct a line sends a report on a looked-up line."""
+    app = (WEB / "app.js").read_text()
+    assert '$("open-card").hidden = me.role !== "admin";' in _function(app, "home")
+    find = _function(app, "findPages")
+    assert "/api/pages?q=${encodeURIComponent(q)}" in find
+    assert 'claim(p.page, "open-msg")' in find and 'p.state === "free"' in find
+    assert "$(error).textContent = detail(r);" in _function(app, "claim")
+    html = (WEB / "index.html").read_text()
+    assert '<div id="open-card" class="card open-card" hidden>' in html
+    admin = (WEB / "admin.js").read_text()
+    correct = _function(admin, "findCorrect")
+    assert "/api/admin/typos/lines/${encodeURIComponent(id)}" in correct
+    assert "/api/admin/lines/${encodeURIComponent(ln.line_id)}/reports" in correct
+    assert '$("correct-find").addEventListener("submit", findCorrect);' in admin
 
 
 # ------------------------------------------------------------------ typos in the print
@@ -957,47 +1030,284 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
 # 2026-12-08)
 
 
-def test_alt_t_or_the_button_opens_the_typo_field_on_the_word() -> None:
-    """⌥/Alt+T (by e.code: ⌥+T types † on a Mac) in the box or the readings, or the "Typo
-    in print" button, last and low-key in the line statuses (maintainer, 2026-12-09: for
-    the rare line whose print clearly has a typo), opens the field under the box with its
-    wording;
-    Enter marks and Esc cancels there, never saving the line."""
+def test_the_misprint_link_sits_under_the_box_and_opens_the_panel() -> None:
+    """"Misprint in the book?" sits just under the box, right of the line's marks, a quiet
+    link (maintainer, 2026-12-21); ⌥/Alt+T (by e.code: ⌥+T types † on a Mac) in the box or
+    the readings opens the panel too. The panel has the box's words as chips, As printed ⇄
+    Should be, Mark and Cancel, and the note on faded letters, word for word; Enter marks
+    and Esc cancels there, never saving the line. Practice and the pick screen show none."""
     section = _label_section()
-    status = section.split('class="line-status"')[1].split("</div>")[0]
-    assert status.index('id="unlisted"') < status.index('id="typo"')
-    assert re.findall(r'<button id="([^"]+)"', status)[-1] == "typo"
-    assert '<button id="typo" class="ghost" title="Mark the word at the cursor as a typo in the print (Alt/⌥+T)">' in status
-    assert ">Typo in print</button>" in status
-    field = section.split('id="typo-field"')[1].split("</div>")[0]
-    assert "Typo in the print: «" in field and "», meant:" in field
-    assert "Faded or poorly printed? Type the letter the context makes clear: no" in field
-    assert section.index('id="text"') < section.index('id="typo-field"') < section.index('id="typos"')
+    assert section.index('id="text"') < section.index('class="typo-row"') < section.index(
+        'id="typo-field"') < section.index('id="typo-notice"')
+    row = section.split('class="typo-row"')[1].split("</div>\n")[1]
+    assert re.findall(r'id="([^"]+)"', row) == ["typo"], row
+    assert ('<button id="typo" class="link" type="button" title="Mark a word the printer set '
+            'wrong (⌥T / Alt+T)">Misprint in the book?</button>') in row
+    field = section.split('id="typo-field"')[1].split('<p id="typo-notice"')[0]
+    text = " ".join(re.sub(r"<[^>]+>", " ", field).split())
+    for words in ("Misprint in the book", "Which word is misprinted?",
+                  "(drag or shift+click for several)", "As printed (stays in the box)", "⇄",
+                  "Should be", "Mark misprint ⏎", "Cancel (Esc)",
+                  "Only for a wrong letter the printer set. A faded or broken letter isn't a "
+                  "misprint: type the letter meant in the box, with no mark."):
+        assert words in text, words
+    # the tab order: the chips (one stop), As printed, ⇄, Should be, Mark; ✕ is Esc's
+    ids = re.findall(r'id="([^"]+)"', field)
+    order = ["typo-words", "typo-printed", "typo-swap", "typo-meant", "typo-ok", "typo-cancel"]
+    assert [i for i in ids if i in order] == order
+    assert 'id="typo-words" class="typo-words" tabindex="0"' in field
+    assert 'id="typo-close" type="button" class="x" tabindex="-1"' in field
     js = (WEB / "app.js").read_text()
     key = _function(js, "typoKey")
     assert 'e.code === "KeyT" && e.altKey && !e.ctrlKey && !e.metaKey' in key
     wire = _function(js, "wire")
     assert wire.count("if (typoKey(e)) { e.preventDefault(); if (!e.repeat) typoOpen(); return; }") == 2
-    assert '$("typo").onclick = typoOpen;' in wire
-    meant = wire.split('$("typo-meant").addEventListener("keydown"')[1].split("});")[0]
-    assert "typoConfirm()" in meant and "typoClose()" in meant
+    assert '$("typo").onclick = () => typoOpen();' in wire
+    assert '$("typo-field").addEventListener("keydown", typoKeys);' in wire
+    keys = _function(js, "typoKeys")
+    assert "e.stopPropagation();" in keys and "typoClose();" in keys and "typoConfirm();" in keys
     # practice and the pick screen take no marks
     assert '"typo", "illegible"' in _function(js, "lineButtons")
     assert '$("typo").hidden = practice;' in js.split("async function enter(")[1].split("\nfunction ")[0]
     assert 'if (S.mode !== "label") return;' in _function(js, "typoOpen")
 
 
-def test_the_field_is_prefilled_from_another_reading_else_the_word() -> None:
-    """Prefilled with what another reading shown has where the marked words stand, when it
-    differs (the correctors often fix a typo), else with the word itself, the letters
-    selected in the box selected."""
+def test_the_panel_says_misprint_and_its_texts_are_the_maintainers() -> None:
+    """The screen says "misprint", never "typo" (the code and the API keep typo); the
+    panel's messages word for word (maintainer, 2026-12-21)."""
+    js = (WEB / "app.js").read_text()
+    for name, words in (
+        ("TYPO_ASK", "Which word is misprinted?"),
+        ("TYPO_TAP", "Tap the misprinted word"),
+        ("TYPO_EMPTY", "Put the line in the box first: press a reading's number, or type it."),
+        ("TYPO_SAME", "Should be is the same as the print. If the print is right, cancel."),
+        ("TYPO_SPLIT", "The text rules would split or join words here: mark the words around it too."),
+    ):
+        assert f'const {name} = "{words}";' in js, name
+    assert ('const TYPO_FULL = `This line has ${MAX_TYPOS} misprints marked, the most a line can '
+            'take. `\n  + "Remove one to add another.";') in js
+    assert ('const TYPO_FIXED = "The box has the corrected word. Type the misprint, as the book '
+            'has it, in "\n  + "As printed.";') in js
+    chips = _function(js, "typoChips")
+    assert "`Misprint: ${m.printed} → ${m.intended || \"∅\"}`" in chips
+    assert "open.onclick = () => typoOpen(m);" in chips
+    render = _function(js, "typoRender")
+    assert ('$("typo-ok").textContent = (st.replaces ? "Replace mark" : "Mark misprint") + '
+            '(touch ? "" : " ⏎");') in render
+    # by device, as prompts() words the rest (maintainer, 2026-12-21): no shift+click, Enter
+    # or Esc to name on a touch screen
+    assert ('$("typo-how").textContent = touch ? "(drag for several)" : '
+            '"(drag or shift+click for several)";') in render
+    assert '$("typo-cancel").textContent = touch ? "Cancel" : "Cancel (Esc)";' in render
+    assert "if (S.typoAt) typoRender();" in _function(js, "prompts")
+    # "same as the print" waits until a field was changed from its prefill, so nothing is
+    # shown or announced as the panel opens; Mark stays disabled either way
+    state = _function(js, "typoState")
+    assert "if (intended === at.guess && untouched) return { replaces };" in state
+    assert "return { msg: untouched ? TYPO_FIXED : TYPO_SAME, fixed: untouched, replaces };" in state
+    assert "$(\"typo-ok\").disabled = !st.mark;" in render
+    # the box empty: said in the panel, not under the box
+    assert "TYPO_EMPTY" in render and "line-error" not in render
+    # no "typo" left in anything the screen shows
+    code = re.sub(r"(?m)(^|\s)//\s.*$", "", js)  # comments may say typo
+    word = re.compile(r"(?<![-_.$\w])typos?(?![-_\w])", re.I)  # not an id, class or field
+    for a, b in re.findall(r'"([^"\n]*)"|`([^`\n]*)`', code):
+        t = a or b
+        assert " " not in t or not word.search(t), t  # one word: an element's id
+    html = re.sub(r"<!--.*?-->", "", _label_section(), flags=re.S)
+    assert "typo" not in " ".join(re.sub(r"<[^>]+>", " ", html).split()).lower()
+
+
+def test_the_panel_opens_on_a_chosen_place_and_prefills_both_fields() -> None:
+    """The default choice (maintainer, 2026-12-21): a selection in the box, else the caret in
+    a word but not at the box's end, else the one place the box differs from the readings,
+    else none (the fields disabled, the chips focused). As printed: the words; Should be: a
+    mark's reading, else another reading's words there, else the words. A mark's chip opens
+    the panel on it. On a touch screen no field takes the focus."""
     js = (WEB / "app.js").read_text()
     opened = _function(js, "typoOpen")
-    assert "typoGuess(words, first, count)" in opened
-    assert "field.value = guess ?? printed;" in opened
-    assert "field.setSelectionRange(Math.max(a, w.start) - w.start, Math.min(b, w.end) - w.start);" in opened
+    assert "typoPlaces(words, shown().map((o) => o.text.split(\" \").filter(Boolean)))" in opened
+    assert "typoSelect(sel, from ? from.intended : null);" in opened
+    assert opened.index("if (TOUCH.matches)") < opened.index('focusEnd($("typo-meant"));') < opened.index(
+        '$("typo-words").focus();')
+    select = _function(js, "typoSelect")
+    assert "else meant = typoGuess(words, lo, hi - lo + 1) ?? printed;" in select
+    assert "else if (had) meant = had.intended;" in select
+    render = _function(js, "typoRender")
+    assert 'for (const id of ["typo-printed", "typo-swap", "typo-meant"]) $(id).disabled = !sel;' in render
     guess = _function(js, "typoGuess")
     assert "for (const o of shown())" in guess and "counterpart(" in guess
+    # a mark stores As printed's words; an edited As printed replaces the words in the box
+    state = _function(js, "typoState")
+    assert "count: printed.length, printed: printed.join(\" \"), intended" in state
+    assert "const replaces = others.length < S.typos.length;" in state
+    assert "if (others.length >= MAX_TYPOS) return { msg: TYPO_FULL, replaces };" in state
+    confirm = _function(js, "typoConfirm")
+    assert "typoRewrite(box.value, at.words, S.typos, at.sel, st.mark)" in confirm
+    assert "S.typoText = box.value;" in confirm and "box.setSelectionRange(end, end);" in confirm
+    assert '$("typo-printed").select();' in confirm
+    # the chips: a tap, a drag or shift+click, the arrows; 44 px, and the page pans vertically
+    css = (WEB / "app.css").read_text()
+    assert "touch-action: pan-y;" in re.search(r"\n\.typo-words \{([^}]*)\}", css)[1]
+    chip = re.search(r"\n\.typo-words \.w \{([^}]*)\}", css)[1]
+    assert "min-width: 44px; min-height: 44px;" in chip
+    assert "background: var(--warn)" in re.search(r"\n\.typo-words \.w\.on \{([^}]*)\}", css)[1]
+    assert "underline dotted" in re.search(r"\n\.typo-words \.w\.marked \{([^}]*)\}", css)[1]
+    wired = _function(js, "wireTypoWords")
+    assert "typoPick(i, e.shiftKey);" in wired
+    assert "typoArrow(e);" in _function(js, "typoKeys")
+    # a touch chooses on lifting or on its first sideways move, never on landing, so a
+    # scroll that starts on a chip changes nothing
+    down = wired.split('row.addEventListener("pointerdown"')[1].split("});")[0]
+    branch = down.split('if (e.pointerType === "touch") {')[1].split("\n    }")[0]
+    assert branch.split() == ["touch", "=", "{", "i,", "x:", "e.clientX,", "y:", "e.clientY", "};", "return;"]
+    assert "if (dx < TOUCH_SLOP || dx <= dy) return;" in wired
+    assert "if (touch) typoPick(touch.i, false); // a tap" in wired
+    assert 'row.addEventListener("pointercancel", () => { drag = false; touch = null; });' in wired
+
+
+def test_the_chips_speak_to_a_screen_reader_and_marks_are_in_the_tab_order() -> None:
+    """Each word chip has an id, and the listbox points at the end that moves
+    (aria-activedescendant); a mark's "Misprint: X → Y" chip is a button in the Tab order,
+    so the panel can be reopened from the keyboard."""
+    js = (WEB / "app.js").read_text()
+    render = _function(js, "typoRender")
+    assert "c.id = `typo-w-${i}`;" in render
+    assert ('row.setAttribute("aria-activedescendant", `typo-w-${at.anchor === sel[0] ? sel[1] : '
+            'sel[0]}`);') in render
+    assert 'row.removeAttribute("aria-activedescendant");' in render
+    chips = _function(js, "typoChips")
+    opener = chips.split('const open = document.createElement("button");')[1].split("const x =")[0]
+    assert "tabIndex" not in opener
+    assert "x.tabIndex = -1;" in chips
+
+
+def _run_js(js: str, names: list[str], run: str) -> object:
+    """app.js's functions `names`, with its word patterns, run in node; the JSON printed."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node")
+    consts = "".join(re.search(rf"\nconst {c} = [^\n]+\n", js)[0]
+                     for c in ("ZERO_WIDTH", "WORD", "MAX_TYPOS", "TYPO_PLACE_MAX"))
+    src = consts + "".join(f"function {n}(" + _function(js, n) for n in names)
+    out = subprocess.run([node, "-e", src + run], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def test_the_as_printed_rewrite_runs() -> None:
+    """typoRewrite, run: As printed in place of the chosen words, the marks they overlap
+    replaced, and the marks after them moved by the change in the word count, so each mark
+    still names its words in the new box."""
+    js = (WEB / "app.js").read_text()
+    box = "ա բ գ դ ե զ"
+    mk = lambda word, printed, intended="օ": {  # noqa: E731
+        "word": word, "count": len(printed.split(" ")), "printed": printed, "intended": intended}
+    cases = {
+        # 2 words to 1: բ գ printed as բգ; the mark on ե moves back one
+        "shrink": ([mk(0, "ա"), mk(4, "ե")], [1, 2], mk(1, "բգ", "բ գ")),
+        # 1 word to 3: գ printed as գ x y; the marks on ե and զ move on two
+        "grow": ([mk(4, "ե"), mk(5, "զ")], [2, 2], mk(2, "գ x y", "գ")),
+        # a mark on դ replaced by a 2-word As printed; the mark on զ moves on one
+        "replace": ([mk(3, "դ"), mk(5, "զ")], [3, 3], mk(3, "դ դ", "դ")),
+        # As printed unedited: the text stays, a mark across the choice goes, others stay
+        "same": ([mk(1, "բ գ"), mk(4, "ե")], [2, 2], mk(2, "գ")),
+    }
+    # As printed unedited over words a double space, a no-break space or a word of
+    # zero-width characters alone parts: the box is kept, its spacing too (an unedited
+    # reading still counts as picked)
+    spaced = "աա  բբ\u00a0գգ \u200b դդ"
+    cases["spaced"] = ([mk(3, "դդ")], [0, 2], mk(0, "աա բբ գգ"))
+    run = f"""
+const box = {json.dumps(box)}, cases = {json.dumps(cases)};
+const out = {{}};
+for (const [k, [marks, sel, mark]] of Object.entries(cases)) {{
+  const raw = k === "spaced" ? {json.dumps(spaced)} : box, ws = boxWords(raw);
+  const r = typoRewrite(raw, ws, marks, sel, mark);
+  const now = boxWords(r.text).map((w) => w.text);
+  out[k] = {{ text: r.text, marks: r.marks.map((m) => [m.word, m.printed]),
+    stand: r.marks.every((m) => now.slice(m.word, m.word + m.count).join(" ") === m.printed) }};
+}}
+console.log(JSON.stringify(out));"""
+    out = _run_js(js, ["boxWords", "typoRewrite"], run)
+    assert out["shrink"] == {"text": "ա բգ դ ե զ", "marks": [[0, "ա"], [1, "բգ"], [3, "ե"]], "stand": True}
+    assert out["grow"] == {"text": "ա բ գ x y դ ե զ", "marks": [[2, "գ x y"], [6, "ե"], [7, "զ"]],
+                           "stand": True}
+    assert out["replace"] == {"text": "ա բ գ դ դ ե զ", "marks": [[3, "դ դ"], [6, "զ"]], "stand": True}
+    assert out["same"] == {"text": box, "marks": [[2, "գ"], [4, "ե"]], "stand": True}
+    assert out["spaced"] == {"text": spaced, "marks": [[0, "աա բբ գգ"], [3, "դդ"]], "stand": True}
+
+
+def test_the_default_choice_runs() -> None:
+    """typoPlaces, typoDefault and typoGuess, run on a line whose second word a reading
+    prints otherwise: the caret at the box's end (where it sits after a prefill) takes the one
+    place the box differs; the caret in a word or a selection takes theirs; two places, a
+    reading with a word more, or none, take nothing."""
+    js = (WEB / "app.js").read_text()
+    box = "վուեսցէ. Տեառէ է երկիր. Առ քեզ տէր"
+    fixed = box.replace("Տեառէ", "Տեառն")
+    # a place of three words opens chosen, one of four opens with nothing (TYPO_PLACE_MAX)
+    three = "վուեսցէ. Տեառն էր երկիրս. Առ քեզ տէր"
+    four = "վուեսցէ. Տեառն էր երկիրս. Առն քեզ տէր"
+    box46 = "եւ այլ վ 46․ զհողի իմ։ Եւ տեառնա֊"
+    reading46 = box46.replace("զհողի", "զհոգի")
+    run = f"""
+const box = {json.dumps(box)}, w = (t) => t.split(" ");
+const ws = boxWords(box), words = ws.map((x) => x.text);
+const end = box.length, at = box.indexOf("է երկիր");
+const def = (readings, a, b) => typoDefault(box, ws, a, b, typoPlaces(words, readings.map(w)));
+console.log(JSON.stringify({{
+  words: words.length,
+  oneAtEnd: def([{json.dumps(fixed)}], end, end),
+  noneAtEnd: def([box], end, end),
+  caretIn: def([{json.dumps(fixed)}], at, at),
+  selection: def([], 10, at + 1),
+  twoPlaces: def([{json.dumps(fixed)}, {json.dumps(box.replace("քեզ", "քէզ"))}], end, end),
+  samePlace: def([{json.dumps(fixed)}, {json.dumps(fixed.replace("Տեառն է", "Տեառն եւ"))}], end, end),
+  wordMore: def([{json.dumps(box + " ամէն")}], end, end),
+  threeWords: def([{json.dumps(three)}], end, end),
+  fourWords: def([{json.dumps(four)}], end, end),
+  places: typoPlaces(words, [w({json.dumps(fixed)}), w({json.dumps(box.replace("Առ քեզ", "Առ"))})]),
+  guess: counterpart(words, w({json.dumps(fixed)}), 1, 1),
+  guesses: [[1, 1], [0, 1], [1, 2]].map(([f, c]) => typoGuess(words, f, c)),
+  guesses46: (() => {{
+    READ = [{json.dumps(reading46)}];
+    const ws46 = boxWords({json.dumps(box46)}).map((x) => x.text);
+    return [[4, 1], [3, 1], [1, 3], [3, 2]].map(([f, c]) => typoGuess(ws46, f, c));
+  }})(),
+  one: typoDropped([{{printed: "Տեառէ"}}]),
+  two: typoDropped([{{printed: "Տեառէ"}}, {{printed: "քեզ"}}]),
+  stands: [standing(["ա", "բ", "գ"], ["գ"], 1), standing(["ա", "գ", "գ"], ["գ"], 0),
+    standing(["ա", "բ"], ["բ"], 1)],
+}}));"""
+    # the readings shown (shown()): the fixed line; then p.491's first line, where reading 2
+    # has զհոգի for զհողի, right after 46․
+    run = (f"let READ = [{json.dumps(fixed)}];\n"
+           "function shown() { return READ.map((text) => ({ text })); }\n" + run)
+    out = _run_js(js, ["boxWords", "wordMatch", "counterpart", "typoGuess", "typoPlaces",
+                       "typoDefault", "typoDropped", "standing"], run)
+    assert out["words"] == 7
+    assert out["oneAtEnd"] == [1, 1]
+    assert out["noneAtEnd"] is None
+    assert out["caretIn"] == [2, 2]
+    assert out["selection"] == [1, 2]
+    assert out["twoPlaces"] is None
+    assert out["samePlace"] == [1, 2]  # two readings' overlapping runs are one place
+    assert out["wordMore"] is None  # a reading's extra word: nothing in the box to choose
+    assert int(re.search(r"const TYPO_PLACE_MAX = (\d+);", js)[1]) == 3
+    assert out["threeWords"] == [1, 3]
+    assert out["fourWords"] is None
+    assert out["places"] == [[1, 1], [5, 5]]
+    assert out["guess"] == ["Տեառն"]
+    # Should be's guess only where exactly the chosen words differ: a neighbouring word
+    # that differs never joins it (maintainer, 2026-12-21). 46․, or այլ վ 46․, before the
+    # differing զհողի guessed "46․ զհոգի" and "այլ վ 46․ զհոգի" before.
+    assert out["guesses"] == ["Տեառն", None, None]
+    assert out["guesses46"] == ["զհոգի", None, None, None]
+    assert out["one"] == ("The misprint mark on «Տեառէ» was removed: that word changed. Mark it "
+                          "again if you need to.")
+    assert out["two"] == ("The misprint marks on «Տեառէ», «քեզ» were removed: those words "
+                          "changed. Mark them again if you need to.")
+    assert out["stands"] == [2, -1, 1]
 
 
 def test_the_screens_words_are_the_servers() -> None:
@@ -1043,7 +1353,7 @@ def test_marks_ride_with_the_save_and_come_back_with_the_line() -> None:
 def test_the_reveal_and_the_admin_plants_say_a_plant_was_marked_as_a_typo() -> None:
     js = (WEB / "app.js").read_text()
     item = _function(js, "plantItem")
-    assert "if (p.typo_marked)" in item and "Check the page before marking a typo." in item
+    assert "if (p.typo_marked)" in item and "Check the page before marking a misprint." in item
     admin = (WEB / "admin.js").read_text()
     assert 'p.typo_marked ? el("span", { class: "role" }, "marked as a typo") : null' in admin
 
@@ -1051,7 +1361,7 @@ def test_the_reveal_and_the_admin_plants_say_a_plant_was_marked_as_a_typo() -> N
 def test_the_pick_screen_says_which_words_were_marked_as_a_typo() -> None:
     js = (WEB / "app.js").read_text()
     assert "pickTypos(it.options);" in js.split("async function nextItem(")[1].split("\nfunction ")[0]
-    assert "marked as a typo in the print" in _function(js, "pickTypos")
+    assert "marked as a misprint in the book" in _function(js, "pickTypos")
     assert 'id="pick-typos"' in _label_section()
 
 
@@ -1085,21 +1395,20 @@ def test_the_admin_page_has_the_typo_queue() -> None:
 
 def test_a_stale_typo_mark_never_gets_the_line_refused() -> None:
     """A mark whose words changed would make the server refuse the whole save: an edit of
-    the box (typed, the palette, a prefill) closes an open field and moves or drops each
-    mark, with a notice; the field checks its words again on Enter; and a save checks every
-    mark first, taking a stale one off and waiting for another Enter."""
+    the box (typed, the palette, a prefill) moves or drops each mark, with a notice naming
+    its words (maintainer, 2026-12-21), and an open panel shows the box's words again, its
+    choice kept where its words still stand; and a save checks every mark first, taking a
+    stale one off and waiting for another Enter."""
     js = (WEB / "app.js").read_text()
     edited = _function(js, "typoEdited")
-    assert '$("typo-field").hidden = true;' in edited and "typoFollow();" in edited
+    assert "typoFollow();" in edited and "standing(" in edited
     assert "typoEdited();" in js.split('$("text").addEventListener("input"')[1].split("\n")[0]
     assert "typoEdited();" in _function(js, "insert")
     assert "if (follow) typoEdited();" in _function(js, "prefill")
-    confirm = _function(js, "typoConfirm")
-    assert "toks.slice(at.word, at.word + at.count).join(\" \") !== at.printed" in confirm
-    assert 'typoNotice("The word changed: mark it again.")' in confirm
-    assert 'typoNotice("Typo mark removed: the word changed.")' in _function(js, "typoFollow")
+    assert "typoNotice(typoDropped(dropped));" in _function(js, "typoFollow")
     stale = _function(js, "typoStale")
     assert "now.slice(m.word, m.word + m.count).join(\" \") === m.printed" in stale
+    assert "typoNotice(typoDropped(" in stale
     assert 'if (S.mode === "label" && status_ === "done" && typoStale()) return;' in _function(js, "submit")
     # pick is called from submit alone, after that check
     assert "typoStale()" not in _async_function(js, "pick")
@@ -1140,5 +1449,6 @@ def test_the_field_reads_the_intended_words_as_the_server_does() -> None:
     serve = _function(js, "serverRead")
     assert "if (numeral(m[1]))" in serve and 'replace(STANDALONE_I, "$1՚ի")' in serve
     assert "serverRead(" in _function(js, "readIn")
-    confirm = _function(js, "typoConfirm")
-    assert "meant === readIn(toks, at.word, at.count, at.printed)" in confirm
+    state = _function(js, "typoState")
+    assert "const asPrinted = readIn(toks, lo, printed.length, printed.join(\" \"));" in state
+    assert "if (meant === asPrinted)" in state

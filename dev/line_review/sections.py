@@ -40,11 +40,13 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import books
+
 from . import section_heads, storage
 
 BOOK_PAGES = range(453, 644)
 MAP_PATH = storage.REPO_ROOT / "data" / "sections" / "sections.csv"
-INDEX_PATH = (storage.REPO_ROOT.parent / "armenian-lectionary" / "docs" / "sources"
+INDEX_PATH = (books.CODE_ROOT.parent / "armenian-lectionary" / "docs" / "sources"
               / "second_volume_index.csv")
 
 # Volume of each page (book_structure.md, "Volumes"). p.552 is blank, so it has no lines.
