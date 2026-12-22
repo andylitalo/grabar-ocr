@@ -109,20 +109,29 @@ goes ahead on that assumption. Step 5, going live, still waits for the recorded 
 The gate is a written note, recorded here, of who holds rights in the edition, plus either
 their permission or the reason none is needed. This isn't legal advice. To get there:
 
-1. **Read the book for a notice.** The title page (PDF p.5) says the book was printed by
-   order of Patriarch Yeghishe of Jerusalem, at the press of the Apostolic See of St. James,
-   Jerusalem, 1967. It shows no copyright notice. Pages 6 and 825–828 are blank. Any
-   preface or colophon elsewhere in the book is still to be read.
+1. **Read the book for a notice: done (2026-12-22), none found.** The title page (PDF
+   p.5) says the book was printed by order of Patriarch Yeghishe of Jerusalem; its imprint
+   reads «Ի տպարանի Առաքելական Աթոռոյ Սրբոց Յակովբեանց, Երուսաղէմ, 1967 — ՌՆԺԶ». It
+   shows no copyright notice. There is no preface and no colophon:
+   - PDF pp.2–4 and 6 are blank, as are 425–426 and 825–828;
+   - each part opens straight into its readings under an engraved headpiece (PDF pp.7 and
+     427);
+   - the last page of text (PDF p.824, printed 398) ends with an engraved tailpiece.
+
+   A handwritten mark in the top corner of PDF p.3, most likely a library's shelf or
+   accession mark, is a lead for step 4 (the maintainer has it).
 2. **Separate what could be protected.** The readings are ancient, and their text is in
    the public domain. A 1967 edition may still hold rights in what its editors added: the
    selection and order of the readings, the rubrics, prefaces and notes, and in some
-   countries the typography. The OCR text copies the words, not the typography.
+   countries the typography. The OCR text copies the words, not the typography. The
+   engraved head- and tailpieces (step 1) are in the scans contributors see, not in the
+   text.
 3. **Ask the publisher.** The Armenian Patriarchate of Jerusalem, which owns the St. James
    press, is the rights holder for the edition, and a letter settles the question for
    certain. Ask for permission to put the scans in front of invited volunteers and to
    publish the corrected text under CC BY-NC 4.0, crediting the edition.
-4. **Settle the scan's own terms:** whose copy was scanned, and whether the scan came
-   with conditions.
+4. **Settle the scan's own terms:** whose copy was scanned (the mark on PDF p.3, step 1,
+   may name its library), and whether the scan came with conditions.
 5. **Record the answer here,** and adjust the release terms if the Patriarchate asks for
    something narrower, such as no publication of the images.
 
