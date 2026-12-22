@@ -226,6 +226,9 @@ stages: PDF 7–106 first, the bill checked, then the rest.
 | p.641 (standard) | 1 | 11 k | 2 k | $0.08 |
 | **the book** | **815** | **11.6 M** | **1.76 M** | **$41.69** |
 
+- **The draft:** `make_draft.py` writes every page's lines in reading order into
+  `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
+  engines' readings: what other agents read while no labeler serves the book.
 - **Routing:** Gemini matches an engine on **60,537 lines (83.0%)**, which are skipped. That
   leaves **12,401 lines for review** (81.1% skipped on PDF 7–427, 85.1% on 428–824; median
   page 84%, lowest p.19 at 28%). The pilot's typed lines put the skipped lines' letter error
