@@ -37,12 +37,14 @@ from pathlib import Path
 
 import cv2
 
+import books
+
 from . import layout
 from . import materialize as mz
 from . import page_number as pn
 from . import initials, unclip
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 RENDER_DIR = REPO_ROOT / "dev" / "kraken_review" / "data"
 BASELINE_TOOL = "paddle-filled"
 BASELINE_DIR = REPO_ROOT / "data" / "lineseg_survey" / BASELINE_TOOL / "pages"

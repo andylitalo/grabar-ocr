@@ -23,16 +23,19 @@ import statistics
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-OUT = REPO / "runs" / "drop_caps" / "sweep"
 
+import books  # noqa: E402
 from dev.ocr_eval import common, drop_caps  # noqa: E402
 import run  # noqa: E402  (blobs_of, find_cap, line_op, review_ops, too_short, LEFT)
 
+REPO = common.REPO_ROOT  # the chosen book's data root (books/)
+OUT = REPO / "runs" / "drop_caps" / "sweep"
+
 LIST = common.DROP_CAPS
-KINDS = Path(__file__).resolve().parent / "kinds.txt"  # hand-sorted; every other line is a drop cap
+# Hand-sorted Տօնացոյց lines; every other line is a drop cap, as is every line of another book.
+KINDS = Path(__file__).resolve().parent / "kinds.txt"
 
 
 def rule(r: dict) -> str | None:
@@ -162,7 +165,8 @@ def cmd_detect() -> None:
 
     feats = [json.loads(x) for x in (OUT / "features.jsonl").read_text().splitlines()]
     found = [(r, rule(r)) for r in feats if rule(r)]
-    hand = dict(x.split() for x in KINDS.read_text().splitlines() if x.strip() and not x.startswith("#"))
+    hand = (dict(x.split() for x in KINDS.read_text().splitlines() if x.strip() and not x.startswith("#"))
+            if books.current().id == books.DEFAULT else {})
     kind = {r["id"]: hand.get(r["id"], "drop_cap") for r, _ in found}
     stale = set(hand) - set(kind)
     if stale:
@@ -198,6 +202,9 @@ def cmd_detect() -> None:
           f"{[(r['id'], r['initial']) for r in typed if not rule(r)]}")
 
     preds = REPO / "data/ocr_predictions/ceiling"
+    if not all((preds / f"{e}.json").exists() for e in ("tess-calfa-n", "paddle-calfa-tiny")):
+        print(f"no engine readings in {preds}: the comparison below is skipped")
+        return
     # They're keyed by region: read them by line id, through the layout.
     cache: dict = {}
     T, P = (common.by_id(json.loads((preds / f"{e}.json").read_text())["lines"], cache)

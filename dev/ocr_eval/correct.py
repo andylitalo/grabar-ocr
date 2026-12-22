@@ -274,7 +274,7 @@ Images = list[tuple[int, bytes]]  # (line number, PNG) for the lines with two re
 
 
 def _load_env() -> None:
-    env = common.REPO_ROOT / ".env"
+    env = common.CODE_ROOT / ".env"
     for line in env.read_text().splitlines() if env.exists() else []:
         if "=" in line and not line.lstrip().startswith("#"):
             k, v = line.split("=", 1)

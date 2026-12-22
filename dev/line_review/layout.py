@@ -23,9 +23,11 @@ import os
 import re
 from pathlib import Path
 
+import books
+
 from . import jsonfmt
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 LAYOUT_ID = "review-2026"
 LAYOUT_DIR = REPO_ROOT / "data" / "verified_lines"
 REGIONS_DIR = REPO_ROOT / "data" / "regions"

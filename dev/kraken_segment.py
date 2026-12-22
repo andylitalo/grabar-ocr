@@ -20,6 +20,7 @@ The UI itself never imports kraken — it only reads the JSON + PNG emitted here
 import argparse
 import json
 import statistics
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -33,9 +34,12 @@ MODEL_PATH = "/Users/andylitalo/Library/Application Support/htrmopo/97665cf3-f83
 # Default set (the original 9 test pages) used when no --range/--pages is given.
 DEFAULT_PAGES = [448, 530, 546, 551, 552, 555, 557, 564, 641]
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # run as a script
+import books  # noqa: E402
+
+REPO_ROOT = books.root()  # the chosen book's data root (books/)
 PAGES_DIR = REPO_ROOT / "data" / "pages"
-OUT_ROOT = Path(__file__).resolve().parent / "kraken_review" / "data"
+OUT_ROOT = REPO_ROOT / "dev" / "kraken_review" / "data"
 RENDER_DPI = 300
 
 # --- gutter-split post-processing tunables ---

@@ -66,10 +66,10 @@ choice open.
 
 ```text
 grabar-ocr/                    # code, public, Apache-2.0
-├── books.toml                 # the registry: one entry per book
-├── grabar_shared/books.py     # Book, book_root(), the per-book hooks
-├── books/                     # per-book code only (hooks), never data
-│   ├── tonatsoyts.py          # page numbers, Vol I/II sections, Paschal table, tone rules
+├── books/                     # code only, never data
+│   ├── __init__.py            # the registry's reader: Book, current(), root(), CODE_ROOT
+│   ├── books.toml             # the registry: one entry per book
+│   ├── tonatsoyts.py          # (step 2) page numbers, Vol I/II sections, Paschal table, tone rules
 │   └── chashots.py            # two paginations
 └── dev/ labeler_app/ …        # book-agnostic tools
 
@@ -94,7 +94,8 @@ gs://grabar-ocr-outputs/<id>/… # machine outputs; the manifest lives in each d
   - its licence, and the names of its hooks.
 - **Choosing a book:** `GRABAR_BOOK=chashots`, or `--book chashots`, finds the data repo
   beside this one (`../grabar-chashots`), or wherever `GRABAR_BOOK_ROOT` points.
-  - `book_root()` replaces the 48 `parents[N]` anchors.
+  - `books.root()` replaces the `parents[N]` anchors of the modules the book pipeline
+    runs (step 1, below).
   - Without a book set, the default is the Տօնացոյց, so nothing changes for today's
     commands and tests.
 - **Book-specific code stays in the code repo, behind hooks:**
@@ -133,9 +134,49 @@ clone; private books are checked locally.
 
 ## Order of work
 
-1. **The registry and `book_root()`, Տօնացոյց only.** Its data root is this repo, so no
-   file moves. The 48 anchors are replaced mechanically. The test that matters: the full
-   suite and `test_verified_lines_reproduce` pass unchanged.
+1. **The registry and `books.root()`, Տօնացոյց only.** Its data root is this repo, so no
+   file moves. The test that matters: the full suite and `test_verified_lines_reproduce`
+   pass unchanged.
+   - **Built** (2026-12-22). `books/` (stdlib only) holds the registry and its reader.
+     It isn't `grabar_shared/books.py`: the engine venvs import the checkout through
+     `PYTHONPATH`, and there `grabar_shared` is an empty namespace folder. A book is
+     chosen with `GRABAR_BOOK`; the `--book` flag isn't built.
+   - **What changed:** the modules the book pipeline runs take their data root from the
+     chosen book. (The pipeline's script, `experiments/chashots_pilot/run_book.sh`, is on
+     PR #155.) They are:
+     - `dev/kraken_segment.py` and `dev/kraken_review/storage.py`, whose renders now sit
+       under the book root;
+     - `dev/lineseg_survey/common.py`;
+     - `dev/line_review/layout.py`, `storage.py` and `transcribe.py`;
+     - `dev/ocr_eval/common.py`;
+     - `experiments/drop_caps/run.py` and `sweep.py`.
+   - **From `CODE_ROOT`:** code-side paths:
+     - tessdata and `ml_vision/scripts` (`run_hyocr`, `run_tesseract`, `run_trocr`);
+     - `.env`;
+     - the git commit an output records;
+     - the sibling `armenian-lectionary` (`sections.py`).
+   - **Answers:** another book's are in `books/<id>/` of the private checkout,
+     `GRABAR_OCR_PRIVATE` naming another checkout of it. The registry has only an id, a
+     title and a root. A book's other facts come with the step that reads them.
+   - **Two guards, from what stopped the Ճաշոց run:**
+     - The drop-cap sweep reads `kinds.txt` for the Տօնացոյց only. This is a book-id branch
+       in generic code; step 2's drop-cap-kinds hook replaces it.
+     - The sweep skips its closing engine comparison when a book has no committed
+       readings.
+   - **Left on the Տօնացոյց,** each with its own path anchors. No new book runs through
+     them:
+     - `pipeline/`, `data_prep/`, `ml_vision/scripts/` and `labeling_ui/`, which made the
+       first corpus;
+     - `experiments/drop_caps/gemini_capitals.py`, `experiments/v4_json/` and
+       `experiments/gemini_budget_sweep.py`;
+     - `labeler_app`'s checkout anchors (`cli.REPO`, `accuracy.REPO`, `config.AUDIT_PLANS`,
+       `config.TEXTS`), whose books come with `second_book.md`.
+   - **`tests/test_books.py`:**
+     - imports every pipeline module under a moved root, with only the engine libraries
+       stubbed, and checks each derived path;
+     - checks that no code path is built from a book root.
+   - **Before step 3 moves answers** into `books/<id>/`, the subagent guard
+     (`.claude/hooks/subagent_guard.py`) must also refuse `books/*/audit/`.
 2. **The hooks.** The Տօնացոյց's specifics move into `books/tonatsoyts.py`, again with no
    output changing.
 3. **`grabar-chashots` (private).**

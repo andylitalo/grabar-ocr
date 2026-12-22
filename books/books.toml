@@ -1,0 +1,12 @@
+# The books grabar-ocr reads (docs/backlog/multi_book_repo.md). `root` is the book's data
+# root: data/, runs/ and the render folder sit under it as they do in this repo. A relative
+# root is taken from this checkout. Choose a book with GRABAR_BOOK; GRABAR_BOOK_ROOT points
+# the chosen book somewhere else (another clone, a scratch copy).
+
+[tonatsoyts]
+title = "Տօնացոյց"
+root = "."
+
+[chashots]
+title = "Ճաշոց Գիրք (Jerusalem, 1967)"
+root = "../grabar-chashots"
