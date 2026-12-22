@@ -73,7 +73,7 @@ def test_get_page_reports_lines_revision_and_used_keys(client):
     d = client.get(f"/api/pages/{PAGE}").json()
     assert [l["key"] for l in d["lines"]] == [f"line_00{i}" for i in range(1, 7)]
     assert d["status"] == "unreviewed" and d["revision"] == 0 and d["used_add_keys"] == []
-    assert d["expected_page_number"] == str(PAGE - storage.PRINTED_OFFSET)
+    assert d["expected_page_number"] == str(PAGE - 4)  # the Տօնացոյց prints PDF − 4
     assert not d["baseline_changed"] and d["error"] is None
 
 

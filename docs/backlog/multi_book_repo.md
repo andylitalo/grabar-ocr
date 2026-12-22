@@ -69,8 +69,8 @@ grabar-ocr/                    # code, public, Apache-2.0
 ├── books/                     # code only, never data
 │   ├── __init__.py            # the registry's reader: Book, current(), root(), CODE_ROOT
 │   ├── books.toml             # the registry: one entry per book
-│   ├── tonatsoyts.py          # (step 2) page numbers, Vol I/II sections, Paschal table, tone rules
-│   └── chashots.py            # two paginations
+│   ├── tonatsoyts.py          # its rules: page numbers (PDF − 4), the Paschal table, drop-cap kinds
+│   └── chashots.py            # its rules: two paginations
 └── dev/ labeler_app/ …        # book-agnostic tools
 
 grabar-tonatsoyts/             # data, public, CC BY-NC 4.0 (stage 4; until then: grabar-ocr itself)
@@ -179,6 +179,31 @@ clone; private books are checked locally.
      (`.claude/hooks/subagent_guard.py`) must also refuse `books/*/audit/`.
 2. **The hooks.** The Տօնացոյց's specifics move into `books/tonatsoyts.py`, again with no
    output changing.
+   - **Built** (2026-12-22), for what the book pipeline asks under any book. Each
+     `books/<id>.py` defines the same rules (`books.RULES`), and `books.rules()` returns
+     the chosen book's. It refuses a module that lacks one; there are no silent defaults.
+     The rules:
+     - `printed_page(pdf)`: the number the page prints;
+     - `EXCLUDED_PAGES`: the pages the OCR leaves out;
+     - `DROP_CAP_KINDS`: the drop-cap sweep's hand-sorted file, or None.
+   - **What they replace:** `storage.PRINTED_OFFSET`, both `EXCLUDED_PAGES = {641}`, and
+     step 1's book-id branch in the sweep. A test refuses a book-id branch anywhere in
+     `dev/` or `experiments/`.
+   - **The Ճաշոց's pagination,** read from its running headers (PDF 8, 9, 13, 101,
+     428–431, 500 and 824):
+     - part 1 is PDF 7–424, printed 1–418 (PDF − 6);
+     - PDF 425–426 are blank;
+     - part 2 is PDF 427–824, printed 1–398 (PDF − 426).
+
+     The book-wide run's layout recorded PDF − 4 (p.824 as 820). Those values are rewritten
+     in `grabar-chashots` by a data step of its own; the line ids and geometry don't
+     change.
+   - **Left as Տօնացոյց modules** that no other book runs:
+     - Vol I/II sections (`sections.py`, `section_heads.py`);
+     - the Paschal table's text (`paschal_table.py`);
+     - the routing rules' tones and weekdays (`routing.py`).
+
+     Each becomes a rule when a second book needs its own version.
 3. **`grabar-chashots` (private).**
    - The pilot's and the book-wide run's layout move from the copied root into it.
    - Its answers go to `grabar-ocr-private/books/chashots/`.

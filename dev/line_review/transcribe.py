@@ -70,7 +70,7 @@ PRACTICE_PAGES = (497, 610)
 
 STATUSES = ("done", "illegible", "bad-crop")
 VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
-EXCLUDED_PAGES = {641}      # the Paschal table: cells, not lines
+EXCLUDED_PAGES = books.rules().EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
 DISPLAY_RATIO = 1.4         # line height / page median height for display type
 QUOTAS = {"vol1-body": 110, "vol2-body": 110, "display": 50, "drop-cap": 30}
 # Max picks per stratum per page, so each stratum spreads through the book as pages are

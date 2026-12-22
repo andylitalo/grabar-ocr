@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 
 from PIL import Image
 
+import books
 from dev.line_review import crops, layout, storage
 from dev.line_review import transcribe as tr
 
@@ -43,7 +44,7 @@ SET = "ceiling"
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 DISAGREE_SAMPLE = 300
 AGREE_SAMPLE = 200
-EXCLUDED_PAGES = {641}  # the Paschal table
+EXCLUDED_PAGES = books.rules().EXCLUDED_PAGES  # the book's pages left out (the Paschal table)
 BOOTSTRAP, SEED = 2000, 11
 MAX_SKIPPED = 0.05  # share of resamples an engine may have no rate on and still show an interval
 

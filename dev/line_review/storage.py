@@ -54,9 +54,6 @@ MANIFEST_PATH = REPO_ROOT / "data" / "lineseg_survey" / BASELINE_TOOL / "baselin
 BLANK_DIR = REPO_ROOT / "data" / "pages" / "blank"
 
 SCHEMA = 2
-# Printed page number = PDF page - PRINTED_OFFSET throughout the Տօնացոյց (p.458 is
-# printed "454"). Only a default for the page-number prompt; a mismatch is flagged.
-PRINTED_OFFSET = 4
 STATUSES = ("unreviewed", "fixing", "fixed", "verified")
 # Vol I (the festal cycle) is PDF pp.453-551; its sections are seasons opened by a display
 # heading, marked by hand (``set_section_heads``; docs/backlog/book_structure.md).
@@ -173,9 +170,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def expected_page_number(page: int) -> str:
-    """The number printed on PDF page ``page`` (PDF page - PRINTED_OFFSET)."""
-    return str(page - PRINTED_OFFSET)
+def expected_page_number(page: int) -> str | None:
+    """The number printed on PDF page ``page``, by the book's rule (``books/<id>.py``,
+    ``printed_page``); None where the book prints none. Only a default for the page-number
+    prompt; a mismatch is flagged."""
+    return books.rules().printed_page(page)
 
 
 # (page, baseline sha256, render mtime) -> the unclip ops of a fresh review. They read the
@@ -227,7 +226,8 @@ def new_review(page: int) -> dict:
     top line looks like one (``page_number.detect``), its drop capitals attached to their
     lines (``initials``), then every box pushed out over the letters it cuts (``unclip``).
     The reviewer can remove any of them."""
-    ops = pn.auto_ops(load_baseline(page), expected_page_number(page))
+    value = expected_page_number(page)
+    ops = pn.auto_ops(load_baseline(page), value) if value is not None else []
     ops += _initial_ops(page, ops)
     ops += _unclip_ops(page, ops)
     return {
