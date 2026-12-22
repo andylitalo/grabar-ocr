@@ -240,9 +240,17 @@ clone; private books are checked locally.
        set aside in `stale/`, with their picks moved to the book's line, to be retyped.
        The repair tool isn't used across two layouts: it follows a line by its id, and the
        same id can name a different line in another layout.
-   - **Left:** retiring `setup_root.py`. Besides copying the code, it cuts the PDF into
-     `data/pages/` and patches the pilot's corrector prompts (`jv3`–`jv5`) into
-     `correct.py`. Both need a home on `main` first.
+   - **What `setup_root.py` did besides copying the code** now has a home on `main`:
+     - **a book's corrector prompts** are a rule, `corrector_prompts` in `books/<id>.py`
+       (maintainer, 2026-12-22). `correct.py` adds the chosen book's to its own and
+       refuses one that redefines a shared version. The Ճաշոց's `jv3`–`jv5` moved there
+       byte for byte: a test pins the sha256 its run sent, so the run's settings still
+       match. The Տօնացոյց's prompts (v2–v5) stay `correct.py`'s own, as its data stays in
+       this repo until step 4;
+     - **cutting the PDF into pages:** `data_prep/cut_book_pages.py` writes
+       `data/pages/<N>.pdf` under the chosen book's root.
+   - **Left:** PR #155 drops `setup_root.py` and its prompts patch, and its scripts run from
+     a checkout with `GRABAR_BOOK=chashots`.
 4. **Later, optional: the Տօնացոյց's data moves to `grabar-tonatsoyts`.**
    - Until then, the Տօնացոյց is the one book whose root is the code repo: a known
      asymmetry, harmless while every book uses the registry.
