@@ -30,7 +30,9 @@ step "line crops"
 "$M/.venv/bin/python" -m dev.ocr_eval.ceiling export
 step "drop-cap list + scaled crops"
 "$M/.venv/bin/python" experiments/drop_caps/sweep.py features
-"$M/.venv/bin/python" experiments/drop_caps/sweep.py detect
+# detect writes the list, then checks it against the Տօնացոյց's typed lines, which a fresh
+# book doesn't have: go on when the list is written.
+"$M/.venv/bin/python" experiments/drop_caps/sweep.py detect || test -s data/drop_caps/review-2026.jsonl
 "$M/.venv/bin/python" -m dev.ocr_eval.export_crops --set book --drop-caps
 step "tesseract"
 "$M/.venv_ml/bin/python" -m dev.ocr_eval.run_tesseract --model hye-calfa-n --set book --drop-caps
