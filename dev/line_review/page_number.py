@@ -8,9 +8,9 @@ heading or a hymn's first line on top instead, which is wider or lower.
 
 The value comes from the PDF page, by the book's rule (``books/<id>.py``, ``printed_page``:
 the Տօնացոյց prints PDF − 4), never from Paddle's reading.
-Thresholds are in render pixels (pp.453–643 render at ~2190 px wide) and were set from
-the survey of every page's top line; ``tests/test_line_review_page_number.py`` checks the
-whole book.
+Thresholds are in render pixels (the Տօնացոյց's pp.453–643 render at ~2190 px wide, the
+Ճաշոց's at ~2540) and were set from the survey of every page's top line;
+``tests/test_line_review_page_number.py`` checks each book whose layout is present.
 """
 
 from __future__ import annotations
@@ -18,8 +18,9 @@ from __future__ import annotations
 import re
 
 MAX_TOP = 300           # y of the box's top edge; numbers sit at 150-230
-WIDTH = (80, 380)       # the full -( NNN )- is ~320; kraken fills over the digits ~95+
-HEIGHT = (60, 130)      # ~90
+WIDTH = (80, 460)       # the full -( NNN )- is ~320 (Ճաշոց ~385, ~450 with stray marks);
+                        # kraken fills over the digits ~95+
+HEIGHT = (55, 130)      # ~90 (Ճաշոց ~59-80)
 CENTRE = (0.40, 0.60)   # box centre as a fraction of page width (alternates ~0.47 / ~0.53)
 _NUMBER_TEXT = re.compile(r"[0-9()]")
 
