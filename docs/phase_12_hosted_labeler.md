@@ -2310,7 +2310,10 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   `labeler-00034-wjl` at `3acdc6e` (#164, #165). Cloud SQL `init-db` runs, each after a backup,
   added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens
-  (2026-12-11).
+  (2026-12-11), `agreement_acceptance` (2026-12-15, after #148; deployed as
+  `labeler-00029-8qk` at `8cb8c55`), and `practice_set` and `practice_dispute`
+  (2026-12-15, after #154; deployed as `labeler-00033-wh2` at `4ed87f4`). #151 changed
+  the export only; #164, #165 and #166 changed no schema.
 - **Next:** R0 goes on ("Order of work", step 6): the maintainer labels more pages,
   which gives the 14 verified corrections R9 needs ("R1 design"), now with the whole-line
   confirm. The next practice set is p470 (Volume I; key promoted, being checked) with
