@@ -29,3 +29,12 @@ EXCLUDED_PAGES: frozenset[int] = frozenset({641})
 # Hand-made line ids in the code repo for now; with the Տօնացոյց's data (multi_book_repo.md,
 # step 4) it moves to that book's root.
 DROP_CAP_KINDS: Path | None = books.CODE_ROOT / "experiments" / "drop_caps" / "kinds.txt"
+
+
+def corrector_prompts(base: dict[str, str]) -> dict[str, tuple[str, tuple[str, bool] | None]]:
+    """The corrector's prompts for this book alone, beside ``correct.PROMPTS``: version ->
+    (system prompt, the image setting of ``correct.WITH_IMAGES`` or None). ``base`` holds
+    the shared pieces (``SYSTEM``, ``LINE_IMAGES``, ``ALL_LINE_IMAGES``). None here: the
+    Տօնացոյց's prompts (v2-v5, ``v4-all``, ``image-only``) are ``correct.py``'s own,
+    written before a second book, and they stay there (multi_book_repo.md, step 3)."""
+    return {}

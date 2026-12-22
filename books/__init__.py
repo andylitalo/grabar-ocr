@@ -29,8 +29,9 @@ REGISTRY = Path(__file__).with_name("books.toml")
 DEFAULT = "tonatsoyts"
 # What the shared pipeline asks a book (books/<id>.py defines each; tonatsoyts.py documents
 # them): the printed number of a PDF page, the pages the OCR leaves out, and the drop-cap
-# sweep's hand-sorted kinds file (None: every line it finds is a drop cap).
-RULES = ("printed_page", "EXCLUDED_PAGES", "DROP_CAP_KINDS")
+# sweep's hand-sorted kinds file (None: every line it finds is a drop cap), and the
+# corrector's own prompts.
+RULES = ("printed_page", "EXCLUDED_PAGES", "DROP_CAP_KINDS", "corrector_prompts")
 
 
 @dataclass(frozen=True)

@@ -240,16 +240,25 @@ clone; private books are checked locally.
          step rounds differently without the header line), so it has a new region with no
          reading yet.
      - The pilot's answers are in `grabar-ocr-private/books/chashots/` (04a07e0 as typed,
-       f5679e7 moved). 143 answers (141 typed, 2 bad crops) keep their regions. 2 typed
-       lines sit on boxes the book run drew a few px² differently; they are set aside in
-       `stale/`, with their picks moved to the book's line, to be retyped.
+       f5679e7 moved, c1746fe rewritten through the tools). 143 answers (141 typed, 2 bad
+       crops) keep their regions. 2 typed lines sit on boxes the book run drew a few px²
+       differently; they are set aside in `stale/`, with their picks moved to the book's
+       line, to be retyped.
        The repair tool isn't used across two layouts: it follows a line by its id, and the
        same id can name a different line in another layout.
-   - **Left:** retiring `setup_root.py`. Besides copying the code, it cuts the PDF into
-     `data/pages/` and patches the pilot's corrector prompts (`jv3`–`jv5`) into
-     `correct.py`. Both need a home on `main` first. So do the tools the Ճաշոց's committed
-     layout and draft were made with: `accept_layout.py` (on PR #155) and `grabar-chashots`'
-     own `make_draft.py`.
+   - **What `setup_root.py` did besides copying the code** now has a home on `main`:
+     - **a book's corrector prompts** are a rule, `corrector_prompts` in `books/<id>.py`
+       (maintainer, 2026-12-22). `correct.py` adds the chosen book's to its own and
+       refuses one that redefines a shared version. The Ճաշոց's `jv3`–`jv5` moved there
+       byte for byte: a test pins the sha256 its run sent, so the run's settings still
+       match. The Տօնացոյց's prompts (v2–v5, `v4-all`, `image-only`) stay `correct.py`'s
+       own, as its data stays in this repo until step 4;
+     - **cutting the PDF into pages:** `data_prep/cut_book_pages.py` writes
+       `data/pages/<N>.pdf` under the chosen book's root.
+   - **Left:** PR #155 drops `setup_root.py` and its prompts patch, and its scripts run from
+     a checkout with `GRABAR_BOOK=chashots`. It also brings to `main` the tools the Ճաշոց's
+     committed layout and draft were made with: `accept_layout.py`, and `make_draft.py`
+     (now in `grabar-chashots`).
 4. **Later, optional: the Տօնացոյց's data moves to `grabar-tonatsoyts`.**
    - Until then, the Տօնացոյց is the one book whose root is the code repo: a known
      asymmetry, harmless while every book uses the registry.
