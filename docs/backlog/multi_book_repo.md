@@ -169,8 +169,8 @@ clone; private books are checked locally.
        first corpus;
      - `experiments/drop_caps/gemini_capitals.py`, `experiments/v4_json/` and
        `experiments/gemini_budget_sweep.py`;
-     - `labeler_app` (`cli.REPO`, `config.AUDIT_PLANS`), whose books come with
-       `second_book.md`.
+     - `labeler_app`'s checkout anchors (`cli.REPO`, `accuracy.REPO`, `config.AUDIT_PLANS`,
+       `config.TEXTS`), whose books come with `second_book.md`.
    - **`tests/test_books.py`:**
      - imports every pipeline module under a moved root, with only the engine libraries
        stubbed, and checks each derived path;
