@@ -2232,7 +2232,7 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-15)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-22)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -2246,7 +2246,7 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 15). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 22). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -2286,18 +2286,37 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
     live 2026-12-11 21:09 UTC, the split point for measuring it);
   - the empty box's prompt at the typed size (#144);
   - the machine draft, published during R0 ahead of R2 ("Order of work", step 9; #145,
-    #147, 2026-12-15): `machine-draft-1` as `corpus/book.grabar.draft.md`.
+    #147, 2026-12-15): `machine-draft-1` as `corpus/book.grabar.draft.md`;
+  - admins download a working snapshot of the text (#146, "Download a snapshot");
+  - the contributor agreement at sign-in (#148), its refusal saying only the line is
+    unsaved and what to do (#150), and who accepted it, in the private export (#151);
+  - a polished labeling screen: the caption, reading colours, quiet trouble buttons
+    (#153);
+  - practice sets ("Practice pages"; #154): two pages a set, judged on new errors and
+    half the set's plants, at most 3 sets, "The key looks wrong" for a disputed key line,
+    and promoted pages (`promote-practice`), whose keys are written in the
+    transcriptions' format (#165, `grabar_shared.jsonfmt`);
+  - admins open a chosen page and correct a done line by a report (#164, "The admin's
+    tools");
+  - the misprint panel, a word picker for marking a typo in the print (#166, "Typo in
+    print").
 
-  The practice keys for p497 and p610 are typed, verified and loaded (`load-practice`,
-  136 keys, 2026-12-08; the poorly printed letters added 2026-12-09), and the maintainer
-  has tried the practice flow with a test account. The live revision is
-  `labeler-00028-7ng`, at `de7387c` (#144). Cloud SQL `init-db` runs, each after a backup,
+  Practice pages live: p497 and p610, typed, verified and loaded (`load-practice`, 136
+  keys, 2026-12-08; the poorly printed letters added 2026-12-09), and p517 and p616,
+  promoted from R0 and loaded 2026-12-22, their keys checked line by line. Each practice
+  set pairs one Volume I page with one Volume II page (pp.553–643; maintainer,
+  2026-12-18). The live revision is `labeler-00035-4bn`, at `6a6e614` (#166), deployed
+  2026-12-21; earlier this round `labeler-00033-wh2` at `4ed87f4` (#154) and
+  `labeler-00034-wjl` at `3acdc6e` (#164, #165). Cloud SQL `init-db` runs, each after a backup,
   added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens
   (2026-12-11).
-- **Next:** R0 goes on ("Order of work", step 6): the maintainer labels about 12 more
-  pages, which gives the 14 verified corrections R9 needs ("R1 design"), now with the
-  whole-line confirm; then R2, invites. Step 3, the moves, is still not done.
+- **Next:** R0 goes on ("Order of work", step 6): the maintainer labels more pages,
+  which gives the 14 verified corrections R9 needs ("R1 design"), now with the whole-line
+  confirm. The next practice set is p470 (Volume I; key promoted, being checked) with
+  p560 (Volume II; labeled 2026-12-22 through *Open a page*, waiting on one open
+  adjudication item before it can be promoted). Then R2, invites. Step 3, the moves, is
+  still not done.
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a
     report's current option do, after the maintainer's R0 count ("Scored by edit
@@ -2348,7 +2367,7 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   - ~~a throwaway "hello world" behind Firebase Hosting on `ocr.andylitalo.com`~~: done
     2026-11-21, see the infrastructure smoke test below. The project, domain, sign-in
     settings and budgets are in place for the real build.
-- **Open, decided later:** the Vol II practice page; the gold-agreement alert threshold
+- **Open, decided later:** the gold-agreement alert threshold
   (after pilot data); the design of a second audit cycle, if one is needed (fixed in
   Phase 11 before its random numbers are drawn); how a later review is set up, such as
   a machine draft from a better model: a new review with its own database and output

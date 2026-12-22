@@ -87,7 +87,8 @@ release is published each time the book's 95% upper bound on wrong lines passes 
 | [9](docs/phase_9_line_segmentation_review.md) | human review of every line box | done: gate passed 2026-11-23; stable line ids, sections and region keys by 2026-12-03 |
 | [10](docs/phase_10_ocr_test_set.md) | blank-typed OCR test set | built; not scheduled, Phase 11 chose on the ceiling sample instead |
 | [11](docs/phase_11_ocr_comparison.md) | OCR engine + corrector choice | decided: `hye-calfa-n` + `paddle-calfa-tiny`, then three LLM correctors; the first human pass skips the lines they all agree on ([ceiling report](reports/phase11_ceiling.md)). Book-wide run done 2026-12-04 |
-| [12](docs/phase_12_hosted_labeler.md) | hosted labeler at `ocr.andylitalo.com` | deployed 2026-12-05; the first review round (R0) under way; machine draft published 2026-12-15 |
+| [12](docs/phase_12_hosted_labeler.md) | hosted labeler at `ocr.andylitalo.com` | deployed 2026-12-05; the first review round (R0) under way; machine draft published 2026-12-15; practice sets of a Volume I and a Volume II page, four pages live |
+| [13](docs/phase_13_reading_edition.md) | reading edition: a normalized text linked to the scans | decided 2026-12-16; the backbone and the joins built (`edition/`); the reader under way |
 
 Next, in order:
 
@@ -96,7 +97,9 @@ Next, in order:
    lines, which gives the first bound on those.
 3. Rebuild `corpus/` from the labeler's release, with p.641.
 4. Further review rounds, with a release at each bar passed.
-5. Build entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
+5. Beside these, the reading edition (Phase 13): the reader, then the join rulings and
+   their sample check, rebuilt from each release.
+6. Build entries and dates ([`docs/backlog/book_structure.md`](docs/backlog/book_structure.md)).
 
 Phases 0–7 (TrOCR and Tesseract fine-tuning, LLM post-correction, column detection, vision
 correction) were tested on other pages of this same 1915 volume: the Psalter, the
@@ -129,6 +132,8 @@ dev/
   kraken_review/   the older review UI that line_review grew from
 labeler_app/     Phase 12 hosted labeler: FastAPI and Postgres (labeler_app/README.md)
 grabar_shared/   stdlib-only package the labeler, the layout tools and the scoring share
+edition/         Phase 13 reading edition: the normalized text and its links to lines and
+                 boxes, built from a labeler export (edition/README.md)
 data/            committed ground truth and small outputs: column boxes, blank markers,
                  survey reviews, verified lines, sections, OCR predictions, and the
                  manifest of the book-wide run's outputs in GCS (data/README.md). PDFs,

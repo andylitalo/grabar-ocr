@@ -17,9 +17,11 @@ OCR      compare engines on verified lines, choose, re-OCR   (book-wide run done
 correct  → enumerate entries, link entry → [line ids]   (the hosted labeler, Phase 12)
    ↓
 derive   armenian-lectionary cites entries (by reference + content hash)
+edition  beside derive: a normalized reading text linked to the scans, rebuilt from each
+         labeler export (Phase 13, decided 2026-12-16)
 ```
 
-**Where it stands (2026-12-15).** The book-wide OCR run is done and published
+**Where it stands (2026-12-22).** The book-wide OCR run is done and published
 (`docs/phase_11_ocr_comparison.md`, "Where this stands"; #90). Its audit numbers are
 recorded (#93, Phase 11 "Fixed at the book-wide run"), and labeler E is merged: E1, the
 capital check and the per-stratum bound (#94), and E2, the release export (#95).
@@ -36,10 +38,22 @@ be read while labelers correct it (maintainer, 2026-12-15; Phase 12's step 9): r
 `machine-draft-1`, recorded in the labeler as a `draft` release that locks no page, and
 published as `corpus/book.grabar.draft.md` (183 pages, 14,127 lines; no p.641) with its
 `certainty.json` (#145, #147). Showing labelers the text with the latest corrections is a
-separate feature: to be planned (maintainer).
+separate feature: to be planned (maintainer). Since 2026-12-15 the labeler has gained the
+contributor agreement at sign-in (#148, #150, #151), an admin's snapshot of the text
+(#146), the polished screen (#153), practice sets with promoted pages (#154, #165), an
+admin's *Open a page* and line correction (#164) and the misprint panel (#166); live as
+`labeler-00035-4bn` (2026-12-21). Four practice pages are live (p497, p610, p517, p616),
+each set one Volume I page with one Volume II page (maintainer, 2026-12-18). Phase 13, the
+reading edition, is decided (#156, 2026-12-16), with its backbone (#157) and joins (#159)
+built; its reader, step 4, is open (#160). Gemini batch jobs and the line-image resolution
+setting are in the corrector (#161), and a fresh layout review attaches drop capitals to
+their lines (#162). A second book, the Ճաշոց, is designed, not scheduled
+(`second_book.md`), on a code repo plus one data repo per book (`multi_book_repo.md`,
+option C; maintainer, 2026-12-21; #163).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
-1. R0, step 6: the maintainer labels real pages, about 12 more (Phase 12, "R1 design", R9).
+1. R0, step 6: the maintainer labels real pages (Phase 12, "R1 design", R9), with the next
+   practice set, p470 and p560, promoted from them.
 2. R1 is built (#139–#142, 2026-12-11); next R2 (invites).
 3. Pass A over the flagged lines with the round-1 audit lines → E and F → the first
    consensus bound (step 10).
@@ -47,6 +61,9 @@ Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
    `data/paschal_table/page_641.jsonl`, covering every verified line exactly once
    (14,127 + 582 = 14,709 lines on 184 pages; maintainer, 2026-12-08): step 11, which
    the Draft gate needs.
+
+Beside them, Phase 13: step 4, the reader (#160), then step 3's join rulings and gate
+sample (`docs/phase_13_reading_edition.md`, "Order of work").
 
 Step 3 of Phase 12's order of work, the moves (`dev/line_review` → `layout_app/`,
 `labeling_ui/` retired), is still not done.
@@ -76,7 +93,7 @@ Parked:
 | Item | What it is | Blocked by | Notes |
 |---|---|---|---|
 | **Line / page / section index** | Every verified line gets a volume and a section (taregir for Vol II, a season's display heading for Vol I) | Phase 9 (verified lines); the assignment waits for the region migration | Done 2026-12-03 (#63): every verified line has a volume and a section (`data/sections/sections.csv`, `dev/line_review/sections.py`). Plan: [`book_structure.md`](book_structure.md). Vol I season headings are marked by hand with the Title tool (Shift-click) right after the gate. Vol II's taregir letters are already marked, checked against `armenian-lectionary/docs/sources/second_volume_index.csv`. Roadmap §5 W1. |
-| **Entry enumeration + entry → line links** | The citation unit (one day's rubric), with a content hash and a link to its lines; each Vol II entry's month and day | OCR re-run on verified lines | Plan: [`book_structure.md`](book_structure.md) (months from the raw engine output: each header must match the expected next month and the weekdays the taregir's Easter fixes; only sections with an unverified header are reviewed). Roadmap §5 W1, maintainer ruling. Includes the dehyphenated entry-level text. |
+| **Entry enumeration + entry → line links** | The citation unit (one day's rubric), with a content hash and a link to its lines; each Vol II entry's month and day | OCR re-run on verified lines | Plan: [`book_structure.md`](book_structure.md) (months from the raw engine output: each header must match the expected next month and the weekdays the taregir's Easter fixes; only sections with an unverified header are reviewed). Roadmap §5 W1, maintainer ruling. Includes the dehyphenated entry-level text: Phase 13 builds it ([`phase_13_reading_edition.md`](../phase_13_reading_edition.md); entries as its units at step 9). |
 | **Transcription ground truth** | 300–500 hand-verified lines from the Տօնացոյց (pp.453–643), stratified by volume and typeface | Phase 9 (lines to transcribe) | Roadmap §5 W2. The early CER numbers were measured on lines from this same volume, 41 of the frozen 100 from Տօնացոյց pages. |
 | **Bible verse lookup** | Settle splits in Bible verse snippets by looking up the cited verse (arak29); chapter numerals as capitals | R0 (`bible_verse_lookup.md`, "Do after") | Plan: [`bible_verse_lookup.md`](bible_verse_lookup.md) (#104). Stage 1, chapter numerals as capitals in the fold, is built (#109); the lookup and every use of a match are out of scope for now (maintainer, 2026-12-06). |
 | **`docs/ocr_approach_comparison.md`** | Fill in the `_TBD_` CER cells | Transcription ground truth | Cannot be filled honestly before then. |
