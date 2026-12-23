@@ -40,6 +40,10 @@ def test_every_book_defines_its_rules(book):
     assert callable(rules.printed_page)
     assert isinstance(rules.EXCLUDED_PAGES, frozenset)
     assert rules.DROP_CAP_KINDS is None or rules.DROP_CAP_KINDS.is_file()
+    pages = rules.PRACTICE_PAGES
+    assert isinstance(pages, tuple) and len(pages) == len(set(pages))
+    assert all(rules.printed_page(p) is not None for p in pages)  # pages of the text
+    assert not set(pages) & rules.EXCLUDED_PAGES
 
 
 def test_a_book_lacking_a_rule_is_refused(monkeypatch):
@@ -52,6 +56,12 @@ def test_a_book_lacking_a_rule_is_refused(monkeypatch):
 def test_tonatsoyts_rules():
     r = books.rules(books.registry()["tonatsoyts"])
     assert r.printed_page(458) == "454" and r.EXCLUDED_PAGES == {641}
+    assert r.PRACTICE_PAGES == (497, 610)
+
+
+def test_chashots_practice_pages_are_one_per_part():
+    """p.101 in part 1 (PDF 7-424), p.520 in part 2 (427-824): maintainer, 2026-12-22."""
+    assert books.rules(books.registry()["chashots"]).PRACTICE_PAGES == (101, 520)
 
 
 def test_chashots_prints_two_paginations():

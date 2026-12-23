@@ -24,6 +24,12 @@ def printed_page(pdf: int) -> str | None:
 # comes from the closed form (dev/ocr_eval/paschal_table.py).
 EXCLUDED_PAGES: frozenset[int] = frozenset({641})
 
+# The practice pages whose keys are typed blank, every line (the transcribe page's
+# ``practice`` task; maintainer: p497 2026-11-17, p610 2026-12-07): Vol I, 64 lines;
+# Vol II, 72 lines. Later practice pages are promoted from pages reviewed in the labeler
+# (``labeler.cli promote-practice``), so they aren't listed here.
+PRACTICE_PAGES: tuple[int, ...] = (497, 610)
+
 # The drop-cap sweep's hand-sorted lines (day headings, heading capitals); every other line
 # it finds is a drop cap.
 # Hand-made line ids in the code repo for now; with the Տօնացոյց's data (multi_book_repo.md,

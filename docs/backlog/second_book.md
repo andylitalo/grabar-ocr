@@ -65,9 +65,14 @@ The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per p
     chashots`, not copied. Its steps 1–3 come before step 4 of the order of work below.
 - **Images** go in the same private bucket, under `chashots/`, so object names can't
   collide.
-- **Gold and practice:** the pilot's typed lines (143 on 10 pages, in `grabar-ocr-private`)
-  seed the gold lines. One or two of those pages become practice pages, kept out of the
-  served pages as on the Տօնացոյց.
+- **Gold and practice:** the pilot's typed lines (148 on 10 pages, in `grabar-ocr-private`)
+  seed the gold lines. Two of those pages are the practice pages, kept out of the served
+  pages as on the Տօնացոյց: p.101 from part 1 and p.520 from part 2, a set of two as the
+  Տօնացոյց's pair its volumes (maintainer, 2026-12-22). They are `PRACTICE_PAGES` in
+  `books/chashots.py`, so the transcribe page's `practice` task serves their 179 lines.
+  The pilot's 28 typed lines on them start their keys (maintainer, 2026-12-22); the other
+  151 are typed blank, then every key line is checked against its image before loading, as
+  the Տօնացոյց's were. That leaves 120 gold lines on the other 8 pages.
 
 ### 3. Per-book rules
 
