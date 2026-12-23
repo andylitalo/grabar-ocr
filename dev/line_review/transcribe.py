@@ -64,9 +64,7 @@ def transcriptions_dir() -> Path:
     return TRANSCRIPTIONS_DIR
 TESTSET = "testset"
 PRACTICE = "practice"
-# The practice pages (maintainer: p497 2026-11-17, p610 2026-12-07): Vol I, 64 lines;
-# Vol II, 72 lines.
-PRACTICE_PAGES = (497, 610)
+PRACTICE_PAGES = books.rules().PRACTICE_PAGES  # the book's, typed blank (books/<id>.py)
 
 STATUSES = ("done", "illegible", "bad-crop")
 VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
