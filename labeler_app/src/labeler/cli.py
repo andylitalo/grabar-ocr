@@ -56,6 +56,13 @@ dry run unless ``--apply``, which checks the log ``--log`` names first, writes i
 the commit and marks it committed after (``write_refold_log``). Saves are never
 rewritten: every read folds them again from their raw text.
 
+``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``, ``refold``,
+``export``; docs/backlog/second_book.md, step 2) names the book a command works on, the
+Տօնացոյց by default: its pages, its layout (``export.LAYOUTS``), its own seed, groups
+and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
+its own files (``grabar_shared.ids.in_book``). Another book's audit plan is named with
+``--plan``.
+
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
 ``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
@@ -77,23 +84,25 @@ from pathlib import Path
 import psycopg
 from grabar_shared import capitals as caps
 from grabar_shared import ids
+from grabar_shared.ids import DEFAULT_BOOK
 from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared import text as tx
 from psycopg.rows import dict_row
 
-from . import claims, db
+from . import db
 from . import export as ex
 from . import practice
-from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
-from .bundle import V3_BOOK
+from .bundle import SeedError, groups_made_by, parse_pages, read_page, refuse_public_answers
 from .bundle import book as book_of_header
-from .errors import Conflict, NotFound
 from .readings import capital_flagged, put_typed
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
-LAYOUT = "review-2026"  # the frozen layout (dev/line_review/layout.py, LAYOUT_ID)
+LAYOUT = ex.LAYOUTS[DEFAULT_BOOK]  # the Տօնացոյց's frozen layout (dev/line_review/layout.py)
+# Each book's layout (``export.LAYOUTS``; docs/backlog/second_book.md, step 2): its bundle's
+# pages, audit seed and plan must name it. ``--book`` takes one of these.
+LAYOUTS = ex.LAYOUTS
 DEV = "dev"
 # Where answers were published beside their line ids ("Seed and export"): gold leaves
 # these lines out. Test fixtures are scanned too.
@@ -107,8 +116,13 @@ PUBLISHED = (
 # 2026-12-04): the ceiling and the test set, typed blank. More gold is typed as another
 # task (say ``gold``) and loaded with ``--tasks``.
 GOLD_TASKS = ("ceiling", "testset")
-# The audit plan (Phase 11, "Fixed at the book-wide run"), copied into config at load.
+# The audit plan (Phase 11, "Fixed at the book-wide run"), copied into config at load:
+# the Տօնացոյց's. Another book's lives in its data repo: name it with --plan.
 PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
+# Where a book's own answers were published with its ids unprefixed, as its own files
+# write them (``published_line_ids``). The Տօնացոյց's: ``PUBLISHED``, ``docs/`` and the
+# tests. Elsewhere an unprefixed id is the Տօնացոյց's.
+OWN_PUBLISHED = {"chashots": ("experiments/chashots_pilot",)}
 
 
 @dataclass(frozen=True)
@@ -119,13 +133,13 @@ class Seed:
     label: str
 
     @classmethod
-    def from_file(cls, path: Path) -> "Seed":
+    def from_file(cls, path: Path, layout: str = LAYOUT) -> "Seed":
         if (REPO / "labeler_app").is_dir() and path.resolve().is_relative_to(REPO.resolve()):
             raise SeedError(
                 f"{path} is inside this public repo: the seed lives in " "grabar-ocr-private"
             )
         try:
-            seed = check_seed(json.loads(path.read_text(encoding="utf-8")), LAYOUT)
+            seed = check_seed(json.loads(path.read_text(encoding="utf-8")), layout)
         except ValueError as e:
             raise SeedError(f"{path}: {e}") from None
         return cls(seed, seed_sha256(seed))
@@ -333,22 +347,21 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
     return True
 
 
-def record_plan(conn: psycopg.Connection, path: Path) -> dict:
-    """Copy the audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
+def record_plan(conn: psycopg.Connection, path: Path, book: str = DEFAULT_BOOK) -> dict:
+    """Copy ``book``'s audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
     once: a later load or export with other round shares, alphas or strata is refused.
-    Round 1's share must be the database's ``audit_share``."""
+    The plan is for the book's layout, and round 1's share must be the database's
+    ``audit_share``."""
     try:
         plan = ex.read_plan(path, REPO)
         fixed = plan["fixed"]
-        if fixed["layout"] != LAYOUT:
-            raise SeedError(f"{path}: a plan for layout {fixed['layout']}, not {LAYOUT}")
         share = ex.audit_share(conn)
         if fixed["groups"]["consensus"]["rounds"][0] != share:
             raise SeedError(
                 f"{path}: round 1's share {fixed['groups']['consensus']['rounds'][0]} is not "
                 f"the database's audit_share {share}"
             )
-        ex.pin_plan(conn, plan)
+        ex.pin_plan(conn, plan, book)
     except ex.ExportError as e:
         raise SeedError(str(e)) from None
     return plan
@@ -360,12 +373,14 @@ def load(
     seed: Seed,
     pages: set[int] | None = None,
     plan: Path | None = None,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
-    """Load a bundle directory with the audit ``seed`` (and copy the audit ``plan`` into
-    ``config``); counts of pages added and pages already there. Refuses while answer
-    files sit in a checkout's public tree, a seed, groups or a plan other than the ones
-    the database was first loaded with, a dev seed or dev groups without
-    ``LABELER_AUTH=dev``, and frozen groups made with another seed."""
+    """Load a bundle directory of ``book`` with its audit ``seed`` (and copy its audit
+    ``plan`` into ``config``); counts of pages added and pages already there. Refuses
+    while answer files sit in a checkout's public tree, a page of another book or layout
+    (a v3 bundle is the Տօնացոյց's), a seed, groups or a plan other than the ones the book
+    was first loaded with (each book has its own: ``export.config_key``), a dev seed or
+    dev groups without ``LABELER_AUTH=dev``, and groups made with another seed."""
     if (REPO / "labeler_app").is_dir():
         refuse_public_answers(REPO)
     if seed.label == DEV:
@@ -375,19 +390,24 @@ def load(
         header, lines = read_page(path)
         if pages is not None and header["page"] not in pages:
             continue
+        if book_of_header(header) != book:
+            raise SeedError(f"{path}: a {book_of_header(header)} page, not {book}'s (--book)")
+        if header["layout"] != LAYOUTS[book]:
+            raise SeedError(
+                f"{path}: layout {header['layout']}, not {book}'s {LAYOUTS[book]}"
+            )
         groups = header["groups"]
         if groups["from"] == DEV:
             _require_dev("a bundle with dev groups")
         elif groups.get("seed_sha256") != seed.label:
-            raise SeedError(f"{path}: its groups were frozen with another audit seed")
+            raise SeedError(f"{path}: its groups were made with another audit seed")
         todo.append((header, lines))
-    _config_once(conn, "seed", seed.label)
+    _config_once(conn, ex.config_key(book, "seed"), seed.label)
     if plan is not None:
-        record_plan(conn, plan)
+        record_plan(conn, plan, book)
     added = same = 0
     for header, lines in todo:
-        groups = header["groups"]
-        _config_once(conn, "groups_from", DEV if groups["from"] == DEV else groups["freeze_sha256"])
+        _config_once(conn, ex.config_key(book, "groups_from"), groups_made_by(header))
         if load_page(conn, header, lines, seed):
             added += 1
         else:
@@ -414,8 +434,10 @@ def _capital_drift(line: dict) -> bool:
     )
 
 
-def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple[dict, list]:
-    """Fold the loaded prefills and readings again with today's fold (maintainer,
+def refold(
+    conn: psycopg.Connection, bundle: Path, apply: bool = False, book: str = DEFAULT_BOOK
+) -> tuple[dict, list]:
+    """Fold ``book``'s loaded prefills and readings again with today's fold (maintainer,
     2026-12-06; docs/backlog/bible_verse_lookup.md, decision 5): each seeded region's
     ``prefill`` and ``readings`` become what ``load`` stores from ``bundle`` today, a
     bad-crop fix's successor's are folded again from what it holds, and gold answers are
@@ -425,32 +447,37 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     readings?: [before, after], gold?: true}`` (a gold answer's text is never logged).
     Without ``apply`` nothing is written.
 
-    Refuses, before any write: a bundle frozen from other groups than the database's;
-    a loaded page the bundle lacks; a page loaded differently (``_differences``, the
+    Refuses, before any write: a bundle of another book, or frozen from other groups
+    than the book's; a loaded page of the book the bundle lacks (another book's pages
+    are left alone); a page loaded differently (``_differences``, the
     readings aside); and a bundle line whose capital today's fold would place
     differently (``_capital_drift``: stop and raise it with the maintainer). Afterwards
     ``load`` accepts ``bundle`` as unchanged: it compares the raw prefill and the readings
     folded with today's fold."""
-    groups_from = conn.execute("SELECT value FROM config WHERE key = 'groups_from'").fetchone()
+    groups_from = conn.execute(
+        "SELECT value FROM config WHERE key = %s", (ex.config_key(book, "groups_from"),)
+    ).fetchone()
     pages = []
     for path in sorted(bundle.glob("page_*.jsonl")):
         header, lines = read_page(path)
+        if book_of_header(header) != book:
+            raise SeedError(f"{path}: a {book_of_header(header)} page, not {book}'s (--book)")
         g = header["groups"]
         if g["from"] == DEV:
             _require_dev("a bundle with dev groups")
-        want = DEV if g["from"] == DEV else g["freeze_sha256"]
-        if groups_from is None or groups_from["value"] != want:
+        if groups_from is None or groups_from["value"] != groups_made_by(header):
             raise SeedError(f"{path}: frozen from other groups than this database's")
         pages.append((header, lines))
-    in_bundle = {(book_of_header(h), h["page"]) for h, _ in pages}
-    loaded = {(r["book"], r["page"]) for r in conn.execute("SELECT book, page FROM page")}
+    in_bundle = {h["page"] for h, _ in pages}
+    loaded = {r["page"] for r in conn.execute("SELECT page FROM page WHERE book = %s", (book,))}
     missing = sorted(loaded - in_bundle)
     if missing:
-        shown = [p if b == V3_BOOK else f"{b} {p}" for b, p in missing[:5]]
-        raise SeedError(f"the bundle lacks loaded pages {shown}: refold every page at once")
+        raise SeedError(
+            f"the bundle lacks loaded pages {missing[:5]} of {book}: refold every page at once"
+        )
     problems = []
     for header, lines in pages:
-        if (book_of_header(header), header["page"]) in loaded:
+        if header["page"] in loaded:
             # everything load froze but the folded readings, which are what refold rewrites
             problems += _differences(conn, header, lines, readings=False)
             problems += [
@@ -468,8 +495,8 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     counts = {"pages": 0, "not_loaded": 0, "regions": 0, "prefill": 0, "readings": 0, "gold": 0}
     changes: list[dict] = []
     for header, lines in pages:
-        book, page = book_of_header(header), header["page"]
-        if (book, page) not in loaded:
+        page = header["page"]
+        if page not in loaded:
             counts["not_loaded"] += 1
             continue
         counts["pages"] += 1
@@ -514,7 +541,8 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
                     )
     for g in conn.execute(
         "SELECT g.region, g.answer, r.line_id FROM gold g JOIN region r USING (region) "
-        "WHERE g.answer IS NOT NULL ORDER BY g.region"
+        "WHERE g.answer IS NOT NULL AND r.book = %s ORDER BY g.region",
+        (book,),
     ).fetchall():
         new = tx.fold(g["answer"])
         if new != g["answer"]:
@@ -569,19 +597,32 @@ def mark_refold_committed(path: Path) -> None:
         _write_synced(f, [{"committed": datetime.now(UTC).isoformat(timespec="seconds")}])
 
 
-def published_line_ids(repo: Path = REPO, docs: bool = True) -> set[str]:
+def _texts(root: Path) -> list[str]:
+    return [
+        f.read_text(encoding="utf-8", errors="replace")
+        for f in sorted(root.rglob("*"))
+        if f.is_file() and f.suffix in (".py", ".json", ".jsonl", ".md", ".txt")
+    ]
+
+
+def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT_BOOK) -> set[str]:
     """Line ids printed in the reports that published answers, in test files, and (with
-    ``docs``) in ``docs/``, whose findings quote lines beside their ids."""
+    ``docs``) in ``docs/``, whose findings quote lines beside their ids. Another book's:
+    its prefixed ids found there, and its unprefixed ones where its own answers were
+    published (``OWN_PUBLISHED``), given its prefix (``ids.in_book``)."""
     texts = [(repo / f).read_text(encoding="utf-8") for f in PUBLISHED if (repo / f).exists()]
     if docs:
         texts += [f.read_text(encoding="utf-8") for f in sorted((repo / "docs").rglob("*.md"))]
     for d in ("tests", "labeler_app/tests", "grabar_shared/tests"):
-        texts += [
-            f.read_text(encoding="utf-8", errors="replace")
-            for f in sorted((repo / d).rglob("*"))
-            if f.is_file() and f.suffix in (".py", ".json", ".jsonl", ".md", ".txt")
-        ]
-    return {m for t in texts for m in ids.find_line_ids(t)}
+        texts += _texts(repo / d)
+    found = {m for t in texts for m in ids.find_line_ids(t)}
+    if book == DEFAULT_BOOK:
+        return found
+    own = {m for d in OWN_PUBLISHED.get(book, ()) for t in _texts(repo / d)
+           for m in ids.find_line_ids(t)}
+    return {m for m in found if ids.parse_line(m).book == book} | {
+        ids.in_book(m, book) for m in own if ids.parse_line(m).book == DEFAULT_BOOK
+    }
 
 
 def load_gold(
@@ -590,11 +631,14 @@ def load_gold(
     repo: Path = REPO,
     tasks: tuple[str, ...] = GOLD_TASKS,
     exclude_docs: bool = True,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
-    """Gold lines from the private transcriptions (``<task>/page_<N>.json`` for each of
-    ``tasks``, region-keyed records ``{text, status, typed_as}``): every ``done`` line
-    typed blank on a loaded live region, its answer folded, but lines whose ids were
-    published; gold rows the exclusion now leaves out are removed. A pick between machine
+    """``book``'s gold lines from its private transcriptions (``<task>/page_<N>.json`` for
+    each of ``tasks``, region-keyed records ``{text, status, typed_as}``, the ids
+    unprefixed, as a book's own files write them: given ``book``'s prefix here,
+    ``ids.in_book``): every ``done`` line typed blank on a loaded live region, its answer
+    folded, but lines whose ids were published (``published_line_ids``); the book's gold
+    rows the exclusion now leaves out are removed. A pick between machine
     readings (a record with a ``choice``, as the GPT check's) or a line typed over a
     prefill isn't independent of the OCR, so it isn't gold. Counts added, kept out as
     published, kept out as not typed blank, not loaded (their region isn't in the
@@ -608,23 +652,26 @@ def load_gold(
         raise SeedError(
             f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
         )
-    published = published_line_ids(repo, docs=exclude_docs)
+    published = published_line_ids(repo, docs=exclude_docs, book=book)
     counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0, "removed": 0}
     excluded: set[str] = set()
     paths = [p for t in tasks for p in sorted((transcriptions / t).glob("page_*.json"))]
     for path in paths:
-        for region, rec in json.loads(path.read_text(encoding="utf-8")).items():
+        for own_region, rec in json.loads(path.read_text(encoding="utf-8")).items():
             if rec.get("status") != "done":
                 continue
             if "choice" in rec or rec.get("prefill") is not None:
                 counts["not_blank_typed"] += 1
                 continue
+            region = _in_book(own_region, book, path)
+            typed_as = _in_book(rec.get("typed_as"), book, path)
             r = conn.execute(
-                "SELECT line_id FROM region WHERE region = %s AND state = 'live'", (region,)
+                "SELECT line_id FROM region WHERE region = %s AND book = %s AND state = 'live'",
+                (region, book),
             ).fetchone()
             if r is None:
                 counts["not_loaded"] += 1
-            elif r["line_id"] in published or rec.get("typed_as") in published:
+            elif r["line_id"] in published or typed_as in published:
                 counts["published"] += 1
                 excluded.add(region)
             else:
@@ -641,14 +688,34 @@ def load_gold(
     try:
         counts["removed"] = len(
             conn.execute(
-                "DELETE FROM gold g USING region r WHERE r.region = g.region "
+                "DELETE FROM gold g USING region r WHERE r.region = g.region AND r.book = %s "
                 "AND (r.line_id = ANY(%s) OR g.region = ANY(%s)) RETURNING g.region",
-                (sorted(published), sorted(excluded)),
+                (book, sorted(published), sorted(excluded)),
             ).fetchall()
         )
     except psycopg.errors.ForeignKeyViolation as e:
         raise SeedError(f"a gold line to leave out is already in use: {e}") from None
     return counts
+
+
+def _in_book(own_id: str | None, book: str, where: Path) -> str | None:
+    """An id from a book's own file ``where`` with the book's prefix (``ids.in_book``).
+    SeedError for an id that carries a prefix already (a book's own files write none), or
+    one no book has; anything that isn't an id is passed through as it is (it matches no
+    loaded line)."""
+    for parse in (ids.parse_region, ids.parse_line):
+        try:
+            parsed = parse(own_id)
+        except ids.UnknownPrefix as e:
+            raise SeedError(f"{where}: {own_id!r}: {e}") from None
+        except ValueError:
+            continue
+        if parsed.book != DEFAULT_BOOK:
+            raise SeedError(
+                f"{where}: {own_id!r} carries a prefix: a book's own files write none"
+            )
+        return ids.in_book(own_id, book)
+    return own_id
 
 
 PRACTICE_TASK = "practice"  # the practice keys' task in the private transcriptions
@@ -662,14 +729,18 @@ def load_practice(
     *,
     add: bool = False,
     rechecked: str | None = None,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
-    """Load the practice pages ``pages``, in that order, with their answer keys
+    """Load ``book``'s practice pages ``pages``, in that order, with their answer keys
     (Phase 12, "Practice pages"; maintainer, 2026-12-07 and 2026-12-15). The keys are
     ``<transcriptions>/practice/page_<N>.json`` (the ``/transcribe`` records ``{region:
     {text, status, prefill, typed_as, …}}``, or ``promote_practice``'s), their verdicts
     ``verify_<N>.jsonl`` and their poorly printed letters ``worn_<N>.jsonl`` (optional),
     read and checked with ``grabar_shared.practice`` (``parse``, ``unverified``,
-    ``parse_worn``, ``worn_problems``), as the layout tools check them.
+    ``parse_worn``, ``worn_problems``), as the layout tools check them. Their region ids
+    are unprefixed, as a book's own files write them: they take ``book``'s prefix here
+    (``ids.in_book``). The practice pages are one book's until practice is served by book
+    (second_book.md, step 3): a page of another book than theirs is refused.
 
     A line marked anything but ``done`` (illegible, bad crop, unlisted), and a gold line,
     is left out of the key (``left_out``): practice pages have no such status, and a gold
@@ -701,7 +772,6 @@ def load_practice(
     problems: list[str] = []
     keys: list[tuple] = []
     sources: dict[int, str] = {}
-    books: dict[int, str] = {}  # each page's book: pages are named by number alone
     left_out = 0
     gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
     practising = {
@@ -710,13 +780,10 @@ def load_practice(
     practice_book = practice.practice_book(conn)
     finals: dict[str, dict] | None = None
     for page in pages:
-        try:
-            book = books[page] = claims.book_of(conn, page)
-        except NotFound:
-            problems.append(f"p{page}: not loaded")
-            continue
-        except Conflict as e:
-            problems.append(f"p{page}: {e}")
+        if conn.execute(
+            "SELECT 1 FROM page WHERE book = %s AND page = %s", (book, page)
+        ).fetchone() is None:
+            problems.append(f"p{page}: not loaded" + ("" if book == DEFAULT_BOOK else f" ({book})"))
             continue
         if practice_book is not None and book != practice_book:
             problems.append(f"p{page}: a {book} page, and the practice pages are {practice_book}'s")
@@ -739,20 +806,25 @@ def load_practice(
         if not verify.exists():
             problems.append(f"p{page}: no {verify.name}")
             continue
-        verdicts, errors = shared_practice.parse(verify.read_text(encoding="utf-8"), page, book)
+        verdicts, errors = shared_practice.parse(verify.read_text(encoding="utf-8"), page)
+        verdicts = [{**v, "region": ids.in_book(v["region"], book)} for v in verdicts]
         if errors:
             problems.append(f"p{page}: {verify.name}: {'; '.join(errors[:3])}")
             continue
         worn_file = folder / f"worn_{page}.jsonl"
         worn, errors = (
-            shared_practice.parse_worn(worn_file.read_text(encoding="utf-8"), page, book)
+            shared_practice.parse_worn(worn_file.read_text(encoding="utf-8"), page)
             if worn_file.exists()
             else ([], [])
         )
+        worn = [{**w, "region": ids.in_book(w["region"], book)} for w in worn]
         if errors:
             problems.append(f"p{page}: {worn_file.name}: {'; '.join(errors[:3])}")
             continue
-        records = json.loads(path.read_text(encoding="utf-8"))
+        records = {
+            _in_book(reg, book, path): rec
+            for reg, rec in json.loads(path.read_text(encoding="utf-8")).items()
+        }
         promoted = {bool((rec or {}).get("promoted")) for rec in records.values()}
         if len(promoted) > 1:
             problems.append(f"p{page}: some records promoted and some typed")
@@ -769,7 +841,7 @@ def load_practice(
         # "the key looks wrong") rests on the verify verdicts and --rechecked
         first = source == "promoted" and (book, page) not in practising
         if first and finals is None:
-            finals = ex.finals_of(ex.read_state(conn))
+            finals = ex.finals_of(ex.read_state(conn, book))
         lines = conn.execute(
             "SELECT region, line_id FROM region WHERE book = %s AND page = %s AND state = 'live' "
             "ORDER BY ord",
@@ -854,7 +926,6 @@ def load_practice(
     }
     after = max(loaded.values(), default=-1) + 1
     for i, page in enumerate(pages):
-        book = books[page]
         ord_ = (loaded.get((book, page), after + i)) if add else i
         conn.execute(
             "INSERT INTO practice_page (book, page, ord, source, rechecked) "
@@ -894,8 +965,9 @@ def promote_practice(
     transcriptions: Path | None,
     pages: list[int] | None = None,
     repo: Path = REPO,
+    book: str = DEFAULT_BOOK,
 ) -> list[dict]:
-    """Promote pages reviewed in R0 to practice pages, step one (Phase 12, "Practice
+    """Promote ``book``'s pages reviewed in R0 to practice pages, step one (Phase 12, "Practice
     pages", "Promoted pages"; maintainer, 2026-12-15): write each page's key,
     ``<transcriptions>/practice/page_<N>.json``, from its lines' final text as the export
     reads it (``export.finals_of``), in the ``/transcribe`` records' shape with
@@ -911,8 +983,9 @@ def promote_practice(
     gold lines (no record: their answers never leave the server) and lines whose final
     text is ``invalid`` (their record keeps the status the line was marked). The key is
     then rechecked line by line (``dev.line_review.practice check``, verdicts, the
-    maintainer's look) and loaded with ``load-practice --add --rechecked``. One entry per
-    page: ``{page, lines, keys, left_out, problems, written}``."""
+    maintainer's look) and loaded with ``load-practice --add --rechecked``. The key file is
+    in the book's own form: its region ids and ``typed_as`` unprefixed (``ids.own``). One
+    entry per page: ``{page, lines, keys, left_out, problems, written}``."""
     from . import adjudicate
 
     if transcriptions is not None:
@@ -923,8 +996,6 @@ def promote_practice(
             )
         if not (transcriptions / PRACTICE_TASK).is_dir():
             raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
-    # pages are named by number: the one book the database holds (export.one_book)
-    book = ex.one_book(conn)
     practice_pages = set(practice.pages(conn)) if practice.practice_book(conn) == book else set()
     done = {
         r["page"]
@@ -935,7 +1006,7 @@ def promote_practice(
     }
     if pages is None:
         pages = sorted(done - practice_pages)
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, book)
     finals = ex.finals_of(st)
     gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
     items: dict[int, int] = {}
@@ -975,7 +1046,7 @@ def promote_practice(
                 continue
             f = finals[reg]
             base = {"at": now, "by": "promote-practice", "prefill": r["prefill"],
-                    "typed_as": r["line_id"]}
+                    "typed_as": ids.own(r["line_id"])[1]}
             if f["status"] == "invalid":
                 subs = st.subs.get(reg, [])
                 last = ex.latest(subs, "B") or ex.latest(subs, "A")
@@ -1000,7 +1071,8 @@ def promote_practice(
         written = None
         if path is not None and not problems:
             # the transcriptions' format, byte for byte (transcribe._write_page)
-            path.write_text(jsonfmt.dumps(dict(sorted(records.items()))), encoding="utf-8")
+            own = {ids.own(reg)[1]: rec for reg, rec in records.items()}
+            path.write_text(jsonfmt.dumps(dict(sorted(own.items()))), encoding="utf-8")
             written = str(path)
         out.append(
             {
@@ -1055,6 +1127,25 @@ def _pages(spec: str | None) -> set[int] | None:
     return set(parse_pages(spec)) if spec else None
 
 
+def _book_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--book",
+        choices=sorted(LAYOUTS),
+        default=DEFAULT_BOOK,
+        help="the book (default: %(default)s)",
+    )
+
+
+def _plan_of(book: str, given: Path | None) -> Path:
+    """The audit plan a command reads: ``--plan``, else the Տօնացոյց's ``PLAN``; another
+    book's lives in its data repo, so it must be named."""
+    if given is not None:
+        return given
+    if book != DEFAULT_BOOK:
+        raise SeedError(f"name {book}'s audit plan with --plan")
+    return PLAN
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="python -m labeler.cli", description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1071,10 +1162,10 @@ def main(argv: list[str] | None = None) -> None:
     lo.add_argument(
         "--plan",
         type=Path,
-        default=PLAN,
-        help="the audit plan to copy into config (default: %(default)s; skipped on a dev "
-        "load when absent)",
+        help=f"the audit plan to copy into config (default: the Տօնացոյց's, {PLAN}; skipped "
+        "on a dev load when absent)",
     )
+    _book_arg(lo)
     lg = sub.add_parser("load-gold", help="load gold lines from the private transcriptions")
     lg.add_argument("transcriptions", type=Path)
     lg.add_argument(
@@ -1088,6 +1179,7 @@ def main(argv: list[str] | None = None) -> None:
         default=True,
         help="also leave out line ids named in docs/ (default: on)",
     )
+    _book_arg(lg)
     lp = sub.add_parser(
         "load-practice", help="load the practice pages and their verified answer keys"
     )
@@ -1106,6 +1198,7 @@ def main(argv: list[str] | None = None) -> None:
         metavar="NOTE",
         help="for a promoted page's key: your note that you rechecked it line by line",
     )
+    _book_arg(lp)
     pp = sub.add_parser(
         "promote-practice",
         help="write a reviewed page's key from its final text, to recheck and load",
@@ -1117,6 +1210,7 @@ def main(argv: list[str] | None = None) -> None:
     pp_out = pp.add_mutually_exclusive_group(required=True)
     pp_out.add_argument("--transcriptions", type=Path, help="the private transcriptions")
     pp_out.add_argument("--check", action="store_true", help="say what qualifies; write nothing")
+    _book_arg(pp)
     pd = sub.add_parser("practice-dispute", help="the practice keys flagged as wrong")
     pd_sub = pd.add_subparsers(dest="action", required=True)
     pdl = pd_sub.add_parser("list", help="the flagged keys not yet ruled on")
@@ -1160,6 +1254,7 @@ def main(argv: list[str] | None = None) -> None:
         help="with --apply: the log to write, a new file outside this repo "
         "(../grabar-ocr-private/labeler/refold-DATE.jsonl)",
     )
+    _book_arg(rf)
     ex_ = sub.add_parser("export", help="the public and private export, and a release")
     ex_.add_argument("out", type=Path, help="the public export (data/corrections/review-2026)")
     ex_.add_argument("--private", type=Path, required=True, help="the private export's folder")
@@ -1172,6 +1267,10 @@ def main(argv: list[str] | None = None) -> None:
         "release of this name that locks no page",
     )
     ex_.add_argument("--credits", type=Path, help="write the credits list here (not committed)")
+    ex_.add_argument(
+        "--plan", type=Path, help=f"the book's audit plan (default: the Տօնացոյց's, {PLAN})"
+    )
+    _book_arg(ex_)
     args = ap.parse_args(argv)
 
     if args.cmd == "dev-db":
@@ -1190,17 +1289,20 @@ def main(argv: list[str] | None = None) -> None:
             db.apply_schema(conn)
             print("schema applied")
         elif args.cmd == "load":
-            seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed)
-            plan = args.plan
-            if not plan.exists():
+            layout = LAYOUTS[args.book]
+            seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed, layout)
+            plan = args.plan or (PLAN if args.book == DEFAULT_BOOK else None)
+            if plan is None or not plan.exists():
                 if os.environ.get("LABELER_AUTH") != DEV:
+                    _plan_of(args.book, plan)  # names the plan to give
                     raise SeedError(f"no audit plan at {plan}")
                 plan = None
-            counts = load(conn, args.bundle, seed, _pages(args.pages), plan)
+            counts = load(conn, args.bundle, seed, _pages(args.pages), plan, args.book)
             if (
                 seed.label == DEV
                 or conn.execute(
-                    "SELECT 1 FROM config WHERE key = 'groups_from' AND value = '\"dev\"'"
+                    "SELECT 1 FROM config WHERE key = %s AND value = '\"dev\"'",
+                    (ex.config_key(args.book, "groups_from"),),
                 ).fetchone()
             ):
                 counts["dev"] = (
@@ -1210,7 +1312,8 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "load-gold":
             tasks = tuple(t for t in args.tasks.split(",") if t)
             counts = load_gold(
-                conn, args.transcriptions, tasks=tasks, exclude_docs=args.exclude_docs
+                conn, args.transcriptions, tasks=tasks, exclude_docs=args.exclude_docs,
+                book=args.book,
             )
             print(json.dumps(counts))
         elif args.cmd == "load-practice":
@@ -1218,7 +1321,8 @@ def main(argv: list[str] | None = None) -> None:
             print(
                 json.dumps(
                     load_practice(
-                        conn, args.transcriptions, pages, add=args.add, rechecked=args.rechecked
+                        conn, args.transcriptions, pages, add=args.add,
+                        rechecked=args.rechecked, book=args.book,
                     )
                 )
             )
@@ -1228,7 +1332,9 @@ def main(argv: list[str] | None = None) -> None:
             pages = None if args.pages is None else [
                 int(p) for p in args.pages.split(",") if p.strip()
             ]
-            got = promote_practice(conn, None if args.check else args.transcriptions, pages)
+            got = promote_practice(
+                conn, None if args.check else args.transcriptions, pages, book=args.book
+            )
             for entry in got:
                 print(json.dumps(entry, ensure_ascii=False))
             if not args.check and any(e["problems"] for e in got):
@@ -1250,7 +1356,7 @@ def main(argv: list[str] | None = None) -> None:
                 raise SeedError("--apply needs --log")
             if args.apply:
                 check_refold_log(args.log)  # before anything is folded
-            counts, changes = refold(conn, args.bundle, apply=args.apply)
+            counts, changes = refold(conn, args.bundle, apply=args.apply, book=args.book)
             if args.apply:  # the log is on disk before the commit, marked after it
                 write_refold_log(args.log, args.bundle, counts, changes)
                 conn.commit()
@@ -1271,12 +1377,13 @@ def main(argv: list[str] | None = None) -> None:
                 conn,
                 args.out,
                 args.private,
-                PLAN,
+                _plan_of(args.book, args.plan),
                 release=args.release,
                 final_release=args.final,
                 draft=args.draft,
                 credits=args.credits,
                 repo=REPO if (REPO / "labeler_app").is_dir() else None,
+                book=args.book,
             )
             print(json.dumps(summary, ensure_ascii=False))
 

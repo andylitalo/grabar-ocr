@@ -598,12 +598,13 @@ def create_app(
 
 def refuse_dev_data(pool: ConnectionPool) -> None:
     """A database loaded with dev groups or a dev audit seed (``config``: ``groups_from``,
-    ``seed``) runs only with dev sign-in, so it can't be mistaken for a frozen one."""
+    ``seed``, or a book's own, ``chashots:seed``) runs only with dev sign-in, so it can't
+    be mistaken for a frozen one."""
     try:
         with pool.connection() as c:
             dev = c.execute(
-                "SELECT key FROM config WHERE key IN ('groups_from', 'seed') "
-                "AND value = '\"dev\"'"
+                "SELECT key FROM config WHERE (key IN ('groups_from', 'seed') "
+                "OR key LIKE '%:groups_from' OR key LIKE '%:seed') AND value = '\"dev\"'"
             ).fetchall()
     except psycopg.errors.UndefinedTable:
         raise RuntimeError(

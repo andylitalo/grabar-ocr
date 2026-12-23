@@ -14,15 +14,37 @@ the pick screen (maintainer, 2026-12-04). A drop-cap line may carry ``capital``,
 readers ``tess-calfa-n``, ``paddle-calfa-tiny`` and ``draft``, or ``typed`` and ``draft``), and
 the header then names its file (``capitals: {file, sha256}``); both optional, so still
 v3. A v3 header names no book: every v3 bundle is the Տօնացոյց's (``book``; the book key,
-docs/backlog/second_book.md, step 1). Bundle v4, which names its book, is step 2."""
+docs/backlog/second_book.md, step 1), and the Տօնացոյց's bundle stays v3.
+
+v4 (docs/backlog/second_book.md, step 2), another book's: v3's fields, and
+
+- ``book``: the book (``grabar_shared.ids.BOOKS``); its pages' region and line ids carry
+  its prefix (``labeler.cli.load_page`` refuses a line that names another book or page);
+- ``layout``: the book's layout (``chashots-2026``);
+- ``groups``: ``{"from": rule, "file": path, "sha256", "seed_sha256"}``, the rule that
+  made the groups (``GROUP_RULES``: ``freeze``, the book-wide run's frozen trio, or
+  ``gemini-engine``, one Gemini reading's agreement with the raw engines) and the file
+  it wrote; or ``{"from": "dev"}``;
+- ``engines``, the correctors (one Gemini reading takes the trio's place), and ``raw``,
+  the raw engines, each a list of names; a line's ``readings`` are keyed by them, as in
+  v3, and stored under the same keys (``labeler.cli.stored_readings``).
+
+Its writer is step 4's, in the book's data repo."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-FORMAT, VERSION = "labeler-seed", 3  # v3 (2026-12-04): raw engine readings, capitals
-V3_BOOK = "tonatsoyts"  # the book of a header that names none (every v3 bundle)
+from grabar_shared import ids
+from grabar_shared.ids import DEFAULT_BOOK  # the book of a header that names none (v3)
+
+# v3 (2026-12-04): raw engine readings, capitals; the Տօնացոյց's writer's (seed/build.py)
+FORMAT, VERSION = "labeler-seed", 3
+VERSIONS = (3, 4)  # what the reader reads: v4 names its book
+GROUP_RULES = ("freeze", "gemini-engine")  # v4's ``groups.from``, beside ``dev``
+GROUP_KEYS = ("file", "sha256", "seed_sha256")  # v4's groups, beside ``from``
+DEV = "dev"
 
 
 class SeedError(ValueError):
@@ -36,14 +58,62 @@ def read_page(path: Path) -> tuple[dict, list[dict]]:
             f"{path}: a {FORMAT} v{header['version']} bundle, which has no raw engine "
             "readings: rebuild it with labeler_app/seed/build.py"
         )
-    if (header.get("format"), header.get("version")) != (FORMAT, VERSION):
-        raise SeedError(f"{path}: not a {FORMAT} v{VERSION} bundle")
+    if header.get("format") != FORMAT or header.get("version") not in VERSIONS:
+        raise SeedError(f"{path}: not a {FORMAT} v3 or v4 bundle")
+    problem = header_problem(header) or next(
+        (f"{ln.get('line_id')}: {why}" for ln in lines if (why := line_problem(header, ln))),
+        None,
+    )
+    if problem:
+        raise SeedError(f"{path}: {problem}")
     return header, lines
 
 
+def header_problem(header: dict) -> str | None:
+    """What is wrong with a v3 or v4 header's book, layout, groups and engines (None: nothing)."""
+    if header["version"] == 3:
+        if "book" in header:
+            return "a v3 header names no book (every v3 bundle is the Տօնացոյց's): make it v4"
+        return None
+    if header.get("book") not in ids.PREFIXES:
+        return f"book {header.get('book')!r} is not one of {', '.join(sorted(ids.PREFIXES))}"
+    if not isinstance(header.get("layout"), str) or not header["layout"]:
+        return "no layout"
+    g = header.get("groups")
+    if not isinstance(g, dict) or g.get("from") not in (*GROUP_RULES, DEV):
+        return f"groups.from is not one of {', '.join((*GROUP_RULES, DEV))}"
+    if g["from"] != DEV and not all(isinstance(g.get(k), str) for k in GROUP_KEYS):
+        return f"groups from {g['from']} name no {', '.join(GROUP_KEYS)}"
+    names = [header.get("engines"), header.get("raw")]
+    if not all(isinstance(n, list) and all(isinstance(e, str) for e in n) for n in names):
+        return "engines and raw are lists of engine names"
+    every = header["engines"] + header["raw"]
+    if not header["engines"] or len(set(every)) != len(every):
+        return "engines names the correctors, raw the other engines, each once and none in both"
+    return None
+
+
+
+def line_problem(header: dict, line: dict) -> str | None:
+    """A v4 line whose readings name an engine the header doesn't (None: none)."""
+    if header["version"] == 3:
+        return None
+    extra = set(line.get("readings") or {}) - set(header["engines"]) - set(header["raw"])
+    return f"readings of engines the header doesn't name: {sorted(extra)}" if extra else None
+
+
 def book(header: dict) -> str:
-    """The book of a bundle page: its header's ``book``, else ``V3_BOOK``."""
-    return header.get("book", V3_BOOK)
+    """The book of a bundle page: its header's ``book``, else ``DEFAULT_BOOK``."""
+    return header.get("book", DEFAULT_BOOK)
+
+
+def groups_made_by(header: dict) -> str:
+    """What made a page's groups, as ``config`` records it at the first load (``dev``, or
+    the sha256 of the file they were read from): v3's ``freeze_sha256``, v4's ``sha256``."""
+    g = header["groups"]
+    if g["from"] == DEV:
+        return DEV
+    return g["freeze_sha256"] if header["version"] == 3 else g["sha256"]
 
 
 def parse_pages(spec: str) -> list[int]:

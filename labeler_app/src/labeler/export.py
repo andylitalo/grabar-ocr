@@ -61,6 +61,13 @@ acceptances, under public ids only) and there is no credits list. It
 refuses a database with a ``release`` or ``final`` row (a later machine draft is a new
 review with its own database), a public folder whose export holds human text or a
 release of it, and a private folder that holds a release's private export.
+
+**One book** (docs/backlog/second_book.md, step 2): the export reads one book's pages,
+lines, work, plants, gold, alerts and practice (``--book``, the Տօնացոյց by default), with
+its catch rate from its own plants and its own audit plan, seed and groups in ``config``
+(``config_key``). Contributors and their agreement acceptances are the database's: one
+contributor works on every book. A database holding the Տօնացոյց alone exports as before,
+byte for byte.
 """
 
 from __future__ import annotations
@@ -78,6 +85,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
+from grabar_shared.ids import DEFAULT_BOOK  # the book of a command that names none
 from grabar_shared.text import normalize
 
 from . import plants
@@ -104,6 +112,13 @@ TYPOS_FILE = "typos.jsonl"
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 PLAN_FORMAT = "grabar-ocr audit plan"
 PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
+# Each book's layout (books/books.toml, which the container doesn't have:
+# tests/test_book_ids.py checks they agree). Its bundle's pages, audit seed and plan name it.
+LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
+# config keys each book has its own of (``config_key``), fixed at its first load: its
+# audit seed, the file its groups came from, its audit plan. The rates stay the
+# database's until each book has its own (second_book.md, "Config and plan per book").
+BOOK_KEYS = ("seed", "groups_from", PLAN_KEY)
 DEV = "dev"
 STATUSES = ("machine", "single", "verified", "resolved", "invalid")
 # The release bars, on the book's 95% bound (Phase 12, "Goal"; maintainer, 2026-11-26).
@@ -209,30 +224,51 @@ def _committed(repo: Path, rel: Path) -> str:
     return git("rev-parse", "HEAD")
 
 
+def config_key(book: str, key: str) -> str:
+    """``key``'s name in ``config`` for ``book``: the Տօնացոյց's as it always was, another
+    book's after its name (``chashots:seed``)."""
+    return key if book == DEFAULT_BOOK else f"{book}:{key}"
+
+
+def book_config(conn: psycopg.Connection, book: str) -> dict:
+    """``config`` as ``book`` reads it: the database's keys, with ``BOOK_KEYS`` its own."""
+    rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
+    out = {k: v for k, v in rows.items() if ":" not in k and k not in BOOK_KEYS}
+    for k in BOOK_KEYS:
+        if config_key(book, k) in rows:
+            out[k] = rows[config_key(book, k)]
+    return out
+
+
 def audit_share(conn: psycopg.Connection) -> float:
     return conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()["value"]
 
 
-def pin_plan(conn: psycopg.Connection, plan: dict) -> None:
-    """Copy the plan's fixed inputs into ``config`` the first time (at ``load``), and
-    refuse a plan whose fixed inputs differ from the ones copied."""
-    fixed = plan["fixed"]
-    have = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
-    if have is None:
-        conn.execute(
-            "INSERT INTO config (key, value) VALUES (%s, %s)", (PLAN_KEY, json.dumps(fixed))
+def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> None:
+    """Copy the plan's fixed inputs into ``config`` (``book``'s) the first time (at
+    ``load``, or the first export), and refuse a plan for another layout than the book's
+    or whose fixed inputs differ from the ones copied."""
+    fixed, key = plan["fixed"], config_key(book, PLAN_KEY)
+    if fixed["layout"] != LAYOUTS[book]:
+        raise ExportError(
+            f"{plan['path']}: a plan for layout {fixed['layout']}, not {book}'s {LAYOUTS[book]}"
         )
+    have = conn.execute("SELECT value FROM config WHERE key = %s", (key,)).fetchone()
+    if have is None:
+        conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(fixed)))
     elif have["value"] != fixed:
         raise ExportError(
             f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
-            "database was loaded with (config audit_plan); they are fixed before any u is drawn"
+            f"database was loaded with (config {key}); they are fixed before any u is drawn"
         )
 
 
-def plan_alpha(conn: psycopg.Connection) -> float | None:
-    """The catch rate's α per look from the audit plan copied at ``load`` (as the
-    export's bound uses it), or None if the database has no plan (a dev load without it)."""
-    row = conn.execute("SELECT value FROM config WHERE key = %s", (PLAN_KEY,)).fetchone()
+def plan_alpha(conn: psycopg.Connection, book: str = DEFAULT_BOOK) -> float | None:
+    """The catch rate's α per look from ``book``'s audit plan copied at ``load`` (as the
+    export's bound uses it), or None if it has no plan (a dev load without it)."""
+    row = conn.execute(
+        "SELECT value FROM config WHERE key = %s", (config_key(book, PLAN_KEY),)
+    ).fetchone()
     return None if row is None else _looks(row["value"])["c"]
 
 
@@ -259,6 +295,7 @@ class State:
     # that claim's id and ended_at
     contributors: list[dict]
     keys: dict[str, str] = field(default_factory=dict)  # region -> its practice key, as read
+    book: str | None = None  # the book read (None: no page loaded)
 
 
 def one_book(conn: psycopg.Connection) -> str | None:
@@ -275,15 +312,20 @@ def one_book(conn: psycopg.Connection) -> str | None:
     return books[0] if books else None
 
 
-def read_state(conn: psycopg.Connection) -> State:
-    """What the export reads (``State``), from ``conn``'s snapshot; the accuracy panel
-    (``labeler.accuracy``) reads the same. One book (``one_book``)."""
-    one_book(conn)
-    cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
-    pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
+def read_state(conn: psycopg.Connection, book: str | None = None) -> State:
+    """What the export reads (``State``) of ``book``, from ``conn``'s snapshot; the
+    accuracy panel (``labeler.accuracy``) reads the same. ``book`` None: the one book the
+    database holds (``one_book``), as the app reads it until it serves by book (step 3)."""
+    if book is None:
+        book = one_book(conn)
+    cfg = book_config(conn, book or DEFAULT_BOOK)
+    pages = conn.execute(
+        "SELECT page, page_number, layout FROM page WHERE book = %s ORDER BY page", (book,)
+    ).fetchall()
     stored = conn.execute(
         "SELECT region, page, line_id, ord, prefill_engine, prefill, grp, u_audit, state, "
-        "successor FROM region ORDER BY page, ord, region"
+        "successor FROM region WHERE book = %s ORDER BY page, ord, region",
+        (book,),
     ).fetchall()
     regions = [{**r, "prefill": machine_text(r["prefill"])} for r in stored]
     # a retired region's plant is found again in its prefill as stored: the text its
@@ -302,16 +344,18 @@ def read_state(conn: psycopg.Connection) -> State:
            JOIN contributor k ON k.id = s.contributor
            LEFT JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
            LEFT JOIN plant p ON p.claim = s.claim AND p.region = s.region
-           WHERE c.state <> 'active'
-           ORDER BY s.id"""
+           WHERE c.state <> 'active' AND c.book = %s
+           ORDER BY s.id""",
+        (book,),
     ):
         s["text"], s["raw_text"] = plants.unplant(s, prefill.get(s["region"]))
         s["text"] = normalize(s["text"])  # read with today's rules, whenever it was saved
         subs[s["region"]].append(s)
     decisions: dict[str, list[dict]] = defaultdict(list)
     for d in conn.execute(
-        "SELECT id, item, region, contributor, raw_text, fix, stratum, at FROM decision "
-        "ORDER BY id"
+        "SELECT d.id, d.item, d.region, d.contributor, d.raw_text, d.fix, d.stratum, d.at "
+        "FROM decision d JOIN region r USING (region) WHERE r.book = %s ORDER BY d.id",
+        (book,),
     ):
         decisions[d["region"]].append({**d, "text": normalize(d["raw_text"])})
     package = {
@@ -320,8 +364,9 @@ def read_state(conn: psycopg.Connection) -> State:
             """SELECT DISTINCT ON (cl.region) cl.region, cl.kind, cl.blank, cl.options,
                       c.id AS claim, c.ended_at
                FROM claim_line cl JOIN claim c ON c.id = cl.claim
-               WHERE c.pass = 'A' AND c.state = 'done'
-               ORDER BY cl.region, c.id DESC"""
+               WHERE c.pass = 'A' AND c.state = 'done' AND c.book = %s
+               ORDER BY cl.region, c.id DESC""",
+            (book,),
         )
     }
     contributors = conn.execute(
@@ -329,9 +374,9 @@ def read_state(conn: psycopg.Connection) -> State:
     ).fetchall()
     keys = {  # read as saves are: today's fold and the ``՚ի`` rule
         r["region"]: normalize(r["answer"])
-        for r in conn.execute("SELECT region, answer FROM practice_key")
+        for r in conn.execute("SELECT region, answer FROM practice_key WHERE book = %s", (book,))
     }
-    return State(cfg, pages, regions, subs, decisions, package, contributors, keys)
+    return State(cfg, pages, regions, subs, decisions, package, contributors, keys, book)
 
 
 # ------------------------------------------------------------------ final text and status
@@ -464,7 +509,7 @@ def certainty(
             for s in plan["fixed"]["catch_rate"]["strata"]
         }
     else:
-        cr = catch_rate(conn, alpha["c"])["strata"]
+        cr = catch_rate(conn, alpha["c"], book=st.book)["strata"]
     strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
     c_hat = bound.c_hats(strata)
     live = [r for r in st.regions if r["state"] == "live"]
@@ -492,7 +537,7 @@ def certainty(
             st,
             plan,
             alpha,
-            _planted(conn),
+            _planted(conn, st.book),
             confirmed,
             open_audit(conn) if audit_open is None else audit_open,
             looks=not machine,
@@ -553,8 +598,8 @@ def open_audit(conn: psycopg.Connection) -> set[str]:
     return {it["region"] for it in items(conn) if it["item"].startswith("audit:")}
 
 
-def _planted(conn: psycopg.Connection) -> set[str]:
-    """Lines that carry a plant drawn at the rate in a done pass-A claim."""
+def _planted(conn: psycopg.Connection, book: str | None) -> set[str]:
+    """``book``'s lines that carry a plant drawn at the rate in a done pass-A claim."""
     # `adjudicate.items` (whose audit finds this share divides) and this function must
     # count the same plants: if a plant source other than 'rate' ever reaches a package
     # line, give both the same source filter.
@@ -562,7 +607,8 @@ def _planted(conn: psycopg.Connection) -> set[str]:
         r["region"]
         for r in conn.execute(
             "SELECT DISTINCT p.region FROM plant p JOIN claim c ON c.id = p.claim "
-            "WHERE c.pass = 'A' AND c.state = 'done' AND p.source = 'rate'"
+            "WHERE c.pass = 'A' AND c.state = 'done' AND p.source = 'rate' AND c.book = %s",
+            (book,),
         )
     }
 
@@ -630,7 +676,7 @@ def _consensus(
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
     at = look_completed(st, done_due)
-    strata = plant_counts(conn, before=at)
+    strata = plant_counts(conn, before=at, book=st.book)
     c_hat = bound.c_hats(strata)
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     # planted lines count toward c, not the audit: the effective share is the look's share
@@ -755,7 +801,11 @@ def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
     whose save differs from the answer: pass A's rate of breaking a right line."""
     gold = {  # read as saves are: today's fold and the ``՚ի`` rule
         r["region"]: normalize(r["answer"])
-        for r in conn.execute("SELECT region, answer FROM gold WHERE answer IS NOT NULL")
+        for r in conn.execute(
+            "SELECT g.region, g.answer FROM gold g JOIN region r USING (region) "
+            "WHERE g.answer IS NOT NULL AND r.book = %s",
+            (st.book,),
+        )
     }
     right = broken = 0
     for r in st.regions:
@@ -864,8 +914,9 @@ def export(
     draft: str | None = None,
     credits: Path | None = None,
     repo: Path | None = None,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
-    """Write the public export to ``out`` and the private one to ``private``, and, with
+    """Write ``book``'s public export to ``out`` and its private one to ``private``, and, with
     ``release``, record the release and lock its pages; with ``draft``, write the machine
     draft and record it as a draft release of that name, locking no page (module
     docstring). ``plan`` is the audit plan file: its fixed inputs must be the ones
@@ -893,11 +944,11 @@ def export(
         # ones until this commits (claims.released_in)
         conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
     audit_plan = read_plan(plan, repo)
-    pin_plan(conn, audit_plan)
+    pin_plan(conn, audit_plan, book)
     share = audit_share(conn)
     if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
-    st = read_state(conn)
+    st = read_state(conn, book)
     if machine:
         st = machine_state(st)
     dev = DEV in (st.config.get("seed"), st.config.get("groups_from"))
@@ -908,7 +959,9 @@ def export(
             raise ExportError(f"release {name!r} already exists")
     if machine:  # under the release lock: no release is recorded meanwhile
         done = conn.execute(
-            "SELECT name, kind FROM release WHERE kind <> 'draft' ORDER BY id LIMIT 1"
+            "SELECT name, kind FROM release WHERE kind <> 'draft' AND book = %s "
+            "ORDER BY id LIMIT 1",
+            (book,),
         ).fetchone()
         if done is not None:
             raise ExportError(
@@ -919,7 +972,6 @@ def export(
     finals = finals_of(st)
     cert = certainty(conn, st, finals, audit_plan, machine=machine)
 
-    book = one_book(conn)
     locked = (
         []
         if machine
@@ -932,8 +984,8 @@ def export(
     )
     rel = None
     if name is not None:
-        if book is None:
-            raise ExportError("no page is loaded: there is nothing to release")
+        if not st.pages:
+            raise ExportError(f"no page of {book} is loaded: there is nothing to release")
         kind = "final" if final_release else ("release" if locked else "draft")
         row = conn.execute(
             "INSERT INTO release (name, kind, pages, book) VALUES (%s, %s, %s, %s) RETURNING *",
@@ -1001,11 +1053,17 @@ def export(
     }
 
 
-def _practice_rows(conn: psycopg.Connection, line_id: dict, public: dict) -> list[dict]:
-    """One record per practice attempt: its saves (each judged or not, right or not) and
-    its plants."""
+def _practice_rows(
+    conn: psycopg.Connection, line_id: dict, public: dict, book: str | None
+) -> list[dict]:
+    """One record per practice attempt on ``book``: its saves (each judged or not, right
+    or not) and its plants."""
     saves: dict[int, list] = defaultdict(list)
-    for s in conn.execute("SELECT * FROM practice_save ORDER BY id"):
+    for s in conn.execute(
+        "SELECT s.* FROM practice_save s JOIN practice_attempt a ON a.id = s.attempt "
+        "WHERE a.book = %s ORDER BY s.id",
+        (book,),
+    ):
         saves[s["attempt"]].append(
             {
                 "line_id": line_id[s["region"]],
@@ -1020,7 +1078,11 @@ def _practice_rows(conn: psycopg.Connection, line_id: dict, public: dict) -> lis
             }
         )
     planted: dict[int, list] = defaultdict(list)
-    for p in conn.execute("SELECT * FROM practice_plant ORDER BY attempt, region"):
+    for p in conn.execute(
+        "SELECT p.* FROM practice_plant p JOIN practice_attempt a ON a.id = p.attempt "
+        "WHERE a.book = %s ORDER BY p.attempt, p.region",
+        (book,),
+    ):
         planted[p["attempt"]].append(
             {
                 "line_id": line_id[p["region"]],
@@ -1042,7 +1104,7 @@ def _practice_rows(conn: psycopg.Connection, line_id: dict, public: dict) -> lis
             "saves": saves[a["id"]],
             "plants": planted[a["id"]],
         }
-        for a in conn.execute("SELECT * FROM practice_attempt ORDER BY id")
+        for a in conn.execute("SELECT * FROM practice_attempt WHERE book = %s ORDER BY id", (book,))
     ]
 
 
@@ -1087,7 +1149,8 @@ def _private(
         }
         for p in conn.execute(
             "SELECT p.*, c.page, c.pass, c.contributor FROM plant p "
-            "JOIN claim c ON c.id = p.claim ORDER BY p.claim, p.region"
+            "JOIN claim c ON c.id = p.claim WHERE c.book = %s ORDER BY p.claim, p.region",
+            (st.book,),
         )
     ]
     _write_jsonl(private / "plants.jsonl", {**head, "what": "plants"}, plant_rows)
@@ -1103,8 +1166,9 @@ def _private(
         }
         for r in conn.execute(
             "SELECT cl.region, cl.claim, cl.kind, cl.blank, c.page, c.pass FROM claim_line cl "
-            "JOIN claim c ON c.id = cl.claim "
-            "WHERE cl.kind IN ('audit', 'flagged-audit') OR cl.blank ORDER BY cl.claim, cl.ord"
+            "JOIN claim c ON c.id = cl.claim WHERE c.book = %s "
+            "AND (cl.kind IN ('audit', 'flagged-audit') OR cl.blank) ORDER BY cl.claim, cl.ord",
+            (st.book,),
         )
     ]
     _write_jsonl(
@@ -1129,7 +1193,11 @@ def _private(
             "answer": g["answer"],
             "source": g["source"],
         }
-        for g in conn.execute("SELECT region, answer, source FROM gold ORDER BY region")
+        for g in conn.execute(
+            "SELECT g.region, g.answer, g.source FROM gold g JOIN region r USING (region) "
+            "WHERE r.book = %s ORDER BY g.region",
+            (st.book,),
+        )
     ]
     _write_jsonl(private / "gold.jsonl", {**head, "what": "gold answers"}, gold_rows)
     alert_rows = [
@@ -1141,7 +1209,10 @@ def _private(
             "detail": a["detail"],
             "at": _iso(a["at"]),
         }
-        for a in conn.execute("SELECT * FROM alert ORDER BY id")
+        # an alert names its book, or none (one about a contributor, not a page)
+        for a in conn.execute(
+            "SELECT * FROM alert WHERE book = %s OR book IS NULL ORDER BY id", (st.book,)
+        )
     ]
     _write_jsonl(private / "alerts.jsonl", {**head, "what": "alerts"}, alert_rows)
     key_rows = [
@@ -1154,13 +1225,15 @@ def _private(
             "source": k["source"],
             "verified": k["verified"],
         }
-        for k in conn.execute("SELECT * FROM practice_key ORDER BY page, region")
+        for k in conn.execute(
+            "SELECT * FROM practice_key WHERE book = %s ORDER BY page, region", (st.book,)
+        )
     ]
     _write_jsonl(private / "practice_keys.jsonl", {**head, "what": "practice keys"}, key_rows)
     _write_jsonl(
         private / "practice.jsonl",
         {**head, "what": "practice attempts, for internal analysis only"},
-        _practice_rows(conn, line_id, public),
+        _practice_rows(conn, line_id, public, st.book),
     )
     _write_jsonl(
         private / "typo_marks.jsonl",
@@ -1173,7 +1246,7 @@ def _private(
             **head,
             "what": "contributor agreement acceptances",
             "note": AGREEMENTS_NOTE,
-            "work_before_acceptance": _work_before_acceptance(conn, public),
+            "work_before_acceptance": _work_before_acceptance(conn, public, st.book),
         },
         _agreement_rows(conn, st, credit_names=credit_names),
     )
@@ -1211,8 +1284,11 @@ def _agreement_rows(conn: psycopg.Connection, st: State, *, credit_names: bool) 
     return rows
 
 
-def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict]:
-    """Each contributor whose saves, decisions or reports on real pages (any claim) include
+def _work_before_acceptance(
+    conn: psycopg.Connection, public: dict, book: str | None
+) -> list[dict]:
+    """Each contributor whose saves, decisions or reports on ``book``'s real pages (any
+    claim) include
     some made before their first acceptance of any version, or who has none on record:
     how many of each, the first and last, and when they first accepted (null: never). A
     flag for the maintainer, not a refusal: R0's work began before the agreement step
@@ -1232,9 +1308,12 @@ def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict
             "accepted_at": None if r["accepted_at"] is None else _iso(r["accepted_at"]),
         }
         for r in conn.execute(
-            """WITH work AS (SELECT contributor, at, 'save' AS kind FROM submission
-                             UNION ALL SELECT contributor, at, 'decision' FROM decision
-                             UNION ALL SELECT contributor, at, 'report' FROM report),
+            """WITH work AS (SELECT s.contributor, s.at, 'save' AS kind FROM submission s
+                               JOIN claim c ON c.id = s.claim WHERE c.book = %(book)s
+                             UNION ALL SELECT d.contributor, d.at, 'decision' FROM decision d
+                               JOIN region r USING (region) WHERE r.book = %(book)s
+                             UNION ALL SELECT p.contributor, p.at, 'report' FROM report p
+                               JOIN claim c ON c.id = p.claim WHERE c.book = %(book)s),
                     accepted AS (SELECT contributor, min(agreed_at) AS at
                                  FROM agreement_acceptance GROUP BY contributor)
                SELECT w.contributor,
@@ -1245,6 +1324,7 @@ def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict
                FROM work w LEFT JOIN accepted a USING (contributor)
                WHERE a.at IS NULL OR w.at < a.at
                GROUP BY w.contributor, a.at
-               ORDER BY w.contributor"""
+               ORDER BY w.contributor""",
+            {"book": book},
         )
     ]

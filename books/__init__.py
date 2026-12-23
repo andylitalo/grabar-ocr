@@ -20,7 +20,7 @@ import importlib
 import os
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 
@@ -41,6 +41,7 @@ class Book:
     id: str
     title: str
     root: Path  # the data root: data/, runs/ … under it
+    layout: str  # its layout's id (dev/line_review/layout.py, LAYOUT_ID)
 
 
 class UnknownBook(ValueError):
@@ -50,7 +51,10 @@ class UnknownBook(ValueError):
 def registry(path: Path = REGISTRY) -> dict[str, Book]:
     """Every book in the registry, its root resolved from ``CODE_ROOT``."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    return {k: Book(k, v["title"], (CODE_ROOT / v["root"]).resolve()) for k, v in raw.items()}
+    return {
+        k: Book(k, v["title"], (CODE_ROOT / v["root"]).resolve(), v["layout"])
+        for k, v in raw.items()
+    }
 
 
 def current(env: Mapping[str, str] = os.environ, path: Path = REGISTRY) -> Book:
@@ -62,7 +66,7 @@ def current(env: Mapping[str, str] = os.environ, path: Path = REGISTRY) -> Book:
         raise UnknownBook(f"GRABAR_BOOK={name!r}: not in {path.name} ({', '.join(books)})")
     book = books[name]
     if env.get("GRABAR_BOOK_ROOT"):
-        book = Book(book.id, book.title, Path(env["GRABAR_BOOK_ROOT"]).expanduser().resolve())
+        book = replace(book, root=Path(env["GRABAR_BOOK_ROOT"]).expanduser().resolve())
     return book
 
 

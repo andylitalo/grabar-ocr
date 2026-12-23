@@ -82,7 +82,7 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
         "missing": [],
         "projection": None,
     }
-    plan, raw, problem = _plan(conn, plans)
+    plan, raw, problem = _plan(conn, plans, st.book or ex.DEFAULT_BOOK)
     if problem:
         out["missing"].append(problem)
         return out
@@ -97,11 +97,15 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
     return out
 
 
-def _plan(conn: psycopg.Connection, plans: Path) -> tuple[dict | None, dict | None, str | None]:
-    """The audit plan the database was loaded with (its fixed inputs in ``config``), read
+def _plan(
+    conn: psycopg.Connection, plans: Path, book: str
+) -> tuple[dict | None, dict | None, str | None]:
+    """The audit plan ``book`` was loaded with (its fixed inputs in ``config``), read
     from ``plans``: (plan as ``export.read_plan`` gives it, the file's JSON, None), or a
     reason there is none."""
-    row = conn.execute("SELECT value FROM config WHERE key = %s", (ex.PLAN_KEY,)).fetchone()
+    row = conn.execute(
+        "SELECT value FROM config WHERE key = %s", (ex.config_key(book, ex.PLAN_KEY),)
+    ).fetchone()
     if row is None:
         return None, None, "this database has no audit plan: load it with --plan"
     fixed = row["value"]

@@ -249,8 +249,8 @@ def _header(page: int, book: str | None = None) -> dict:
         "raw": [],
         "groups": {"from": "dev"},
     }
-    if book is not None:
-        h["book"] = book
+    if book is not None:  # a book's own bundle is v4 (labeler.bundle)
+        h["book"], h["version"] = book, 4
     return h
 
 
@@ -440,7 +440,7 @@ def test_practice_keeps_to_one_book(pool, seeded, tmp_path: Path) -> None:
         (tmp_path / "practice").mkdir()
         with pytest.raises(SeedError, match="p7: a chashots page, and the practice pages are "
                                             "tonatsoyts's"):
-            cli.load_practice(c, tmp_path, [7])
+            cli.load_practice(c, tmp_path, [7], book="chashots")
         assert practice.practice_book(c) == "tonatsoyts"
         c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('chashots', 7, 1)")
         with pytest.raises(Conflict, match=r"practice pages of 2 books \(chashots, tonatsoyts\)"):

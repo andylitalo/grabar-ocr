@@ -108,3 +108,25 @@ def test_the_sql_check_matches_the_parser() -> None:
     for bad in (f"520/{HEX}", f"CH:p520/{HEX}", f"p520/{HEX.upper()}", f"zz:p520/{HEX}",
                 f"p0520/{HEX}"):
         assert not sql.search(bad) and not ids.is_region(bad)
+
+
+@pytest.mark.parametrize(
+    "own_id, book, shared",
+    [
+        (f"p101/{HEX}", "chashots", f"ch:p101/{HEX}"),
+        ("p101.035", "chashots", "ch:p101.035"),
+        (f"p520/{HEX}", "tonatsoyts", f"p520/{HEX}"),
+        ("p520.013", "tonatsoyts", "p520.013"),
+    ],
+)
+def test_a_books_own_ids_take_its_prefix_and_give_it_back(own_id, book, shared) -> None:
+    """The private transcriptions and the layout write a book's ids unprefixed: ``in_book``
+    gives them the book's prefix, ``own`` takes it off; the Տօնացոյց's are the same."""
+    assert ids.in_book(own_id, book) == shared
+    assert ids.own(shared) == (book, own_id)
+
+
+@pytest.mark.parametrize("bad", [f"ch:p101/{HEX}", "ch:p101.035", "p101", "x", None])
+def test_in_book_refuses_a_prefixed_or_malformed_id(bad) -> None:
+    with pytest.raises(ValueError):
+        ids.in_book(bad, "chashots")

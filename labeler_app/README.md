@@ -26,7 +26,8 @@ src/labeler/
   export.py    the release export: public corrections, certainty.json, the private
                export, the credits list, the release lock; the machine draft
   limits.py    per-contributor rate limits (token buckets)
-  bundle.py    the seed bundle's format (labeler-seed v3)
+  bundle.py    the seed bundle's format (labeler-seed v3, the Տօնացոյց's; v4 names its
+               book)
   schema.sql   the database (plain SQL, idempotent); pages keyed by (book, page), region
                and line ids by grabar_shared.ids (docs/backlog/second_book.md, step 1)
   db.py        the connection pool and the schema
@@ -359,6 +360,24 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   in the prefill, `letters` the typed letter (`typed`), or else Tesseract's and Paddle's
   letters, each beside the prefill's own (`draft`). The header names the file and its
   sha256 (`capitals`).
+- **`--book BOOK`** (`load`, `load-gold`, `load-practice`, `promote-practice`, `refold`,
+  `export`; `docs/backlog/second_book.md`, step 2) names the book a command works on, the
+  Տօնացոյց (`tonatsoyts`) by default; the app serves one book until step 3. Each book has
+  its layout (`export.LAYOUTS`, a copy of `books/books.toml`'s), its own audit seed,
+  groups and plan in `config` (the Տօնացոյց's keys as they were, another's as
+  `chashots:seed`; `export.config_key`), and another book's audit plan is named with
+  `--plan`; `load` and `export` refuse a plan for another layout. The bundle of another book is v4
+  (`labeler.bundle`): its header names its `book` and `layout`, `groups.from` the rule
+  that made the groups (`freeze` or `gemini-engine`) with the file's sha256, and
+  `engines` and `raw` the readings' engines; its ids carry the book's prefix, and `load`
+  refuses a page of another book, layout or page. The private transcriptions write a
+  book's ids unprefixed: `load-gold` and `load-practice` give them its prefix
+  (`ids.in_book`) and refuse a file whose ids carry one, and `promote-practice` writes
+  them without it (`ids.own`). The export
+  reads that book alone (its pages, work, plants, gold, alerts, practice and catch rate,
+  and the work done before accepting the agreement); contributors and their acceptances
+  are the database's. A database holding the
+  Տօնացոյց alone exports as before, byte for byte.
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
   bundle (its fields, and each seeded region's line id, order, prefill, group, readings
   and capital), and refused

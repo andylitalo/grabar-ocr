@@ -127,20 +127,19 @@ could be meant; steps 2 and 3 add the book:
 
 - `claims.book_of`, the one lookup of a page by number alone, refuses a number two books
   hold (409). It serves `POST /api/claims` with a `page` (which also compares the number
-  with my active claim's), `GET /api/admin/pages/{page}/image` and `load-practice
-  --pages`. Step 3 has the request name the book.
+  with my active claim's) and `GET /api/admin/pages/{page}/image`. Step 3 has the request
+  name the book. (`load-practice --pages` takes `--book` since step 2.)
 - `GET /api/pages?q=` (`claims.search_pages`) searches every book, and answers page
   numbers without their book. Step 3.
 - Practice (`labeler.practice`) is served from the one book that has practice pages
   (`practice.practice_book`), and refuses practice pages of two books: `pages`,
   `practised`, the status and a set's start, and `remove-practice PAGE`. Step 3 serves it
   by the chosen book, with trust per book (section 4).
-- The export, and what reads as it does (the accuracy panels, the snapshot, the typo
-  queue and `promote-practice`), read a database holding one book (`export.one_book`) and
-  refuse one holding two (`export.TwoBooks`: an `ExportError` on the command line, a 409
-  in the app). Step 2's `--book` (and step 3's panels) choose one.
-- `refold` compares the bundle with every loaded page, and `load-gold` takes the private
-  transcriptions' region ids as they are (the Տօնացոյց's). Step 2.
+- What reads as the export does in the app (the accuracy panels, the snapshot, the typo
+  queue) reads a database holding one book (`export.one_book`) and refuses one holding
+  two (`export.TwoBooks`, a 409). Step 3's panels choose one. On the command line, the
+  export and `promote-practice` take `--book` since step 2, and `refold` and `load-gold`
+  keep to the book named.
 - Serving by book is step 3: the next free page (`claims._next_free`) is drawn from every
   book, home's book tile counts every book, a contributor has one open practice set and
   one trust across books, and the API's pages carry no book.
@@ -154,6 +153,9 @@ could be meant; steps 2 and 3 add the book:
 ### 2. Loading the Ճաշոց
 
 The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per page.
+
+**Built (2026-12-23):** bundle v4 and `--book`, below ("What step 2 built"); the Ճաշոց's
+bundle writer, plan, gold and practice pages are step 4.
 
 - **Bundle v4:** the header names its `book` and `layout` (`chashots-2026`).
   - `groups.from` names the rule that made the groups (`gemini-engine`, beside today's
@@ -178,6 +180,48 @@ The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per p
   The pilot's 28 typed lines on them start their keys (maintainer, 2026-12-22); the other
   151 are typed blank, then every key line is checked against its image before loading, as
   the Տօնացոյց's were. That leaves 120 gold lines on the other 8 pages.
+
+**What step 2 built** (2026-12-23):
+
+- **Bundle v4** (`labeler/bundle.py`, its reader; the writer is step 4's): v3's fields
+  and the header's `book` and `layout`; `groups` names the rule that made them (`freeze`
+  or `gemini-engine`, or `dev`) with its file and the file's sha256, which `config`
+  records as the book's groups; `engines` and `raw` name the readings' engines, and a
+  line naming another is refused. A v3 bundle names no book and reads as the
+  Տօնացոյց's; the Տօնացոյց's bundle stays v3. `load` refuses a page of another book or
+  layout than `--book`'s, and a line whose ids name another book or page.
+- **`--book`** on `load`, `load-gold`, `load-practice`, `promote-practice`, `refold` and
+  `export`, the Տօնացոյց by default:
+  - each book's layout is its `layout` in `books/books.toml`, which the dev tools read
+    (`layout.LAYOUT_ID`) and the labeler copies (`export.LAYOUTS`, which its container
+    needs; `tests/test_book_ids.py` checks they agree);
+  - its audit seed, groups and plan are its own in `config` (`export.config_key`: the
+    Տօնացոյց's keys as they were, another's after its name, `chashots:seed`); a plan for
+    another layout is refused at `load` and at `export` (`export.pin_plan`); another
+    book's plan, in its data repo, is named with `--plan`;
+  - the export reads the book alone: its pages, lines, saves, decisions, plants and
+    catch rate, gold, alerts (an alert naming no book goes in each), practice, and the
+    work done before accepting the agreement; contributors (`contributors.json`) and
+    their agreement acceptances are the database's;
+  - the private transcriptions write a book's ids unprefixed, as its own files do:
+    `load-gold` and `load-practice` give them its prefix (`grabar_shared.ids.in_book`),
+    and refuse a gold, key, verify or worn file holding an id with a prefix already (or
+    one no book has); `promote-practice` writes the key unprefixed (`ids.own`). A
+    Ճաշոց line is published where its `ch:` id is written, or its bare id in its own
+    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder); elsewhere a bare id is the
+    Տօնացոյց's;
+  - the edition reads an export's ids in its layout's form (`ids.own`), so a Ճաշոց
+    export joins its unprefixed layout, and refuses an export of two books.
+- **Unchanged for the Տօնացոյց:** its bundle, layout, export files and accuracy
+  figures. The export of a database holding the Տօնացոյց is the same files, byte for
+  byte, with Ճաշոց pages loaded beside it: worked on, given gold and an alert, with
+  plants, a skipped plant and work by a contributor who hasn't accepted the agreement
+  (`labeler_app/tests/test_labeler_book_cli.py`).
+- **Left as they were:** the app's routes, which serve one book until step 3; the rates
+  in `config` (plants, blanks, known answers) and `audit_share`, one per database until
+  each book has its own (section 1, "Config and plan per book"). `audit_share` joins
+  the per-book keys (`export.BOOK_KEYS`) when the Ճաշոց's plan is written (step 4): the
+  plan's round-1 share must equal it.
 
 ### 3. Per-book rules
 
@@ -253,14 +297,19 @@ their permission or the reason none is needed. This isn't legal advice. To get t
    - the migration: the schema file's last section, run by `init-db`, after a snapshot
      of the live database and a dry run on a copy of it;
    - tests that the Տօնացոյց's ids, exports and accuracy figures don't change.
-2. **Bundle v4 and the CLI:** `--book` on `load`, `load-gold`, `load-practice`, `export`,
-   `refold` and the accuracy commands. The Տօնացոյց's bundle is unchanged, read as v3
-   with `book = tonatsoyts`. Its schema change drops the `book` defaults (section 1, "The
-   defaults"), deployed only once the book key's revision is the one running.
+2. **Bundle v4 and the CLI:** built (2026-12-23; section 2, "What step 2 built"):
+   `--book` on `load`, `load-gold`, `load-practice`, `promote-practice`, `export` and
+   `refold`. The Տօնացոյց's bundle is unchanged, read as v3 with `book = tonatsoyts`.
+   Its schema change drops the `book` defaults (section 1, "The defaults"), in its own PR
+   deployed only once the book key's revision is the one running.
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels.
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
-   images uploaded; loaded on a dev database and checked page by page.
+   images uploaded; loaded on a dev database and checked page by page. Its data repo
+   was written before the registry named each book's layout, so its drop-cap list is
+   still `data/drop_caps/review-2026.jsonl` (with `"layout": "review-2026"` in its
+   header), where the dev tools now look for `chashots-2026.jsonl`; its rename is the
+   maintainer's call.
 5. **Live, after the licensing gate.**
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run

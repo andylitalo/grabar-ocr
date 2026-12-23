@@ -571,26 +571,32 @@ def _file(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: 
     return {"id": row["id"], "region": region, "text": folded, "at": row["at"].isoformat()}
 
 
-def counted_plants(before: datetime | None = None) -> tuple[str, dict]:
+def counted_plants(
+    before: datetime | None = None, book: str | None = None
+) -> tuple[str, dict]:
     """The SQL condition (on ``plant p`` and its ``claim c``) for the plants the catch rate
     counts, and its parameters: drawn at the rate (``source`` 'rate') on a done claim, and
     with ``before``, scored by then (a look's catch rate is pinned at the look's
-    completion; maintainer, 2026-12-08, Phase 12 "Accuracy panel"). Every count of *c*
-    goes through here, so a rule on which plants count is added in one place."""
+    completion; maintainer, 2026-12-08, Phase 12 "Accuracy panel"); with ``book``, on its
+    pages only (a book's bound never pools another's plants: the export's). Every count of
+    *c* goes through here, so a rule on which plants count is added in one place."""
     cond = ["c.state = 'done'", "p.source = 'rate'"]
     params: dict = {}
     if before is not None:
         cond.append("p.scored_at <= %(before)s")
         params["before"] = before
+    if book is not None:
+        cond.append("c.book = %(book)s")
+        params["book"] = book
     return " AND ".join(cond), params
 
 
 def plant_counts(
-    conn: psycopg.Connection, before: datetime | None = None
+    conn: psycopg.Connection, before: datetime | None = None, book: str | None = None
 ) -> dict[str, tuple[int, int]]:
     """Per stratum, (caught, plants) of the plants the catch rate counts
     (``counted_plants``): what a bound needs, and nothing else."""
-    plants, params = counted_plants(before)
+    plants, params = counted_plants(before, book)
     rows = conn.execute(
         f"""SELECT p.stratum, count(*) FILTER (WHERE caught) AS caught,
                    count(*) FILTER (WHERE caught IS NOT NULL) AS checked
@@ -605,7 +611,12 @@ def plant_counts(
     return out
 
 
-def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None = None) -> dict:
+def catch_rate(
+    conn: psycopg.Connection,
+    alpha: float,
+    before: datetime | None = None,
+    book: str | None = None,
+) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at
     ``alpha`` (Phase 11, "Catch rate"). Only plants drawn at the rate (``source`` 'rate')
@@ -613,17 +624,20 @@ def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None =
     Beside each: the package lines on done pass-A claims that could carry a plant, the
     plants placed on them (the realized rate) and the lines drawn but skipped for want of
     a shared place. With ``before``, as it stood then: plants scored by then, and lines
-    and skips on claims ended by then."""
+    and skips on claims ended by then. With ``book``, on its pages only (``None``: every
+    book's, as the app's panels count them until they serve by book)."""
     if not 0 < alpha < 1:
         raise Invalid("alpha must be between 0 and 1")
-    plants, params = counted_plants(before)
-    ended = "" if before is None else " AND c.ended_at <= %(before)s"
+    plants, params = counted_plants(before, book)
+    scope = "" if before is None else " AND c.ended_at <= %(before)s"
+    if book is not None:
+        scope += " AND c.book = %(book)s"
     out = {}
     for stratum, cond in (("single", "= 1"), ("multi", "> 1")):
         lines = conn.execute(
             f"""SELECT count(*) AS n FROM claim_line cl JOIN claim c ON c.id = cl.claim
                 WHERE c.state = 'done' AND NOT cl.blank
-                  AND jsonb_array_length(cl.options) {cond}{ended}""",
+                  AND jsonb_array_length(cl.options) {cond}{scope}""",
             params,
         ).fetchone()["n"]
         p = conn.execute(
@@ -636,7 +650,7 @@ def catch_rate(conn: psycopg.Connection, alpha: float, before: datetime | None =
         ).fetchone()
         skipped = conn.execute(
             "SELECT count(*) AS n FROM plant_skip k JOIN claim c ON c.id = k.claim "
-            f"WHERE c.state = 'done' AND k.stratum = %(stratum)s{ended}",
+            f"WHERE c.state = 'done' AND k.stratum = %(stratum)s{scope}",
             {**params, "stratum": stratum},
         ).fetchone()["n"]
         n, k = p["checked"], p["caught"]
