@@ -459,6 +459,27 @@ the 12 pages.
   typed multi-option line takes 36.5 s (12). The time with the confirm is measured once
   R1-3 is deployed, as the median over at least 100 option lines, beside its catch rate
   under the same rule.
+- **With the confirm** (a read-only snapshot of the live database, 2026-12-23, aggregates
+  only; R1-3 live since `labeler-00027-qlz`, 2026-12-11T21:09Z): 9 done pass-A claims,
+  all the maintainer's, with 202 first done saves on lines shown with readings, median
+  9.3 s. A reading picked on a multi-option line: 9.8 s (n = 132), against 8.2 s before;
+  on a one-option line: 7.8 s (61), against 7.4 s; typed: 18.2 s (9). Plants drawn at the
+  rate on those claims: multi-option 5 undone of 7 (before: 4 of 9), one-option 0 of 1
+  (before: 2 of 2).
+  - **What they show.** The 100-line condition is met (193 picked option lines). A pick
+    takes about 1.6 s longer on a multi-option line and 0.4 s on a one-option line. If
+    those differences are the confirm's, over the review's ~4,950 multi-option and
+    ~14,400 one-option checked lines (the ~198 and ~577 plants at 4%, "Audit") the
+    confirm costs about 2.2 and 1.6 hours. Under Part 2(a)'s rule, 5 of 7 has one-sided
+    95% limits 0.341 and 0.947: **collect more**.
+  - **What they don't.** The plants are few: 8 since the deploy. Every save is the
+    maintainer's, who knows how plants are made and decided on the confirm, so the catch
+    rate after the deploy can't be told apart from a reader learning, and the times
+    can't be told apart from other screen changes or the pages' mix since 2026-12-11.
+    The typed lines (9) are too few to set beside R0's 36.5 s (12 typed multi-option
+    lines). Nothing here reverses the decision for the confirm (4 of 9, upper limit
+    0.749); a reversal needs a lower limit of at least 0.75. **The confirm stays as
+    built** (maintainer, 2026-12-23, #179), and is looked at again with R2's readers.
 
 **(b) Plant realism.** Plants: 11 scored, 6 caught (one-option lines 2 of 2, several
 options 4 of 9).
@@ -489,7 +510,224 @@ options 4 of 9).
   real error with a known answer. 14 such lines need about 12 more R0 pages. In R2 they
   are served to other deciders as known-answer items with no plant, scored as right when
   the save equals the answer, beside the planted ones on the same screen. Their
-  verification and serving are designed when the 14 exist.
+  verification and serving are designed when the 14 exist: decided in Part 3,
+  2026-12-23, with 16 such lines.
+
+#### Part 3: grown checks (decided 2026-12-23, maintainer, as recommended; #179)
+
+The real errors with known answers that Part 2(b) grows from R0, designed now that there
+are enough of them (maintainer, 2026-12-23). From a read-only snapshot of the live
+database taken 2026-12-23, aggregates only: 21 done pass-A pages, all the maintainer's.
+On 20 lines that aren't gold, the maintainer's final save matches none of the readings
+shown, compared after `grabar_shared.text.normalize` (~0.95 a page, against ~0.6 by
+2026-12-10). 1 of them is on a practice page and 3 are on the two pages to be promoted in
+the next practice set, which leaves 16, against the 14 the rule needs. Their ids and
+texts are never written in this repo.
+
+A **grown check** is a known-answer item with no plant: a line every reading of which
+was wrong, served on the pick screen with two of those readings. Its answer is the
+maintainer's R0 save, verified on the crop. It sits beside the gold lines' planted checks
+(Part 1b, `labeler.known`), and both are blind in the same way.
+
+1. **Which lines qualify** (`labeler.cli grow-checks`, built like `promote-practice`). It
+   reads the database and writes nothing to it. `--check` lists the qualifying lines and
+   why the rest don't, by line id and reason, never with text. `--transcriptions DIR`
+   writes the private files (2). A line qualifies when:
+   - its final text (`export.finals_of`) is the latest done save of a done pass-A claim
+     by an admin (R0's are the maintainer's). There is no decision or report on the line
+     and no open adjudication item, and no known-answer item or grown check on it is
+     unanswered;
+   - that text, read with today's rules, matches none of the options the line was shown
+     in pass A, and has no character outside the allowlist. A line shown blank (stratum
+     `none`) is compared with all of its readings;
+   - it isn't gold, and its page isn't a practice page;
+   - its final save has no typo mark. A decider who typed the
+     intended form would be scored wrong on a convention, not on a reading;
+   - it can make an item (3): it has two distinct wrong readings with no character
+     outside the allowlist.
+
+   The three lines on the pages promoted next drop out because that practice set is
+   loaded first: those pages are practice pages by then, so there is no option to skip
+   pages (maintainer, 2026-12-23). The orchestrator runs it on the live database, as it
+   runs `promote-practice --check`.
+2. **Verification**, as the practice keys were verified ("Practice pages"):
+   - **The answers** go in `grabar-ocr-private/transcriptions/grown/page_<N>.json`, one
+     file for each page with a qualifying line, holding those lines only. Each file is
+     the `/transcribe` records (`{text, status, prefill, typed_as, at, by}` plus
+     `grown: {submission, final_status}`), written by `grow-checks` through
+     `grabar_shared.jsonfmt` with one record per line, byte for byte as `promote-practice`
+     writes a promoted key. Region ids are unprefixed, in the book's own form
+     (`ids.own`).
+   - **The verdicts** go in `grown/verify_<N>.jsonl`, in the `practice-verify` v1 format
+     unchanged (`grabar_shared.practice`: a header, then one verdict per line,
+     appended). Poorly printed letters, if any, go in `grown/worn_<N>.jsonl`
+     (`practice-worn` v1). No new format.
+   - **The tools.** `dev/line_review/practice` `check`, `verdict`, `validate` and `worn`
+     gain `--task grown` (the default stays `practice`). For `grown`, the sheet and the
+     readiness check cover only the lines with a record, not the whole page. A Claude
+     Code session on the Mac compares each line with its crop (`check --hires`) and
+     records its verdicts. It may read `transcriptions/grown/` and nothing else in the
+     private repo. The maintainer settles on the scan each line not marked `agree`. On a
+     `key-wrong` the maintainer accepts, either the line is corrected in the labeler (an
+     admin report, decided) and `grow-checks` is run again, or it is dropped. Each verdict
+     is pinned to the text's sha256, so a text retyped after its check is refused.
+   - **Loading** (`labeler.cli load-grown TRANSCRIPTIONS`, into `grown_answer`). It
+     refuses the whole set unless every record is marked `agree` at its current version,
+     every poorly printed letter fits, and every line still qualifies (1) with its final
+     text equal to the record. It refuses a transcriptions folder inside this repo, as
+     `load-gold` does. Loading again replaces the set: a line that left the files, or
+     that no longer qualifies, is withdrawn (`withdrawn`, below) and kept for the checks
+     answered on it.
+3. **Serving**, mixed in beside the planted checks:
+   - **The mix.** `adjudicate.next_item` draws a check as it does now: with probability
+     `known_rate` (0.10), only while a real item is open to the decider, and at most one
+     unanswered at a time, of either kind. When one is drawn, it is a grown check with
+     probability `grown_share` (a new `config` key, 0.5) if one is open to the
+     decider, else a planted one; and a grown check when no planted one can be made. The
+     share of checks in the queue stays the same, and planted and grown checks reach the
+     same deciders over the same weeks, so they compare like for like.
+   - **Exclusions,** as a planted check's: only a line on a page whose pass A someone
+     else has done. Every R0 page is the maintainer's, so none is ever served to the
+     maintainer, who typed the answers. It is never on a page the decider has claimed,
+     in any pass, released or lapsed too; never on a line they decided; never on a line
+     among the real items open to them (`skip`); and each line comes at most once per
+     decider (`UNIQUE (region, contributor)`). Afterwards the line never comes to them
+     as a real item (`adjudicate._mine`), and its page is never served to them for
+     review (`claims.CHECKED_PAGE` reads both tables). It is never drawn on a withdrawn
+     answer or a practice page. An unanswered one is never served once its answer is
+     withdrawn or its page claimed, as `known.pending` works now.
+   - **Its two readings.** Every reading was wrong, so the item shows the line's two
+     distinct wrong readings nearest the answer: of the trio's and the engines'
+     readings, read with today's rules, by edit distance, as `known.wrong_reading`
+     picks one. They are shuffled under opaque keys and highlighted as any item's are
+     (`readings.marks`), with no plant. Like a real item's two texts, both are plausible
+     machine texts. Like a planted check's, picking either is wrong, and only typing the
+     line can be right. A line whose readings give a single wrong text, because every
+     reader read it the same way, makes no item. Pairing it with a partial fix (the
+     answer with one of the reading's differences left in) is revisited only if fewer
+     than 14 lines survive the selection.
+   - **Blind:** the lease's random token, the payload's fields and kinds as a real
+     item's, and home's count of real items only (Part 1b).
+   - **Scored** right when the save, read with today's rules, equals the answer, as the
+     gold agreement compares (`admin._gold_agreement`). Recorded: `matched`, the pick or
+     the typed text, `seconds`, and two edit distances to the answer, the save's and the
+     nearest reading's. With them a looser reading (a save nearer the answer than any
+     reading) can be reported beside the rule's, which uses equality.
+   - **Never a decision:** the answer is stored in `grown_item`, as `known_item` stores
+     a planted check's. The export and `certainty.json` are unchanged by any answer.
+   - **For the person:** silent, as gold lines are ("Gold lines are never
+     revealed"). A grown check is not in home's checks, not in its Results, and not in
+     the plant-miss window, whose 3 of 6 was set on plants; grown checks are expected
+     to be harder. A save that isn't the answer raises an alert to the maintainer
+     (`grown disagreement`), which names the item and never the text. The maintainer
+     judges it on the crop. If the answer was wrong, the line is corrected (an admin
+     report, decided) and its answer withdrawn as `wrong`, and the checks answered on
+     it leave the count.
+   - **Schema:**
+
+     ```sql
+     -- A grown check's answer (Part 3): an R0 save that matched no reading shown,
+     -- verified on its crop (grabar-ocr-private/transcriptions/grown/). Private.
+     CREATE TABLE IF NOT EXISTS grown_answer (
+         region       text PRIMARY KEY REFERENCES region,
+         answer       text NOT NULL,                          -- folded, as gold
+         raw          text NOT NULL,                          -- as saved
+         submission   bigint NOT NULL REFERENCES submission,  -- the save it grew from
+         source       text NOT NULL,                          -- grown/page_<N>.json
+         verified     jsonb NOT NULL,                         -- the verdict it was loaded with
+         loaded_at    timestamptz NOT NULL DEFAULT now(),
+         withdrawn    text CHECK (withdrawn IN ('practice', 'changed', 'wrong')),
+         withdrawn_at timestamptz
+     );
+     -- A grown check drawn for a decider: no plant; never a decision.
+     CREATE TABLE IF NOT EXISTS grown_item (
+         id           bigserial PRIMARY KEY,
+         region       text NOT NULL REFERENCES grown_answer,
+         contributor  bigint NOT NULL REFERENCES contributor,
+         lease        bigint UNIQUE REFERENCES pick_lease,    -- item 'grown:<id>'
+         drawn_at     timestamptz NOT NULL DEFAULT now(),
+         client_id    uuid UNIQUE,
+         pick         text,
+         raw_text     text,
+         seconds      double precision,
+         answered_at  timestamptz,
+         matched      boolean,   -- the save, read with today's rules, is the answer
+         distance     integer,   -- the save to the answer
+         nearest      integer,   -- the nearer reading shown to the answer
+         UNIQUE (region, contributor)
+     );
+     INSERT INTO config (key, value) VALUES ('grown_share', '0.5') ON CONFLICT (key) DO NOTHING;
+     ```
+
+     These are tables of their own, not a kind on `known_item`. Its plant columns are
+     `NOT NULL`, and five readers count its rows as plants (`claims.PERSON_PLANTS`,
+     `known.counts`, `admin.both_wrong`, `admin.plant_history`, `admin.contributors`). A
+     kind column would need every one of them to filter, and a reader that missed it
+     would count a real error as a plant. The readers that must see both kinds are
+     `known.pending`, `claims.CHECKED_PAGE`, `adjudicate._mine`, `promote-practice`'s
+     unanswered check, and `decide`'s lookup by `client_id`.
+4. **What it measures and where it is shown.** Part 2(b)'s rule: plants are easier than
+   real errors when the grown checks' rate, *k* matched of *n* answered (leaving out
+   answers withdrawn as `wrong`), has a one-sided 95% upper limit below the plants' ĉ.
+   - **The plants it is set against:** the planted checks answered over the
+     same weeks, with the same screen, deciders and both readings wrong, with pass A's
+     pooled ĉ shown beside them.
+   - **What *n* counts:** answers, each line once per decider, with the
+     distinct lines shown beside. Several deciders answering the same 16 lines aren't
+     independent errors, so the limit is optimistic while there are few lines.
+   - **On the admin page:** a "Real errors on the pick screen" tile beside "Both
+     readings wrong": answered, matched, the upper limit, the planted checks' ĉ, and the
+     reading, `plants easier` or `not shown`, with *n* against the 14. Below it, the
+     answered grown checks, each with its line, save and answer, for the maintainer to
+     look at (admins see checks' answers already, Part 1b). `GET /api/admin/stats`
+     gains `grown`.
+   - **Not in the bound.** Phase 11's fixed rule says that if gold lines
+     with a wrong prefill have a catch rate below the plants' *c*<sub>L</sub>, the bound
+     uses the gold lines' lower limit. That rule is about pass A's catch rate. Grown
+     checks measure deciders on the queue, so they are shown and not fed to the bound,
+     and the maintainer decides what a gap changes once one shows.
+   - **Withdrawn, when its page becomes a practice page.** No new check is drawn there
+     (`draw` leaves practice pages out), an unanswered one is never served,
+     `promote-practice` refuses a page with an unanswered grown check as it refuses one
+     with a planted check, and the next `load-grown` marks the answer `practice`. Its
+     answered checks stay counted, since they were answered blind before. A line whose
+     final text changes later (a decision, a report, a later save, pass B) is withdrawn
+     as `changed`: `draw` needs the line's latest done save to still be `submission`,
+     with no decision on the line.
+   - **Released pages.** Once a release with human text publishes a page, its final
+     texts, the grown answers among them, are public in the export, where a decider
+     could look one up. So `draw` skips lines on pages in such a release
+     (`release.pages`). Planted checks have the same exposure, since a gold line
+     reviewed right has its answer as its final text, so they take the same rule, in
+     G2.
+5. **The PRs**, in landing order. Each is code with its tests; the answers are private,
+   so there is no data PR here:
+   1. **G1, selection and loading** (targets `main`): `grow-checks`, `load-grown`,
+      `grown_answer` in the schema, `practice --task grown`, and their tests. It needs
+      `init-db` after a backup before `load-grown` runs. Then the orchestrator runs
+      `grow-checks --check` and `--transcriptions` on the live database, the Claude
+      check and the maintainer's look follow, the master commits the files to
+      `grabar-ocr-private`, and `load-grown` runs.
+   2. **G2, serving and the tile** (stacked on G1, or after it lands): `grown_item`,
+      `grown_share`, the mix, the scoring, the exclusions in the readers listed above,
+      the alert, `promote-practice`'s refusal, released pages skipped for both kinds of
+      check, and the admin tile and list, with tests.
+      Tests cover: no plant and no `decision` row; the export and `certainty.json`
+      unchanged; a payload no different from a real item's; never on a page the decider
+      claimed, never twice, never to the maintainer on R0 pages; at most one check of
+      either kind unanswered; nothing on home, in Results or in the miss window; a
+      withdrawn or practice-page line never drawn; and the schema applied over a
+      database holding work. It needs `init-db` after a backup, before its deploy, and
+      it should be live before R2's invites so the first R2 decider is measured.
+
+**Decided** (maintainer, 2026-12-23, #179; every item as recommended): the confirm stays
+as built (Part 2(a)); the answers in `grown/page_<N>.json` with `verify_<N>.jsonl` and
+`worn_<N>.jsonl` beside them; two tables of their own; a line with a single wrong
+reading left out; `grown_share` 0.5; the person sees nothing, and a miss alerts the
+maintainer as a `grown disagreement`; the rate set against the planted checks of the
+same weeks, *n* counting answers, shown on the admin page and kept out of the bound;
+released pages skipped, for planted checks too; the commands and route fields as listed,
+without `--skip`; G1, then the live run, the check and `load-grown`, then G2.
 
 ### Cloud
 
@@ -2305,8 +2543,11 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   keys, 2026-12-08; the poorly printed letters added 2026-12-09), and p517 and p616,
   promoted from R0 and loaded 2026-12-22, their keys checked line by line. Each practice
   set pairs one Volume I page with one Volume II page (pp.553–643; maintainer,
-  2026-12-18). The live revision is `labeler-00035-4bn`, at `6a6e614` (#166), deployed
-  2026-12-21; earlier this round `labeler-00033-wh2` at `4ed87f4` (#154) and
+  2026-12-18). The live revision is `labeler-00037-99v`, at `3ae3dc3` (#178), deployed
+  2026-12-23, after `labeler-00036-4sf` at `89c0cac` (the book key #176, and #177) the
+  same day, the book key's `init-db` after a backup and a dry run on a copy (second_book.md,
+  step 1); earlier,
+  `labeler-00035-4bn` at `6a6e614` (#166, 2026-12-21), `labeler-00033-wh2` at `4ed87f4` (#154) and
   `labeler-00034-wjl` at `3acdc6e` (#164, #165). Cloud SQL `init-db` runs, each after a backup,
   added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens

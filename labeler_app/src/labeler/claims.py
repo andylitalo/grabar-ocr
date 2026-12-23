@@ -574,7 +574,7 @@ def alert(
     conn: psycopg.Connection,
     kind: str,
     contributor: int | None,
-    book: str | None,
+    book: str,
     page: int | None,
     detail: dict,
 ) -> None:
@@ -583,7 +583,7 @@ def alert(
     which the log-based alert policy puts in its email's subject
     (``deploy/alert_log_policy.json``). The person is named by first name and id, never
     an email (maintainer, 2026-12-08); the labeler stores no email. ``book``: the page's
-    book (None with no page)."""
+    book, or with no page the one the alert is about (a failed practice set's)."""
     conn.execute(
         "INSERT INTO alert (kind, contributor, book, page, detail) VALUES (%s, %s, %s, %s, %s)",
         (kind, contributor, book, page, json.dumps(detail)),
