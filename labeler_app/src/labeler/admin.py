@@ -521,11 +521,14 @@ def grown(conn: psycopg.Connection, book: str, pass_a_c: float | None = None) ->
     ``answered`` (*n*: answers, each line once per decider) and ``matched`` (*k*), leaving
     out answers withdrawn as ``wrong`` (``left_out``), with the ``lines`` they fall on
     (several deciders on one line aren't independent errors) and *k*'s one-sided
-    Clopper–Pearson ``upper`` limit at ``GROWN_ALPHA``; ``planted``: the known-answer
-    items of ``book`` answered and checked since the first grown check was drawn there
-    (``since``), ``{since, checks, undone, c}``; ``pass_a_c``: pass A's pooled ĉ, beside
-    them; the ``reading``, ``plants easier`` (``upper`` below the planted checks' ĉ) or
-    ``not shown``; ``target`` (14, the *n* a 15-point gap shows by); and ``items``, every
+    Clopper–Pearson ``upper`` limit at ``GROWN_ALPHA``; ``planted``, the planted checks
+    of the same weeks (maintainer, 2026-12-23, G2-D1): the known-answer items of ``book``
+    answered and checked by the deciders with a grown check of ``book`` answered (one
+    withdrawn as ``wrong`` left out, as in *n*), each from when their first such grown
+    check was drawn, ``{deciders, checks, undone, c}``; ``pass_a_c``: pass A's pooled ĉ,
+    beside them; the ``reading`` (G2-D5): ``collect more`` while *n* is below ``target``
+    (14, the *n* a 15-point gap shows by), then ``plants easier`` (``upper`` below the
+    planted checks' ĉ) or ``not shown``; and ``items``, every
     grown check answered, newest first, with its line, the save and the answer as read,
     for the maintainer to look at (admins see checks' answers already, Part 1b)."""
     rows = conn.execute(
@@ -540,27 +543,32 @@ def grown(conn: psycopg.Connection, book: str, pass_a_c: float | None = None) ->
     ).fetchall()
     counted = [r for r in rows if r["withdrawn"] != "wrong"]
     n, k = len(counted), sum(bool(r["matched"]) for r in counted)
-    since = conn.execute(
-        "SELECT min(k.drawn_at) AS at FROM grown_item k "
-        "JOIN grown_answer g ON g.region = k.region WHERE g.book = %s",
-        (book,),
-    ).fetchone()["at"]
-    planted = {"since": None, "checks": 0, "undone": 0, "c": None}
-    if since is not None:
-        q = conn.execute(
-            """SELECT count(*) AS checks, count(*) FILTER (WHERE caught) AS undone
-               FROM known_item k JOIN region r ON r.region = k.region
-               WHERE r.book = %s AND k.answered_at >= %s AND k.caught IS NOT NULL""",
-            (book, since),
-        ).fetchone()
-        planted = {
-            "since": since.isoformat(),
-            "checks": q["checks"],
-            "undone": q["undone"],
-            "c": q["undone"] / q["checks"] if q["checks"] else None,
-        }
+    q = conn.execute(
+        """WITH first AS (
+               SELECT k.contributor, min(k.drawn_at) AS at
+               FROM grown_item k JOIN grown_answer g ON g.region = k.region
+               WHERE g.book = %(book)s AND k.answered_at IS NOT NULL
+                 AND g.withdrawn IS DISTINCT FROM 'wrong'
+               GROUP BY k.contributor)
+           SELECT (SELECT count(*) FROM first) AS deciders, count(k.id) AS checks,
+                  count(k.id) FILTER (WHERE k.caught) AS undone
+           FROM first f
+           JOIN known_item k ON k.contributor = f.contributor AND k.answered_at >= f.at
+                AND k.caught IS NOT NULL
+           JOIN region r ON r.region = k.region AND r.book = %(book)s""",
+        {"book": book},
+    ).fetchone()
+    planted = {
+        "deciders": q["deciders"],
+        "checks": q["checks"],
+        "undone": q["undone"],
+        "c": q["undone"] / q["checks"] if q["checks"] else None,
+    }
     upper = clopper_pearson_upper(k, n, GROWN_ALPHA) if n else None
     easier = upper is not None and planted["c"] is not None and upper < planted["c"]
+    reading = (
+        "collect more" if n < GROWN_TARGET else "plants easier" if easier else "not shown"
+    )
     return {
         "answered": n,
         "matched": k,
@@ -570,7 +578,7 @@ def grown(conn: psycopg.Connection, book: str, pass_a_c: float | None = None) ->
         "upper": upper,
         "planted": planted,
         "pass_a_c": pass_a_c,
-        "reading": "plants easier" if easier else "not shown",
+        "reading": reading,
         "target": GROWN_TARGET,
         "items": [
             {

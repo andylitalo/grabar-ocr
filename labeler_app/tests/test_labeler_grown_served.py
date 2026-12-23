@@ -22,7 +22,8 @@ from test_labeler_export import plan_file, run
 from test_labeler_known import _gold, _shape
 from test_labeler_trusted import _audit_change, _id, _sql
 
-from labeler import adjudicate, claims, cli, db, grown, plants
+from labeler import adjudicate, admin, claims, cli, db, grown, plants
+from labeler.errors import Conflict, Invalid, NotFound
 
 ANSWER = fold("Եւ ասէ ցնոսա զայս։")
 W1 = fold("Եւ ասե ցնոսա զայս։")  # one letter from the answer: the nearest
@@ -102,7 +103,8 @@ def _free(pool) -> None:
 def test_two_wrong_readings_no_plant_and_no_decision(client, pool, served) -> None:
     item = _next(client)
     assert item["line_id"] == "p521.001"
-    assert sorted(o["text"] for o in item["options"]) == sorted([W1, W2])  # the two nearest
+    # the machine text (W1, the prefill) and the other wrong reading nearest the answer
+    assert sorted(o["text"] for o in item["options"]) == sorted([W1, W2])
     assert all(o["marks"] for o in item["options"])  # highlighted as any item's
     pick = item["options"][0]
     r = _decide(client, item, key=pick["key"], seconds=4.5)
@@ -116,6 +118,20 @@ def test_two_wrong_readings_no_plant_and_no_decision(client, pool, served) -> No
         assert _count(pool, table) == 0, table
     assert _sql(pool, "SELECT until FROM pick_lease WHERE token = %s", item["id"])[0]["until"] is None
     assert _next(client)["line_id"] == "p520.001"  # answered: the real item comes next
+
+
+def test_the_machine_text_and_the_nearest_other_wrong_reading() -> None:
+    """G2-D4 (maintainer, 2026-12-23): every real item shows the machine text, and the
+    public draft has it, so a grown check shows it too, beside the other wrong reading
+    nearest the answer."""
+    r = _readings(W1, W2, W3)
+    for seed in range(5):
+        opts = grown.make(ANSWER, W3, r, random.Random(seed))
+        assert {o["text"]: o["src"] for o in opts} == {W3: "machine", W1: "wrong"}
+    assert grown.make(ANSWER, W1, r, random.Random(0))[0]["text"] in (W1, W2)
+    for prefill in (None, ANSWER, "Եւ $"):  # missing, right, or unlisted: no item
+        assert grown.make(ANSWER, prefill, r, random.Random(0)) is None
+    assert grown.make(ANSWER, W1, _readings(W1, W1, ANSWER), random.Random(0)) is None
 
 
 def test_typed_right_is_matched_and_a_retry_returns_the_first(client, pool, served) -> None:
@@ -389,7 +405,9 @@ def test_an_answer_changes_neither_the_export_nor_certainty(
 # ------------------------------------------------------------------ the admin page
 
 
-def test_the_tile_sets_real_errors_against_the_planted_checks(client, pool, served) -> None:
+def test_the_tile_sets_real_errors_against_the_planted_checks(
+    client, pool, served, monkeypatch
+) -> None:
     _grow(client, pool, L2, ANSWER2, _readings(V1, V2, V2), 522)
     for _ in range(2):  # both grown checks missed, drawn in either order
         item = _next(client)
@@ -399,33 +417,78 @@ def test_the_tile_sets_real_errors_against_the_planted_checks(client, pool, serv
     item = _next(client)
     assert item["line_id"] == "p521.002"
     assert _decide(client, item, text=ANSWER).status_code == 200  # the plant undone
+    # the same weeks (G2-D1): a planted check bob answered before his first grown check
+    # was drawn, and one by alice, who has answered none, are no part of the baseline
+    for uid, caught, when in (("bob", False, "now() - interval '1 day'"), ("alice", False, "now()")):
+        _sql(pool, "INSERT INTO known_item (region, contributor, type, at, original, planted, "
+             "shown, shown_pos, raw_text, answered_at, caught) VALUES (%s, %s, 'confusable', "
+             f"'{{}}', 'ա', 'ո', 'ո', 0, 'ո', {when}, %s)", region(522, 1), _id(pool, uid), caught)
+    monkeypatch.setattr(admin, "GROWN_TARGET", 2)  # the rule's reading once n reaches it
     g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
-    since = _sql(pool, "SELECT min(drawn_at) AS at FROM grown_item")[0]["at"]
     upper = clopper_pearson_upper(0, 2, 0.05)
     assert {k: g[k] for k in ("answered", "matched", "lines", "left_out", "target")} == {
-        "answered": 2, "matched": 0, "lines": 2, "left_out": 0, "target": 14}
+        "answered": 2, "matched": 0, "lines": 2, "left_out": 0, "target": 2}
     assert g["upper"] == pytest.approx(upper) and upper < 1
-    assert g["planted"] == {"since": since.isoformat(), "checks": 1, "undone": 1, "c": 1.0}
+    assert g["planted"] == {"deciders": 1, "checks": 1, "undone": 1, "c": 1.0}
     assert g["reading"] == "plants easier" and g["pass_a_c"] is None
     first = next(i for i in g["items"] if i["line_id"] == "p521.001")
     assert (first["line_id"], first["save"], first["answer"], first["matched"]) == (
         "p521.001", W3, ANSWER, False)
     assert (first["distance"], first["nearest"], first["picked"]) == (
         plants.lev(W3, ANSWER), 1, False)
+    _sql(pool, "UPDATE grown_item SET matched = true")
+    g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
+    assert (g["matched"], g["upper"], g["reading"]) == (2, 1.0, "not shown")
     _sql(pool, "UPDATE grown_answer SET withdrawn = 'wrong', withdrawn_at = now() "
          "WHERE region = %s", L1)
     g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
     assert (g["answered"], g["left_out"], len(g["items"])) == (1, 1, 2)
-    assert g["upper"] == pytest.approx(0.95)  # 0 of 1, still below the plants' 1.0
-    _sql(pool, "UPDATE grown_item SET matched = true WHERE region = %s", L2)
+    assert g["reading"] == "collect more"  # n below the target (G2-D5)
+
+
+def test_the_tile_reads_collect_more_below_fourteen(client, pool, served) -> None:
+    for text in (W3,):
+        item = _next(client)
+        assert _decide(client, item, text=text).status_code == 200
     g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
-    assert (g["matched"], g["upper"], g["reading"]) == (1, 1.0, "not shown")
+    assert (g["answered"], g["target"], g["reading"]) == (1, 14, "collect more")
 
 
 def test_the_tile_with_nothing_answered(client, pool, served) -> None:
     g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
-    assert (g["answered"], g["upper"], g["reading"], g["items"]) == (0, None, "not shown", [])
-    assert g["planted"] == {"since": None, "checks": 0, "undone": 0, "c": None}
+    assert (g["answered"], g["upper"], g["reading"], g["items"]) == (
+        0, None, "collect more", [])
+    assert g["planted"] == {"deciders": 0, "checks": 0, "undone": 0, "c": None}
+
+
+# ------------------------------------------------------------------ withdraw-grown
+
+
+def test_withdraw_grown_marks_a_loaded_answer_wrong_and_logs_it(
+    client, pool, served, pg_url, monkeypatch, capsys, caplog
+) -> None:
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    item = _next(client)
+    assert _decide(client, item, text=W3).status_code == 200
+    with pytest.raises(NotFound, match="no grown answer is loaded for p522.001"):
+        cli.main(["withdraw-grown", "p522.001", "--wrong"])
+    with pytest.raises(Invalid, match="a chashots line, not tonatsoyts's"):
+        cli.main(["withdraw-grown", "ch:p101.001", "--wrong"])
+    with pytest.raises(SystemExit):  # --wrong is required: the one reason it takes
+        cli.main(["withdraw-grown", "p521.001"])
+    capsys.readouterr()
+    with caplog.at_level(logging.WARNING, logger="labeler"):
+        cli.main(["withdraw-grown", "p521.001", "--wrong"])
+    assert json.loads(capsys.readouterr().out) == {
+        "line_id": "p521.001", "region": L1, "withdrawn": "wrong", "was": None}
+    (row,) = _sql(pool, "SELECT withdrawn, withdrawn_at FROM grown_answer")
+    assert row["withdrawn"] == "wrong" and row["withdrawn_at"] is not None
+    (logged,) = [json.loads(r.message) for r in caplog.records if "grown_withdrawn" in r.message]
+    assert logged["grown_withdrawn"] == L1 and ANSWER not in caplog.text
+    with pytest.raises(Conflict, match="withdrawn as wrong already"):
+        cli.main(["withdraw-grown", "p521.001", "--wrong"])
+    g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
+    assert (g["answered"], g["left_out"]) == (0, 1)  # the check answered on it leaves
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"

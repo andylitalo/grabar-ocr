@@ -535,9 +535,10 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
    writes the private files (2). A line qualifies when:
    - its final text (`export.finals_of`) is the latest done save of a done pass-A claim
      by an admin (R0's are the maintainer's). There is no decision or report on the line
-     and no open adjudication item, and no known-answer item or grown check on it is
-     unanswered. A line two passes agree on (`verified`) is left out too (orchestrator,
-     2026-12-23);
+     and no open adjudication item, and no known-answer item on it is unanswered. An
+     unanswered grown check on it doesn't count: otherwise `load-grown` would refuse the
+     whole set whenever one is out (maintainer, 2026-12-23, G2-D3). A line two passes
+     agree on (`verified`) is left out too (orchestrator, 2026-12-23);
    - that text, read with today's rules, matches none of the options the line was shown
      in pass A, and has no character outside the allowlist. A line shown blank (stratum
      `none`) is compared with all of its readings;
@@ -597,8 +598,9 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
      review (`claims.CHECKED_PAGE` reads both tables). It is never drawn on a withdrawn
      answer or a practice page. An unanswered one is never served once its answer is
      withdrawn or its page claimed, as `known.pending` works now.
-   - **Its two readings.** Every reading was wrong, so the item shows the line's two
-     distinct wrong readings nearest the answer: of the trio's and the engines'
+   - **Its two readings.** (Since G2-D4, maintainer, 2026-12-23: the line's machine text
+     and the other wrong reading nearest the answer; 5.2.) Every reading was wrong, so the
+     item shows the line's two distinct wrong readings nearest the answer: of the trio's and the engines'
      readings, read with today's rules, by edit distance, as `known.wrong_reading`
      picks one. They are shuffled under opaque keys and highlighted as any item's are
      (`readings.marks`), with no plant. Like a real item's two texts, both are plausible
@@ -740,12 +742,29 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       it should be live before R2's invites so the first R2 decider is measured.
       **Built** (#190): `grown.pending`, `draw`, `make` and `answer`, mixed in by
       `adjudicate.next_item` (`_draw_check`), with `admin.grown` and the admin
-      Overview's "Real errors on the pick screen" (`labeler_app/README.md`). Open, until
-      the maintainer rules (the choices the PR made where this design is silent, listed
-      in #190): which planted checks the tile counts as "the same weeks"; when a
-      line counts as changed; which unanswered checks `promote-practice` refuses on; and
-      which pages `pending` skips. Not deployed: it needs `init-db` after a backup, before
-      its deploy.
+      Overview's "Real errors on the pick screen" (`labeler_app/README.md`). Ruled
+      (maintainer, 2026-12-23, on the choices this design left open):
+      - **G2-D1:** the planted checks of the same weeks are those answered by the
+        deciders with a grown check answered on the book, each from when their first
+        grown check was drawn;
+      - **G2-D2:** `labeler.cli withdraw-grown LINE --wrong` withdraws a loaded answer
+        found wrong (refused unless the line's answer is loaded; it sets `withdrawn_at`
+        and logs the ids), so the checks answered on it leave the count;
+      - **G2-D3:** `grow-checks` ignores unanswered grown checks (1);
+      - **G2-D4:** a grown check shows the line's machine text and the other wrong
+        reading nearest the answer, so it stays blind against the public draft, where a
+        real item's machine text is too. A line with no usable machine text, or no other
+        wrong reading, makes no item. Planted checks have the same gap (their two
+        readings needn't include the machine text): open, a follow-up the orchestrator
+        has queued;
+      - **G2-D5:** the tile reads `collect more` until *n* reaches 14, then `plants
+        easier` or `not shown`.
+
+      Built so in #190 too: a line counts as changed when its latest save of any status
+      isn't the answer's, or a decision is on it, and then it is neither drawn nor served;
+      `promote-practice` refuses on an unanswered grown check whose answer isn't
+      withdrawn; `pending` skips practice and released pages. Not deployed: it needs
+      `init-db` after a backup, before its deploy.
 
 **Decided** (maintainer, 2026-12-23, #179; every item as recommended): the confirm stays
 as built (Part 2(a)); the answers in `grown/page_<N>.json` with `verify_<N>.jsonl` and

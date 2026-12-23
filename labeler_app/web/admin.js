@@ -136,10 +136,11 @@ function grownChecks(d) {
     ? `(ĉ ${pct(g.matched / g.answered)}; upper limit ${pct(g.upper)})` : "(no answer yet)";
   const reading = $("grown-reading");
   reading.textContent = g.reading;
-  reading.className = g.reading === "plants easier" ? "easier" : "collect";
+  reading.className = { "plants easier": "easier", "not shown": "not-shown" }[g.reading] || "collect";
   $("grown-sum").textContent = `${g.matched} of ${g.answered} matched · ${g.reading}`;
-  $("grown-detail").textContent = `Planted checks answered since the first grown check was `
-    + `drawn${p.since ? ` (${when(p.since)})` : ""}: ${p.undone} of ${p.checks} undone, ĉ ${pct(p.c)}. `
+  $("grown-detail").textContent = `Planted checks of the same weeks (answered by the `
+    + `${plural(p.deciders, "decider")} with a grown check answered, each from when their first `
+    + `was drawn): ${p.undone} of ${p.checks} undone, ĉ ${pct(p.c)}. `
     + `Pass A's pooled ĉ: ${pct(g.pass_a_c)}.`
     + (g.left_out ? ` Left out, withdrawn as wrong: ${g.left_out}.` : "");
   const tb = $("grown-items").tBodies[0];

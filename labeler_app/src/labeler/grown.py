@@ -47,8 +47,10 @@ save, or was withdrawn as ``wrong``. Loading again replaces the set: a loaded li
 files is withdrawn, as ``practice`` when its page is a practice page now, else as
 ``changed``, and kept for the checks answered on it. So a line whose page is promoted,
 or whose save changed, leaves by running ``grow-checks --transcriptions`` again, then
-``load-grown``. ``wrong`` (an answer the maintainer found wrong) leaves the count of
-the checks answered on it (``labeler.admin.grown``).
+``load-grown``. ``wrong`` (``withdraw``, ``labeler.cli withdraw-grown LINE --wrong``;
+maintainer, 2026-12-23, G2-D2: an answer the maintainer found wrong on the crop, after a
+``grown disagreement``) leaves the count of the checks answered on it
+(``labeler.admin.grown``), and ``load`` refuses its record from then on.
 
 **Served** (G2), mixed in beside the planted checks (``labeler.known``) by
 ``adjudicate.next_item``: a check is drawn with probability ``known_rate``, only while a
@@ -67,9 +69,11 @@ text changed is neither drawn nor served, and is left until ``load-grown`` withd
 them as a real item (``adjudicate._mine``) and its page is never served to them for
 review (``claims.CHECKED_PAGE``).
 
-**The item** (``make``): the line's two distinct wrong readings nearest the answer
-(``known.wrong_readings``), shuffled under opaque keys, with no plant, highlighted as any
-item's. The lease (``pick_lease``, item ``grown:<id>``), payload and response are a real
+**The item** (``make``; maintainer, 2026-12-23, G2-D4): the line's machine text, which
+every real item shows as one of its two and the public draft has, and the other wrong
+reading nearest the answer (``known.wrong_readings``), shuffled under opaque keys, with no
+plant, highlighted as any item's. A line whose machine text is missing or right, or with
+no other wrong reading, makes no item. The lease (``pick_lease``, item ``grown:<id>``), payload and response are a real
 item's (blind).
 
 **Scored** (``answer``) right when the save, read with today's rules, equals the answer,
@@ -85,6 +89,7 @@ and its line, never a text.
 from __future__ import annotations
 
 import json
+import logging
 import random
 from collections import defaultdict
 from datetime import UTC, datetime
@@ -98,8 +103,10 @@ from grabar_shared import text as tx
 from . import known, plants
 from . import readings as rd
 from .bundle import SeedError, refuse_public_transcriptions
-from .claims import RELEASED, alert, chosen_book, config
-from .errors import Conflict
+from .claims import RELEASED, alert, chosen_book, config, machine
+from .errors import Conflict, Invalid, NotFound
+
+log = logging.getLogger("labeler")
 
 TASK = "grown"  # the task in the private transcriptions
 BY = "grow-checks"
@@ -449,7 +456,7 @@ def draw(
     The open ones are tried in a random order until one makes an item (``make``).
     ``skip``: the regions of the real items open to me (``adjudicate.next_item``)."""
     rows = conn.execute(
-        f"""SELECT g.region, g.answer, r.readings FROM grown_answer g
+        f"""SELECT g.region, g.answer, r.readings, r.prefill FROM grown_answer g
             JOIN region r ON r.region = g.region AND r.state = 'live'
             WHERE g.withdrawn IS NULL AND g.book = %(book)s
               AND (r.book, r.page) NOT IN (SELECT book, page FROM claim
@@ -467,7 +474,7 @@ def draw(
     rows = [r for r in rows if r["region"] not in skip]
     rng.shuffle(rows)
     for r in rows:
-        opts = make(tx.normalize(r["answer"]), r["readings"] or {}, rng)
+        opts = make(tx.normalize(r["answer"]), machine(r["prefill"]), r["readings"] or {}, rng)
         if opts is None:
             continue
         k = conn.execute(
@@ -483,16 +490,31 @@ def draw(
     return None
 
 
-def make(answer: str, readings: dict, rng: random.Random) -> list[dict] | None:
-    """A grown check's two options ``[{key, text, src}]``: the line's two distinct wrong
-    readings nearest ``answer`` (``known.wrong_readings``), shuffled under opaque keys,
-    with no plant (``src`` private). None when the line has fewer than two."""
-    wrong = known.wrong_readings(readings, answer, 2)
-    if len(wrong) < 2:
+def make(
+    answer: str, prefill: str | None, readings: dict, rng: random.Random
+) -> list[dict] | None:
+    """A grown check's two options ``[{key, text, src}]`` (maintainer, 2026-12-23, G2-D4):
+    the line's machine text (``prefill``, as read: ``claims.machine``), as every real
+    item shows it and the public draft has it, and the other wrong reading nearest
+    ``answer`` (``known.wrong_readings``), shuffled under opaque keys, with no plant
+    (``src`` private: ``machine``, ``wrong``). None when the machine text is missing,
+    right, or has a character outside the allowlist, or when no other wrong reading is
+    left."""
+    if not prefill or prefill == answer or tx.unlisted(prefill):
         return None
-    opts = [{"key": rd.key(rng), "text": t, "src": SOURCE} for t in wrong]
+    others = [t for t in known.wrong_readings(readings, answer, len(_texts(readings)))
+              if t != prefill]
+    if not others:
+        return None
+    opts = [{"key": rd.key(rng), "text": t, "src": src}
+            for t, src in ((prefill, "machine"), (others[0], SOURCE))]
     rng.shuffle(opts)
     return opts
+
+
+def _texts(readings: dict) -> list[str]:
+    """Every reading of the line, of the trio's and the engines'."""
+    return [t for group in ("trio", "engines") for t in (readings.get(group) or {}).values()]
 
 
 def by_client_id(conn: psycopg.Connection, client_id: str) -> dict | None:
@@ -537,3 +559,36 @@ def answer(
             {"grown_item": k["id"], "region": k["region"]},
         )
     return row
+
+
+def withdraw(conn: psycopg.Connection, line_id: str, book: str) -> dict:
+    """Withdraw a loaded grown answer as ``wrong`` (module docstring; G2-D2): the line
+    ``line_id`` as the labeler holds it (the admin page and the alerts name it so), of
+    ``book``. Refused unless its answer is loaded (404) and not withdrawn as ``wrong``
+    already (409); one withdrawn as ``practice`` or ``changed`` becomes ``wrong``, so the
+    checks answered on it leave the count. Sets ``withdrawn_at`` and logs one JSON line
+    with the ids, never the text. Returns ``{line_id, region, withdrawn, was}``."""
+    try:
+        of = ids.own(line_id)[0]
+    except ValueError as e:
+        raise Invalid(str(e)) from None
+    if of != book:
+        raise Invalid(f"{line_id} is a {of} line, not {book}'s (--book)")
+    g = conn.execute(
+        """SELECT g.region, g.withdrawn FROM grown_answer g JOIN region r ON r.region = g.region
+           WHERE r.line_id = %s AND g.book = %s FOR UPDATE OF g""",
+        (line_id, book),
+    ).fetchone()
+    if g is None:
+        raise NotFound(f"no grown answer is loaded for {line_id}")
+    if g["withdrawn"] == "wrong":
+        raise Conflict(f"{line_id}'s grown answer is withdrawn as wrong already")
+    conn.execute(
+        "UPDATE grown_answer SET withdrawn = 'wrong', withdrawn_at = now() WHERE region = %s",
+        (g["region"],),
+    )
+    out = {"line_id": line_id, "region": g["region"], "withdrawn": "wrong", "was": g["withdrawn"]}
+    # WARNING: the "labeler" logger has no handler under uvicorn, and Python's last-resort
+    # handler writes WARNING and above only. Not an alert: no ``alert`` key.
+    log.warning(json.dumps({"grown_withdrawn": g["region"], **out}))
+    return out
