@@ -10,7 +10,9 @@ since they joined while they have no row there. Trust doesn't carry over from on
 another. The request's ``me`` carries the trust of the book I work on (``on_book``,
 ``claims.chosen_book``); a claim naming another book is gated by that book's. Only admins
 and contributors ``trained`` or ``provisional`` on the book do real work there: claims,
-saves on them, reports and decisions (``gate``). Passing a practice set makes a
+saves on them and reports (``gate``). Deciding items, known-answer items among them, is
+for admins and those ``trained`` on the item's book (``gate_decide``; maintainer,
+2026-12-23). Passing a practice set makes a
 contributor ``trained`` on its book, or ``provisional`` after a short set; the check that
 follows makes them ``trained`` or sends them back to ``practice`` (``verify``); every
 other change is the maintainer's (``set_trust``: the CLI or the admin route, ``practice``,
@@ -25,15 +27,20 @@ count from its ``trust_at``. A page someone has practised is never theirs again.
 second book would sap a trained labeler's motivation). A contributor's first set on a book
 is ``SHORT_SET_PAGES`` (one page) when they are ``trained`` on another book and their
 trust on this one has never been set (``set_size``); passing it makes them
-``provisional``, which does real work. Their first ``VERIFY_PLANTS`` checked plants in
-real work on the book since then (claims' plants and known-answer items, ``caught`` not
-null: ``claims.PERSON_PLANTS``) decide, at the set's bar: at least half caught. Met at
-``VERIFY_PLANTS``, they are ``trained``; failed, or out of reach once too many are missed
-(3 of 4), they are ``practice`` again there, the maintainer is alerted (``provisional
-check failed``), and their next set is the full one, as is every later set on the book:
-after a failed short set, a failed check, or the maintainer setting ``practice`` again.
-The check is judged when a claim is done (``claims.score_plants``) or a known-answer item
-is answered (``known.answer``).
+``provisional``, which does real pages but decides no item. Their first ``VERIFY_PLANTS``
+checked plants in real work on the book since then (``caught`` not null:
+``claims.PERSON_PLANTS``; claims' plants, as they get no known-answer items) decide, at
+the set's bar: at least half caught. Met at ``VERIFY_PLANTS``, they are ``trained``;
+failed, or out of reach once too many are missed (3 of 4), they are ``practice`` again
+there, the maintainer is alerted (``provisional check failed``, listing the pages they
+finished while provisional: none is requeued, the maintainer decides), and their next
+set is the full one, as is every later set on the book: after a failed short set, a
+failed check, or the maintainer setting ``practice`` again. While the check is open,
+``PROVISIONAL_PAGES`` pages finished there alert the maintainer once per person and book
+(``provisional check open``), and nothing else changes. The check is judged when a claim
+is done (``claims.score_plants``) or a known-answer item is answered (``known.answer``).
+Home shows only that it is under way; the admin report has its counts (maintainer,
+2026-12-23).
 
 **Sets.** A book's practice pages (``practice_page``, loaded with their keys by
 ``labeler.cli load-practice --book``) are served to the contributors who chose the book,

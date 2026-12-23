@@ -840,7 +840,8 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     (``_plant_misses``). The save is scored as the contributor gave it, folded but
     before the ``՚ի`` rule, so the rule never undoes a plant for them (a dropped-apostrophe
     plant placed before the rule moved to saves keeps scoring as it did). Then a
-    provisional contributor's check is judged (``labeler.practice.verify``)."""
+    provisional contributor's check is judged (``labeler.practice.verify``), plants or
+    none: the page is one more finished while provisional."""
     from . import practice  # it imports this module
 
     rows = conn.execute(
@@ -868,8 +869,7 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         )
         if got is False:
             missed = r["contributor"]
-    if not rows:
-        return
+    # judged with no plant too: a finished page counts toward the open-check alert
     c = conn.execute(
         "SELECT book, page, contributor FROM claim WHERE id = %s", (claim_id,)
     ).fetchone()

@@ -2055,13 +2055,17 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   - Trust is per book: the states above hold on each book on its own. The Տօնացոյց's is
     `contributor.trust` as before, and another book's is a `book_trust` row.
   - A contributor trained on one book starts the next with a **one-page set**. Passing it
-    makes them `provisional` there, which does real work. Their first 4 checked plants in
-    real work on that book (claims' plants and known-answer checks) then decide: half
-    caught makes them trained; fewer, or 3 misses first, sets them back to practice on
-    that book, with an alert (`provisional check failed`), and every later set there is
-    the full two pages.
+    makes them `provisional` there, which does real pages. Their first 4 checked plants
+    in real work on that book (claims' plants) then decide: half caught makes them
+    trained; fewer, or 3 misses first, sets them back to practice on that book, with an
+    alert (`provisional check failed`), and every later set there is the full two pages.
   - A first-time contributor's sets are the full two pages, as above. Only the practice
     result sets `provisional`; the maintainer sets practice, trained or paused, as before.
+  - **Provisional rules** (maintainer, 2026-12-23; being built, `feat/provisional-rules`):
+    only those trained on an item's book decide it, known-answer checks included; 6
+    pages finished with the check still open alert the maintainer once; a failed check's
+    alert lists the pages finished while provisional, and none is requeued (the
+    maintainer decides); home says a check is under way, without counts.
 - **Recalibration** (dropped, maintainer, 2026-12-11; "R1 design", "Considered and not
   chosen"): a real page with ~3 extra plants (it counts as real work), after 25 pages,
   then 50, then 100 (capped at 100) while every plant is caught; a miss resets the

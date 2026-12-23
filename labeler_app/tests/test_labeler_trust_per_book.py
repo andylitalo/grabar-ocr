@@ -299,6 +299,9 @@ def test_trained_on_another_book_practises_one_page_and_is_provisional(
     assert check(pool, "dora") == {
         "book": CH, "checked": 0, "caught": 0, "of": 4, "needed": 2, "pages": 0,
     }
+    report = client.get(f"/api/admin/contributors/{dora}/practice?book={CH}",
+                        headers=as_("andy")).json()
+    assert report["verification"] == check(pool, "dora")  # the admin page has the counts
     assert changes(pool, "dora") == [(CH, "provisional", "practice")]
     with pool.connection() as c:  # her Տօնացոյց trust is as it was
         assert c.execute("SELECT trust, trust_at FROM contributor WHERE id = %s",
@@ -408,6 +411,56 @@ def test_three_misses_fail_the_check_early(client, pool, books) -> None:
         "(0 of 3 planted mistakes found); a full practice set comes next; 2 pages finished "
         "while provisional, not requeued (listed on the admin page)"
     )
+
+
+def test_six_pages_with_the_check_open_alert_the_maintainer_once(client, pool, books) -> None:
+    """A bound on staying provisional (maintainer, 2026-12-23): once Dora has finished
+    ``PROVISIONAL_PAGES`` (6) pages of the Ճաշոց with fewer than 4 checked plants, the
+    maintainer is alerted, with the counts, once; she stays provisional and works on."""
+    assert practice.PROVISIONAL_PAGES == 6
+    extra = range(544, 549)
+    with pool.connection() as c:
+        for page in extra:
+            _ch_page(c, page, [(AGREED, None)])
+    provisional(client)
+    work(client, "dora", 540, caught=2)  # 2 checked, both caught
+    with pool.connection() as c:  # no plants from here on
+        c.execute("UPDATE config SET value = '0' WHERE key = 'plant_rate_single'")
+    for page in extra[:4]:
+        work(client, "dora", page, caught=0)
+    assert alerts(pool, "provisional check open") == []  # 5 pages
+    work(client, "dora", extra[4], caught=0)
+    (a,) = alerts(pool, "provisional check open")
+    assert (a["book"], a["page"], a["contributor"]) == (CH, None, _id(pool, "dora"))
+    assert a["detail"] == {
+        "book": CH, "pages": 6, "checked": 2, "caught": 2, "of": 4, "bound": 6,
+    }
+    assert claims.alert_summary("provisional check open", 7, "Dora", None, None, a["detail"]) == (
+        "Dora (contributor 7) has finished 6 pages on chashots while provisional, the check "
+        "still open (2 of 4 planted mistakes checked, 2 found)"
+    )
+    with pool.connection() as c:
+        c.execute("UPDATE config SET value = '1.0' WHERE key = 'plant_rate_single'")
+    work(client, "dora", 541, caught=2)  # a seventh page, with plants: the check passes
+    assert len(alerts(pool, "provisional check open")) == 1
+    assert me(client, "dora")["trust"] == "trained"
+
+
+def test_the_open_check_alert_is_once_per_person_and_book(client, pool, books) -> None:
+    """A seventh page with the check still open alerts no more, and no trust changes."""
+    extra = range(544, 551)
+    with pool.connection() as c:
+        c.execute("UPDATE config SET value = '0' WHERE key = 'plant_rate_single'")
+        for page in extra:
+            _ch_page(c, page, [(AGREED, None)])
+    provisional(client)
+    for page in extra:
+        work(client, "dora", page, caught=0)
+    (a,) = alerts(pool, "provisional check open")
+    assert a["detail"]["pages"] == 6
+    assert me(client, "dora")["trust"] == "provisional"
+    assert check(pool, "dora")["pages"] == 7
+    assert changes(pool, "dora") == [(CH, "provisional", "practice")]
 
 
 def _ch_check(pool, page: int) -> None:
@@ -735,9 +788,10 @@ def test_remove_practice_and_practice_dispute_take_the_book(
 
 
 def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
-    """3ae3dc3's writes to the tables this changes, verbatim (practice.py:150, :156, :161,
-    :166, :467 and :484, cli.py:1113), on this schema: each row is the Տօնացոյց's, its
-    set full, its trust one the CHECKs still take."""
+    """cc53582's writes to the tables these changes touch, verbatim (practice.py:224, :233,
+    :240, :247, :252, :257, :263, :268, :273, :573 and :589, cli.py:1110; 9ace5d3, on it,
+    leaves them as they were), on this schema: every trust change names its book, on the
+    Տօնացոյց and on another book."""
     with pool.connection() as c:
         c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)")
         row = c.execute(
@@ -749,40 +803,91 @@ def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
             ("dora", "Dora", None, None, None, None, None),
         ).fetchone()
         assert row["trust"] == "practice"
-        for trust, source in (("trained", "cli"), ("paused", "admin"), ("practice", "practice")):
-            row = c.execute(
-                "UPDATE contributor SET trust = %s, trust_at = now() WHERE id = %s RETURNING *",
-                (trust, row["id"]),
-            ).fetchone()
+        contributor, admin_, note = row["id"], None, None
+        for book, trust, source in (
+            (TON, "trained", "cli"), (CH, "paused", "admin"), (CH, "provisional", "practice"),
+            (CH, "practice", "verification"), (TON, "paused", "admin"),
+        ):
+            if book == TON:
+                row = c.execute(
+                    "UPDATE contributor SET trust = %s, trust_at = now() WHERE id = %s "
+                    "RETURNING *",
+                    (trust, contributor),
+                ).fetchone()
+            else:
+                row = c.execute(
+                    "SELECT * FROM contributor WHERE id = %s FOR NO KEY UPDATE", (contributor,)
+                ).fetchone()
+                row = {
+                    **row,
+                    **c.execute(
+                        "INSERT INTO book_trust (contributor, book, trust) VALUES (%s, %s, %s) "
+                        "ON CONFLICT (contributor, book) DO UPDATE SET trust = EXCLUDED.trust, "
+                        "trust_at = now() RETURNING trust, trust_at",
+                        (contributor, book, trust),
+                    ).fetchone(),
+                }
             c.execute(
-                "INSERT INTO trust_change (contributor, trust, source, admin, note) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (row["id"], trust, source, None, None),
+                "INSERT INTO trust_change (contributor, book, trust, source, admin, note) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (contributor, book, trust, source, admin_, note),
             )
             c.execute(
                 "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
-                "WHERE contributor = %s AND state = 'active'",
-                (row["id"],),
+                "WHERE contributor = %s AND book = %s AND state = 'active'",
+                (contributor, book),
             )
             c.execute(
                 "UPDATE practice_set SET state = 'stopped', ended_at = now() "
-                "WHERE contributor = %s AND state IN ('active', 'pending')",
-                (row["id"],),
+                "WHERE contributor = %s AND book = %s AND state IN ('active', 'pending')",
+                (contributor, book),
             )
+            if trust not in ("trained", "provisional"):
+                for r in c.execute(
+                    "UPDATE claim SET state = 'released', ended_at = now() "
+                    "WHERE contributor = %s AND book = %s AND state = 'active' "
+                    "RETURNING book, page",
+                    (contributor, book),
+                ).fetchall():
+                    c.execute(
+                        "UPDATE page SET requeued_at = now() WHERE book = %s AND page = %s",
+                        (r["book"], r["page"]),
+                    )
+                c.execute(
+                    "UPDATE pick_lease l SET until = NULL FROM region r WHERE "
+                    "r.region = l.region AND r.book = %s AND l.contributor = %s "
+                    "AND l.until IS NOT NULL",
+                    (book, contributor),
+                )
         set_id = c.execute(
-            "INSERT INTO practice_set (contributor, n, book, pages) VALUES (%s, %s, %s, %s) "
-            "RETURNING id",
-            (row["id"], 1, "tonatsoyts", [521]),
+            "INSERT INTO practice_set (contributor, n, book, pages, short) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (contributor, 1, TON, [521], False),
         ).fetchone()["id"]
         c.execute(
             "INSERT INTO practice_attempt (contributor, book, page, n, set_id) "
             "VALUES (%s, %s, %s, %s, %s) RETURNING *",
-            (row["id"], "tonatsoyts", 521, 1, set_id),
+            (contributor, TON, 521, 1, set_id),
         ).fetchone()
-        assert {r["book"] for r in c.execute("SELECT book FROM trust_change")} == {TON}
-        assert c.execute("SELECT short FROM practice_set").fetchone()["short"] is False
-        st = practice.status(c, row, TON)
-        assert (st["state"], st["set"]["id"], st["set_pages"]) == ("active", set_id, 1)
+        got = [(r["book"], r["trust"]) for r in c.execute(
+            "SELECT book, trust FROM trust_change WHERE contributor = %s ORDER BY id",
+            (contributor,))]
+        assert got == [(TON, "trained"), (CH, "paused"), (CH, "provisional"),
+                       (CH, "practice"), (TON, "paused")]
+        assert practice.trust_of(c, contributor, CH)["trust"] == "practice"
+
+
+def test_the_revision_before_cc53582_can_no_longer_change_trust(pool, seeded) -> None:
+    """3ae3dc3's trust change, verbatim (practice.py:156), named no book: refused now that
+    the default is gone, as this schema is applied only once no such revision runs (the
+    book key's defaults went the same way: test_labeler_book_key)."""
+    with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
+        uid = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute(
+            "INSERT INTO trust_change (contributor, trust, source, admin, note) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (uid, "trained", "cli", None, None),
+        )
 
 
 def _catalog(c: psycopg.Connection) -> tuple[list, list, list]:
@@ -868,7 +973,7 @@ def test_every_tonatsoyts_contributors_trust_and_practice_come_through(pg_url: s
                     "todo", 1, 2, False,
                 )
         defaults = {(t, col): d for t, col, d, _ in catalog[2]}
-        assert defaults["trust_change", "book"] == "'tonatsoyts'::text"
+        assert defaults["trust_change", "book"] is None  # dropped: every change names it
         assert defaults["practice_set", "short"] == "false"
         idx = {name for _, name, _ in catalog[1]}
         assert "practice_set_one_open_per_book" in idx and "practice_set_one_open" not in idx
@@ -881,8 +986,8 @@ def test_trust_values_and_sources_are_checked(pool, seeded) -> None:
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
             c.execute("UPDATE contributor SET trust = 'boss' WHERE id = %s", (uid,))
         with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
-            c.execute("INSERT INTO trust_change (contributor, trust, source) "
-                      "VALUES (%s, 'trained', 'guess')", (uid,))
+            c.execute("INSERT INTO trust_change (contributor, book, trust, source) "
+                      "VALUES (%s, 'tonatsoyts', 'trained', 'guess')", (uid,))
         with pytest.raises(Invalid, match="one-page practice set"):
             practice.set_trust(c, uid, "provisional", "cli", book=CH)
         with pytest.raises(Forbidden, match="practice pages come first"):
@@ -906,3 +1011,16 @@ def test_the_admin_trust_control_names_its_book_and_shows_provisional() -> None:
     assert "PERSON_BOOK = d.book;" in js
     assert "/practice?book=${book}`" in js and "/trust?book=${book}`" in js
     assert "contributors/${id}/practice`" not in js and "contributors/${id}/trust`" not in js
+
+
+def test_home_says_a_check_is_under_way_without_counts() -> None:
+    """Home no longer shows "N of 4 so far" (maintainer, 2026-12-23): only that a check is
+    under way on the book; a passed one-page set's result says so too, and real pages
+    open (not "paused", as it read when ``provisional`` fell through)."""
+    js = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text()
+    body = js.split("function verifyNote(v) {")[1].split("\n}\n")[0]
+    assert "VERIFY_NOTE" in body
+    for counts in ("v.checked", "v.of", "v.needed", "so far"):
+        assert counts not in body, counts
+    assert "A check is under " in js
+    assert 'if (d.trust === "trained" || d.trust === "provisional") {' in js
