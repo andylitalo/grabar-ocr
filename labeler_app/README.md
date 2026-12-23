@@ -852,14 +852,16 @@ $D db -- trust UID trained --note "…"
   tables, new columns with defaults; `test_the_schema_applies_over_a_database_holding_work`
   applies the be9e295 schema with work in it, then today's, twice). The book key
   (`docs/backlog/second_book.md`, step 1) also changes keys: `page` and `practice_page`
-  become `(book, page)` and the foreign keys follow. The revision before it keeps working
-  because each new `book` column keeps its default `tonatsoyts`, so its inserts, which
-  name no book, still land (`test_the_running_revisions_inserts_still_work` runs them),
-  and while only the Տօնացոյց is loaded its reads by page number find one row. Only its
-  `load-practice` (`ON CONFLICT (page)`) fails on the new key: run the commands from the
-  new code. The schema takes its locks with `lock_timeout` 5 s, so an `init-db` behind
-  live claims fails and changes nothing rather than stalling the app; run it again. The
-  order: `init-db`, then `app`, then `hosting`.
+  become `(book, page)` and the foreign keys follow, and the new `book` columns tag the
+  rows already there `tonatsoyts`, then lose their default: every insert names its book.
+  A revision from before the book key names none, so its inserts are refused on this
+  schema, a page-less alert's too (`alert.book` is `NOT NULL`;
+  `test_the_revision_before_the_book_key_can_no_longer_insert`). So the deploy
+  that drops the defaults comes after the book key's own: that one kept them for the
+  revision it replaced, and this one runs only once the book key's revision is the one
+  running, never in the same deploy. The schema takes its locks with `lock_timeout` 5 s,
+  so an `init-db` behind live claims fails and changes nothing rather than stalling the
+  app; run it again. The order: `init-db`, then `app`, then `hosting`.
 
 - Every command checks its logins first. `gcloud` and `firebase` sign-ins last about a
   day; an expired one stops the command before it changes anything, names the login to

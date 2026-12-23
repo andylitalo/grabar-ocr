@@ -1211,10 +1211,8 @@ def _private(
             "detail": a["detail"],
             "at": _iso(a["at"]),
         }
-        # an alert names its book, or none (one about a contributor, not a page)
-        for a in conn.execute(
-            "SELECT * FROM alert WHERE book = %s OR book IS NULL ORDER BY id", (st.book,)
-        )
+        # every alert names its book (a failed practice set's: the set's)
+        for a in conn.execute("SELECT * FROM alert WHERE book = %s ORDER BY id", (st.book,))
     ]
     _write_jsonl(private / "alerts.jsonl", {**head, "what": "alerts"}, alert_rows)
     key_rows = [

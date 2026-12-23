@@ -560,19 +560,20 @@ CREATE TABLE IF NOT EXISTS practice_dispute (
 -- (docs/backlog/second_book.md, step 1; maintainer, 2026-12-15 and 2026-12-22.) One
 -- database holds several books: a page is keyed by its book and its PDF page, since both
 -- books have a p.101. Rows that exist when the column arrives are the Տօնացոյց's
--- (`tonatsoyts`, the default). The default stays while a revision from before the book
--- key may run, since its inserts name no book; this code names the book in every
--- insert, and a later step drops the defaults before the Ճաշոց is loaded (second_book.md,
--- step 1, "The defaults"). A region's id carries its book's prefix (`ch:p101/<16 hex>`;
--- the Տօնացոյց's has none: grabar_shared.ids), checked against its row's book, so the
--- tables keyed by region need no book. Every statement is idempotent, and the file runs
+-- (`tonatsoyts`, the default when the column arrives). Then the default goes: every
+-- insert names its book (second_book.md, step 1, "The defaults"; applied only once no
+-- revision from before the book key runs, since its inserts name none). A region's id
+-- carries its book's prefix (`ch:p101/<16 hex>`; the Տօնացոյց's has none:
+-- grabar_shared.ids), checked against its row's book, so the tables keyed by region need
+-- no book. Every statement is idempotent, and the file runs
 -- as one transaction (db.apply_schema: one simple query), so the migration is all or
 -- nothing.
 
 ALTER TABLE page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE region ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE claim ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
--- an alert names a page, and its book, when it is about one
+-- an alert names its book: its page's, or a failed practice set's (which names no page);
+-- NOT NULL below, with the defaults' drop
 ALTER TABLE alert ADD COLUMN IF NOT EXISTS book text DEFAULT 'tonatsoyts';
 ALTER TABLE practice_page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE practice_key ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
@@ -580,6 +581,19 @@ ALTER TABLE practice_attempt ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT
 -- the book of `pages`
 ALTER TABLE release ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE practice_set ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+-- a row naming no book would be a guess once two books are loaded
+ALTER TABLE page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE region ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE claim ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE alert ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_key ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_attempt ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE release ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_set ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE alert ALTER COLUMN book SET NOT NULL;  -- a no-op once set
+-- the check it replaces, `page IS NULL OR book IS NOT NULL`
+ALTER TABLE alert DROP CONSTRAINT IF EXISTS alert_book_check;
 
 -- The keys: `page` and `practice_page` become (book, page), and every table that names a
 -- page references it by both; an attempt's set is of its book. The single-column foreign
@@ -641,11 +655,11 @@ BEGIN
     END LOOP;
 END $$;
 
--- The checks: a region id with a known book's prefix or none, the row's book the one its
--- prefix names (grabar_shared.ids.REGION_SQL and REGION_BOOK_SQL), and an alert on a page
--- naming its book. Each is replaced only when its definition differs from the one wanted,
--- compared as Postgres prints both (the wanted one made on an empty copy of the table),
--- so a second application scans no table under its lock.
+-- The checks: a region id with a known book's prefix or none, and the row's book the one
+-- its prefix names (grabar_shared.ids.REGION_SQL and REGION_BOOK_SQL). Each is replaced
+-- only when its definition differs from the one wanted, compared as Postgres prints both
+-- (the wanted one made on an empty copy of the table), so a second application scans no
+-- table under its lock.
 DO $$
 DECLARE
     ck text[];
@@ -656,8 +670,7 @@ BEGIN
     FOREACH ck SLICE 1 IN ARRAY ARRAY[
         ['region', 'region_region_check', 'region ~ ''^((ch):)?p[1-9][0-9]*/[0-9a-f]{16}$'''],
         ['region', 'region_book_check',
-         'book = CASE WHEN region LIKE ''ch:%'' THEN ''chashots'' ELSE ''tonatsoyts'' END'],
-        ['alert', 'alert_book_check', 'page IS NULL OR book IS NOT NULL']
+         'book = CASE WHEN region LIKE ''ch:%'' THEN ''chashots'' ELSE ''tonatsoyts'' END']
     ] LOOP
         EXECUTE format('CREATE TEMP TABLE book_key_want (LIKE %I) ON COMMIT DROP', ck[1]);
         EXECUTE format('ALTER TABLE book_key_want ADD CONSTRAINT want CHECK (%s)', ck[3]);
