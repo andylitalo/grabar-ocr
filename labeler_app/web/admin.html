@@ -100,8 +100,11 @@
       <h2>Trust, role and practice: <span id="person-name"></span></h2>
       <p id="person-state" class="lead"></p>
       <form id="trust-form" class="inline">
-        <label>Set trust <select id="trust-to">
+        <!-- the book it acts on (the admin's chosen book); provisional shows, but only the
+             practice result sets it (practice.set_trust refuses it) -->
+        <label>Set trust on <span id="trust-book"></span> <select id="trust-to">
           <option value="practice">practice</option>
+          <option value="provisional" disabled>provisional (set by the practice result)</option>
           <option value="trained">trained</option>
           <option value="paused">paused</option>
         </select></label>

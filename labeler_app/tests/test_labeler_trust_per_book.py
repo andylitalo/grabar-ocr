@@ -3,7 +3,7 @@
 book practises the next on a one-page set, is ``provisional`` there, and their first
 ``VERIFY_PLANTS`` checked plants in real work on it decide; practice pages served by the
 chosen book; the command line's ``--book``; and the schema, which the running revision
-(89c0cac) keeps writing to.
+(3ae3dc3, live) keeps writing to.
 
 Every key here is made up for the tests (``test_labeler_practice.LINES``)."""
 
@@ -542,7 +542,7 @@ def test_remove_practice_and_practice_dispute_take_the_book(
 
 
 def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
-    """89c0cac's writes to the tables this changes, verbatim (practice.py:150, :156, :161,
+    """3ae3dc3's writes to the tables this changes, verbatim (practice.py:150, :156, :161,
     :166, :467 and :484, cli.py:1113), on this schema: each row is the Տօնացոյց's, its
     set full, its trust one the CHECKs still take."""
     with pool.connection() as c:
@@ -695,3 +695,16 @@ def test_trust_values_and_sources_are_checked(pool, seeded) -> None:
         with pytest.raises(Forbidden, match="practice pages come first"):
             practice.gate({"role": "contributor", "trust": "practice"})
         practice.gate({"role": "contributor", "trust": "provisional"})
+
+
+def test_the_admin_trust_control_names_its_book_and_shows_provisional() -> None:
+    """The trust control acts on the admin's chosen book and says which; ``provisional``
+    shows a person's trust as it is, but is no choice (only the practice result sets it,
+    and ``set_trust`` refuses it)."""
+    web = Path(__file__).resolve().parents[1] / "web"
+    html = (web / "admin.html").read_text()
+    assert 'Set trust on <span id="trust-book"></span>' in html
+    assert '<option value="provisional" disabled>' in html
+    js = (web / "admin.js").read_text()
+    assert '$("trust-book").textContent = d.book_title;' in js
+    assert 'if (to === "provisional")' in js

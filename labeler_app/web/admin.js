@@ -234,7 +234,8 @@ async function person() {
   const entry = DATA.contributors.find((x) => x.id === id);
   const admin = entry?.role === "admin";
   for (const f of ["trust-form", "trust-help", "role-form", "role-help"]) $(f).hidden = admin;
-  $("trust-to").value = d.trust;
+  $("trust-to").value = d.trust; // provisional shows as it is, though it can't be chosen
+  $("trust-book").textContent = d.book_title;
   if (!admin) $("role-to").value = d.role;
   // what the maintainer judges by (the R1 design): not a gate
   $("role-basis").textContent = entry ? `${entry.pages_done} pages done, plants caught `
@@ -334,6 +335,11 @@ async function setTrust(e) {
   const id = ONLY;
   const to = $("trust-to").value;
   const note = $("trust-note").value.trim();
+  if (to === "provisional") { // shown, not settable: pick practice, trained or paused
+    $("trust-msg").textContent = "Provisional is set by the practice result: choose practice, "
+      + "trained or paused.";
+    return;
+  }
   if (!note) {
     $("trust-msg").textContent = "A note is required: why the change.";
     $("trust-note").focus();
