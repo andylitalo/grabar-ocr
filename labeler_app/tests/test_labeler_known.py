@@ -400,7 +400,8 @@ def test_home_checks_and_the_checks_route_agree(client, pool, queue) -> None:
         assert set(x) == {"found", "status", "shown", "original", "pos", "planted", "was",
                           "note", "at"}  # no line named: it would mark a gold line
         assert x["shown"][x["pos"] : x["pos"] + len(x["planted"])] == x["planted"]
-    shown = json.dumps(listed)
+    # the timestamps left out: their digits can spell 521 or 522
+    shown = json.dumps([{k: v for k, v in x.items() if k != "at"} for x in listed])
     for name in ("p522", "p521", G1, G2, "522", "521"):
         assert name not in shown, name
     assert client.get("/api/pick/checks", headers=as_("alice")).json() == []

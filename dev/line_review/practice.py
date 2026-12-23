@@ -11,6 +11,14 @@ The maintainer types every line of the practice pages blank in ``/transcribe?set
     uv run python -m dev.line_review.practice worn LINE --word W --letter L --looks X [--note TEXT]
     uv run python -m dev.line_review.practice worn LINE --word W --letter L --drop
 
+Each command takes ``--task grown`` for the grown checks' answers instead (Phase 12, "R1
+design", Part 3; maintainer, 2026-12-23): ``labeler.cli grow-checks --transcriptions``
+writes ``<private>/transcriptions/grown/page_<N>.json`` with the lines that qualify, and
+their verdicts and poorly printed letters go beside them, in the same formats. The sheet
+(``grown_<N>.md``) and ``validate`` then cover only those lines, not the whole page, and
+the pages default to every page with a ``grown/`` file. ``labeler.cli load-grown`` loads
+them once every line is marked ``agree``.
+
 - ``check`` writes a review sheet per page (``review_<N>.md``, with each line's crop and
   the page around it): the key, the three correctors' and the two engines' readings from
   the cycle1 seed bundle (``runs/labeler_seed/cycle1``, read only), whether each agrees
@@ -72,6 +80,8 @@ PDF_DIR = tr.REPO_ROOT / "data" / "pages"  # <N>.pdf, one page each (gitignored)
 BUNDLE_FORMAT = ("labeler-seed", 3)  # labeler_app/src/labeler/bundle.py
 CORRECTORS = ("argon", "opus", "gpt")
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
+GROWN = "grown"  # the grown checks' task (labeler.grown; Phase 12, "R1 design", Part 3)
+TASKS = (tr.PRACTICE, GROWN)
 SHORT = 12  # hex digits of a key version shown on the sheet and passed to ``verdict``
 MIN_SHORT = 8
 HIRES_MIN = 2  # the hires crop's resolution is at least this many times the render's
@@ -84,22 +94,30 @@ class PracticeError(ValueError):
 # --- the key, the bundle and the verify file -----------------------------------------
 
 
-def page_lines(page: int) -> list[dict]:
-    """The page's lines in the layout, in reading order, each with its ``stratum``."""
+def page_lines(page: int, task: str = tr.PRACTICE) -> list[dict]:
+    """The page's lines in the layout, in reading order, each with its ``stratum``: every
+    line for a practice key, which needs the whole page; for ``grown``, only the lines
+    with a record in the task's page file (``labeler.cli grow-checks`` writes the lines
+    that qualify, not the page)."""
     rec = layout.page_record(page)
     if rec is None:
         raise PracticeError(f"page {page} is not in layout {layout.LAYOUT_ID}")
     strata = {c["region"]: c["stratum"] for c in tr.candidates([rec])}
-    return [{**ln, "stratum": strata.get(ln["region"])} for ln in rec["lines"]]
+    lines = rec["lines"]
+    if task == GROWN:
+        records = tr.load_page(page, task)
+        lines = [ln for ln in lines if ln["region"] in records]
+    return [{**ln, "stratum": strata.get(ln["region"])} for ln in lines]
 
 
-def key_texts(page: int, lines: list[dict] | None = None) -> tuple[dict[str, str], list[str]]:
+def key_texts(page: int, lines: list[dict] | None = None,
+              task: str = tr.PRACTICE) -> tuple[dict[str, str], list[str]]:
     """``(key, untyped)``: region -> the key's text for each line of the page typed with
     status ``done``, and the ids of the lines that aren't (no record, or illegible or bad
-    crop: a practice key needs the whole page)."""
-    records = tr.load_page(page, tr.PRACTICE)
+    crop: a practice key needs the whole page). ``task``: ``practice`` or ``grown``."""
+    records = tr.load_page(page, task)
     key, untyped = {}, []
-    for ln in lines if lines is not None else page_lines(page):
+    for ln in lines if lines is not None else page_lines(page, task):
         rec = records.get(ln["region"])
         if rec is not None and rec["status"] == "done":
             key[ln["region"]] = rec["text"]
@@ -119,25 +137,37 @@ def read_bundle(page: int, bundle_dir: Path) -> dict[str, dict]:
     return {ln["region"]: ln for ln in lines}
 
 
-def verify_path(page: int) -> Path:
-    return tr.transcriptions_dir() / tr.PRACTICE / f"verify_{page}.jsonl"
+def verify_path(page: int, task: str = tr.PRACTICE) -> Path:
+    return tr.transcriptions_dir() / task / f"verify_{page}.jsonl"
 
 
-def worn_path(page: int) -> Path:
-    return tr.transcriptions_dir() / tr.PRACTICE / f"worn_{page}.jsonl"
+def worn_path(page: int, task: str = tr.PRACTICE) -> Path:
+    return tr.transcriptions_dir() / task / f"worn_{page}.jsonl"
 
 
-def read_worn(page: int) -> tuple[list[dict], list[str]]:
+def task_pages(task: str) -> list[int]:
+    """The pages a command takes by default: the practice pages, or the pages with a
+    grown checks' file."""
+    if task == tr.PRACTICE:
+        return list(tr.PRACTICE_PAGES)
+    folder = tr.transcriptions_dir() / task
+    if not folder.is_dir():
+        raise PracticeError(f"no {task}/ folder in {folder.parent}: write it first with "
+                            "`python -m labeler.cli grow-checks --transcriptions …`")
+    return sorted(int(f.stem.removeprefix("page_")) for f in folder.glob("page_*.json"))
+
+
+def read_worn(page: int, task: str = tr.PRACTICE) -> tuple[list[dict], list[str]]:
     """``(records, errors)`` of the page's worn file; no file is no records, no errors."""
-    path = worn_path(page)
+    path = worn_path(page, task)
     if not path.exists():
         return [], []
     return pv.parse_worn(path.read_text(encoding="utf-8"), page)
 
 
-def read_verify(page: int) -> tuple[list[dict], list[str]]:
+def read_verify(page: int, task: str = tr.PRACTICE) -> tuple[list[dict], list[str]]:
     """``(records, errors)`` of the page's verify file; no file is no records, no errors."""
-    path = verify_path(page)
+    path = verify_path(page, task)
     if not path.exists():
         return [], []
     return pv.parse(path.read_text(encoding="utf-8"), page)
@@ -290,6 +320,14 @@ where the key is right.
 """
 
 
+GROWN_INSTRUCTIONS = """\
+You are verifying the answers of grown checks: on these lines an admin's save matched
+none of the OCR readings shown, so every reading below is wrong somewhere, and the save
+is the answer trusted labelers will be scored against. Check each line against its crop,
+letter by letter: the answer must be the printed line. The rules are a practice key's:
+"""
+
+
 def _code(s: str | None) -> str:
     if s is None:
         return "*(none)*"
@@ -306,16 +344,18 @@ def _verdict_cell(rec: dict | None, version: str | None) -> str:
     return f"**{rec['verdict']}** ({state}, {rec['at']}){note}"
 
 
-def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -> Path:
+def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
+          task: str = tr.PRACTICE) -> Path:
     """Write the page's review sheet and its crops under ``out``; return the sheet's path.
     With ``pdf_dir``, each line also gets its hires crop (``hires_crop``) from the page's
-    PDF there, in ``hires/``."""
-    lines = page_lines(page)
-    key, untyped = key_texts(page, lines)
+    PDF there, in ``hires/``. ``task`` ``grown``: the grown checks' lines of the page
+    (``page_lines``), their sheet ``grown_<N>.md``."""
+    lines = page_lines(page, task)
+    key, untyped = key_texts(page, lines, task)
     bundle = read_bundle(page, bundle_dir)
-    records, errors = read_verify(page)
+    records, errors = read_verify(page, task)
     latest = pv.current(records)
-    worn, worn_errors = read_worn(page)
+    worn, worn_errors = read_worn(page, task)
     image = Image.open(storage.render_path(page))
     gray = image.convert("L")
     hires = hires_page(page, pdf_dir, image.size) if pdf_dir is not None else None
@@ -325,6 +365,7 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -
         (out / "hires").mkdir(exist_ok=True)
 
     body, attention, consensus = [], [], 0
+    flag = "" if task == tr.PRACTICE else f" --task {task}"
     for ln in lines:
         lid, region = ln["id"], ln["region"]
         crops.line_crop(gray, ln).save(out / "crops" / f"{lid}.png")
@@ -372,17 +413,20 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -
                         f"{w['at']} looks like {_code(w['looks_like'])} ({state})")
         body += [f"- verdict: {_verdict_cell(latest.get(region), c['version'])}",
                  f"- record: `uv run python -m dev.line_review.practice verdict {lid} "
-                 f"agree --key {short}`", ""]
+                 f"agree --key {short}{flag}`", ""]
 
     if errors:  # a file with format errors says nothing about which lines are verified
-        verified = f"unknown: **the verify file has format errors** ({verify_path(page)}): " \
+        verified = "unknown: **the verify file has format errors** " \
+            f"({verify_path(page, task)}): " \
             + "; ".join(errors)
     else:
         left = pv.unverified([ln["region"] for ln in lines], key, records)
         verified = f"{len(lines) - len(left)} of {len(lines)} lines"
-    head = [f"# Practice key, page {page}: review sheet", "",
-            f"Made {_now()} from the key in `{tr.transcriptions_dir() / tr.PRACTICE}` and the "
-            f"seed bundle `{bundle_dir}`.", "", INSTRUCTIONS,
+    what = "Practice key" if task == tr.PRACTICE else "Grown checks"
+    intro = INSTRUCTIONS if task == tr.PRACTICE else GROWN_INSTRUCTIONS + "\n" + INSTRUCTIONS
+    head = [f"# {what}, page {page}: review sheet", "",
+            f"Made {_now()} from the key in `{tr.transcriptions_dir() / task}` and the "
+            f"seed bundle `{bundle_dir}`.", "", intro,
             "## Summary", "",
             f"- lines: {len(lines)}; typed: {len(key)}; not typed: {len(untyped)}"
             + (f" ({', '.join(untyped)})" if untyped else ""),
@@ -391,13 +435,13 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None) -
             f"- marked for attention ({len(attention)}): {', '.join(attention) or 'none'}",
             f"- verified (typed, and agree at the current key): {verified}",
             "- poorly printed letters recorded: "
-            + (f"unknown: **the worn file has format errors** ({worn_path(page)}): "
+            + (f"unknown: **the worn file has format errors** ({worn_path(page, task)}): "
                + "; ".join(worn_errors) if worn_errors else str(len(worn)))]
     if hires is not None:
         head.append(f"- hires crops: each line's second image (`hires/<id>.png`), cut from "
                     f"`{hires.pdf}` rendered at {hires.dpi} DPI ({hires.scale:.2f}× the "
                     f"{hires.render_dpi:.0f}-DPI render): read faded letters there")
-    path = out / f"review_{page}.md"
+    path = out / (f"review_{page}.md" if task == tr.PRACTICE else f"{task}_{page}.md")
     path.write_text("\n".join(head + ["", "## Lines", ""] + body), encoding="utf-8")
     return path
 
@@ -409,7 +453,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> dict:
+def record_verdict(line: str, verdict: str, key_short: str, note: str = "",
+                   task: str = tr.PRACTICE) -> dict:
     """Append one verdict to its page's verify file (made with its header if absent),
     under the practice task's lock. ``line``: a line id or region of the layout;
     ``key_short``: the key version the verdict was made on (a sha256 prefix). Refuses a
@@ -420,8 +465,8 @@ def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> d
     if region is None or layout.id_of(region) is None:
         raise PracticeError(f"{line} is not a line of layout {layout.LAYOUT_ID}")
     page = layout.page_of(region)
-    with tr.locked(tr.PRACTICE):
-        key = tr.load_page(page, tr.PRACTICE).get(region)
+    with tr.locked(task):
+        key = tr.load_page(page, task).get(region)
         if key is None or key["status"] != "done":
             raise PracticeError(f"{line} has no typed key (status "
                                 f"{key['status'] if key else 'none'})")
@@ -434,7 +479,7 @@ def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> d
                "note": note.strip(), "at": _now()}
         if errs := pv.record_errors(rec, page):
             raise PracticeError(f"{line}: {'; '.join(errs)}")
-        path = verify_path(page)
+        path = verify_path(page, task)
         if path.exists():
             text = path.read_text(encoding="utf-8")
             _, errors = pv.parse(text, page)
@@ -448,23 +493,25 @@ def record_verdict(line: str, verdict: str, key_short: str, note: str = "") -> d
     return rec
 
 
-def readiness(page: int) -> dict:
+def readiness(page: int, task: str = tr.PRACTICE) -> dict:
     """Whether the page's key can be loaded: ``errors`` (the verify and worn files'
     format errors, each named by its file; with any, nothing else is checked),
     ``unverified`` (line id -> why it isn't ready: ``not typed``, ``no verdict``,
     ``stale``, ``key-wrong`` or ``unsure``; ``grabar_shared.practice.unverified``),
     ``n_worn`` (how many poorly printed letters are recorded) and ``misfit`` (``[(line id, why)]``,
     the records that don't fit the key: ``grabar_shared.practice.worn_problems``)."""
-    lines = page_lines(page)
-    key, _ = key_texts(page, lines)
-    records, errors = read_verify(page)
-    worn, worn_errors = read_worn(page)
-    errors = [f"{verify_path(page).name}: {e}" for e in errors] \
-        + [f"{worn_path(page).name}: {e}" for e in worn_errors]
+    lines = page_lines(page, task)
+    key, _ = key_texts(page, lines, task)
+    records, errors = read_verify(page, task)
+    worn, worn_errors = read_worn(page, task)
+    errors = [f"{verify_path(page, task).name}: {e}" for e in errors] \
+        + [f"{worn_path(page, task).name}: {e}" for e in worn_errors]
     if errors:
         return {"page": page, "lines": len(lines), "errors": errors, "unverified": {},
                 "n_worn": 0, "misfit": []}
     ids = {ln["region"]: ln["id"] for ln in lines}
+    if task == GROWN:  # a letter on a line a rerun dropped, as its verdicts, is passed over
+        worn = [w for w in worn if w["region"] in ids]
     left = pv.unverified(list(ids), key, records)
     return {"page": page, "lines": len(lines), "errors": [],
             "unverified": {ids[r]: why for r, why in left.items()}, "n_worn": len(worn),
@@ -488,7 +535,7 @@ def _place(shown: str, word: int, letter: int) -> tuple[int, int, int]:
 
 
 def record_worn(line: str, word: int, letter: int, looks: str | None = None, note: str = "",
-                drop: bool = False) -> tuple[dict, str]:
+                drop: bool = False, task: str = tr.PRACTICE) -> tuple[dict, str]:
     """Record a poorly printed letter, or with ``drop`` remove the record at that place:
     word ``word``, letter ``letter`` (from 1, or from the end when negative) of the key
     line as shown, which the print
@@ -496,21 +543,25 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
     absent), sorted, under the practice task's lock. Refuses a line not typed, a place
     that isn't a letter, ``looks`` the key's own letter, and a worn file with format
     errors. Returns the record (the removed one with ``drop``) and the word with the
-    letter bracketed."""
+    letter bracketed. ``drop`` on a line with no key (a grown line a rerun of
+    ``grow-checks`` dropped) removes every record on the line, whose places no key can
+    name any more, and returns the first, marked ``(no key)``."""
     region = layout.region_of(line)
     if region is None or layout.id_of(region) is None:
         raise PracticeError(f"{line} is not a line of layout {layout.LAYOUT_ID}")
     page = layout.page_of(region)
-    with tr.locked(tr.PRACTICE):
-        key = tr.load_page(page, tr.PRACTICE).get(region)
+    with tr.locked(task):
+        key = tr.load_page(page, task).get(region)
         if key is None or key["status"] != "done":
+            if drop:
+                return _drop_keyless(line, region, page, task)
             raise PracticeError(f"{line} has no typed key (status "
                                 f"{key['status'] if key else 'none'})")
         shown = tx.normalize(key["text"])
         at, start, end = _place(shown, word, letter)
         marked = f"{shown[start:at]}[{shown[at]}]{shown[at + 1:end]}"
-        path = worn_path(page)
-        records, errors = read_worn(page)
+        path = worn_path(page, task)
+        records, errors = read_worn(page, task)
         if errors:
             raise PracticeError(f"{path} has format errors, fix them first: {'; '.join(errors)}")
         old = next((r for r in records if (r["region"], r["at"]) == (region, at)), None)
@@ -531,6 +582,20 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
     return rec, marked
 
 
+def _drop_keyless(line: str, region: str, page: int, task: str) -> tuple[dict, str]:
+    """``record_worn``'s ``drop`` on a line with no key, under the task's lock."""
+    path = worn_path(page, task)
+    records, errors = read_worn(page, task)
+    if errors:
+        raise PracticeError(f"{path} has format errors, fix them first: {'; '.join(errors)}")
+    gone = [r for r in records if r["region"] == region]
+    if not gone:
+        raise PracticeError(f"{line}: no key, and no poorly printed letter recorded on it")
+    kept = [r for r in records if r["region"] != region]
+    storage.write_atomic(path, jsonfmt.jsonl([pv.worn_header(page), *kept]))
+    return gone[0], f"(no key: {len(gone)} removed)"
+
+
 # --- command line ---------------------------------------------------------------------
 
 
@@ -543,7 +608,8 @@ def main(argv: list[str] | None = None) -> int:
                                  description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="write the review sheet of each page")
-    c.add_argument("pages", type=int, nargs="*", default=list(tr.PRACTICE_PAGES))
+    c.add_argument("pages", type=int, nargs="*",
+                   help="default: the practice pages, or every page with a grown file")
     c.add_argument("--bundle", type=Path, default=BUNDLE_DIR,
                    help="the seed bundle with the readings (default: %(default)s)")
     c.add_argument("--out", type=Path, default=None,
@@ -558,7 +624,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--key", required=True, help="the key version the sheet showed")
     v.add_argument("--note", default="", help="required for key-wrong and unsure")
     val = sub.add_parser("validate", help="check the verify files; is each key ready?")
-    val.add_argument("pages", type=int, nargs="*", default=list(tr.PRACTICE_PAGES))
+    val.add_argument("pages", type=int, nargs="*",
+                     help="default: the practice pages, or every page with a grown file")
     w = sub.add_parser("worn", help="record a poorly printed letter the key keeps as intended")
     w.add_argument("line", help="line id (p530.003) or region")
     w.add_argument("--word", type=int, required=True, help="the word, from 1 (-1: the last)")
@@ -567,6 +634,9 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--looks", help="the letter the print looks like")
     w.add_argument("--note", default="")
     w.add_argument("--drop", action="store_true", help="remove the record at that place")
+    for p_ in (c, v, val, w):
+        p_.add_argument("--task", choices=TASKS, default=tr.PRACTICE,
+                        help="practice keys, or the grown checks' answers (default: %(default)s)")
     args = ap.parse_args(argv)
     if args.cmd == "check" and args.pdfs is not None and not args.hires:
         ap.error("--pdfs is for --hires: add --hires, or drop --pdfs")
@@ -579,27 +649,30 @@ def main(argv: list[str] | None = None) -> int:
                 raise PracticeError(f"--out {args.out} is inside this repo: the sheet holds "
                                     "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
-            for page in args.pages:
+            default = task_pages(args.task)  # refuses a missing grown/ folder
+            for page in args.pages or default:
                 print(sheet(page, args.bundle, out,
-                            (args.pdfs or PDF_DIR) if args.hires else None))
+                            (args.pdfs or PDF_DIR) if args.hires else None, args.task))
             return 0
         if args.cmd == "verdict":
-            rec = record_verdict(args.line, args.verdict, args.key, args.note)
-            print(f"{args.line}: {rec['verdict']} -> {verify_path(layout.page_of(rec['region']))}")
+            rec = record_verdict(args.line, args.verdict, args.key, args.note, args.task)
+            path = verify_path(layout.page_of(rec["region"]), args.task)
+            print(f"{args.line}: {rec['verdict']} -> {path}")
             return 0
         if args.cmd == "worn":
             rec, marked = record_worn(args.line, args.word, args.letter, args.looks, args.note,
-                                      args.drop)
+                                      args.drop, args.task)
             what = "removed" if args.drop else f"{rec['intended']} looks like {rec['looks_like']}"
             print(f"{args.line}: word {args.word} {marked}: {what} "
-                  f"-> {worn_path(layout.page_of(rec['region']))}")
+                  f"-> {worn_path(layout.page_of(rec['region']), args.task)}")
             return 0
         status = 0
-        for page in args.pages:
-            r = readiness(page)
+        default = task_pages(args.task)  # refuses a missing grown/ folder
+        for page in args.pages or default:
+            r = readiness(page, args.task)
             if r["errors"]:
                 status = 2
-                print(f"p{page}: format errors in {verify_path(page).parent}:")
+                print(f"p{page}: format errors in {verify_path(page, args.task).parent}:")
                 print("\n".join(f"  {e}" for e in r["errors"]))
                 continue
             left = r["unverified"]

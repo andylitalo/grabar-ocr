@@ -125,6 +125,15 @@ def parse_pages(spec: str) -> list[int]:
     return pages
 
 
+def refuse_public_transcriptions(transcriptions: Path, repo: Path) -> None:
+    """Answers live in ``grabar-ocr-private``: a command that reads or writes the private
+    transcriptions refuses a folder inside this public repo."""
+    if transcriptions.resolve().is_relative_to(repo.resolve()):
+        raise SeedError(
+            f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
+        )
+
+
 def refuse_public_answers(repo: Path) -> None:
     """Phase 12, "Seed and export": the seed refuses to run while answer files are in the
     public tree (``data/transcriptions/``, which left this repo at the region migration's

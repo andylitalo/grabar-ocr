@@ -63,25 +63,32 @@ def rate(conn: psycopg.Connection) -> float:
     return float(config(conn).get("known_rate", 0))
 
 
-def wrong_reading(readings: dict, answer: str) -> str | None:
-    """The line's reading nearest the answer that is wrong: of the trio's readings, in
-    corrector order, then the engines', each read with today's rules
-    (``grabar_shared.text.normalize``), the one with the least edit distance
-    (``plants.lev``) to ``answer`` that differs from it; the first on a tie. A reading
-    with a character outside the allowlist is passed over: picking it would be refused.
-    None if every reading is right."""
-    best, dist = None, None
+def wrong_readings(readings: dict, answer: str, n: int) -> list[str]:
+    """The line's ``n`` distinct readings nearest the answer that are wrong: of the trio's
+    readings, in corrector order, then the engines', each read with today's rules
+    (``grabar_shared.text.normalize``), by edit distance (``plants.lev``) to ``answer``,
+    the first on a tie. A reading with a character outside the allowlist is passed over:
+    picking it would be refused. Fewer than ``n`` when the line has fewer; a grown check
+    (``labeler.grown``) needs two."""
+    seen: set[str] = set()
+    ranked: list[tuple[int, int, str]] = []
     for group in ("trio", "engines"):
         for t in (readings.get(group) or {}).values():
             if not t:
                 continue
             t = tx.normalize(t)
-            if t == answer or tx.unlisted(t):
+            if t == answer or t in seen or tx.unlisted(t):
                 continue
-            d = plants.lev(t, answer)
-            if dist is None or d < dist:
-                best, dist = t, d
-    return best
+            seen.add(t)
+            ranked.append((plants.lev(t, answer), len(ranked), t))
+    return [t for _, _, t in sorted(ranked)[:n]]
+
+
+def wrong_reading(readings: dict, answer: str) -> str | None:
+    """The line's reading nearest the answer that is wrong (``wrong_readings``), None if
+    every reading is right."""
+    got = wrong_readings(readings, answer, 1)
+    return got[0] if got else None
 
 
 def pending(conn: psycopg.Connection, me: dict) -> dict | None:
