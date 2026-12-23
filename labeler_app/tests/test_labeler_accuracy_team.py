@@ -332,3 +332,16 @@ def test_a_request_gets_the_view_before_while_another_computes_it(team, monkeypa
     finally:
         release.set()
         computing.join(10)
+
+
+
+def test_with_every_plant_missed_it_still_answers(client, team, pool) -> None:
+    """c_L = 0 at the look: the contributors' panel answers, with the estimate at the look
+    (no bound) and the bars as projected."""
+    _look_page(client, pool)
+    with pool.connection() as c:
+        c.execute("UPDATE plant SET caught = false")
+    got = _get(team)
+    assert got["catch_rate"] == {"plants": 3, "caught": 0}
+    assert got["estimate"]["basis"] == "look" and got["estimate"]["bound"] is None
+    assert [b["bar"] for b in got["bars"]] == ["1.0%", "0.5%", "0.1%"]
