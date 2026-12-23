@@ -238,8 +238,27 @@ stages: PDF 7–106 first, the bill checked, then the rest.
 - **The draft:** `make_draft.py` writes every page's lines in reading order into
   `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
   engines' readings: what other agents read while no labeler serves the book. On the
-  re-derived layout (step 3: 80 running headers no longer read as text): 72,858 lines,
-  12,337 flagged, 8 not read yet.
+  layout as it stands (step 3: 80 running headers no longer read as text; the 38
+  decorations below deleted): 72,820 lines, 12,329 flagged, 8 not read yet.
+- **Decorations boxed as text** (2026-12-22): with no layout review, nobody deleted the
+  boxes Paddle drew on ornaments, as the Տօնացոյց's reviewer did. 38 were found, all
+  checked by eye on their crops: 30 rules between sections, 4 strips of two engravings
+  (p.273, p.475), the strip of a third's border (p.427), 2 rows of a border band (p.567)
+  and one fragment. 30 of them skipped review, since Gemini's reading («- -», a dash, or
+  nothing) matched an engine's, so the draft printed them as text and the labeler would
+  have served them only by chance in the audit. The two searches, on the corrector's
+  readings after the run:
+  - no letter and no digit in Gemini's reading: 30 lines, all decorations;
+  - 1–3 letters (no digit) in a box at least 110 px a letter plus 150 px wide, or 300 px
+    tall: 9 lines, 8 decorations and one real line cut through its middle (a bad crop,
+    flagged already).
+
+  The boxes were deleted through the review's `delete` op and the pages verified again
+  (`grabar-chashots` 964798d), so every other line keeps its id, region and box, and the
+  38 ids are retired; `migrate repair` dropped the one sampled line among them (p520.081,
+  typed as a bad crop). A decoration Gemini reads as a longer run of letters passes both
+  searches: contributors mark it as no text. A new book runs the same two searches once
+  its corrector has read it.
 - **Routing:** Gemini matches an engine on **60,537 lines (83.0%)**, which are skipped. That
   leaves **12,401 lines for review** (81.1% skipped on PDF 7–427, 85.1% on 428–824; median
   page 84%, lowest p.19 at 28%). The pilot's typed lines put the skipped lines' letter error
