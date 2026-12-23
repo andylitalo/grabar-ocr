@@ -12,15 +12,19 @@ share no place for a plant, makes no item.
 **Who gets one** (``draw``; orchestrator, 2026-12-11, beside the design). Any decider, but
 only a gold line on a page whose pass A is done by someone else, as the lines of real
 items are; never on a page they have claimed (any pass, released or lapsed too, as
-``adjudicate._reviewers``), on a practice page (its key was shown as feedback), or on a
-line they decided; and each gold line at most once per decider (``known_item``'s
+``adjudicate._reviewers``), on a practice page (its key was shown as feedback), on a
+page a release has published (``claims.RELEASED``: a gold line reviewed right has its
+answer as its final text, public in the export; "R1 design", Part 3), or on a line they
+decided; and each gold line at most once per decider (``known_item``'s
 ``UNIQUE (region, contributor)``). Afterwards the line never comes to them as a real item
 (``adjudicate._mine``), its page is never served to them for review, in any pass
 (``claims.CHECKED_PAGE``), and their Results name no line (``checks``).
 
 **Blind** (orchestrator, 2026-12-11). ``adjudicate.next_item`` mixes them in: when a real
 item is open to the decider, a known-answer item comes first with probability
-``known_rate`` (``config``, 0.10), with at most one unanswered at a time (``pending``). It
+``known_rate`` (``config``, 0.10), with at most one unanswered at a time (``pending``), of
+either kind: a drawn check is a grown one (``labeler.grown``, "R1 design", Part 3) with
+probability ``grown_share``. It
 never comes when no real item is open, so the queue is never all checks. Home shows the
 count of real items only, and names no line; the pick screen's item ``id`` is the lease's
 random token, so nothing in the payload's fields or their order tells a check from an
@@ -51,7 +55,7 @@ from grabar_shared import text as tx
 
 from . import plants, practice
 from . import readings as rd
-from .claims import chosen_book, config, plant_misses, plant_view
+from .claims import RELEASED, chosen_book, config, plant_misses, plant_view
 from .errors import Conflict
 
 PREFIX = "known:"
@@ -97,13 +101,16 @@ def pending(conn: psycopg.Connection, me: dict) -> dict | None:
     new one only when there is none), served before anything new. One of another book
     waits until I choose that book again, where I may decide it (``practice.gate_decide``
     by its book). One whose line a bad-crop fix has retired, or whose page I have claimed
-    since it was drawn (a pass-B claim, once built), is never served: it stays unanswered,
-    counted nowhere, and a new one may be drawn."""
+    since it was drawn (a pass-B claim, once built), or which a release has published
+    since (``claims.RELEASED``), is never served: it stays unanswered, counted nowhere,
+    and a new one may be drawn. ``adjudicate.next_item`` serves it before my unanswered
+    grown check (``grown.pending``), if any."""
     return conn.execute(
-        """SELECT l.* FROM known_item k JOIN pick_lease l ON l.id = k.lease
+        f"""SELECT l.* FROM known_item k JOIN pick_lease l ON l.id = k.lease
            JOIN region r ON r.region = k.region AND r.state = 'live'
            WHERE k.contributor = %(me)s AND k.answered_at IS NULL AND r.book = %(book)s
              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
+             AND NOT {RELEASED}
            ORDER BY k.id LIMIT 1""",
         {"me": me["id"], "book": chosen_book(conn, me)},
     ).fetchone()
@@ -119,11 +126,12 @@ def draw(
     regions of the real items open to me (``adjudicate.next_item``), never drawn, so a
     line never comes as a check and as a real item at once."""
     rows = conn.execute(
-        """SELECT g.region, g.answer, r.readings FROM gold g
+        f"""SELECT g.region, g.answer, r.readings FROM gold g
            JOIN region r ON r.region = g.region AND r.state = 'live'
            WHERE g.answer IS NOT NULL AND r.book = %(book)s
              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
              AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
+             AND NOT {RELEASED}
              AND EXISTS (SELECT 1 FROM claim c WHERE c.book = r.book AND c.page = r.page
                          AND c.pass = 'A' AND c.state = 'done' AND c.contributor <> %(me)s)
              AND NOT EXISTS (SELECT 1 FROM known_item k WHERE k.region = g.region

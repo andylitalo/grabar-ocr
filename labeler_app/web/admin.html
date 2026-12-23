@@ -97,6 +97,28 @@
         <p id="both-wrong-detail" class="hint"></p>
       </div>
     </details>
+    <!-- Part 3 of the R1 design: are plants easier to catch than real errors? -->
+    <details id="fold-grown" class="fold">
+      <summary><h2>Real errors on the pick screen</h2><span id="grown-sum" class="sum"></span></summary>
+      <div id="grown" class="fold-body">
+        <p class="hint">Grown checks: lines every reading of which was wrong in R0, served to
+          deciders with two of those readings and no plant, right only when the save is the
+          verified answer. Answers withdrawn as wrong are left out. The rule (maintainer,
+          2026-12-11): plants are easier than real errors when the grown checks' one-sided 95%
+          Clopper–Pearson upper limit is below the planted checks' ĉ over the same weeks. 14
+          answers show a 15-point gap. Several deciders on one line aren't independent errors,
+          so the limit is optimistic while there are few lines. Shown only: no bound uses it.</p>
+        <p class="lead"><strong id="grown-count"></strong> <span id="grown-limits"></span></p>
+        <p class="lead">The rule reads: <strong id="grown-reading"></strong></p>
+        <p id="grown-detail" class="hint"></p>
+        <table id="grown-items" class="stack">
+          <thead><tr><th>when</th><th>line</th><th>who</th><th>save and answer</th>
+            <th>result</th><th class="num">distance</th><th class="num">nearest reading</th>
+            <th class="num">seconds</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </details>
     <!-- the accuracy panel (GET /api/admin/accuracy; maintainer, 2026-12-08; accuracy.js),
          moved here from home (maintainer, 2026-12-23: D3) -->
     <details id="fold-acc" class="fold accuracy">

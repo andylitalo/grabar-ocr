@@ -21,7 +21,11 @@ A line with a practice key is never an item: its key is its final text
 **Known-answer items** (``known:<id>``; "R1 design", maintainer 2026-12-11;
 ``labeler.known``): a gold line with two planted readings, mixed in by ``next_item``
 while a real item is open, answered through ``decide`` like any item but stored in
-``known_item``, never as a ``decision``, and never counted by ``waiting``.
+``known_item``, never as a ``decision``, and never counted by ``waiting``. **Grown
+checks** (``grown:<id>``; "R1 design", Part 3; ``labeler.grown``): a line every reading
+of which was wrong, shown with two of those readings and no plant, mixed in the same way
+(a drawn check is grown with probability ``grown_share``), answered through ``decide``
+and stored in ``grown_item``.
 
 An audit line's change counts whether the line was shown blank or with options (Phase
 12, "Audit": any confirmed change on an audit line is a find).
@@ -57,7 +61,7 @@ import psycopg
 from grabar_shared import text as tx
 from grabar_shared.stats import clopper_pearson_lower
 
-from . import known, plants, practice
+from . import grown, known, plants, practice
 from . import readings as rd
 from . import typos as ty
 from .claims import (
@@ -196,13 +200,18 @@ def _reviewers(conn: psycopg.Connection, book: str, page: int) -> set[int]:
 def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
     """The open items I may decide, on my chosen book (``claims.chosen_book``): not my own
     change or report, not on a page I review or reviewed, and not on a line I had as a
-    known-answer item (its answer was among the
-    readings I saw; ``known.draw`` skips the other order, a line I decided). The one
+    check, a known-answer item (its answer was among the readings I saw) or a grown check
+    (I saw its readings; ``known.draw`` and ``grown.draw`` skip the other order, a line I
+    decided). The one
     exception (maintainer, 2026-12-21): an admin may decide a correction report they
     filed, also on a page they reviewed (module docstring)."""
     checked = {
         r["region"]
-        for r in conn.execute("SELECT region FROM known_item WHERE contributor = %s", (me["id"],))
+        for r in conn.execute(
+            "SELECT region FROM known_item WHERE contributor = %(me)s "
+            "UNION SELECT region FROM grown_item WHERE contributor = %(me)s",
+            {"me": me["id"]},
+        )
     }
 
     def free(it: dict) -> bool:
@@ -259,9 +268,10 @@ def next_item(
     rng: random.Random | None = None,
 ) -> dict | None:
     """The next item I may decide, leased to me (my own live lease first); None if there
-    is none. Known-answer items ("R1 design"; ``labeler.known``) are mixed in only while
-    a real item is open to me: my unanswered one first, else a new one with probability
-    ``known_rate``, else the real item. After my live lease, an admin's own correction
+    is none. Checks ("R1 design": known-answer items, ``labeler.known``, and grown checks,
+    ``labeler.grown``) are mixed in only while a real item is open to me: my unanswered
+    one of either kind first, else a new one with probability ``known_rate``
+    (``_draw_check``), else the real item. After my live lease, an admin's own correction
     reports come first (``_own_report``; orchestrator, 2026-12-21), so a key being fixed
     at its source isn't kept waiting behind the queue. Only for admins and deciders
     ``trained`` on my chosen book, whose items these are (``practice.gate_decide``)."""
@@ -296,9 +306,9 @@ def next_item(
     if row is None:  # no real item open to me: never a check alone
         return None
     if not row["held"]:
-        check = known.pending(conn, me)
+        check = known.pending(conn, me) or grown.pending(conn, me)
         if check is None and rng.random() < known.rate(conn):
-            check = known.draw(conn, me, rng, skip=regions)
+            check = _draw_check(conn, me, rng, regions)
         if check is not None:
             return _shown(conn, known.lease(conn, check["id"], me, lease))
     lease_row = conn.execute(
@@ -306,6 +316,18 @@ def next_item(
         (me["id"], lease, row["id"]),
     ).fetchone()
     return _shown(conn, lease_row)
+
+
+def _draw_check(
+    conn: psycopg.Connection, me: dict, rng: random.Random, skip: set[str]
+) -> dict | None:
+    """A new check for me ("R1 design", Part 3: the mix): a grown check with probability
+    ``grown_share`` if one is open to me, else a planted one (a known-answer item); and a
+    grown one when no planted one can be made. ``skip``: the regions of the real items
+    open to me."""
+    if rng.random() < grown.share(conn):
+        return grown.draw(conn, me, rng, skip) or known.draw(conn, me, rng, skip)
+    return known.draw(conn, me, rng, skip) or grown.draw(conn, me, rng, skip)
 
 
 def _shown(conn: psycopg.Connection, lease_row: dict) -> dict:
@@ -409,7 +431,7 @@ def decide(
     lock_person(conn, me)
     first = conn.execute("SELECT * FROM decision WHERE client_id = %s", (client_id,)).fetchone()
     if first is None:
-        first = known.by_client_id(conn, client_id)
+        first = known.by_client_id(conn, client_id) or grown.by_client_id(conn, client_id)
     if first is not None:
         if first["contributor"] != me["id"]:
             raise Conflict("client_id already used")
@@ -423,6 +445,12 @@ def decide(
     if lease["item"].startswith(known.PREFIX):
         raw, _, _ = _chosen(lease, key, text)
         row = known.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,
+                           seconds=seconds)
+        conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease["id"],))
+        return _decision(row)
+    if lease["item"].startswith(grown.PREFIX):
+        raw, _, _ = _chosen(lease, key, text)
+        row = grown.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,
                            seconds=seconds)
         conn.execute("UPDATE pick_lease SET until = NULL WHERE id = %s", (lease["id"],))
         return _decision(row)
@@ -500,10 +528,10 @@ def capital_change(capital: dict | None, before: str, after: str) -> bool:
 
 
 def _decision(d: dict) -> dict:
-    """A decision as the route returns it; a known-answer item's answer (``known_item``)
-    returns the same fields, so the response never tells a check from an item. The two
-    rows differ only in where their time is: a ``decision`` has ``at``, a
-    ``known_item`` ``answered_at`` (its ``at`` is the plant's places)."""
+    """A decision as the route returns it; a check's answer (``known_item``,
+    ``grown_item``) returns the same fields, so the response never tells a check from an
+    item. The rows differ only in where their time is: a ``decision`` has ``at``, a
+    check ``answered_at`` (a ``known_item``'s ``at`` is the plant's places)."""
     return {
         "client_id": str(d["client_id"]),
         "region": d["region"],

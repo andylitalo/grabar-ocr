@@ -988,7 +988,8 @@ def promote_practice(
     A page is refused (``problems``) when it is a practice page already, has no done
     pass-A claim, has an active claim, an open adjudication item (an audit change waiting
     for its decision, or a report: keyed lines leave adjudication, so the change would be
-    lost) or an unanswered known-answer item, a line with no final text or one outside
+    lost), an unanswered known-answer item, or an unanswered grown check whose answer isn't
+    withdrawn (the page's key would give its answer away), a line with no final text or one outside
     the allowlist, or a key file typed blank already. Left out of the key (``left_out``):
     gold lines (no record: their answers never leave the server) and lines whose final
     text is ``invalid`` (their record keeps the status the line was marked). The key is
@@ -1042,6 +1043,13 @@ def promote_practice(
         ).fetchone()["n"]
         if known:
             problems.append(f"{known} unanswered known-answer item(s)")
+        grown_ = conn.execute(  # one on a withdrawn answer is never served
+            "SELECT count(*) AS n FROM grown_item k JOIN grown_answer g ON g.region = k.region "
+            "WHERE g.book = %s AND g.page = %s AND k.answered_at IS NULL AND g.withdrawn IS NULL",
+            (book, page),
+        ).fetchone()["n"]
+        if grown_:
+            problems.append(f"{grown_} unanswered grown check(s)")
         lines = [r for r in st.regions if r["page"] == page and r["state"] == "live"]
         records: dict[str, dict] = {}
         left: dict[str, int] = {}
