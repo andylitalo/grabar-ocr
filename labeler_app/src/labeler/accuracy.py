@@ -64,13 +64,13 @@ KINDS = (
 )
 
 
-def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
-    """Everything the admin accuracy panel shows, from one snapshot: ``conn`` must be at
-    the start of its transaction (this sets it REPEATABLE READ, READ ONLY). ``plans``:
-    the folder of audit plans (``<layout>-<cycle>.json``)."""
+def admin_view(conn: psycopg.Connection, plans: Path, book: str = ex.DEFAULT_BOOK) -> dict:
+    """Everything the admin accuracy panel shows of ``book``, from one snapshot: ``conn``
+    must be at the start of its transaction (this sets it REPEATABLE READ, READ ONLY).
+    ``plans``: the folder of audit plans (``<layout>-<cycle>.json``)."""
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     as_of = datetime.now(UTC)
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, book)
     finals = ex.finals_of(st)
     out: dict = {
         "as_of": as_of.isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -82,7 +82,7 @@ def admin_view(conn: psycopg.Connection, plans: Path) -> dict:
         "missing": [],
         "projection": None,
     }
-    plan, raw, problem = _plan(conn, plans, st.book or ex.DEFAULT_BOOK)
+    plan, raw, problem = _plan(conn, plans, book)
     if problem:
         out["missing"].append(problem)
         return out
@@ -282,7 +282,7 @@ def _projection(
             "catch_from": catch_from,
         },
         "checked": sum(_done(st, rounds, f["reviewed"], 0).values()),  # as checked
-        "active": _active(conn, as_of),
+        "active": _active(conn, as_of, st.book),
         "bars": [{**b, "bar": f"{b['bar']:.1%}"} for b in bars],
         "missing": missing,
     }
@@ -348,14 +348,14 @@ def _done(
     return done
 
 
-def _active(conn: psycopg.Connection, as_of: datetime) -> int:
-    """Trained contributors and admins, not disabled, with a done claim in the last
-    ``ACTIVE_DAYS`` days."""
+def _active(conn: psycopg.Connection, as_of: datetime, book: str) -> int:
+    """Trained contributors and admins, not disabled, with a done claim of ``book`` in the
+    last ``ACTIVE_DAYS`` days."""
     return conn.execute(
         """SELECT count(DISTINCT k.id) AS n FROM contributor k JOIN claim c
-               ON c.contributor = k.id AND c.state = 'done' AND c.ended_at >= %s
+               ON c.contributor = k.id AND c.book = %s AND c.state = 'done' AND c.ended_at >= %s
            WHERE NOT k.disabled AND (k.role = 'admin' OR k.trust = 'trained')""",
-        (as_of - timedelta(days=ACTIVE_DAYS),),
+        (book, as_of - timedelta(days=ACTIVE_DAYS)),
     ).fetchone()["n"]
 
 
@@ -439,17 +439,20 @@ def at_look(view: dict) -> dict:
     return {"estimate": estimate, "catch_rate": catch, "bars": bars}
 
 
-def held(conn: psycopg.Connection, view: dict) -> dict:
+def held(conn: psycopg.Connection, view: dict, book: str = ex.DEFAULT_BOOK) -> dict:
     """The contributors' figures as held for the latest look (maintainer, 2026-12-10,
     P1): ``at_look`` of the ``view`` the first contributor request at that look saw
     (only ``GET /api/accuracy`` calls this; the admin route never writes it), stored in
-    ``config`` (``HELD_KEY``: the look's key and its figures), so every instance and
+    ``config`` (``book``'s ``HELD_KEY``, ``export.config_key``: the look's key and its
+    figures), so every instance and
     every cold start serves the same. The first writer wins; the row is replaced only at
     a later look (``later``), never when a round falls incomplete again. Before the first
     look nothing is stored: the rough estimate, which doesn't move, with no catch rate
     and no bars. ``conn``: a transaction that may write (the request's)."""
+    held_key = ex.config_key(book, HELD_KEY)
+
     def stored() -> dict | None:
-        row = conn.execute("SELECT value FROM config WHERE key = %s", (HELD_KEY,)).fetchone()
+        row = conn.execute("SELECT value FROM config WHERE key = %s", (held_key,)).fetchone()
         return None if row is None else row["value"]
 
     row = stored()
@@ -459,12 +462,12 @@ def held(conn: psycopg.Connection, view: dict) -> dict:
         if row is None:
             conn.execute(
                 "INSERT INTO config (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
-                (HELD_KEY, new),
+                (held_key, new),
             )
         else:  # only if nobody replaced it since it was read
             conn.execute(
                 "UPDATE config SET value = %s WHERE key = %s AND value = %s::jsonb",
-                (new, HELD_KEY, json.dumps(row)),
+                (new, held_key, json.dumps(row)),
             )
         row = stored()  # this request's, or the first writer's
     if row is None:

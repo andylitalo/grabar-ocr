@@ -315,10 +315,10 @@ def test_a_request_gets_the_view_before_while_another_computes_it(team, monkeypa
     entered, release = threading.Event(), threading.Event()
     real = accuracy.admin_view
 
-    def slow(conn, plans):
+    def slow(conn, plans, book):
         entered.set()
         assert release.wait(10)
-        return real(conn, plans)
+        return real(conn, plans, book)
 
     monkeypatch.setattr(accuracy, "admin_view", slow)
     computing = threading.Thread(target=_get, args=(team,))

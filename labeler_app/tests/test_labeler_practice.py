@@ -838,9 +838,9 @@ def test_practice_plants_count_in_the_admin_totals_not_the_window(
     aid = _keep_plants(client, pool, start(client), keep=1)
     dora = contributor(pool, "dora")["id"]
     with pool.connection() as c:
-        row = next(p for p in admin.contributors(c, []) if p["id"] == dora)
+        row = next(p for p in admin.contributors(c, [], "tonatsoyts") if p["id"] == dora)
         window = admin.recent_windows(c).get(dora, [])
-        history = [h for h in admin.plant_history(c) if h["contributor"] == dora]
+        history = [h for h in admin.plant_history(c, "tonatsoyts") if h["contributor"] == dora]
     assert row["plants"] | {"c": None} == {
         "scored": 2,
         "caught": 1,

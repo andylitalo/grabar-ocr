@@ -693,3 +693,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_book_page_pass ON claim (book, p
     WHERE state = 'active';
 DROP INDEX IF EXISTS region_page;
 CREATE INDEX IF NOT EXISTS region_book_page ON region (book, page, ord);
+
+-- ------------------------------------------------------------------ serving by book
+-- (docs/backlog/second_book.md, step 3.) The book a contributor works on, chosen with
+-- home's book picker (`claims.choose`): NULL until they choose one, which serves the
+-- Տօնացոյց while it is loaded (`claims.chosen_book`). Only added, so the revision before
+-- it runs on this schema unchanged.
+ALTER TABLE contributor ADD COLUMN IF NOT EXISTS book text;

@@ -1014,7 +1014,7 @@ def test_admins_open_a_chosen_page_and_correct_a_line() -> None:
     assert '$("open-card").hidden = me.role !== "admin";' in _function(app, "home")
     find = _function(app, "findPages")
     assert "/api/pages?q=${encodeURIComponent(q)}" in find
-    assert 'claim(p.page, "open-msg")' in find and 'p.state === "free"' in find
+    assert 'claim(p.page, "open-msg", p.book)' in find and 'p.state === "free"' in find
     assert "$(error).textContent = detail(r);" in _function(app, "claim")
     html = (WEB / "index.html").read_text()
     assert '<div id="open-card" class="card open-card" hidden>' in html
