@@ -114,12 +114,84 @@ body.screen-signin header { display: none; }
 label.check { display: flex; gap: .7rem; align-items: flex-start; cursor: pointer; }
 label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.1rem; }
 
-/* home: a greeting, the dashboard, then one way on (maintainer, 2026-12-06) */
-#home, #done { max-width: 52rem; margin: 0 auto; text-align: center; }
-#hello { font-size: clamp(2.6rem, 6vw, 4rem); margin: 2.5rem 0 2rem; }
+/* home: a greeting, then the one way on first, the strips, the tiles and my finished pages
+   (maintainer, 2026-12-06; the UX redesign, 2026-12-23: D3, D5) */
+#home, #done { max-width: 52rem; margin: 0 auto; }
+#done { text-align: center; }
+#hello { font-size: clamp(1.6rem, 4vw, 2.2rem); margin: .6rem 0 1rem; }
 .book-picker { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: -1rem 0 1.5rem; }
 .book-picker button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; }
 #home > .notice, #home > .card { margin: 0 0 1.2rem; }
+#home > .practice-card { text-align: center; }
+/* the hero: my page in progress and Continue labeling, above the fold on a phone too */
+.hero {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1.2rem;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  padding: 1.1rem 1.3rem; margin: 0 0 .4rem;
+}
+.hero-current { flex: 1 1 16rem; min-width: 0; }
+.hero-current .tile-label { margin: 0 0 .2rem; text-transform: uppercase; letter-spacing: .05em; font-size: .75rem; color: var(--muted); }
+.hero-current .tile-value { font-size: 1.4rem; }
+.hero .empty { flex: 1 1 16rem; margin: 0; }
+.hero > button.big { flex: none; }
+.hero-last { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .9rem; }
+.hero-last button.link { min-height: 44px; font-size: .9rem; }
+@media (max-width: 520px) { .hero > button.big { width: 100%; } }
+#home-error:empty { min-height: .6rem; }
+/* one line each: the changes to decide, and for admins what waits for them */
+.strip {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: .6rem 1rem; margin: 0 0 1rem;
+}
+.strip .strip-text { font-size: 1rem; font-weight: 600; margin: 0; }
+.strip .strip-text .count { font-weight: 500; }
+.strip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
+.strip-actions .hint { margin: 0; }
+.strip button, .strip a { min-height: 44px; display: inline-flex; align-items: center; }
+.strip button.link { min-height: 24px; }
+.stats.mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1.4rem; }
+.stats.mini .tile { padding: .7rem .9rem; }
+.stats.mini .tile-value { font-size: 1.4rem; }
+.stats.mini .tile-note { font-size: .8rem; }
+@media (max-width: 520px) {
+  .stats.mini .tile-value { font-size: 1.15rem; }
+  .stats.mini .tile-label, .stats.mini .tile-note { font-size: .75rem; }
+}
+/* my finished pages: one row, one button, to the page's results; the latest tagged */
+.finished { margin: 0 0 1.4rem; }
+.finished h2 { margin: 0 0 .3rem; }
+.finished .hint { margin: 0 0 .7rem; }
+ol.pages { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: .35rem; }
+ol.pages li > button {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: .2rem 1rem;
+  align-items: center; min-height: 48px; padding: .55rem .9rem; text-align: left;
+  background: var(--bg); color: var(--ink); border-radius: 10px; font-size: .95rem;
+}
+ol.pages .pg { font-weight: 600; }
+ol.pages .pr, ol.pages .bk { color: var(--muted); font-weight: 400; }
+ol.pages .when { color: var(--muted); font-size: .85rem; white-space: nowrap; }
+ol.pages .state { color: var(--ok); font-size: .8rem; white-space: nowrap; }
+ol.pages .state::before { content: "● "; }
+ol.pages .state.closed { color: var(--muted); }
+ol.pages .state.closed::before { content: "○ "; }
+ol.pages .chev { color: var(--muted); }
+ol.pages li.last > button { border-color: var(--accent-text, var(--accent)); background: color-mix(in srgb, var(--accent) 10%, var(--bg)); }
+ol.pages .tag {
+  display: inline-block; margin-left: .5rem; padding: .05rem .4rem; border-radius: 4px; vertical-align: .1em;
+  font-size: .72rem; font-weight: 700; letter-spacing: .03em; text-transform: uppercase;
+  color: #cfe0ff; background: #2f4a75;
+}
+ol.pages li.none { color: var(--muted); padding: .5rem 0; }
+@media (max-width: 520px) {
+  ol.pages li > button { grid-template-columns: minmax(0, 1fr) auto; }
+  ol.pages .when { grid-column: 1; grid-row: 2; }
+  ol.pages .state { grid-column: 2; grid-row: 1 / span 2; }
+  ol.pages .chev { display: none; }
+}
+/* the folded sections at home's end: the contributors' accuracy panel, Open a page */
+#home > details.fold { margin: 0 0 1rem; }
+#home .fold .card-head { margin: 0; }
 .card-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between; }
 .count { color: var(--muted); font-weight: 500; }
 .line-list { list-style: none; padding: 0; margin: .9rem 0 0; display: flex; flex-direction: column; gap: .35rem; }
@@ -130,29 +202,18 @@ label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.
 .line-list .more { color: var(--muted); background: none; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; margin: 0; }
 .tile { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 1.2rem 1.3rem; text-align: left; }
-.tile.current { margin: 0 0 1rem; }
 .tile-value { font-size: 2rem; font-weight: 700; line-height: 1.15; }
 .tile-label { color: var(--muted); font-size: .85rem; margin-top: .2rem; }
-.tile.current .tile-label { margin: 0 0 .2rem; text-transform: uppercase; letter-spacing: .05em; font-size: .75rem; }
 .tile-note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
 progress { display: block; width: 100%; height: 6px; margin-top: .7rem; border: none; border-radius: 3px; background: var(--border); appearance: none; overflow: hidden; }
 progress::-webkit-progress-bar { background: var(--border); border-radius: 3px; }
 progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
 progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .empty { color: var(--muted); font-size: 1.05rem; margin: 1.6rem 0 0; }
-#home .cta { margin: 2.4rem 0 1rem; }
-#finished-pages { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: center; }
-.admin-link { color: var(--muted); font-size: .9rem; margin: 2rem 0 0; }
 /* admins: open a chosen page */
-#home > .open-card { margin: 2rem 0 0; }
 .open-form { display: flex; gap: .6rem; margin: .8rem 0 0; }
 .open-form input { flex: 1; }
 .line-list .state { color: var(--muted); font-size: .85rem; margin-left: auto; }
-#finished-pages li { display: flex; align-items: center; gap: .1rem; }
-/* a finished page past pass B or released: its reveal only (Results) */
-.closed { color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: .3rem .9rem; }
-.free { cursor: pointer; color: var(--accent); background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: .3rem .9rem; }
-.free:hover { border-color: var(--accent); }
 
 /* the first-time notice, over the label screen */
 .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 1rem; }
@@ -376,6 +437,8 @@ button.quiet.set { color: var(--danger); border-color: var(--danger); }
 .done-card h1 { margin: 0 0 .4rem; text-align: center; }
 .done-card .lead { text-align: center; }
 .done-card .outcome { text-align: center; font-size: 1.1rem; margin: 1.6rem 0 0; }
+.done-card .done-closed { text-align: center; }
+#done-correct-wrap { margin: 1.2rem 0; }
 /* a scored plant: in the reveal, the practice result and the practice feedback */
 .plants { list-style: none; padding: 0; margin: 1.6rem 0 0; display: flex; flex-direction: column; gap: 1rem; }
 .plants li { background: var(--bg); border-radius: 10px; padding: 1rem 1.2rem; }
@@ -432,33 +495,6 @@ mark.extra { text-decoration: line-through; text-decoration-thickness: .08em; }
   #prefill:not([hidden]) + #text { margin-top: .35rem; }
   #prefill button { font-size: .9rem; min-width: 2.2rem; min-height: 2rem; }
 }
-
-/* The admins' accuracy panel (maintainer, 2026-12-08): a pie of the kinds of line, in the
-   dark categorical palette's fixed order (validated on --panel: dataviz validator, all
-   checks pass), with a table that names every slice, so identity is never colour alone. */
-.accuracy { margin: 1.2rem 0; }
-.accuracy h3 { margin-top: 1.6rem; }
-.acc-tiles { margin: 1rem 0; }
-.accuracy .tile { background: var(--bg); }
-.acc-split { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: center; }
-.acc-pie { width: 200px; height: 200px; flex: none; }
-.acc-pie path { stroke: var(--panel); stroke-width: .02; }
-.acc-pie path:hover { opacity: .8; }
-.acc-table { border-collapse: collapse; font-size: .9rem; }
-.acc-table.wide { width: 100%; }
-.acc-table th { text-align: left; color: var(--muted); font-weight: 500; padding: .3rem .6rem; }
-.acc-table td { padding: .3rem .6rem; border-top: 1px solid var(--border); }
-.acc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
-.acc-swatch { display: inline-block; width: .8em; height: .8em; border-radius: 3px; }
-.acc-k0 { background: #338ced; fill: #338ced; }
-.acc-k1 { background: #e76624; fill: #e76624; }
-.acc-k2 { background: #00a888; fill: #00a888; }
-.acc-k3 { background: #d28e05; fill: #d28e05; }
-.acc-k4 { background: #e24d8b; fill: #e24d8b; }
-.acc-k5 { background: #0aac23; fill: #0aac23; }
-.acc-k6 { background: #9887ef; fill: #9887ef; }
-.acc-missing { margin: .4rem 0 0; padding-left: 1.2rem; }
-.acc-missing li { margin: .2rem 0; }
 
 /* The contributors' accuracy panel: the book's lines by kind in one bar, in the same
    palette's first three colours, with a table that names each. */
