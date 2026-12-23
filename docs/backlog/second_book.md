@@ -7,8 +7,9 @@ database with a book key**, built after R0/R1 settle (maintainer, 2026-12-15).
 The book: *Ճաշոց Գիրք*, St. James press, Jerusalem, 1967. It has 828 PDF pages in slanted
 type, and the text runs on PDF pp.7–824. Its pilot and the book-wide run are in
 `experiments/chashots_pilot/` (PR #155): drop capitals are attached automatically (#162),
-it has no layout review, and Gemini carbon (`jv4`, low-res images, batch) corrects the two
-Calfa engines. **A line skips review when Gemini's reading equals an engine's**:
+it has no layout review (the decorations the layout boxed as text were found from the
+readings and deleted: the pilot's README, "Decorations boxed as text"), and Gemini carbon
+(`jv4`, low-res images, batch) corrects the two Calfa engines. **A line skips review when Gemini's reading equals an engine's**:
 
 - that skips about 82% of the lines;
 - 1 of the 105 typed skipped lines is wrong in letters, 95% upper bound 4.4%.
