@@ -273,6 +273,7 @@ def test_saves_made_before_are_read_folded_again(pool, loaded: Path, monkeypatch
     queue, for gold, in adjudication and in the export; its raw text is kept."""
     with pool.connection() as c:
         me = cli.add_contributor(c, "alice", "Alice")
+        c.execute("UPDATE contributor SET trust = 'trained' WHERE id = %s", (me["id"],))
         # the consensus lines are audit lines; the split line stays flagged
         c.execute("UPDATE region SET u_audit = 0.0 WHERE grp = 'consensus'")
         c.execute("UPDATE region SET u_blank = 0.9")

@@ -558,14 +558,21 @@ def test_a_practice_page_is_never_served_for_review(client, pool, practice_page)
     assert progress["book"]["pages"] == 3  # 520–522: the practice page has no package
 
 
-def test_the_gate_holds_on_reports_and_picks(client, practice_page) -> None:
-    """Reports and adjudication picks are real work too: refused before the contributor
-    is trained, whatever the claim or lease named."""
+def test_the_gate_holds_on_reports_and_picks(client, pool, practice_page) -> None:
+    """Reports and adjudication picks are real work too: a report on a done page of hers
+    is refused while the contributor is in practice on its book (the claim's book gates
+    it: ``claims.gate_on``), and the pick screen's next item while she is in practice on
+    her chosen book."""
+    with pool.connection() as c:
+        cid = c.execute(
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+            "SELECT 'tonatsoyts', 520, 'A', id, 'done', now() FROM contributor "
+            "WHERE uid = 'dora' RETURNING id"
+        ).fetchone()["id"]
     body = {"region": region(520, 2), "text": "Ս․ Ղուկ․ Բ․ 9․"}
-    r = client.post("/api/claims/1/reports", json=body, headers=as_("dora"))
+    r = client.post(f"/api/claims/{cid}/reports", json=body, headers=as_("dora"))
     assert r.status_code == 403 and "practice" in r.json()["detail"]
-    body = {"client_id": str(uuid.uuid4()), "key": "a", "seconds": 1}
-    r = client.post("/api/pick/1", json=body, headers=as_("dora"))
+    r = client.get("/api/pick/next", headers=as_("dora"))
     assert r.status_code == 403 and "practice" in r.json()["detail"]
 
 
