@@ -14,11 +14,11 @@
     python -m labeler.cli grow-checks --check
     python -m labeler.cli grow-checks --transcriptions ../grabar-ocr-private/transcriptions
     python -m labeler.cli load-grown ../grabar-ocr-private/transcriptions
-    python -m labeler.cli practice-dispute list [--all]
-    python -m labeler.cli practice-dispute rule ID key-right|key-fixed [--note …]
-    python -m labeler.cli remove-practice PAGE
+    python -m labeler.cli practice-dispute list [--all] [--book chashots]
+    python -m labeler.cli practice-dispute rule ID key-right|key-fixed [--note …] [--book chashots]
+    python -m labeler.cli remove-practice PAGE [--book chashots]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin|contributor] [--credit]
-    python -m labeler.cli trust UID practice|trained|paused [--note …]
+    python -m labeler.cli trust UID practice|trained|paused [--note …] [--book chashots]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
 
@@ -59,8 +59,8 @@ loaded.
 ``remove-practice`` takes a practice page no one has tried, and in no open set, out of
 the practice pages, with its keys (``labeler.practice.remove``).
 
-``trust`` sets a contributor's trust (``labeler.practice.set_trust``), recorded with the
-note; a new contributor starts in ``practice``.
+``trust`` sets a contributor's trust on a book (``labeler.practice.set_trust``), recorded
+with the note; a new contributor starts in ``practice`` on every book.
 
 ``refold`` folds the loaded prefills, readings and gold answers again after a change to
 the fold (``grabar_shared.text.fold``), from the bundle the database was loaded from; a
@@ -69,9 +69,10 @@ the commit and marks it committed after (``write_refold_log``). Saves are never
 rewritten: every read folds them again from their raw text.
 
 ``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``,
-``grow-checks``, ``load-grown``, ``refold``, ``export``; docs/backlog/second_book.md, step 2) names the book a command works on, the
-Տօնացոյց by default: its pages, its layout (``export.LAYOUTS``), its own seed, groups
-and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
+``grow-checks``, ``load-grown``, ``refold``, ``export``; docs/backlog/second_book.md,
+step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
+book a command works on, the Տօնացոյց by default: its pages, its layout
+(``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
 its own files (``grabar_shared.ids.in_book``). Another book's audit plan is named with
 ``--plan``.
 
@@ -755,8 +756,8 @@ def load_practice(
     read and checked with ``grabar_shared.practice`` (``parse``, ``unverified``,
     ``parse_worn``, ``worn_problems``), as the layout tools check them. Their region ids
     are unprefixed, as a book's own files write them: they take ``book``'s prefix here
-    (``ids.in_book``). The practice pages are one book's until practice is served by book
-    (second_book.md, step 3): a page of another book than theirs is refused.
+    (``ids.in_book``). Each book has its own practice pages, in its own order, served to
+    the contributors who choose it (``labeler.practice``).
 
     A line marked anything but ``done`` (illegible, bad crop, unlisted), and a gold line,
     is left out of the key (``left_out``): practice pages have no such status, and a gold
@@ -790,16 +791,12 @@ def load_practice(
     practising = {
         (r["book"], r["page"]) for r in conn.execute("SELECT book, page FROM practice_page")
     }
-    practice_book = practice.practice_book(conn)
     finals: dict[str, dict] | None = None
     for page in pages:
         if conn.execute(
             "SELECT 1 FROM page WHERE book = %s AND page = %s", (book, page)
         ).fetchone() is None:
             problems.append(f"p{page}: not loaded" + ("" if book == DEFAULT_BOOK else f" ({book})"))
-            continue
-        if practice_book is not None and book != practice_book:
-            problems.append(f"p{page}: a {book} page, and the practice pages are {practice_book}'s")
             continue
         # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
         # claim is made on the page between this check and the commit
@@ -1005,7 +1002,7 @@ def promote_practice(
         refuse_public_transcriptions(transcriptions, repo)
         if not (transcriptions / PRACTICE_TASK).is_dir():
             raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
-    practice_pages = set(practice.pages(conn)) if practice.practice_book(conn) == book else set()
+    practice_pages = set(practice.pages(conn, book))
     done = {
         r["page"]
         for r in conn.execute(
@@ -1234,18 +1231,22 @@ def main(argv: list[str] | None = None) -> None:
     pd_sub = pd.add_subparsers(dest="action", required=True)
     pdl = pd_sub.add_parser("list", help="the flagged keys not yet ruled on")
     pdl.add_argument("--all", action="store_true", help="the ruled ones too")
+    _book_arg(pdl)
     pdr = pd_sub.add_parser("rule", help="rule on a flagged key")
     pdr.add_argument("id", type=int)
     pdr.add_argument("ruling", choices=practice.RULINGS)
     pdr.add_argument("--note")
+    _book_arg(pdr)
     rp = sub.add_parser(
         "remove-practice", help="take a practice page no one has tried out, with its keys"
     )
     rp.add_argument("page", type=int)
-    tr_ = sub.add_parser("trust", help="set a contributor's trust")
+    _book_arg(rp)
+    tr_ = sub.add_parser("trust", help="set a contributor's trust on a book")
     tr_.add_argument("uid")
-    tr_.add_argument("trust", choices=practice.TRUSTS)
+    tr_.add_argument("trust", choices=practice.SETTABLE)
     tr_.add_argument("--note", help="why, kept with the change")
+    _book_arg(tr_)
     ac = sub.add_parser("add-contributor", help="add (or update) an invited contributor")
     ac.add_argument("uid")
     ac.add_argument("first_name")
@@ -1371,16 +1372,22 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps(grown.load(conn, args.transcriptions, REPO, args.book)))
         elif args.cmd == "practice-dispute":
             if args.action == "list":
-                for d in practice.disputes(conn, open_only=not args.all):
+                for d in practice.disputes(conn, open_only=not args.all, book=args.book):
                     print(json.dumps(d))
             else:
-                print(json.dumps(practice.rule(conn, args.id, args.ruling, args.note)))
+                print(
+                    json.dumps(
+                        practice.rule(conn, args.id, args.ruling, args.note, book=args.book)
+                    )
+                )
         elif args.cmd == "remove-practice":
-            print(json.dumps(practice.remove(conn, args.page)))
+            print(json.dumps(practice.remove(conn, args.page, args.book)))
         elif args.cmd == "trust":
             who = practice.by_uid(conn, args.uid)
-            row = practice.set_trust(conn, who["id"], args.trust, "cli", note=args.note)
-            print(f"contributor {row['id']}: {row['uid']} is now {row['trust']}")
+            row = practice.set_trust(
+                conn, who["id"], args.trust, "cli", book=args.book, note=args.note
+            )
+            print(f"contributor {row['id']}: {row['uid']} is now {row['trust']} on {args.book}")
         elif args.cmd == "refold":
             if args.apply and args.log is None:
                 raise SeedError("--apply needs --log")

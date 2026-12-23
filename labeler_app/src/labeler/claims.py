@@ -208,12 +208,19 @@ def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
 
 def choose(conn: psycopg.Connection, me: dict, book: str) -> str:
     """Choose the book I work on (home's book picker). Refused while I hold a page of
-    another book: one page at a time, across books."""
+    another book, or have a practice page of another book open: one page at a time,
+    across books (trust and practice are per book: ``labeler.practice``)."""
     book = book_named(conn, me, book)
     lapse_expired(conn)
     mine = _active(conn, me)
     if mine and mine["book"] != book:
         raise Conflict(f"finish or release page {mine['page']} first")
+    if conn.execute(
+        "SELECT 1 FROM practice_attempt WHERE contributor = %s AND state = 'active' "
+        "AND book <> %s",
+        (me["id"], book),
+    ).fetchone():
+        raise Conflict("finish the practice page you have open first")
     conn.execute("UPDATE contributor SET book = %s WHERE id = %s", (book, me["id"]))
     me["book"] = book
     return book
@@ -355,6 +362,15 @@ def _held(conn: psycopg.Connection, book: str, page: int) -> str | None:
 CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
                          WHERE kr.book = p.book AND kr.page = p.page
                            AND k.contributor = %(me)s)"""
+
+
+def gate_on(conn: psycopg.Connection, me: dict, book: str) -> None:
+    """Work on a page of ``book`` (a save on a claim, a report, a decision or a known-answer
+    item) is gated by my trust on that book (``labeler.practice.gate``), not by my chosen
+    book's: a claim keeps to its book whichever book I have chosen since."""
+    from . import practice  # it imports this module
+
+    practice.gate(practice.on_book(conn, me, book))
 
 
 def lock_person(conn: psycopg.Connection, me: dict) -> None:
@@ -657,6 +673,12 @@ def alert_summary(
             f"({_count(detail['new_errors'], 'new error')}, "
             f"{detail['caught']} of {_count(detail['plants'], 'planted mistake')} found){then}"
         )
+    if kind == "provisional check failed":
+        return (
+            f"{who} didn't pass the check after a one-page practice set on {detail['book']} "
+            f"({detail['caught']} of {_count(detail['checked'], 'planted mistake')} found); "
+            "a full practice set comes next"
+        )
     if kind == "practice key disputed":
         line = f", line {line_id}" if line_id else ""
         return f"{who} flagged a practice key as wrong{at}{line}"
@@ -689,7 +711,11 @@ def save(
     maintainer, 2026-12-06) and kept raw beside it, exactly as sent; a ``done`` line with
     a character outside the allowlist is refused (422, naming it). A retry with
     the same ``client_id`` returns the first save. A done save on a gold line that differs
-    from its answer alerts the maintainer (the answer is never shown)."""
+    from its answer alerts the maintainer (the answer is never shown). My contributor row
+    is locked first (``lock_person``), as a claim and a decision lock it, since the save
+    that finishes a page scores its plants, which can change my trust
+    (``labeler.practice.verify``). The save is gated by my trust on the claim's book
+    (``gate_on``)."""
     if status not in STATUSES:
         raise Invalid(f"unknown status {status!r}; expected one of {STATUSES}")
     if (key is None) == (text is None):
@@ -701,6 +727,7 @@ def save(
         client_id = str(uuid.UUID(client_id))
     except ValueError:
         raise Invalid("client_id must be a UUID") from None
+    lock_person(conn, me)
     first = _by_client_id(conn, client_id)
     if first is not None:
         return _retry(conn, first, me, claim_id, region)
@@ -710,6 +737,7 @@ def save(
     if r["state"] != "live":
         raise Conflict("this line changed shape since it was shown: reload the page")
     c = own(conn, me, claim_id, for_update=True)
+    gate_on(conn, me, c["book"])
     if c["state"] == "active" and c["lease_until"] < _now(conn):
         raise Conflict("this page's claim ran out: reload")
     if c["state"] not in ("active", "done"):
@@ -803,7 +831,10 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     but out of the catch rate and of plant-miss alerts. A miss may alert the maintainer
     (``_plant_misses``). The save is scored as the contributor gave it, folded but
     before the ``՚ի`` rule, so the rule never undoes a plant for them (a dropped-apostrophe
-    plant placed before the rule moved to saves keeps scoring as it did)."""
+    plant placed before the rule moved to saves keeps scoring as it did). Then a
+    provisional contributor's check is judged (``labeler.practice.verify``)."""
+    from . import practice  # it imports this module
+
     rows = conn.execute(
         """SELECT p.*, cl.options, s.raw_text, s.status, s.pick, s.contributor
            FROM plant p
@@ -829,9 +860,14 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         )
         if got is False:
             missed = r["contributor"]
+    if not rows:
+        return
+    c = conn.execute(
+        "SELECT book, page, contributor FROM claim WHERE id = %s", (claim_id,)
+    ).fetchone()
     if missed is not None:
-        c = conn.execute("SELECT book, page FROM claim WHERE id = %s", (claim_id,)).fetchone()
         plant_misses(conn, missed, c["book"], c["page"], {"claim": claim_id})
+    practice.verify(conn, c["contributor"], c["book"])
 
 
 # Plant-miss alert (maintainer, 2026-12-04; window and threshold 2026-12-15): 3 or more

@@ -719,7 +719,7 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       `book` and `page`, a foreign key to `page`, as the other page tables do
       (orchestrator, 2026-12-23). A line shown with a plant is compared with its options
       with the plant undone. `raw` holds the text as verified, and `withdrawn` and
-      `withdrawn_at` are set together (a `CHECK`; orchestrator, 2026-12-23). A line
+      `withdrawn_at` are set together (a `CHECK`; maintainer, ratified 2026-12-23). A line
       that stops qualifying, its page promoted or its save changed, leaves by running
       `grow-checks --transcriptions` again, then `load-grown`. It needs its own
       `init-db` after a backup, which only adds the table: the book key's migration
@@ -2050,6 +2050,18 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
   in practice, blocked, until the maintainer sets their trust (which starts the sets
   afresh, on pages not yet practised). The maintainer makes
   contributors trusted labelers.
+- **Trust per book** (second book, step 3; `docs/backlog/second_book.md`, section 4;
+  maintainer, 2026-12-23). Built (#184; `practice.py`, `schema.sql` "trust per book"):
+  - Trust is per book: the states above hold on each book on its own. The Տօնացոյց's is
+    `contributor.trust` as before, and another book's is a `book_trust` row.
+  - A contributor trained on one book starts the next with a **one-page set**. Passing it
+    makes them `provisional` there, which does real work. Their first 4 checked plants in
+    real work on that book (claims' plants and known-answer checks) then decide: half
+    caught makes them trained; fewer, or 3 misses first, sets them back to practice on
+    that book, with an alert (`provisional check failed`), and every later set there is
+    the full two pages.
+  - A first-time contributor's sets are the full two pages, as above. Only the practice
+    result sets `provisional`; the maintainer sets practice, trained or paused, as before.
 - **Recalibration** (dropped, maintainer, 2026-12-11; "R1 design", "Considered and not
   chosen"): a real page with ~3 extra plants (it counts as real work), after 25 pages,
   then 50, then 100 (capped at 100) while every plant is caught; a miss resets the

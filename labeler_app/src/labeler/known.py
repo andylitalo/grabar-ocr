@@ -49,7 +49,7 @@ from datetime import timedelta
 import psycopg
 from grabar_shared import text as tx
 
-from . import plants
+from . import plants, practice
 from . import readings as rd
 from .claims import chosen_book, config, plant_misses, plant_view
 from .errors import Conflict
@@ -216,7 +216,8 @@ def answer(
     stored in ``known_item``, never in ``decision``; a miss enters my plant-miss window.
     ``raw`` the option's text or the typed line, already checked as a decision is; it is
     read back with today's rules (``claims.saved_text``). Returns the row. The row is
-    locked and checked again here, after the lease's lock: a second answer is refused."""
+    locked and checked again here, after the lease's lock: a second answer is refused.
+    Then a provisional decider's check is judged (``labeler.practice.verify``)."""
     k = conn.execute(
         "SELECT * FROM known_item WHERE lease = %s FOR UPDATE", (lease["id"],)
     ).fetchone()
@@ -235,11 +236,10 @@ def answer(
            WHERE id = %s RETURNING *""",
         (client_id, key, raw, seconds, got, o["text"], pos, o["src"], k["id"]),
     ).fetchone()
+    r = conn.execute("SELECT book, page FROM region WHERE region = %s", (k["region"],)).fetchone()
     if not got:
-        r = conn.execute(
-            "SELECT book, page FROM region WHERE region = %s", (k["region"],)
-        ).fetchone()
         plant_misses(conn, me["id"], r["book"], r["page"], {"known_item": k["id"]})
+    practice.verify(conn, me["id"], r["book"])
     return row
 
 

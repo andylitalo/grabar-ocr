@@ -48,6 +48,7 @@ from grabar_shared import bound
 from grabar_shared import projection as pj
 
 from . import export as ex
+from .practice import TRUST_SQL, WORKING
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout's root (the plan's path in it)
 ACTIVE_DAYS = 14  # an active contributor: a done claim in the last 14 days (DC7)
@@ -349,13 +350,16 @@ def _done(
 
 
 def _active(conn: psycopg.Connection, as_of: datetime, book: str) -> int:
-    """Trained contributors and admins, not disabled, with a done claim of ``book`` in the
-    last ``ACTIVE_DAYS`` days."""
+    """Admins and contributors doing real work on ``book`` (trained or provisional there:
+    ``labeler.practice.WORKING``), not disabled, with a done claim of it in the last
+    ``ACTIVE_DAYS`` days."""
     return conn.execute(
-        """SELECT count(DISTINCT k.id) AS n FROM contributor k JOIN claim c
-               ON c.contributor = k.id AND c.book = %s AND c.state = 'done' AND c.ended_at >= %s
-           WHERE NOT k.disabled AND (k.role = 'admin' OR k.trust = 'trained')""",
-        (book, as_of - timedelta(days=ACTIVE_DAYS)),
+        f"""SELECT count(DISTINCT k.id) AS n FROM contributor k JOIN claim c
+               ON c.contributor = k.id AND c.book = %(book)s AND c.state = 'done'
+              AND c.ended_at >= %(since)s
+           WHERE NOT k.disabled
+             AND (k.role = 'admin' OR {TRUST_SQL.format(k="k")} = ANY(%(working)s))""",
+        {"book": book, "since": as_of - timedelta(days=ACTIVE_DAYS), "working": list(WORKING)},
     ).fetchone()["n"]
 
 

@@ -104,6 +104,12 @@ def seeded(pool, tmp_path: Path) -> Path:
                 "INSERT INTO contributor (uid, first_name, trust) VALUES (%s, %s, 'trained')",
                 (uid, uid.title()),
             )
+            # on the Ճաշոց too: trust is per book (labeler.practice.trust_of)
+            c.execute(
+                "INSERT INTO book_trust (contributor, book, trust) "
+                "SELECT id, 'chashots', 'trained' FROM contributor WHERE uid = %s",
+                (uid,),
+            )
             agree(c, uid)  # past the agreement too (test_labeler_agreement tests the gate)
     return tmp_path
 

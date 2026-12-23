@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS release (
 -- (real pages), `paused` (no work). Rows that exist when the column arrives are
 -- `trained` (the maintainer, 2026-12-07); new rows start in `practice`. Admins are never
 -- gated by it. `trust_at`: when it was last set; practice attempts count from it.
+-- The check below is the first one: the DO block in "trust per book" widens it to take
+-- `provisional`, as it widens `trust_change`'s trust and source checks.
 ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust text NOT NULL DEFAULT 'trained'
     CHECK (trust IN ('practice', 'trained', 'paused'));
 ALTER TABLE contributor ALTER COLUMN trust SET DEFAULT 'practice';
@@ -267,7 +269,7 @@ ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust_at timestamptz NOT NULL D
 
 -- Every change of trust: by the maintainer (`cli`, `admin`), or by
 -- the practice pages passed (`practice`). `admin`: the admin who made it, from the admin
--- route.
+-- route. Its trust and source checks are widened in "trust per book" (the DO block).
 CREATE TABLE IF NOT EXISTS trust_change (
     id           bigserial PRIMARY KEY,
     contributor  bigint NOT NULL REFERENCES contributor,
@@ -516,8 +518,7 @@ CREATE TABLE IF NOT EXISTS practice_set (
     verdict      jsonb,
     alerted      boolean NOT NULL DEFAULT false
 );
-CREATE UNIQUE INDEX IF NOT EXISTS practice_set_one_open ON practice_set (contributor)
-    WHERE state IN ('active', 'pending');
+-- one open set per book: `practice_set_one_open_per_book`, in the trust-per-book section
 
 -- An attempt's set (null: an attempt from before sets). Such an attempt ends `ended`: the
 -- set holds the verdict.
@@ -700,6 +701,62 @@ CREATE INDEX IF NOT EXISTS region_book_page ON region (book, page, ord);
 -- Տօնացոյց while it is loaded (`claims.chosen_book`). Only added, so the revision before
 -- it runs on this schema unchanged.
 ALTER TABLE contributor ADD COLUMN IF NOT EXISTS book text;
+
+-- ------------------------------------------------------------------ trust per book
+-- (docs/backlog/second_book.md, section 4; maintainer, 2026-12-23.) A contributor's trust
+-- is per book. The Տօնացոյց's stays in `contributor.trust` and `trust_at`, so the
+-- revision before it reads and writes it unchanged; another book's is a `book_trust` row,
+-- and with none it is `practice`, since the contributor joined (labeler.practice.trust_of).
+-- `provisional`: a one-page practice set passed by someone trained on another book, until
+-- their first checked plants in real work on the book decide (labeler.practice, "Trust").
+-- Only added and widened, so the revision before it runs on this schema: its inserts name
+-- no book, and `trust_change.book` defaults to the Տօնացոյց until a later change drops
+-- the default, as the book key's was dropped.
+CREATE TABLE IF NOT EXISTS book_trust (
+    contributor  bigint NOT NULL REFERENCES contributor,
+    book         text NOT NULL CHECK (book <> 'tonatsoyts'),
+    trust        text NOT NULL CHECK (trust IN ('practice', 'provisional', 'trained', 'paused')),
+    trust_at     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (contributor, book)
+);
+ALTER TABLE trust_change ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+-- a short set: one page, for someone trained on another book (labeler.practice, "Sets")
+ALTER TABLE practice_set ADD COLUMN IF NOT EXISTS short boolean NOT NULL DEFAULT false;
+-- one open set per contributor and book (it was one per contributor)
+CREATE UNIQUE INDEX IF NOT EXISTS practice_set_one_open_per_book ON practice_set
+    (contributor, book) WHERE state IN ('active', 'pending');
+DROP INDEX IF EXISTS practice_set_one_open;
+-- The trust checks take `provisional`, and a change's source `verification` (the check
+-- after a short set). Each is replaced only when its definition differs from the one
+-- wanted, as the book key's checks are, so a second application scans no table.
+DO $$
+DECLARE
+    ck text[];
+    have text;
+    want text;
+BEGIN
+    -- {table, constraint, expression}
+    FOREACH ck SLICE 1 IN ARRAY ARRAY[
+        ['contributor', 'contributor_trust_check',
+         'trust IN (''practice'', ''provisional'', ''trained'', ''paused'')'],
+        ['trust_change', 'trust_change_trust_check',
+         'trust IN (''practice'', ''provisional'', ''trained'', ''paused'')'],
+        ['trust_change', 'trust_change_source_check',
+         'source IN (''cli'', ''admin'', ''practice'', ''verification'')']
+    ] LOOP
+        EXECUTE format('CREATE TEMP TABLE trust_want (LIKE %I) ON COMMIT DROP', ck[1]);
+        EXECUTE format('ALTER TABLE trust_want ADD CONSTRAINT want CHECK (%s)', ck[3]);
+        SELECT pg_get_constraintdef(oid) INTO want FROM pg_constraint
+         WHERE conrelid = 'trust_want'::regclass AND conname = 'want';
+        DROP TABLE trust_want;
+        SELECT pg_get_constraintdef(oid) INTO have FROM pg_constraint
+         WHERE conrelid = ck[1]::regclass AND conname = ck[2];
+        IF have IS DISTINCT FROM want THEN
+            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT IF EXISTS %I', ck[1], ck[2]);
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I CHECK (%s)', ck[1], ck[2], ck[3]);
+        END IF;
+    END LOOP;
+END $$;
 
 -- ------------------------------------------------------------------ grown checks
 -- (docs/phase_12_hosted_labeler.md, "R1 design", Part 3; maintainer, 2026-12-23.)

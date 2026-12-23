@@ -85,8 +85,8 @@ book (the Տօնացոյց alone) works as it did.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title}]`, the books with pages loaded; home shows the book picker for two or more), `trust`, `practice` (for a contributor in practice: `{state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `last` the latest set judged; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
-| `POST /api/me/book` `{book}` | choose the book I work on (`claims.choose`): 404 for a book not loaded, 409 while I hold a page of another; returns `{book, books}` |
+| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title}]`, the books with pages loaded; home shows the book picker for two or more), `trust` (on my chosen book), `practice` (for a contributor in practice there: `{book, state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, short, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `short` a one-page set; `last` the latest set judged; else null), `verification` (provisional there: `{book, checked, caught, of, needed}`, the check after a one-page set; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `POST /api/me/book` `{book}` | choose the book I work on (`claims.choose`): 404 for a book not loaded, 409 while I hold a page of another, or have a practice page of another open; returns `{book, books}` |
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
@@ -108,9 +108,9 @@ book (the Տօնացոյց alone) works as it did.
 | `GET /api/admin/pages/{page}/image` | admins: the page image, as the claim's image route sends it, for the line images on the admin page; 404 for no page |
 | `POST /api/admin/typos` `{line_id, text, word, printed, intended, verdict, class?, note?}` | admins (`note`: public note, published in `typos.jsonl`): a verdict on words `word`.. of the line's final text `text` (`typo_review.judge`), marked or not: `typo` (with `class` `consequential` or `inconsequential`: the public list), `not-typo`, or `misread` (the print has the intended reading: a decision corrects the line, a fix, never an audit find; on a reviewed line only, the maintainer's own pages included). 409 when the line changed, is marked illegible, bad crop or unlisted, or waits for a decision; 422 for a verdict, class or typo that doesn't fit, or a correction that leaves the line empty |
 | `GET /api/admin/catch-rate?alpha=` | admins: *c* per stratum with its one-sided Clopper–Pearson lower limit at `alpha` (required) |
-| `POST /api/admin/contributors/{id}/trust` `{trust, note?}` | admins: set a contributor's trust, `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change`; leaving `trained` releases their active claim (not counted as a Can't Finish) and lets go any pick item they hold; any change stops an open practice page and set; 422 for another value |
+| `POST /api/admin/contributors/{id}/trust?book=` `{trust, note?}` | admins: set a contributor's trust on `book` (default: my chosen book), `practice`, `trained` or `paused` (`practice.set_trust`): recorded in `trust_change` with the book; leaving real work releases their active claim of the book (not counted as a Can't Finish) and lets go any pick item of it they hold; any change stops an open practice page and set of the book; 422 for another value (`provisional` too: only a one-page set makes it). Returns `{contributor, book, trust, trust_at}` |
 | `POST /api/admin/contributors/{id}/role` `{role, note}` | admins: make a contributor a trusted labeler (`trusted`) or set them back (`contributor`), with a required note (`admin.set_role`; R1, maintainer 2026-12-11): recorded in `role_change` and logged as one JSON line `{role_change, contributor, role, admin}` (ids only, never the note); set back, an item they hold on the pick screen is let go at once. Returns `{contributor, role}`. 422 for an empty note or another role (`admin` included), 409 on an admin's row (admins are set by `add-contributor`), 404 for no contributor |
-| `GET /api/admin/contributors/{id}/practice` | admins: their trust, its changes, `claim` (their active claim `{id, page, page_number}`, which a change away from `trained` releases, or null), their practice `sets` (`{id, n, pages, state, verdict, started_at, ended_at}`), every practice attempt (with its `set`) with each line's key, first save, whether it matched, its `new_errors`, whether it was flagged and the ruling, and its plants; their flagged keys (`disputes`); and their `role` with its changes, `role_changes [{role, admin, note, at}]`, oldest first |
+| `GET /api/admin/contributors/{id}/practice?book=` | admins, of `book` (default: my chosen book; `book`, `book_title`): their trust, its changes, `claim` (their active claim of the book `{id, page, page_number}`, which a change away from real work releases, or null), `verification` (as `/api/me`'s), their practice `sets` (`{id, n, pages, state, verdict, short, started_at, ended_at}`), every practice attempt (with its `set`) with each line's key, first save, whether it matched, its `new_errors`, whether it was flagged and the ruling, and its plants; their flagged keys (`disputes`); and their `role` with its changes, `role_changes [{role, admin, note, at}]`, oldest first |
 | `POST /api/practice` | a contributor in `practice`: my open practice page, else the next page of my open set, else the first of a new set (403 when blocked or not in practice, 404 with no practice pages loaded or none left I haven't practised, 409 while my set waits for a ruling); returns its package: every keyed line of the page, with its options, and its `set {id, n, pages}`. An open page whose every remaining line has a first save (its last unsaved line retired by a bad-crop fix) ends here, and its package comes back with the attempt `ended` |
 | `GET /api/practice/{id}` | my practice page's package; each saved line carries its latest save with its feedback |
 | `PUT /api/practice/{id}/lines/{p530}/{geom}` | save a practice line as a claim's line is saved (an option `key`, or `text`), always `done` (another `status` is 422: practice pages have no Illegible, Bad crop or Unlisted, nor a reading with a character outside the allowlist picked); answers with `judged` (the line's first save, the one judged) and `feedback {correct, first_correct, key, diffs, new_errors, plant, dispute, can_dispute}` (`diffs`: every place the save differs from the key, `[{saved: [start, end], key: [start, end], words: [first, last], new, worn}]`, an empty span a gap on that side; `practice.differences`; `new` whether it is a new error, `practice.marked`; `worn` is `{intended, looks_like}` where the save has the look-alike at one of the key's poorly printed letters, else null: `practice.worn`; `dispute` `{ruling}` once flagged; `can_dispute` whether "the key looks wrong" can still be sent): the key shows only here, after the save, and in `GET /api/practice/{id}`, which returns it for every line already saved; 409 once the page has ended, or for a line a bad-crop fix has retired ("replaced: reload") |
@@ -286,12 +286,27 @@ privacy note beside it and their credit choice. What an admin does:
   never goes in the repo.
 
 **Practice pages and trust** (Phase 12, "Contributors" and "Practice pages"; maintainer,
-2026-12-07, and the rules of 2026-12-15; `practice.py`). A contributor's `trust` is
-`practice` (a new contributor), `trained` or `paused`. Only `trained` contributors and
-admins claim pages, save on claims, report and decide (403 otherwise); admins never
-practise. A contributor in practice takes the practice pages (`practice_page`, loaded by
-`load-practice`) in **sets** of `SET_PAGES` (2): the first pages in the order they have
-never practised (an attempt with a save, ever), fewer when fewer are left. An attempt is
+2026-12-07, and the rules of 2026-12-15; per book, docs/backlog/second_book.md, section 4,
+2026-12-23; `practice.py`). A contributor's `trust` is per book: `practice` (new on the
+book), `provisional`, `trained` or `paused`. The Տօնացոյց's is on the contributor's row;
+another book's is a `book_trust` row (none: `practice`). Trust doesn't carry over between
+books. Only contributors `trained` or `provisional` on a book, and admins, do real work on
+it (403 otherwise; `practice.gate` on `practice.on_book`): a claim is gated by the book it
+names (else my chosen one), taking the next pick item by my chosen book, and a save, a
+report, a decision or a known-answer item's answer by the book of its claim or item,
+whichever book I have chosen since (`claims.gate_on`); admins never practise. A contributor in practice on the chosen book
+takes its practice pages (`practice_page`, loaded by `load-practice --book`) in **sets**
+of `SET_PAGES` (2): the first pages in the book's order they have never practised (an
+attempt with a save, ever), fewer when fewer are left. **The short set**: someone
+`trained` on another book, whose trust on this one was never set, takes a first set of
+one page (`SHORT_SET_PAGES`); passing it makes them `provisional`, which does real work,
+and their first `VERIFY_PLANTS` (4) checked plants in real work on the book (claims' and
+known-answer items') decide at the set's bar: 2 of 4 caught makes them `trained`
+(source `verification`); fewer, or 3 misses before the fourth, sends them back to
+`practice` on the book, releases their page of it, alerts the maintainer (`provisional
+check failed`), and their next set is the full one, as is every later set on the book.
+Home shows where the check stands (`/api/me`'s `verification`). A book can't be chosen
+while a practice page of another is open; each book has its own open set. An attempt is
 one page: every keyed line, as pass A shows a package line (its options; an empty box at
 the blank rate), with `PLANTS` (2) plants, on distinct types where the page allows, each
 where the options and the key agree. Every save is `done`: practice pages have no
@@ -304,7 +319,8 @@ where the save differs from every reading shown too, in the save's own positions
 reading picked as shown never makes one (`practice.marked`).
 When every line has a first save the attempt ends (`ended`) and its set is judged: it
 **passes** with no new error and at least half its plants caught (caught × 2 ≥ scored),
-over all its pages, and makes the contributor `trained`; it **fails** as soon as a page
+over all its pages, and makes the contributor `trained` on its book (`provisional` after
+a short set); it **fails** as soon as a page
 ends with a new error (its pages not started lead the next set), or at its end with fewer
 than half the plants caught. Each failed set alerts the maintainer (`practice set
 failed`); after `MAX_SETS` (3) failed sets since the trust was last set the contributor is
@@ -373,8 +389,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   letters, each beside the prefill's own (`draft`). The header names the file and its
   sha256 (`capitals`).
 - **`--book BOOK`** (`load`, `load-gold`, `load-practice`, `promote-practice`,
-  `grow-checks`, `load-grown`, `refold`, `export`; `docs/backlog/second_book.md`, step 2) names the book a command works on, the
-  Տօնացոյց (`tonatsoyts`) by default; the app serves one book until step 3. Each book has
+  `grow-checks`, `load-grown`, `refold`, `export`; `docs/backlog/second_book.md`, step 2)
+  names the book a command works on, the Տօնացոյց (`tonatsoyts`) by default; the app serves one book until step 3. Each book has
   its layout (`export.LAYOUTS`, a copy of `books/books.toml`'s), its own audit seed,
   groups and plan in `config` (the Տօնացոյց's keys as they were, another's as
   `chashots:seed`; `export.config_key`), and another book's audit plan is named with
@@ -519,18 +535,20 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line of another book. The practice tool's `check` and `validate --task grown` exit 2
   when there is no `grown/` folder, and `worn --drop --task grown` on a line a rerun
   dropped removes its records.
-- **`practice-dispute list [--all]`** prints the practice keys flagged as wrong and not
-  yet ruled on (`--all`: every one), with `key_changed` once the key has been reloaded;
-  **`practice-dispute rule ID key-right|key-fixed [--note …]`** rules on one
-  (`practice.rule`): `key-fixed` only once the fixed key is loaded, judging the line's
-  saves in that attempt again; then the set is judged again.
-- **`remove-practice PAGE`** takes a practice page out of the practice pages, with its
+- **`practice-dispute list [--all] [--book B]`** prints the book's practice keys flagged
+  as wrong and not yet ruled on (`--all`: every one), with `key_changed` once the key has
+  been reloaded; **`practice-dispute rule ID key-right|key-fixed [--note …] [--book B]`**
+  rules on one (`practice.rule`), refused unless it is of the book named: `key-fixed`
+  only once the fixed key is loaded, judging the line's saves in that attempt again; then
+  the set is judged again. `--book` defaults to the Տօնացոյց.
+- **`remove-practice PAGE [--book B]`** takes the book's practice page out of its practice pages, with its
   keys (`practice.remove`): its lines are ordinary lines again, served for review and in
   their groups. It refuses a page anyone has tried (an attempt in any state), so no
   practice history is discarded, and a page in an open set.
-- **`trust UID practice|trained|paused [--note …]`** sets a contributor's trust, as the
-  admin route does. A new contributor starts in `practice`; the contributors there when
-  the column arrived were made `trained`.
+- **`trust UID practice|trained|paused [--note …] [--book B]`** sets a contributor's
+  trust on the book (default the Տօնացոյց), as the admin route does. A new contributor
+  starts in `practice` on every book; the contributors there when the column arrived were
+  made `trained` on the Տօնացոյց.
 - **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without
