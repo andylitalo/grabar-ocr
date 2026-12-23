@@ -28,7 +28,9 @@ errors already found; the flagged lines left after pass B are (the reviewed line
 estimate + the unreviewed lines' stage-0 estimate × (1 − *c*<sub>A</sub>)) ×
 (1 − *c*<sub>B</sub>) + the rate of right lines changed × the flagged lines, or the plan's
 scenario A while any of those is unknown; and each stratum's true catch rate is its ĉ
-once it has ``MIN_PLANTS`` plants, else ``projection.CATCH``. The team's work is assumed
+once it has ``MIN_PLANTS`` plants, else ``projection.CATCH``. A look at which a stratum
+has plants and none caught has *c*<sub>L</sub> 0 and no bound (``project_from``), and
+``missing`` says so. The team's work is assumed
 split evenly among the active contributors (trained or admin, a done claim in the last
 ``ACTIVE_DAYS`` days); only their count is returned.
 
@@ -185,10 +187,24 @@ def _missing(st: ex.State, cert: dict, plan: dict, audit_open: set[str]) -> list
             f"{len(due):,} due audit lines audited, {waiting:,} awaiting a decision"
         )
     if c["look"] is not None and c["bound"] is None:
-        out.append(
-            f"consensus bound: round {c['look']['share']:.0%} is complete, but a stratum "
-            "had no plants scored by then, so it has no catch rate"
-        )
+        look = c["look"]
+        missed = [s for s, v in look["plants"].items() if v["plants"] and not v["caught"]]
+        if not look["f_effective"]:
+            out.append(
+                f"consensus bound: round {look['share']:.0%} is complete, but every one "
+                "of its due audit lines carries a plant, so its effective share is 0"
+            )
+        elif missed:
+            out.append(
+                f"consensus bound: round {look['share']:.0%} is complete, but no "
+                + " or ".join(missed)
+                + " plant scored by then was caught, so the catch rate's lower limit is 0"
+            )
+        else:
+            out.append(
+                f"consensus bound: round {look['share']:.0%} is complete, but a "
+                "stratum had no plants scored by then, so it has no catch rate"
+            )
     if f["bound"] is None and f["lines"]:
         out.append("flagged bound: none until the flagged audit's first round, after pass B")
     if f["point"] is None and f["lines"]:
@@ -236,6 +252,11 @@ def _projection(
             missing.append(
                 f"catch rate: {s} has {m:,} plants; the projection assumes "
                 f"{pj.CATCH:.0%} until {MIN_PLANTS}"
+            )
+        if k == 0 < m:  # c_L is 0: no bound at a look until one is caught
+            missing.append(
+                f"catch rate: no {s} plant has been caught yet (0 of {m:,}), so the catch "
+                "rate's lower limit is 0 and a look has no bound until one is"
             )
 
     rounds = plan["fixed"]["groups"]["consensus"]["rounds"]
