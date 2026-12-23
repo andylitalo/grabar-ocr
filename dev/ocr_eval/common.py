@@ -30,13 +30,18 @@ import fcntl
 import hashlib
 import json
 import os
+import queue
+import signal
 import sys
+import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from types import FrameType
+from typing import Any
 
 import books
 from dev.line_review import jsonfmt, layout
@@ -255,38 +260,101 @@ def _run(engine: str, settings: dict, recognize, only_missing: bool, workers: in
         sys.exit(130)
 
 
+class _NotSent(Exception):
+    """Raised in place of a call a worker took from the queue after Ctrl-C: never made."""
+
+
+DRAIN_POLL = 0.1  # seconds: how soon drain's main thread acts on a Ctrl-C it has counted
+
+
 def drain(pool, fn, items, handle) -> bool:
     """Submit ``fn(item)`` to ``pool`` for each of ``items`` and call ``handle(item,
     future)`` as each completes; True if interrupted.
 
-    On Ctrl-C (even while submitting) the calls not started yet are cancelled, so they are
-    never sent (a paid API bills every call), and the ones already in flight are still
-    collected, so what they cost isn't thrown away. The caller saves, then exits."""
+    On Ctrl-C (even while submitting) the calls not started yet are never sent (a paid API
+    bills every call), and the ones already in flight are still collected, so what they cost
+    isn't thrown away; a second Ctrl-C abandons those (``KeyboardInterrupt``). The caller
+    saves, then exits. An ignored SIGINT (``SIG_IGN``) stays ignored.
+
+    Ctrl-C only counts a press here; nothing is raised into the main thread. A
+    ``KeyboardInterrupt`` lands at whatever bytecode the main thread is on: inside
+    ``pool.submit`` it can leave a call queued that no one cancels, sent and its result
+    lost, or break the pool's own lock, and then every queued call is sent (#181). Instead
+    each worker checks for a press under ``gate`` before it calls ``fn``, so no call starts
+    once the handler has run (it runs when the main thread next executes bytecode), and the
+    main thread acts on the press within ``DRAIN_POLL`` seconds."""
     items = list(items)
-    futures, handled = {}, set()
+    gate, started, handled = threading.Lock(), set(), set()  # indexes into items
+    presses, closed = 0, False
+
+    def on_sigint(signum: int, frame: FrameType | None) -> None:
+        nonlocal presses
+        presses += 1
+
+    def call(k: int) -> Any:
+        with gate:
+            if presses or closed:
+                raise _NotSent
+            started.add(k)
+        return fn(items[k])
+
+    def collect(fut: Future) -> None:
+        k = futures[fut]
+        if k in started:  # a call that was made, not one refused or cancelled
+            handle(items[k], fut)
+            handled.add(k)
+
+    # queue.Queue, not SimpleQueue: on 3.12 a signal near the end of SimpleQueue.get's
+    # timeout leaves it waiting with no timeout, and a second Ctrl-C goes unseen
+    futures, done, previous = {}, queue.Queue(), None
     try:
-        for item in items:
-            futures[pool.submit(fn, item)] = item
-        for fut in as_completed(futures):
-            handle(futures[fut], fut)
-            handled.add(fut)
-        return False
-    except KeyboardInterrupt:
-        rest = [f for f in futures if f not in handled]
-        cancelled = sum(f.cancel() for f in rest) + len(items) - len(futures)  # + never submitted
-        in_flight = [f for f in rest if not f.cancelled()]
-        print(f"\ninterrupted: {cancelled} not sent; collecting the {len(in_flight)} in flight "
-              "(Ctrl-C again to abandon them)", flush=True)
         try:
-            for fut in as_completed(in_flight):
-                handle(futures[fut], fut)
-                handled.add(fut)
-        except KeyboardInterrupt:
-            lost = sum(f not in handled for f in in_flight)
-            print(f"\nWARNING: abandoned {lost} calls in flight: they were sent (and are billed), "
-                  "but their results are not saved. Exiting once they return.", flush=True)
-            raise
-        return True
+            if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+                previous = signal.signal(signal.SIGINT, on_sigint)
+                if previous is None:  # set outside Python: restore Python's own
+                    previous = signal.default_int_handler
+        except ValueError:  # not the main thread, which alone gets Ctrl-C
+            pass
+        for k in range(len(items)):
+            if presses:
+                break
+            fut = pool.submit(call, k)
+            futures[fut] = k
+            fut.add_done_callback(done.put)
+        left, noticed = len(futures), False
+        while left:
+            try:
+                collect(done.get(timeout=DRAIN_POLL))
+                left -= 1
+            except queue.Empty:
+                pass
+            if presses and not noticed:
+                noticed = True
+                for fut in futures:
+                    fut.cancel()
+                with gate:  # from here on no call starts, so these counts are final
+                    not_sent, in_flight = len(items) - len(started), len(started) - len(handled)
+                print(f"\ninterrupted: {not_sent} not sent; collecting the {in_flight} in flight "
+                      "(Ctrl-C again to abandon them)", flush=True)
+            if presses > 1:
+                while True:  # what has already come back is collected, not abandoned
+                    try:
+                        collect(done.get_nowait())
+                    except queue.Empty:
+                        break
+                lost = len(started) - len(handled)
+                print(f"\nWARNING: abandoned {lost} calls in flight: they were sent (and are "
+                      "billed), but their results are not saved. Exiting once they return.",
+                      flush=True)
+                raise KeyboardInterrupt
+        return presses > 0
+    finally:
+        with gate:  # leaving early (an error in handle, say): send nothing more either
+            closed = True
+        for fut in futures:
+            fut.cancel()
+        if previous is not None:
+            signal.signal(signal.SIGINT, previous)
 
 
 class Busy(RuntimeError):

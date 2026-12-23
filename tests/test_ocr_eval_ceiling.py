@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import os
 import signal
-import time
+import threading
+from contextlib import contextmanager
+from typing import Iterator
 
 import pytest
 
@@ -213,15 +215,50 @@ def test_an_older_crops_reading_survives_a_matching_new_reading():
     assert stale["a"] == older
 
 
-def test_drain_cancels_unsent_calls_and_keeps_the_ones_in_flight():
+@contextmanager
+def _sigint(handler) -> Iterator[None]:
+    """SIGINT handled by ``handler`` inside the block, then as before."""
+    previous = signal.signal(signal.SIGINT, handler)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
+@pytest.fixture
+def ctrl_c() -> Iterator[None]:
+    """Ctrl-C as at a terminal (Python's own handler), even when pytest was started with
+    SIGINT ignored, as a job started with ``&`` from a script is: ``drain`` leaves that be."""
+    with _sigint(signal.default_int_handler):
+        yield
+
+
+def _said(monkeypatch, *phrases: str) -> dict[str, threading.Event]:
+    """An event per phrase, set once ``common`` prints it. A call waits on one to stay in
+    flight until ``drain`` has acted on a Ctrl-C (it prints as it does), where a sleep only
+    hoped it had, and lost the bet under load (#181)."""
+    events = {p: threading.Event() for p in phrases}
+
+    def print_(*args, **kwargs) -> None:
+        print(*args, **kwargs)
+        for phrase, event in events.items():
+            if phrase in " ".join(map(str, args)):
+                event.set()
+
+    monkeypatch.setattr(common, "print", print_, raising=False)
+    return events
+
+
+def test_drain_cancels_unsent_calls_and_keeps_the_ones_in_flight(ctrl_c, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
+    said = _said(monkeypatch, "interrupted:")
     calls, got = [], []
 
     def call(i):
         calls.append(i)
         if i == 2:
             os.kill(os.getpid(), signal.SIGINT)
-            time.sleep(0.3)  # still in flight when the main thread cancels the rest
+            assert said["interrupted:"].wait(10)  # still in flight when drain stops the rest
         return i
 
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -229,15 +266,111 @@ def test_drain_cancels_unsent_calls_and_keeps_the_ones_in_flight():
     assert interrupted and calls == [0, 1, 2] and sorted(got) == [0, 1, 2]
 
 
-def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch, test_layout):
+def test_ctrl_c_in_the_main_thread_lets_handle_finish(ctrl_c):
+    """Ctrl-C raises nothing into the main thread, whatever it is doing: raised inside
+    ``pool.submit`` it could leave a call queued that nothing cancels (sent, and its result
+    lost) or break the pool's lock; here, inside ``handle``, it would cut a save short."""
+    from concurrent.futures import ThreadPoolExecutor
+    calls, got, before = [], [], signal.getsignal(signal.SIGINT)
+
+    def handle(i, fut) -> None:
+        if i == 0:
+            os.kill(os.getpid(), signal.SIGINT)
+        got.append(fut.result())  # a KeyboardInterrupt would have been raised before this
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            interrupted = common.drain(pool, lambda i: calls.append(i) or i, range(20), handle)
+        except KeyboardInterrupt:  # caught, or it would stop the whole test session
+            pytest.fail("Ctrl-C raised a KeyboardInterrupt into the main thread")
+    assert interrupted and 0 in got and sorted(got) == calls == list(range(len(calls)))
+    assert signal.getsignal(signal.SIGINT) == before  # put back
+
+
+def test_ctrl_c_while_submitting_sends_nothing_more(ctrl_c, monkeypatch):
+    """#181's own case: a KeyboardInterrupt raised inside ``pool.submit``, after it had
+    queued an item, left drain no future to cancel, so that call was sent after the press
+    and its result lost (old drain: calls [0, 4], 4 never handled)."""
+    from concurrent.futures import ThreadPoolExecutor
+    said = _said(monkeypatch, "interrupted:")
+    calls, got, first = [], [], threading.Event()
+
+    class Pool(ThreadPoolExecutor):
+        queued = 0
+
+        def submit(self, fn, /, *args, **kwargs):
+            fut = super().submit(fn, *args, **kwargs)
+            self.queued += 1
+            if self.queued == 5:  # the first call in flight, four more queued: Ctrl-C
+                assert first.wait(10)
+                os.kill(os.getpid(), signal.SIGINT)
+            return fut
+
+    def call(i):
+        calls.append(i)
+        first.set()
+        assert said["interrupted:"].wait(10)  # in flight until drain has acted
+        return i
+
+    with Pool(max_workers=1) as pool:
+        try:
+            interrupted = common.drain(pool, call, range(20), lambda i, f: got.append(f.result()))
+        except KeyboardInterrupt:  # caught, or it would stop the whole test session
+            pytest.fail("Ctrl-C raised a KeyboardInterrupt into the main thread")
+    assert interrupted and calls == [0] and got == [0]
+
+
+def test_an_ignored_ctrl_c_stays_ignored():
+    """SIGINT set to ``SIG_IGN`` (a job started with ``&`` from a script) is left alone, as
+    Python itself does: a SIGINT then stops nothing, and every call is sent and collected."""
+    from concurrent.futures import ThreadPoolExecutor
+    calls, got = [], []
+
+    def call(i):
+        calls.append(i)
+        if i == 2:
+            os.kill(os.getpid(), signal.SIGINT)
+        return i
+
+    with _sigint(signal.SIG_IGN), ThreadPoolExecutor(max_workers=1) as pool:
+        interrupted = common.drain(pool, call, range(20), lambda i, f: got.append(f.result()))
+        assert signal.getsignal(signal.SIGINT) == signal.SIG_IGN
+    assert not interrupted and calls == sorted(got) == list(range(20))
+
+
+def test_drain_sends_nothing_more_when_handle_fails():
+    from concurrent.futures import ThreadPoolExecutor
+    calls, started, release = [], threading.Event(), threading.Event()
+
+    def call(i):
+        calls.append(i)
+        if i == 1:
+            started.set()
+            release.wait(10)  # in flight while handle(0) fails
+        return i
+
+    def handle(i, fut) -> None:
+        started.wait(10)
+        raise OSError("disk full")
+
+    with pytest.raises(OSError), ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            common.drain(pool, call, range(20), handle)
+        finally:
+            release.set()
+    assert calls == [0, 1]
+
+
+def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch, test_layout, ctrl_c):
     _crops(tmp_path, monkeypatch, test_layout, [f"p520.{i:03d}" for i in range(1, 21)])
+    said = _said(monkeypatch, "interrupted:")
     calls = []
 
     def recognize(png):
         calls.append(common.crop_region(png))
         if len(calls) == 3:
             os.kill(os.getpid(), signal.SIGINT)
-            time.sleep(0.3)
+            assert said["interrupted:"].wait(10)
         return "Ա"
 
     with pytest.raises(SystemExit) as exit_:
@@ -246,17 +379,19 @@ def test_ctrl_c_during_a_run_saves_what_was_predicted(tmp_path, monkeypatch, tes
     assert json.loads((tmp_path / "eng.json").read_text())["lines"] == {k: "Ա" for k in calls}
 
 
-def test_a_second_ctrl_c_warns_and_still_saves_what_was_collected(tmp_path, monkeypatch, test_layout, capsys):
+def test_a_second_ctrl_c_warns_and_still_saves_what_was_collected(tmp_path, monkeypatch, test_layout, capsys,
+                                                                  ctrl_c):
     _crops(tmp_path, monkeypatch, test_layout, [f"p520.{i:03d}" for i in range(1, 21)])
+    said = _said(monkeypatch, "interrupted:", "WARNING: abandoned")
     calls = []
 
     def recognize(png):
         calls.append(common.crop_region(png))
         if len(calls) == 3:  # Ctrl-C; then, while this call is still in flight, Ctrl-C again
             os.kill(os.getpid(), signal.SIGINT)
-            time.sleep(0.3)
+            assert said["interrupted:"].wait(10)
             os.kill(os.getpid(), signal.SIGINT)
-            time.sleep(0.3)
+            assert said["WARNING: abandoned"].wait(10)
         return "Ա"
 
     with pytest.raises(KeyboardInterrupt):
