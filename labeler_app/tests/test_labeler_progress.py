@@ -131,10 +131,12 @@ def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None
     ]
     with pool.connection() as c:  # pass B starts on p522
         c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "SELECT 522, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "SELECT 'tonatsoyts', 522, 'B', id, now() + interval '1 day' FROM contributor "
+            "WHERE uid = 'bob'"
         )
-        c.execute("INSERT INTO release (name, kind, pages) VALUES ('r-test', 'release', '{521}')")
+        c.execute("INSERT INTO release (name, kind, book, pages) "
+                  "VALUES ('r-test', 'release', 'tonatsoyts', '{521}')")
     finished = _progress(client, "alice")["finished"]
     assert [(e["id"], e["editable"]) for e in finished] == [(b, False), (a, False)]
     for e in finished:  # read-only, but its reveal still shows
@@ -167,10 +169,12 @@ def test_home_lists_every_correctable_page_and_the_latest_closed_ones(
     _put(client, new, R3, "alice", text="", status="illegible")
     with pool.connection() as c:  # p521 and p520 closed: pass B on one, a release on the other
         c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "SELECT 521, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "SELECT 'tonatsoyts', 521, 'B', id, now() + interval '1 day' FROM contributor "
+            "WHERE uid = 'bob'"
         )
-        c.execute("INSERT INTO release (name, kind, pages) VALUES ('r-test', 'release', '{520}')")
+        c.execute("INSERT INTO release (name, kind, book, pages) "
+                  "VALUES ('r-test', 'release', 'tonatsoyts', '{520}')")
     p = _progress(client, "alice")
     assert [(e["id"], e["page"], e["editable"]) for e in p["finished"]] == [
         (new, 520, False),  # the latest closed page

@@ -49,10 +49,11 @@ def _gold(
          answer, json.dumps(readings), reg)
     _sql(pool, "INSERT INTO gold (region, answer, source) VALUES (%s, %s, 'made-up')", reg, answer)
     if done_by is not None:
-        _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-             "SELECT r.page, 'A', k.id, 'done', now() FROM region r, contributor k "
+        _sql(pool, "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+             "SELECT r.book, r.page, 'A', k.id, 'done', now() FROM region r, contributor k "
              "WHERE r.region = %s AND k.uid = %s AND NOT EXISTS (SELECT 1 FROM claim c "
-             "WHERE c.page = r.page AND c.pass = 'A' AND c.state = 'done')", reg, done_by)
+             "WHERE c.book = r.book AND c.page = r.page AND c.pass = 'A' "
+             "AND c.state = 'done')", reg, done_by)
 
 
 def _rate(pool, rate: float) -> None:
@@ -188,11 +189,11 @@ def test_my_held_real_item_comes_before_a_check(client, pool, queue) -> None:
 
 
 def test_never_on_a_page_i_claimed_nor_a_practice_page(client, pool, queue) -> None:
-    _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-         "VALUES (522, 'A', %s, 'released', now())", _id(pool, "bob"))
+    _sql(pool, "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+         "VALUES ('tonatsoyts', 522, 'A', %s, 'released', now())", _id(pool, "bob"))
     assert _next(client)["line_id"] == "p520.001"
     _gold(pool, G2)
-    _sql(pool, "INSERT INTO practice_page (page, ord) VALUES (521, 1)")
+    _sql(pool, "INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 1)")
     _sql(pool, "UPDATE pick_lease SET until = NULL")
     assert _next(client)["line_id"] == "p520.001"
     assert _sql(pool, "SELECT count(*) AS n FROM known_item")[0]["n"] == 0
@@ -205,8 +206,9 @@ def test_only_pages_whose_pass_a_someone_else_did(client, pool, queue) -> None:
     _gold(pool, G2, done_by=None)  # p521: no pass A yet
     assert _next(client)["line_id"] == "p520.001"
     _sql(pool, "UPDATE pick_lease SET until = NULL")
-    _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-         "VALUES (521, 'A', %s, 'active', now() + interval '1 day')", _id(pool, "carol"))
+    _sql(pool, "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+         "VALUES ('tonatsoyts', 521, 'A', %s, 'active', now() + interval '1 day')",
+         _id(pool, "carol"))
     assert _next(client)["line_id"] == "p520.001"  # p521 in progress: still not
     _sql(pool, "UPDATE pick_lease SET until = NULL")
     _sql(pool, "UPDATE claim SET state = 'done' WHERE page = 521")
@@ -290,8 +292,9 @@ def test_pending_skips_a_retired_line_and_a_page_claimed_since(client, pool, que
     second = _next(client)  # the retired one isn't served: a new one is drawn
     assert second["line_id"] not in (first["line_id"], "p520.001")
     page = int(second["line_id"][1:4])
-    _sql(pool, "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-         "VALUES (%s, 'B', %s, 'active', now() + interval '1 day')", page, _id(pool, "bob"))
+    _sql(pool, "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+         "VALUES ('tonatsoyts', %s, 'B', %s, 'active', now() + interval '1 day')",
+         page, _id(pool, "bob"))
     assert _next(client)["line_id"] == "p520.001"  # its page claimed since: not served
     assert _sql(pool, "SELECT count(*) AS n FROM known_item WHERE answered_at IS NULL")[0]["n"] == 2
 

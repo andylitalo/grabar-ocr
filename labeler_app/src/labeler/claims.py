@@ -97,8 +97,8 @@ def current(conn: psycopg.Connection, me: dict) -> tuple[dict | None, str | None
 def _taken_since(conn: psycopg.Connection, c: dict) -> bool:
     return (
         conn.execute(
-            "SELECT 1 FROM claim WHERE page = %s AND pass = %s AND id > %s",
-            (c["page"], c["pass"], c["id"]),
+            "SELECT 1 FROM claim WHERE book = %s AND page = %s AND pass = %s AND id > %s",
+            (c["book"], c["page"], c["pass"], c["id"]),
         ).fetchone()
         is not None
     )
@@ -130,24 +130,24 @@ def claim(
             return _renew(conn, mine["id"], lease)
         raise Conflict(f"finish or release page {mine['page']} first")
     if page is None:
-        page = _next_free(conn, me)
+        book, page = _next_free(conn, me)
     else:
-        if (
-            conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone()
-            is None
-        ):
-            raise NotFound(f"no page {page}")
-        if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (page,)).fetchone():
+        book = book_of(conn, page)
+        conn.execute("SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (book, page))
+        if conn.execute(
+            "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (book, page)
+        ).fetchone():
             raise Conflict(f"page {page} is a practice page")
-        held = _held(conn, page)
+        held = _held(conn, book, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
-        if not _gold_ready(conn, page):
+        if not _gold_ready(conn, book, page):
             raise Conflict(f"page {page} isn't ready yet")
-        if not _has_package(conn, page):
+        if not _has_package(conn, book, page):
             raise Conflict(f"page {page} has no lines to check in this round")
     last = conn.execute(
-        "SELECT * FROM claim WHERE page = %s AND pass = %s ORDER BY id DESC LIMIT 1", (page, PASS_A)
+        "SELECT * FROM claim WHERE book = %s AND page = %s AND pass = %s ORDER BY id DESC LIMIT 1",
+        (book, page, PASS_A),
     ).fetchone()
     if last and last["contributor"] == me["id"]:  # nobody has claimed it since: resume
         conn.execute(
@@ -157,26 +157,41 @@ def claim(
         return _renew(conn, last["id"], lease)
     try:
         new = conn.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "VALUES (%s, %s, %s, now() + %s) RETURNING *",
-            (page, PASS_A, me["id"], lease),
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "VALUES (%s, %s, %s, %s, now() + %s) RETURNING *",
+            (book, page, PASS_A, me["id"], lease),
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own claim from another tab, at the same time
         raise Conflict("you already hold a page: reload") from None
-    build_package(conn, new["id"], page, rng or _RNG)
+    build_package(conn, new["id"], book, page, rng or _RNG)
     return new
+
+
+def book_of(conn: psycopg.Connection, page: int) -> str:
+    """The book of PDF page ``page``, as a request or the CLI names it: by its number
+    alone. Until serving by book (docs/backlog/second_book.md, step 3), a number two
+    books hold is refused."""
+    rows = conn.execute("SELECT book FROM page WHERE page = %s", (page,)).fetchall()
+    if not rows:
+        raise NotFound(f"no page {page}")
+    if len(rows) > 1:
+        raise Conflict(f"page {page} is in {len(rows)} books: name the book (not built yet)")
+    return rows[0]["book"]
 
 
 # what a package line is built from
 _LINE = "SELECT region, ord, grp, u_audit, u_blank, u_engine, readings, capital, prefill"
 
 
-def build_package(conn: psycopg.Connection, claim_id: int, page: int, rng: random.Random) -> None:
+def build_package(
+    conn: psycopg.Connection, claim_id: int, book: str, page: int, rng: random.Random
+) -> None:
     """A new pass-A claim's package (module docstring): the page's flagged lines and its
     audit lines, some blank, the rest with their options and plants."""
     cfg = config(conn)
     rows = conn.execute(
-        _LINE + " FROM region WHERE page = %s AND state = 'live' ORDER BY ord", (page,)
+        _LINE + " FROM region WHERE book = %s AND page = %s AND state = 'live' ORDER BY ord",
+        (book, page),
     ).fetchall()
     for r in rows:
         if r["grp"] == "flagged":
@@ -281,11 +296,12 @@ def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta) -> dict:
     ).fetchone()
 
 
-def _held(conn: psycopg.Connection, page: int) -> str | None:
+def _held(conn: psycopg.Connection, book: str, page: int) -> str | None:
     """The state of the page's pass-A claim that holds it (active or done), if any."""
     row = conn.execute(
-        "SELECT state FROM claim WHERE page = %s AND pass = %s AND state IN ('active', 'done')",
-        (page, PASS_A),
+        "SELECT state FROM claim WHERE book = %s AND page = %s AND pass = %s "
+        "AND state IN ('active', 'done')",
+        (book, page, PASS_A),
     ).fetchone()
     return row["state"] if row else None
 
@@ -297,7 +313,8 @@ def _held(conn: psycopg.Connection, page: int) -> str | None:
 # anyway, and a claim by number is refused as done; pass B's serving must use it when it
 # is built.
 CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
-                         WHERE kr.page = p.page AND k.contributor = %(me)s)"""
+                         WHERE kr.book = p.book AND kr.page = p.page
+                           AND k.contributor = %(me)s)"""
 
 
 def lock_person(conn: psycopg.Connection, me: dict) -> None:
@@ -307,56 +324,68 @@ def lock_person(conn: psycopg.Connection, me: dict) -> None:
     conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
 
 
-def _next_free(conn: psycopg.Connection, me: dict) -> int:
+def _next_free(conn: psycopg.Connection, me: dict) -> tuple[str, int]:
     """The next free page, locked (never a practice page, nor one with a known-answer item
-    drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages others are claiming
-    right now; a page whose claim committed after this query's snapshot is locked but held,
-    so it is skipped too and the next one tried."""
-    skip: list[int] = []
+    drawn for me: ``CHECKED_PAGE``), as ``(book, page)``. ``SKIP LOCKED`` passes over pages
+    others are claiming right now; a page whose claim committed after this query's snapshot
+    is locked but held, so it is skipped too and the next one tried."""
+    skip_books: list[str] = []
+    skip_pages: list[int] = []
     while True:
         row = conn.execute(
-            f"""SELECT p.page FROM page p
-               WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                                 AND c.state IN ('active', 'done'))
-                 AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                                 AND c.state = 'released' AND c.contributor = %(me)s)
-                 AND p.page <> ALL(%(skip)s)
-                 AND NOT EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page)
+            f"""SELECT p.book, p.page FROM page p
+               WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+                                 AND c.pass = %(pass)s AND c.state IN ('active', 'done'))
+                 AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+                                 AND c.pass = %(pass)s AND c.state = 'released'
+                                 AND c.contributor = %(me)s)
+                 AND NOT EXISTS (SELECT 1 FROM unnest(%(skip_books)s::text[], %(skip_pages)s::int[])
+                                 AS s(book, page) WHERE s.book = p.book AND s.page = p.page)
+                 AND NOT EXISTS (SELECT 1 FROM practice_page pp
+                                 WHERE pp.book = p.book AND pp.page = p.page)
                  AND NOT {CHECKED_PAGE}
                  AND NOT EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
-                                 WHERE r.page = p.page AND g.answer IS NULL)
-                 AND EXISTS (SELECT 1 FROM region r WHERE r.page = p.page AND r.state = 'live'
+                                 WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL)
+                 AND EXISTS (SELECT 1 FROM region r WHERE r.book = p.book AND r.page = p.page
+                             AND r.state = 'live'
                              AND (r.grp = 'flagged' OR r.u_audit < %(share)s))
-               ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page
+               ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page, p.book
                LIMIT 1 FOR UPDATE SKIP LOCKED""",
-            {"pass": PASS_A, "me": me["id"], "skip": skip, "share": config(conn)["audit_share"]},
+            {
+                "pass": PASS_A,
+                "me": me["id"],
+                "skip_books": skip_books,
+                "skip_pages": skip_pages,
+                "share": config(conn)["audit_share"],
+            },
         ).fetchone()
         if row is None:
             raise NotFound("no free page")
-        if _held(conn, row["page"]) is None:
-            return row["page"]
-        skip.append(row["page"])
+        if _held(conn, row["book"], row["page"]) is None:
+            return row["book"], row["page"]
+        skip_books.append(row["book"])
+        skip_pages.append(row["page"])
 
 
-def _has_package(conn: psycopg.Connection, page: int) -> bool:
+def _has_package(conn: psycopg.Connection, book: str, page: int) -> bool:
     """Whether the page has a line for a pass-A package (flagged, or an audit line)."""
     return (
         conn.execute(
-            "SELECT 1 FROM region WHERE page = %s AND state = 'live' "
+            "SELECT 1 FROM region WHERE book = %s AND page = %s AND state = 'live' "
             "AND (grp = 'flagged' OR u_audit < %s)",
-            (page, config(conn)["audit_share"]),
+            (book, page, config(conn)["audit_share"]),
         ).fetchone()
         is not None
     )
 
 
-def _gold_ready(conn: psycopg.Connection, page: int) -> bool:
+def _gold_ready(conn: psycopg.Connection, book: str, page: int) -> bool:
     """A page is served only once its gold lines are typed ("Claims")."""
     return (
         conn.execute(
             "SELECT 1 FROM gold g JOIN region r USING (region) "
-            "WHERE r.page = %s AND g.answer IS NULL",
-            (page,),
+            "WHERE r.book = %s AND r.page = %s AND g.answer IS NULL",
+            (book, page),
         ).fetchone()
         is None
     )
@@ -390,7 +419,9 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
         refresh_package(conn, claim_id)
     if c["state"] == "active":
         c = _renew(conn, claim_id, lease)
-    p = conn.execute("SELECT * FROM page WHERE page = %s", (c["page"],)).fetchone()
+    p = conn.execute(
+        "SELECT * FROM page WHERE book = %s AND page = %s", (c["book"], c["page"])
+    ).fetchone()
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
                   cl.region IS NOT NULL AS in_package, cl.options,
@@ -401,9 +432,9 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
            LEFT JOIN plant pl ON pl.claim = %(c)s AND pl.region = r.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = %(c)s
                               AND s.region = r.region ORDER BY s.id DESC LIMIT 1) s ON true
-           WHERE r.page = %(page)s AND r.state = 'live'
+           WHERE r.book = %(book)s AND r.page = %(page)s AND r.state = 'live'
            ORDER BY r.ord""",
-        {"c": claim_id, "page": c["page"]},
+        {"c": claim_id, "book": c["book"], "page": c["page"]},
     ).fetchall()
     marks = ty.views(conn, {r["sub_id"]: r["raw_text"] for r in rows if r["sub_id"] is not None})
     lines = []
@@ -480,34 +511,46 @@ def release(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
         "WHERE id = %s RETURNING *",
         (claim_id,),
     ).fetchone()
-    conn.execute("UPDATE page SET requeued_at = now() WHERE page = %s", (c["page"],))
+    conn.execute(
+        "UPDATE page SET requeued_at = now() WHERE book = %s AND page = %s", (c["book"], c["page"])
+    )
     # every release counts, the same person's too (a resume reuses the claim row)
     n = conn.execute(
-        "SELECT sum(releases) AS n FROM claim WHERE page = %s AND pass = %s",
-        (c["page"], c["pass"]),
+        "SELECT sum(releases) AS n FROM claim WHERE book = %s AND page = %s AND pass = %s",
+        (c["book"], c["page"], c["pass"]),
     ).fetchone()["n"]
     if n >= 2:
-        alert(conn, "page released twice", me["id"], c["page"], {"pass": c["pass"], "releases": n})
+        alert(
+            conn, "page released twice", me["id"], c["book"], c["page"],
+            {"pass": c["pass"], "releases": n},
+        )
     return summary(c)
 
 
 def alert(
-    conn: psycopg.Connection, kind: str, contributor: int | None, page: int | None, detail: dict
+    conn: psycopg.Connection,
+    kind: str,
+    contributor: int | None,
+    book: str | None,
+    page: int | None,
+    detail: dict,
 ) -> None:
     """An alert to the maintainer ("Contributors"): a row, and a log line with the ids,
     ``detail`` and a ``summary``, one sentence saying what happened (``alert_summary``),
     which the log-based alert policy puts in its email's subject
     (``deploy/alert_log_policy.json``). The person is named by first name and id, never
-    an email (maintainer, 2026-12-08); the labeler stores no email."""
+    an email (maintainer, 2026-12-08); the labeler stores no email. ``book``: the page's
+    book (None with no page)."""
     conn.execute(
-        "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
-        (kind, contributor, page, json.dumps(detail)),
+        "INSERT INTO alert (kind, contributor, book, page, detail) VALUES (%s, %s, %s, %s, %s)",
+        (kind, contributor, book, page, json.dumps(detail)),
     )
     names = conn.execute(
         """SELECT (SELECT first_name FROM contributor WHERE id = %(c)s) AS first_name,
-                  (SELECT page_number FROM page WHERE page = %(p)s) AS page_number,
+                  (SELECT page_number FROM page WHERE book = %(b)s AND page = %(p)s)
+                    AS page_number,
                   (SELECT line_id FROM region WHERE region = %(r)s) AS line_id""",
-        {"c": contributor, "p": page, "r": detail.get("region")},
+        {"c": contributor, "b": book, "p": page, "r": detail.get("region")},
     ).fetchone()
     summary = alert_summary(
         kind, contributor, names["first_name"], page, names["page_number"], detail,
@@ -631,12 +674,13 @@ def save(
     if (
         c["state"] == "done"
         and conn.execute(
-            "SELECT 1 FROM claim WHERE page = %s AND pass = %s", (c["page"], PASS_B)
+            "SELECT 1 FROM claim WHERE book = %s AND page = %s AND pass = %s",
+            (c["book"], c["page"], PASS_B),
         ).fetchone()
     ):
         raise Conflict("pass B has started on this page: it can't be changed now")
     if c["state"] == "done":
-        released = released_in(conn, c["page"])
+        released = released_in(conn, c["book"], c["page"])
         if released is not None:
             raise Conflict(f"this page is published in release {released}: it can't be changed now")
     cl = conn.execute(
@@ -743,8 +787,8 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         if got is False:
             missed = r["contributor"]
     if missed is not None:
-        page = conn.execute("SELECT page FROM claim WHERE id = %s", (claim_id,)).fetchone()
-        plant_misses(conn, missed, page["page"], {"claim": claim_id})
+        c = conn.execute("SELECT book, page FROM claim WHERE id = %s", (claim_id,)).fetchone()
+        plant_misses(conn, missed, c["book"], c["page"], {"claim": claim_id})
 
 
 # Plant-miss alert (maintainer, 2026-12-04; window and threshold 2026-12-15): 3 or more
@@ -783,14 +827,16 @@ def recent_plants(conn: psycopg.Connection, contributor: int) -> list[bool]:
     ]
 
 
-def plant_misses(conn: psycopg.Connection, contributor: int, page: int, detail: dict) -> None:
+def plant_misses(
+    conn: psycopg.Connection, contributor: int, book: str, page: int, detail: dict
+) -> None:
     """After a miss: alert the maintainer when the person's window holds ``MISS_ALERT``
     misses or more. ``detail`` names the claim (or known-answer item)."""
     last = recent_plants(conn, contributor)
     misses = last.count(False)
     if misses >= MISS_ALERT:
         detail = {**detail, "misses": misses, "of": len(last)}
-        alert(conn, "plant misses", contributor, page, detail)
+        alert(conn, "plant misses", contributor, book, page, detail)
 
 
 def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: str) -> None:
@@ -799,7 +845,10 @@ def _check_gold(conn: psycopg.Connection, me: dict, c: dict, region: str, text: 
     save is stored (``grabar_shared.text.normalize``: today's fold and the ``՚ի`` rule)."""
     g = conn.execute("SELECT answer FROM gold WHERE region = %s", (region,)).fetchone()
     if g is not None and g["answer"] is not None and tx.normalize(g["answer"]) != text:
-        alert(conn, "gold disagreement", me["id"], c["page"], {"claim": c["id"], "region": region})
+        alert(
+            conn, "gold disagreement", me["id"], c["book"], c["page"],
+            {"claim": c["id"], "region": region},
+        )
 
 
 def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
@@ -830,10 +879,10 @@ def reveal(conn: psycopg.Connection, me: dict, claim_id: int) -> dict:
     for p in conn.execute(
         """SELECT p.*, r.line_id, r.bbox, r.boundary, r.prefill, s.status, s.id AS sub_id,
                   s.raw_text, s.pick, cl.options,
-                  (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live'
-                     AND q.ord <= r.ord) AS n,
-                  (SELECT count(*) FROM region q WHERE q.page = r.page AND q.state = 'live')
-                     AS of
+                  (SELECT count(*) FROM region q WHERE q.book = r.book AND q.page = r.page
+                     AND q.state = 'live' AND q.ord <= r.ord) AS n,
+                  (SELECT count(*) FROM region q WHERE q.book = r.book AND q.page = r.page
+                     AND q.state = 'live') AS of
            FROM plant p JOIN region r USING (region)
            LEFT JOIN claim_line cl ON cl.claim = p.claim AND cl.region = p.region
            LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.claim = p.claim
@@ -892,14 +941,15 @@ def _undo(shown: str, plant: plants.Plant) -> str:
     return shown[: plant.pos] + plant.original + shown[plant.pos + len(plant.planted) :]
 
 
-def released_in(conn: psycopg.Connection, page: int) -> str | None:
+def released_in(conn: psycopg.Connection, book: str, page: int) -> str | None:
     """The first release that locked ``page``, if any. Takes the ``release`` table in
     SHARE mode first, so a save on a done claim and an export that makes a release are
     serialized (``labeler.export``): the export waits for saves in flight, and a save
     made meanwhile waits for the export and then sees its release."""
     conn.execute("LOCK TABLE release IN SHARE MODE")
     row = conn.execute(
-        "SELECT name FROM release WHERE %s = ANY(pages) ORDER BY id LIMIT 1", (page,)
+        "SELECT name FROM release WHERE book = %s AND %s = ANY(pages) ORDER BY id LIMIT 1",
+        (book, page),
     ).fetchone()
     return None if row is None else row["name"]
 
@@ -909,8 +959,10 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
     release publishes it ("Claims"; "Seed and export")."""
     rows = conn.execute(
         """SELECT c.* FROM claim c WHERE c.contributor = %s AND c.pass = %s AND c.state = 'done'
-             AND NOT EXISTS (SELECT 1 FROM claim b WHERE b.page = c.page AND b.pass = %s)
-             AND NOT EXISTS (SELECT 1 FROM release r WHERE c.page = ANY(r.pages))
+             AND NOT EXISTS (SELECT 1 FROM claim b WHERE b.book = c.book AND b.page = c.page
+                             AND b.pass = %s)
+             AND NOT EXISTS (SELECT 1 FROM release r WHERE r.book = c.book
+                             AND c.page = ANY(r.pages))
            ORDER BY c.ended_at DESC""",
         (me["id"], PASS_A, PASS_B),
     ).fetchall()
@@ -949,17 +1001,18 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                       (SELECT count(DISTINCT s.region) FROM submission s
                        JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
                        WHERE s.claim = %(c)s) AS saved
-               FROM page p WHERE p.page = %(page)s""",
-            {"c": claim["id"], "page": claim["page"]},
+               FROM page p WHERE p.book = %(book)s AND p.page = %(page)s""",
+            {"c": claim["id"], "book": claim["book"], "page": claim["page"]},
         ).fetchone()
         now = {"page": claim["page"], "page_number": row["page_number"],
                "saved": row["saved"], "lines": row["lines"]}
     book = conn.execute(
-        """SELECT (SELECT count(DISTINCT page) FROM claim WHERE pass = %(a)s AND state = 'done'
-                     AND page NOT IN (SELECT page FROM practice_page)) AS pages_done,
-                  (SELECT count(DISTINCT page) FROM region WHERE state = 'live'
+        """SELECT (SELECT count(DISTINCT (book, page)) FROM claim
+                     WHERE pass = %(a)s AND state = 'done'
+                     AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages_done,
+                  (SELECT count(DISTINCT (book, page)) FROM region WHERE state = 'live'
                      AND (grp = 'flagged' OR u_audit < %(share)s)
-                     AND page NOT IN (SELECT page FROM practice_page)) AS pages,
+                     AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page) AS total""",
         {"a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
@@ -972,7 +1025,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
             "editable": r["id"] in open_,
         }
         for r in conn.execute(
-            """SELECT c.id, c.page, p.page_number FROM claim c JOIN page p USING (page)
+            """SELECT c.id, c.page, p.page_number FROM claim c JOIN page p USING (book, page)
                WHERE c.contributor = %(me)s AND c.state = 'done'
                  AND (c.id = ANY(%(open)s::bigint[]) OR c.id IN (
                       SELECT id FROM claim WHERE contributor = %(me)s AND state = 'done'
@@ -1072,13 +1125,14 @@ def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list
     q = q.strip()
     rows = conn.execute(
         """SELECT p.page, p.page_number, p.section_titles,
-                  (SELECT c.state FROM claim c WHERE c.page = p.page AND c.pass = %(pass)s
-                   AND c.state IN ('active', 'done') LIMIT 1) AS held,
-                  EXISTS (SELECT 1 FROM practice_page pp WHERE pp.page = p.page) AS practice
+                  (SELECT c.state FROM claim c WHERE c.book = p.book AND c.page = p.page
+                   AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
+                  EXISTS (SELECT 1 FROM practice_page pp
+                          WHERE pp.book = p.book AND pp.page = p.page) AS practice
            FROM page p
            WHERE %(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
               OR p.section_titles::text ILIKE '%%' || %(q)s || '%%'
-           ORDER BY p.page LIMIT %(limit)s""",
+           ORDER BY p.page, p.book LIMIT %(limit)s""",
         {"q": q, "pass": PASS_A, "limit": limit},
     ).fetchall()
     return [

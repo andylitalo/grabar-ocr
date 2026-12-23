@@ -170,10 +170,13 @@ def set_trust(
     if trust != "trained":
         for c in conn.execute(
             "UPDATE claim SET state = 'released', ended_at = now() "
-            "WHERE contributor = %s AND state = 'active' RETURNING page",
+            "WHERE contributor = %s AND state = 'active' RETURNING book, page",
             (contributor,),
         ).fetchall():
-            conn.execute("UPDATE page SET requeued_at = now() WHERE page = %s", (c["page"],))
+            conn.execute(
+                "UPDATE page SET requeued_at = now() WHERE book = %s AND page = %s",
+                (c["book"], c["page"]),
+            )
         # the next decider takes it at once, as when a role is set back (admin.set_role)
         conn.execute(
             "UPDATE pick_lease SET until = NULL WHERE contributor = %s AND until IS NOT NULL",
@@ -192,26 +195,52 @@ def by_uid(conn: psycopg.Connection, uid: str) -> dict:
 # ------------------------------------------------------------------ where a contributor stands
 
 
+def practice_book(conn: psycopg.Connection) -> str | None:
+    """The book of the practice pages (None: none loaded). Practice is served from one
+    book until serving by book (docs/backlog/second_book.md, step 3): practice pages of
+    two books are refused."""
+    books = [
+        r["book"] for r in conn.execute("SELECT DISTINCT book FROM practice_page ORDER BY book")
+    ]
+    if len(books) > 1:
+        raise Conflict(
+            f"practice pages of {len(books)} books ({', '.join(books)}) are loaded: "
+            "practice by book is not built yet"
+        )
+    return books[0] if books else None
+
+
 def pages(conn: psycopg.Connection) -> list[int]:
-    """The practice pages, in the order they are taken."""
-    return [r["page"] for r in conn.execute("SELECT page FROM practice_page ORDER BY ord, page")]
+    """The practice pages (of ``practice_book``), in the order they are taken."""
+    return [
+        r["page"]
+        for r in conn.execute(
+            "SELECT page FROM practice_page WHERE book = %s ORDER BY ord, page",
+            (practice_book(conn),),
+        )
+    ]
 
 
-def is_practice_page(conn: psycopg.Connection, page: int) -> bool:
+def is_practice_page(conn: psycopg.Connection, book: str, page: int) -> bool:
     return (
-        conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (page,)).fetchone() is not None
+        conn.execute(
+            "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (book, page)
+        ).fetchone()
+        is not None
     )
 
 
-def practised(conn: psycopg.Connection, contributor: int) -> set[int]:
-    """The pages a contributor has practised, ever: any attempt with a save (its
-    feedback showed them the key). Never theirs again."""
+def practised(conn: psycopg.Connection, contributor: int, book: str | None = None) -> set[int]:
+    """The pages of ``book`` (default: ``practice_book``) a contributor has practised,
+    ever: any attempt with a save (its feedback showed them the key). Never theirs
+    again."""
     return {
         r["page"]
         for r in conn.execute(
             "SELECT DISTINCT a.page FROM practice_attempt a WHERE a.contributor = %s "
+            "AND a.book = %s "
             "AND EXISTS (SELECT 1 FROM practice_save s WHERE s.attempt = a.id)",
-            (contributor,),
+            (contributor, book or practice_book(conn)),
         )
     }
 
@@ -221,7 +250,7 @@ def _set_pages(conn: psycopg.Connection, s: dict) -> list[int | None]:
     set (no save in it, no attempt open) but have practised since, in a newer set (a set
     reopened by a ruling), is swapped for the next page they have never practised, in the
     pages' order; None where none is left (maintainer, 2026-12-15: never a page again)."""
-    done = practised(conn, s["contributor"])
+    done = practised(conn, s["contributor"], s["book"])
     mine = {
         r["page"]
         for r in conn.execute(
@@ -244,11 +273,12 @@ def _open_set(conn: psycopg.Connection, contributor: int) -> dict | None:
     ).fetchone()
 
 
-def _numbers(conn: psycopg.Connection, page_list: list[int]) -> dict[int, str | None]:
+def _numbers(conn: psycopg.Connection, book: str, page_list: list[int]) -> dict[int, str | None]:
     return {
         r["page"]: r["page_number"]
         for r in conn.execute(
-            "SELECT page, page_number FROM page WHERE page = ANY(%s)", (page_list,)
+            "SELECT page, page_number FROM page WHERE book = %s AND page = ANY(%s)",
+            (book, page_list),
         )
     }
 
@@ -305,7 +335,7 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
             )
         }
         taken = [p for p in _set_pages(conn, open_) if p is not None]
-        numbers = _numbers(conn, taken)
+        numbers = _numbers(conn, open_["book"], taken)
         out["set"] = {"id": open_["id"], "n": open_["n"]}
         out["pages"] = [
             {
@@ -332,12 +362,13 @@ def status(conn: psycopg.Connection, me: dict) -> dict | None:
     if failed >= MAX_SETS:
         out["state"] = "blocked"
         return out
-    done = practised(conn, me["id"])
+    book = practice_book(conn)
+    done = practised(conn, me["id"], book)
     fresh = [p for p in order if p not in done][:SET_PAGES]
     if not fresh:
         out["state"] = "waiting"
         return out
-    numbers = _numbers(conn, fresh)
+    numbers = _numbers(conn, book, fresh)
     out["state"], out["next"] = "todo", fresh[0]
     out["pages"] = [{"page": p, "page_number": numbers.get(p), "done": False} for p in fresh]
     return out
@@ -348,16 +379,20 @@ def remove(conn: psycopg.Connection, page: int) -> dict:
     docstring): its lines become ordinary lines again, served for review and in their
     groups. Refused when the page isn't a practice page, when anyone has tried it (any
     attempt, in any state), so no practice history is discarded, or when it is in an
-    open set. Counts: ``keys`` removed."""
+    open set. Counts: ``keys`` removed. ``page`` is named by its number alone, in
+    ``practice_book``."""
+    book = practice_book(conn)
     if (
-        conn.execute("SELECT 1 FROM practice_page WHERE page = %s FOR UPDATE", (page,)).fetchone()
+        conn.execute(
+            "SELECT 1 FROM practice_page WHERE book = %s AND page = %s FOR UPDATE", (book, page)
+        ).fetchone()
         is None
     ):  # locked: a start on it waits, then is refused (start: "the practice pages changed")
         raise NotFound(f"page {page} is not a practice page")
     tried = conn.execute(
         "SELECT count(*) AS n, count(DISTINCT contributor) AS people "
-        "FROM practice_attempt WHERE page = %s",
-        (page,),
+        "FROM practice_attempt WHERE book = %s AND page = %s",
+        (book, page),
     ).fetchone()
     if tried["n"]:
         raise Conflict(
@@ -365,14 +400,16 @@ def remove(conn: psycopg.Connection, page: int) -> dict:
             "contributor(s): removing it would discard their practice history"
         )
     held = conn.execute(
-        "SELECT count(*) AS n FROM practice_set WHERE %s = ANY(pages) "
+        "SELECT count(*) AS n FROM practice_set WHERE book = %s AND %s = ANY(pages) "
         "AND state IN ('active', 'pending')",
-        (page,),
+        (book, page),
     ).fetchone()["n"]
     if held:
         raise Conflict(f"practice page {page} is in {held} open practice set(s)")
-    keys = conn.execute("DELETE FROM practice_key WHERE page = %s", (page,)).rowcount
-    conn.execute("DELETE FROM practice_page WHERE page = %s", (page,))
+    keys = conn.execute(
+        "DELETE FROM practice_key WHERE book = %s AND page = %s", (book, page)
+    ).rowcount
+    conn.execute("DELETE FROM practice_page WHERE book = %s AND page = %s", (book, page))
     return {"page": page, "keys": keys}
 
 
@@ -425,26 +462,28 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
                 "AND started_at >= %s",
                 (me["id"], me["trust_at"]),
             ).fetchone()["n"]
+            book = practice_book(conn)
             set_id = conn.execute(
-                "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
+                "INSERT INTO practice_set (contributor, n, book, pages) VALUES (%s, %s, %s, %s) "
                 "RETURNING id",
-                (me["id"], n, [p["page"] for p in st["pages"]]),
+                (me["id"], n, book, [p["page"] for p in st["pages"]]),
             ).fetchone()["id"]
         else:
             set_id = st["set"]["id"]
             s = conn.execute("SELECT * FROM practice_set WHERE id = %s", (set_id,)).fetchone()
+            book = s["book"]
             now = [p if q is None else q for p, q in zip(s["pages"], _set_pages(conn, s))]
             if now != s["pages"]:  # a page practised since swapped for a fresh one
                 conn.execute("UPDATE practice_set SET pages = %s WHERE id = %s", (now, set_id))
         tries = conn.execute(
-            "SELECT count(*) AS n FROM practice_attempt WHERE contributor = %s AND page = %s "
-            "AND started_at >= %s AND state <> 'stopped'",
-            (me["id"], st["next"], me["trust_at"]),
+            "SELECT count(*) AS n FROM practice_attempt WHERE contributor = %s AND book = %s "
+            "AND page = %s AND started_at >= %s AND state <> 'stopped'",
+            (me["id"], book, st["next"], me["trust_at"]),
         ).fetchone()["n"]
         new = conn.execute(
-            "INSERT INTO practice_attempt (contributor, page, n, set_id) "
-            "VALUES (%s, %s, %s, %s) RETURNING *",
-            (me["id"], st["next"], tries + 1, set_id),
+            "INSERT INTO practice_attempt (contributor, book, page, n, set_id) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING *",
+            (me["id"], book, st["next"], tries + 1, set_id),
         ).fetchone()
     except psycopg.errors.UniqueViolation:  # my own start from another tab, at the same time
         raise Conflict("you already have a practice page open: reload") from None
@@ -460,8 +499,8 @@ def _build(conn: psycopg.Connection, attempt: dict, rng: random.Random) -> None:
     rows = conn.execute(
         """SELECT r.region, r.ord, r.readings, r.prefill, r.u_engine, r.capital, k.answer
            FROM practice_key k JOIN region r ON r.region = k.region
-           WHERE k.page = %s AND r.state = 'live' ORDER BY r.ord""",
-        (attempt["page"],),
+           WHERE k.book = %s AND k.page = %s AND r.state = 'live' ORDER BY r.ord""",
+        (attempt["book"], attempt["page"]),
     ).fetchall()
     lines = []
     for r in rows:
@@ -472,17 +511,17 @@ def _build(conn: psycopg.Connection, attempt: dict, rng: random.Random) -> None:
         r["region"]
         for r in conn.execute(
             "SELECT p.region FROM practice_plant p JOIN practice_attempt a ON a.id = p.attempt "
-            "WHERE a.contributor = %s AND a.page = %s AND a.id <> %s",
-            (attempt["contributor"], attempt["page"], attempt["id"]),
+            "WHERE a.contributor = %s AND a.book = %s AND a.page = %s AND a.id <> %s",
+            (attempt["contributor"], attempt["book"], attempt["page"], attempt["id"]),
         )
     }
     used = {
         r["type"]
         for r in conn.execute(
             """SELECT p.type FROM practice_plant p WHERE p.attempt = (
-                   SELECT max(id) FROM practice_attempt WHERE contributor = %s AND page <> %s
-                     AND id <> %s)""",
-            (attempt["contributor"], attempt["page"], attempt["id"]),
+                   SELECT max(id) FROM practice_attempt WHERE contributor = %s
+                     AND (book, page) <> (%s, %s) AND id <> %s)""",
+            (attempt["contributor"], attempt["book"], attempt["page"], attempt["id"]),
         )
     }
     drawn = draw(lines, earlier, used, rng)
@@ -583,7 +622,9 @@ def package(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
     a line with no key (a gold line, or one left out of a promoted page's key) shows its
     machine text in grey. ``set``: the attempt's set, ``{id, n, pages}``."""
     a = own(conn, me, attempt_id)
-    p = conn.execute("SELECT * FROM page WHERE page = %s", (a["page"],)).fetchone()
+    p = conn.execute(
+        "SELECT * FROM page WHERE book = %s AND page = %s", (a["book"], a["page"])
+    ).fetchone()
     rows = conn.execute(
         """SELECT r.region, r.line_id, r.ord, r.boundary, r.bbox, r.prefill AS machine,
                   pl.region IS NOT NULL AS in_package, pl.options,
@@ -591,9 +632,9 @@ def package(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
            FROM region r
            LEFT JOIN practice_line pl ON pl.attempt = %(a)s AND pl.region = r.region
            LEFT JOIN practice_plant pp ON pp.attempt = %(a)s AND pp.region = r.region
-           WHERE r.page = %(page)s AND r.state = 'live'
+           WHERE r.book = %(book)s AND r.page = %(page)s AND r.state = 'live'
            ORDER BY r.ord""",
-        {"a": attempt_id, "page": a["page"]},
+        {"a": attempt_id, "book": a["book"], "page": a["page"]},
     ).fetchall()
     lines = []
     for r in rows:
@@ -934,6 +975,7 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
             conn,
             "practice set failed",
             me["id"],
+            s["book"],
             None,
             {
                 "practice_set": s["id"],
@@ -1110,6 +1152,7 @@ def dispute(conn: psycopg.Connection, me: dict, attempt_id: int, region: str) ->
             conn,
             "practice key disputed",
             me["id"],
+            a["book"],
             a["page"],
             {"practice_attempt": attempt_id, "region": region, "dispute": d["id"]},
         )
@@ -1301,7 +1344,8 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
     if me is None:
         raise NotFound(f"no contributor {contributor}")
     held = conn.execute(  # what set_trust releases
-        "SELECT c.id, c.page, p.page_number FROM claim c JOIN page p ON p.page = c.page "
+        "SELECT c.id, c.page, p.page_number FROM claim c "
+        "JOIN page p ON p.book = c.book AND p.page = c.page "
         "WHERE c.contributor = %s AND c.state = 'active'",
         (contributor,),
     ).fetchone()
@@ -1398,5 +1442,6 @@ def report(conn: psycopg.Connection, contributor: int) -> dict:
     }
 
 
-def image_page(conn: psycopg.Connection, me: dict, attempt_id: int) -> int:
-    return own(conn, me, attempt_id)["page"]
+def image_page(conn: psycopg.Connection, me: dict, attempt_id: int) -> tuple[str, int]:
+    a = own(conn, me, attempt_id)
+    return a["book"], a["page"]

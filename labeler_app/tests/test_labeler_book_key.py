@@ -1,0 +1,301 @@
+"""The book key (docs/backlog/second_book.md, step 1): a database holding work under the
+schema before it migrates with every row kept and tagged ``tonatsoyts``; two books hold
+the same PDF page; a Ճաշոց region carries its prefix."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from labeler_fixtures import as_, region
+
+from labeler import cli, db
+from labeler.bundle import SeedError
+from labeler.export import ExportError, one_book
+
+OLD = Path(__file__).parent / "data" / "schema_8efeac8.sql"  # main before the book key
+# every table that names a page, and so gains a book
+BOOKED = (
+    "page", "region", "claim", "alert", "practice_page", "practice_key", "practice_attempt",
+    "release", "practice_set",
+)
+TABLES = (*BOOKED, "contributor", "submission", "practice_save", "config")
+REG = "p497/0123456789abcdef"
+
+
+def _rows(c: psycopg.Connection) -> dict[str, list[dict]]:
+    out = {}
+    for t in TABLES:
+        cur = c.execute(f"SELECT * FROM {t} ORDER BY 1, 2")
+        names = [d.name for d in cur.description]
+        out[t] = [dict(zip(names, r)) for r in cur.fetchall()]
+    return out
+
+
+def _catalog(c: psycopg.Connection) -> tuple[list, list, list]:
+    """The constraints, indexes and column defaults, by name: what a second application
+    of the schema must leave as it is."""
+    cons = c.execute(
+        "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2"
+    ).fetchall()
+    idx = c.execute(
+        "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' "
+        "ORDER BY 1, 2"
+    ).fetchall()
+    defaults = c.execute(
+        "SELECT table_name, column_name, column_default, is_nullable FROM "
+        "information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"
+    ).fetchall()
+    return cons, idx, defaults
+
+
+def _work(c: psycopg.Connection) -> None:
+    """A row in every table that names a page, under the schema before the book key."""
+    c.execute("INSERT INTO contributor (uid, first_name, role) VALUES ('andy', 'Andy', 'admin')")
+    c.execute("INSERT INTO contributor (uid, first_name) VALUES ('dora', 'Dora')")
+    c.execute(
+        "INSERT INTO page (page, page_number, layout, width, height, image) "
+        "VALUES (497, '493', 'review-2026', 1, 1, 'p.png'), "
+        "(498, '494', 'review-2026', 1, 1, 'q.png')"
+    )
+    c.execute(
+        "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
+        f"VALUES ('{REG}', 497, 'p497.001', 1, '[]', '[]', 'Ա')"
+    )
+    c.execute(
+        "INSERT INTO claim (page, pass, contributor, lease_until) "
+        "VALUES (498, 'A', 1, now() + interval '1 day')"
+    )
+    c.execute(
+        "INSERT INTO submission (client_id, claim, region, contributor, pass, text, raw_text, "
+        f"status) VALUES (gen_random_uuid(), 1, '{REG}', 1, 'A', 'Ա', 'Ա', 'done')"
+    )
+    c.execute("INSERT INTO alert (kind, contributor, page) VALUES ('plant misses', 1, 498)")
+    c.execute("INSERT INTO alert (kind, contributor) VALUES ('practice set failed', 2)")
+    c.execute("INSERT INTO practice_page (page, ord) VALUES (497, 0)")
+    c.execute(
+        "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
+        f"VALUES ('{REG}', 497, 'Ա', 'Ա', 'practice/page_497.json', '{{}}')"
+    )
+    c.execute("INSERT INTO practice_set (contributor, n, pages) VALUES (2, 1, '{497}')")
+    c.execute("INSERT INTO practice_attempt (contributor, page, n, set_id) VALUES (2, 497, 1, 1)")
+    c.execute(
+        "INSERT INTO practice_save (client_id, attempt, region, contributor, text, raw_text, "
+        f"status, judged, correct) VALUES (gen_random_uuid(), 1, '{REG}', 2, 'Ա', 'Ա', 'done', "
+        "true, true)"
+    )
+    c.execute("INSERT INTO release (name, kind, pages) VALUES ('r1', 'release', '{498}')")
+
+
+def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
+    """Main's schema (8efeac8) holding work in every table that names a page, then
+    today's: every row is kept as it was, with ``book`` ``tonatsoyts`` added; applying it
+    again changes no row, constraint, index or default; and no table that names a page
+    keeps a default for ``book``, so a new row must name its book."""
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        c.execute(OLD.read_text(encoding="utf-8"))
+        _work(c)
+        before = _rows(c)
+        db.apply_schema(c)
+        after = _rows(c)
+        catalog = _catalog(c)
+        db.apply_schema(c)  # idempotent
+        assert _rows(c) == after
+        assert _catalog(c) == catalog
+    for t in TABLES:
+        assert len(after[t]) == len(before[t]) and before[t], t
+        for b, a in zip(before[t], after[t]):
+            if t in BOOKED:
+                assert a.pop("book") == "tonatsoyts", t
+            assert a == b, t
+    cons = {(t, name): d for t, name, d in catalog[0]}
+    assert cons["page", "page_pkey"] == "PRIMARY KEY (book, page)"
+    assert cons["practice_page", "practice_page_pkey"] == "PRIMARY KEY (book, page)"
+    for t, ref in (
+        ("region", "page"), ("claim", "page"), ("alert", "page"), ("practice_page", "page"),
+        ("practice_key", "practice_page"), ("practice_attempt", "practice_page"),
+    ):
+        assert cons[t, f"{t}_book_page_fkey"] == (
+            f"FOREIGN KEY (book, page) REFERENCES {ref}(book, page)"
+        )
+        assert (t, f"{t}_page_fkey") not in cons
+    indexes = {name: d for _, name, d in catalog[1]}
+    assert "(book, page, pass)" in indexes["claim_one_per_book_page_pass"]
+    assert "(book, page, ord)" in indexes["region_book_page"]
+    assert "claim_one_per_page_pass" not in indexes and "region_page" not in indexes
+    defaults = {(t, col): (d, nullable) for t, col, d, nullable in catalog[2]}
+    for t in BOOKED:
+        assert defaults[t, "book"] == (None, "YES" if t == "alert" else "NO"), t
+
+
+def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
+    """The schema applied to an empty database and to main's give the same catalog."""
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        db.apply_schema(c)
+        fresh = _catalog(c)
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        c.execute(OLD.read_text(encoding="utf-8"))
+        db.apply_schema(c)
+        assert _catalog(c) == fresh
+
+
+def test_a_row_must_name_its_book(pool) -> None:
+    with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
+        c.execute(
+            "INSERT INTO page (page, layout, width, height, image) "
+            "VALUES (1, 'x', 1, 1, 'i.png')"
+        )
+
+
+def test_an_alert_on_a_page_names_its_book(pool, seeded) -> None:
+    with pool.connection() as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("INSERT INTO alert (kind, page) VALUES ('x', 520)")
+
+
+# ------------------------------------------------------------------ a second book
+
+
+def _header(page: int, book: str | None = None) -> dict:
+    h = {
+        "format": "labeler-seed",
+        "version": 3,
+        "page": page,
+        "page_number": "1",
+        "layout": "chashots-2026",
+        "render": {"width": 100, "height": 100},
+        "section_titles": [],
+        "image": f"chashots/page_{page}/render.png",
+        "engines": ["gemini"],
+        "raw": [],
+        "groups": {"from": "dev"},
+    }
+    if book is not None:
+        h["book"] = book
+    return h
+
+
+def _line(reg: str, line_id: str, n: int) -> dict:
+    return {
+        "region": reg,
+        "line_id": line_id,
+        "order": n,
+        "boundary": [[0, n], [10, n], [10, n + 1], [0, n + 1]],
+        "bbox": [0, n, 10, n + 1],
+        "prefill_engine": "gemini",
+        "prefill": "Ա",
+        "readings": {"gemini": "Ա"},
+        "group": "flagged",
+    }
+
+
+CH = "ch:p520/00000000000000aa"
+
+
+def test_two_books_hold_the_same_pdf_page(pool, seeded, client: TestClient) -> None:
+    """A Ճաշոց p.520 loads beside the Տօնացոյց's p.520, its region and line ids carrying
+    ``ch:``; neither page is changed. Asked for by its number alone, the page is refused
+    until serving by book (step 3), and so is the export (step 2)."""
+    with pool.connection() as c:
+        mine = "SELECT * FROM region WHERE book = 'tonatsoyts' ORDER BY region"
+        before = c.execute(mine).fetchall()
+        lines = [_line(CH, "ch:p520.001", 1)]
+        assert cli.load_page(c, _header(520, "chashots"), lines, cli.Seed.dev())
+        assert not cli.load_page(c, _header(520, "chashots"), lines, cli.Seed.dev())  # the same
+        pages = c.execute("SELECT book, page FROM page WHERE page = 520 ORDER BY book").fetchall()
+        assert [(p["book"], p["page"]) for p in pages] == [("chashots", 520), ("tonatsoyts", 520)]
+        r = c.execute("SELECT * FROM region WHERE region = %s", (CH,)).fetchone()
+        assert (r["book"], r["page"], r["line_id"]) == ("chashots", 520, "ch:p520.001")
+        assert c.execute(mine).fetchall() == before
+        with pytest.raises(ExportError, match="2 books"):
+            one_book(c)
+    r = client.post("/api/claims", json={"page": 520}, headers=as_("alice"))
+    assert r.status_code == 409 and "2 books" in r.json()["detail"]
+
+
+def test_a_page_loads_only_with_its_books_ids(pool, seeded) -> None:
+    """A bundle page's regions and line ids must name its book and page: a Ճաշոց page
+    with an unprefixed region, a Տօնացոյց page (a v3 header with no book) with a ``ch:``
+    one, an unknown prefix, or another page's id are refused."""
+    seed = cli.Seed.dev()
+    with pool.connection() as c:
+        for header, line in (
+            (_header(101, "chashots"), _line("p101/00000000000000aa", "ch:p101.001", 1)),
+            (_header(101, "chashots"), _line("ch:p101/00000000000000aa", "p101.001", 1)),
+            (_header(101), _line("ch:p101/00000000000000aa", "ch:p101.001", 1)),
+            (_header(101, "chashots"), _line("ch:p102/00000000000000aa", "ch:p102.001", 1)),
+        ):
+            with pytest.raises(SeedError, match="is not a line of"):
+                cli.load_page(c, header, [line], seed)
+        with pytest.raises(SeedError, match="no book has the id prefix 'zz'"):
+            cli.load_page(
+                c, _header(101), [_line("zz:p101/00000000000000aa", "zz:p101.001", 1)], seed
+            )
+        assert c.execute("SELECT count(*) AS n FROM page WHERE page = 101").fetchone()["n"] == 0
+
+
+def test_the_region_check_takes_a_prefix(pool, seeded) -> None:
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO page (book, page, layout, width, height, image) "
+            "VALUES ('chashots', 7, 'chashots-2026', 1, 1, 'i.png')"
+        )
+        c.execute(
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
+            "VALUES ('ch:p7/0123456789abcdef', 'chashots', 7, 'ch:p7.001', 1, '[]', '[]')"
+        )
+        for bad in ("CH:p7/0123456789abcdef", "ch:p7/0123456789ABCDEF", "ch:7/0123456789abcdef"):
+            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+                c.execute(
+                    "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
+                    "VALUES (%s, 'chashots', 7, 'x', 2, '[]', '[]')",
+                    (bad,),
+                )
+
+
+def test_a_claim_and_its_package_keep_to_their_book(
+    pool, seeded, client: TestClient
+) -> None:
+    """With a Ճաշոց p.520 loaded beside the Տօնացոյց's, served last: the Տօնացոյց p.520's
+    package, image and saves are its own; once it is done, the Ճաշոց p.520 is still free
+    (a claim holds its own book's page), and its package holds only its own line."""
+    with pool.connection() as c:
+        cli.load_page(c, _header(520, "chashots"), [_line(CH, "ch:p520.001", 1)], cli.Seed.dev())
+        c.execute("UPDATE page SET priority = -10 WHERE book = 'chashots'")
+    pkg = client.post("/api/claims", json={}, headers=as_("alice")).json()
+    cid = pkg["claim"]["id"]
+    assert pkg["page"]["page"] == 520
+    assert [ln["region"] for ln in pkg["lines"]] == [region(520, n) for n in (1, 2, 3)]
+    assert client.get(f"/api/claims/{cid}/image", headers=as_("alice")).status_code == 200
+    for n in (1, 2, 3):
+        r = client.put(
+            f"/api/claims/{cid}/lines/{region(520, n)}",
+            json={"client_id": str(uuid.uuid4()), "text": "Ա", "status": "done"},
+            headers=as_("alice"),
+        )
+        assert r.status_code == 200, r.text
+    assert r.json()["claim_state"] == "done"
+    for who, page in (("bob", 521), ("carol", 522)):
+        assert client.post("/api/claims", json={}, headers=as_(who)).json()["page"]["page"] == page
+    pkg = client.post("/api/claims", json={}, headers=as_("alice")).json()
+    assert pkg["page"]["page"] == 520 and [ln["region"] for ln in pkg["lines"]] == [CH]
+    with pool.connection() as c:
+        claims = c.execute("SELECT book, page, state FROM claim ORDER BY id").fetchall()
+    assert [tuple(r.values()) for r in claims] == [
+        ("tonatsoyts", 520, "done"), ("tonatsoyts", 521, "active"),
+        ("tonatsoyts", 522, "active"), ("chashots", 520, "active"),
+    ]
+    # no Ճաշոց image in the test's images dir: the Ճաշոց page's own image is looked for
+    image = client.get(f"/api/claims/{pkg['claim']['id']}/image", headers=as_("alice"))
+    assert image.status_code == 404
+
+
+def test_the_old_schema_fixture_has_no_book() -> None:
+    """The fixture is main's schema before the book key."""
+    text = OLD.read_text(encoding="utf-8")
+    assert "page            integer PRIMARY KEY" in text and "book" not in text

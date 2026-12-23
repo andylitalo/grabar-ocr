@@ -71,17 +71,17 @@ def seeded(pool, tmp_path: Path) -> Path:
     with pool.connection() as c:
         for i, page in enumerate(PAGES):
             c.execute(
-                "INSERT INTO page (page, page_number, layout, width, height, "
-                "section_titles, image, priority) VALUES (%s, %s, 'review-2026', 100, 100, "
-                "%s, %s, %s)",
+                "INSERT INTO page (book, page, page_number, layout, width, height, "
+                "section_titles, image, priority) VALUES ('tonatsoyts', %s, %s, 'review-2026', "
+                "100, 100, %s, %s, %s)",
                 (page, str(page - 4), json.dumps([f"Title {page}"]), f"page_{page}/render.png", -i),
             )
             for n, text in enumerate(PAGES[page], 1):
                 box = [[0, 10 * n], [100, 10 * n], [100, 10 * n + 9], [0, 10 * n + 9]]
                 c.execute(
-                    "INSERT INTO region (region, page, line_id, ord, boundary, bbox, "
+                    "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, "
                     "prefill_engine, prefill_raw, prefill) VALUES "
-                    "(%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                    "(%s, 'tonatsoyts', %s, %s, %s, %s, %s, %s, %s, %s)",
                     (
                         region(page, n),
                         page,

@@ -54,12 +54,12 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime
 
+from . import ids
 from . import text as tx
 
 FORMAT, VERSION = "practice-verify", 1
 VERDICTS = ("agree", "key-wrong", "unsure")
 FIELDS = ("region", "key_sha256", "verdict", "note", "at")
-_REGION = re.compile(r"p(\d+)/[0-9a-f]{16}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 WORN_FORMAT, WORN_VERSION = "practice-worn", 1
 WORN_FIELDS = ("region", "key_sha256", "at", "intended", "looks_like", "note", "at_time")
@@ -87,10 +87,12 @@ def _common_errors(rec: dict, page: int, fields: tuple[str, ...], time: str) -> 
     if extra:
         errors.append(f"unknown field(s) {', '.join(extra)}")
     region = rec.get("region")
-    m = _REGION.fullmatch(region) if isinstance(region, str) else None
-    if "region" in rec and not m:
+    try:
+        parsed = ids.parse_region(region) if "region" in rec else None
+    except ValueError:
+        parsed = None
         errors.append(f"region {region!r} is not p<N>/<16 hex>")
-    elif m and int(m.group(1)) != page:
+    if parsed is not None and parsed.page != page:
         errors.append(f"region {region} is not on page {page}")
     sha = rec.get("key_sha256")
     if "key_sha256" in rec and not (isinstance(sha, str) and _SHA.fullmatch(sha)):

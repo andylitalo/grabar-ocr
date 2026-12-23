@@ -260,7 +260,7 @@ def alerts(conn: psycopg.Connection) -> list[dict]:
         for a in conn.execute(
             """SELECT a.*, k.first_name, p.page_number, r.line_id FROM alert a
                LEFT JOIN contributor k ON k.id = a.contributor
-               LEFT JOIN page p ON p.page = a.page
+               LEFT JOIN page p ON p.book = a.book AND p.page = a.page
                LEFT JOIN region r ON r.region = a.detail->>'region'
                ORDER BY a.at DESC, a.id DESC"""
         )
@@ -301,7 +301,7 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
             """SELECT x.*, k.first_name, pg.page_number FROM (
                  SELECT p.scored_at, p.type, p.stratum, p.source, p.shown, p.shown_pos,
                         p.original, p.planted, p.caught, p.claim, NULL::bigint AS attempt,
-                        c.pass, c.contributor, r.line_id, r.page, r.ord, s.status,
+                        c.pass, c.contributor, r.line_id, r.book, r.page, r.ord, s.status,
                         p.at, r.prefill, s.id AS sub_id, s.raw_text, s.pick, cl.options
                  FROM plant p
                  JOIN claim c ON c.id = p.claim
@@ -313,7 +313,7 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                  UNION ALL
                  SELECT p.scored_at, p.type, NULL, 'practice', p.shown, p.shown_pos,
                         p.original, p.planted, p.caught, NULL, p.attempt,
-                        NULL, a.contributor, r.line_id, r.page, r.ord, s.status,
+                        NULL, a.contributor, r.line_id, r.book, r.page, r.ord, s.status,
                         p.at, NULL, NULL, NULL, NULL, NULL
                  FROM practice_plant p
                  JOIN practice_attempt a ON a.id = p.attempt
@@ -324,13 +324,13 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                  UNION ALL
                  SELECT k.answered_at, k.type, NULL, 'known', k.shown, k.shown_pos,
                         k.original, k.planted, k.caught, NULL, NULL,
-                        NULL, k.contributor, r.line_id, r.page, r.ord, 'done',
+                        NULL, k.contributor, r.line_id, r.book, r.page, r.ord, 'done',
                         k.at, NULL, NULL, NULL, NULL, NULL
                  FROM known_item k
                  JOIN region r ON r.region = k.region
                  WHERE k.answered_at IS NOT NULL) x
                JOIN contributor k ON k.id = x.contributor
-               JOIN page pg ON pg.page = x.page
+               JOIN page pg ON pg.book = x.book AND pg.page = x.page
                ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord"""
         )
     ]
@@ -436,7 +436,7 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     are no part of ``kept_pages`` or ``pages`` (pass A's)."""
     counted, params = adjudicate.counted_plants()
     rows = conn.execute(
-        f"""SELECT p.stratum, p.caught, c.page, f.pick AS first_pick
+        f"""SELECT p.stratum, p.caught, c.book, c.page, f.pick AS first_pick
             FROM plant p JOIN claim c ON c.id = p.claim
             LEFT JOIN LATERAL (SELECT pick FROM submission s WHERE s.claim = p.claim
                                AND s.region = p.region AND s.status = 'done'
@@ -449,7 +449,7 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     undone = [r for r in multi if r["caught"]]
     typed = sum(r["first_pick"] is None for r in undone)
     pages = conn.execute(
-        "SELECT count(DISTINCT page) AS n FROM claim WHERE pass = 'A' AND state = 'done'"
+        "SELECT count(DISTINCT (book, page)) AS n FROM claim WHERE pass = 'A' AND state = 'done'"
     ).fetchone()["n"]
     k = conn.execute(
         """SELECT count(*) AS plants, count(*) FILTER (WHERE caught) AS undone
@@ -462,7 +462,7 @@ def both_wrong(conn: psycopg.Connection) -> dict:
         "kept": n - done,
         "typed_first": typed + k["undone"],
         "picked_first": len(undone) - typed,
-        "kept_pages": len({r["page"] for r in multi if not r["caught"]}),
+        "kept_pages": len({(r["book"], r["page"]) for r in multi if not r["caught"]}),
         "pages": pages,
         "known": {"plants": k["plants"], "undone": k["undone"]},
         "single": {"plants": len(single), "undone": sum(bool(r["caught"]) for r in single)},

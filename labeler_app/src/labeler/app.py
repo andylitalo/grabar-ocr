@@ -311,8 +311,8 @@ def create_app(
     @app.get("/api/pick/{token}/image")
     def pick_image(token: str, c: Conn, who: Me) -> Response:
         region = adjudicate.held(c, who, token)["region"]
-        page = c.execute("SELECT page FROM region WHERE region = %s", (region,)).fetchone()
-        return _image(c, page["page"])
+        r = c.execute("SELECT book, page FROM region WHERE region = %s", (region,)).fetchone()
+        return _image(c, r["book"], r["page"])
 
     @app.post("/api/pick/{token}")
     def post_pick(token: str, req: PickRequest, c: Conn, who: Worker) -> dict:
@@ -464,9 +464,7 @@ def create_app(
         """Admins: a page's image, as ``/api/claims/{id}/image`` sends it, for the line
         images on the admin page."""
         admin(who)
-        if c.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is None:
-            raise NotFound(f"no page {page}")
-        return _image(c, page)
+        return _image(c, claims.book_of(c, page), page)
 
     @app.post("/api/admin/typos")
     def post_typo(req: TypoVerdictRequest, c: Conn, who: SignedIn) -> dict:
@@ -562,7 +560,7 @@ def create_app(
 
     @app.get("/api/practice/{attempt_id}/image")
     def get_practice_image(attempt_id: int, c: Conn, who: Me) -> Response:
-        return _image(c, practice.image_page(c, who, attempt_id))
+        return _image(c, *practice.image_page(c, who, attempt_id))
 
     @app.post("/api/claims/{claim_id}/release")
     def post_release(claim_id: int, c: Conn, who: Me) -> dict:
@@ -574,10 +572,13 @@ def create_app(
         in ``LABELER_IMAGES_BUCKET`` (``images``), which the browser loads itself; JSON,
         not a redirect, so the request carrying the ID token never follows on to GCS.
         Locally, the file from ``LABELER_IMAGES_DIR``."""
-        return _image(c, claims.own(c, who, claim_id)["page"])
+        own = claims.own(c, who, claim_id)
+        return _image(c, own["book"], own["page"])
 
-    def _image(c: psycopg.Connection, page: int) -> Response:
-        image = c.execute("SELECT image FROM page WHERE page = %s", (page,)).fetchone()["image"]
+    def _image(c: psycopg.Connection, book: str, page: int) -> Response:
+        image = c.execute(
+            "SELECT image FROM page WHERE book = %s AND page = %s", (book, page)
+        ).fetchone()["image"]
         if bucket is not None:
             url, expires = bucket.url(image)
             return JSONResponse({"url": url, "expires": expires.isoformat()})

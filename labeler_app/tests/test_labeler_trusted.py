@@ -223,8 +223,8 @@ def _plant(
 def _done_claim(pool, page: int, uid: str, pass_: str = "A", state: str = "done") -> int:
     return _sql(
         pool,
-        "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-        "SELECT %s, %s, id, %s, now() FROM contributor WHERE uid = %s RETURNING id",
+        "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+        "SELECT 'tonatsoyts', %s, %s, id, %s, now() FROM contributor WHERE uid = %s RETURNING id",
         page, pass_, state, uid,
     )[0]["id"]
 

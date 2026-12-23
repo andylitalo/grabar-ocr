@@ -23,7 +23,8 @@ CREATE TABLE IF NOT EXISTS contributor (
 );
 
 -- The pages of the frozen layout. `image` names the page image: a file under the
--- images dir locally, the object of that name in the images bucket in the cloud.
+-- images dir locally, the object of that name in the images bucket in the cloud. Keyed
+-- by (book, page) since the book key (its section, at the end).
 CREATE TABLE IF NOT EXISTS page (
     page            integer PRIMARY KEY,                  -- the PDF page (p520)
     page_number     text,                                 -- as printed ("516")
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS page (
 -- `region` is authoritative and never recomputed. A bad-crop fix retires a region
 -- and names its successor; nothing is renamed or deleted.
 CREATE TABLE IF NOT EXISTS region (
-    region          text PRIMARY KEY CHECK (region ~ '^p[0-9]+/[0-9a-f]{16}$'),
+    region          text PRIMARY KEY CHECK (region ~ '^([a-z]+:)?p[0-9]+/[0-9a-f]{16}$'),
     page            integer NOT NULL REFERENCES page,
     line_id         text NOT NULL,
     ord             integer NOT NULL,
@@ -61,7 +62,7 @@ CREATE TABLE IF NOT EXISTS region (
     retired_at      timestamptz
 );
 CREATE UNIQUE INDEX IF NOT EXISTS region_live_line ON region (line_id) WHERE state = 'live';
-CREATE INDEX IF NOT EXISTS region_page ON region (page, ord);
+-- its index by page, `region_book_page`, is in the book-key section below
 
 -- A claim is one person's package of one page in one pass. One active claim per page
 -- and pass (consistency over availability), and one per person at a time.
@@ -78,8 +79,8 @@ CREATE TABLE IF NOT EXISTS claim (
     ended_at        timestamptz,
     releases        integer NOT NULL DEFAULT 0  -- Can't Finish, counted (resumes reuse the row)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_page_pass ON claim (page, pass)
-    WHERE state = 'active';
+-- one active claim per page and pass: `claim_one_per_book_page_pass`, in the book-key
+-- section below
 CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_person ON claim (contributor)
     WHERE state = 'active';
 
@@ -551,3 +552,99 @@ CREATE TABLE IF NOT EXISTS practice_dispute (
     ruled_at     timestamptz,
     UNIQUE (attempt, region)
 );
+
+-- ------------------------------------------------------------------ the book key
+-- (docs/backlog/second_book.md, step 1; maintainer, 2026-12-15 and 2026-12-22.) One
+-- database holds several books: a page is keyed by its book and its PDF page, since both
+-- books have a p.101. Rows that exist when the column arrives are the Տօնացոյց's
+-- (`tonatsoyts`); the default that tags them is dropped at once, so every insert names
+-- its book. A region's id carries its book's prefix (`ch:p101/<16 hex>`; the Տօնացոյց's
+-- has none: grabar_shared.ids), so the tables keyed by region need no book. Every
+-- statement is idempotent, and the file runs as one transaction (db.apply_schema: one
+-- simple query), so the migration is all or nothing.
+
+ALTER TABLE page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE region ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE region ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE claim ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE claim ALTER COLUMN book DROP DEFAULT;
+-- an alert names a page, and its book, when it is about one
+ALTER TABLE alert ADD COLUMN IF NOT EXISTS book text DEFAULT 'tonatsoyts';
+ALTER TABLE alert ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE alert DROP CONSTRAINT IF EXISTS alert_book_check;
+ALTER TABLE alert ADD CONSTRAINT alert_book_check CHECK (page IS NULL OR book IS NOT NULL);
+ALTER TABLE practice_page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE practice_page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_key ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE practice_key ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_attempt ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE practice_attempt ALTER COLUMN book DROP DEFAULT;
+-- the book of `pages`
+ALTER TABLE release ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE release ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_set ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+ALTER TABLE practice_set ALTER COLUMN book DROP DEFAULT;
+
+-- A region id with or without a book's prefix (grabar_shared.ids.REGION_SQL).
+ALTER TABLE region DROP CONSTRAINT IF EXISTS region_region_check;
+ALTER TABLE region ADD CONSTRAINT region_region_check
+    CHECK (region ~ '^([a-z]+:)?p[0-9]+/[0-9a-f]{16}$');
+
+-- The keys: `page` and `practice_page` become (book, page), and every table that names a
+-- page references it by both. The single-column foreign keys hang on the old keys, so
+-- they go first; a key is swapped only while it isn't (book, page) yet.
+ALTER TABLE region DROP CONSTRAINT IF EXISTS region_page_fkey;
+ALTER TABLE claim DROP CONSTRAINT IF EXISTS claim_page_fkey;
+ALTER TABLE alert DROP CONSTRAINT IF EXISTS alert_page_fkey;
+ALTER TABLE practice_page DROP CONSTRAINT IF EXISTS practice_page_page_fkey;
+ALTER TABLE practice_key DROP CONSTRAINT IF EXISTS practice_key_page_fkey;
+ALTER TABLE practice_attempt DROP CONSTRAINT IF EXISTS practice_attempt_page_fkey;
+DO $$
+DECLARE
+    t text;
+    key_name text;
+    key_columns text[];
+BEGIN
+    FOREACH t IN ARRAY ARRAY['page', 'practice_page'] LOOP
+        SELECT c.conname, array_agg(a.attname::text ORDER BY k.n)
+          INTO key_name, key_columns
+          FROM pg_constraint c
+          CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, n)
+          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+         WHERE c.conrelid = t::regclass AND c.contype = 'p'
+         GROUP BY c.conname;
+        IF key_columns IS DISTINCT FROM ARRAY['book', 'page'] THEN
+            EXECUTE format('ALTER TABLE %I DROP CONSTRAINT %I', t, key_name);
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I PRIMARY KEY (book, page)',
+                           t, t || '_pkey');
+        END IF;
+    END LOOP;
+END $$;
+DO $$
+DECLARE
+    fk text[];
+BEGIN
+    -- {table, constraint, referenced table}
+    FOREACH fk SLICE 1 IN ARRAY ARRAY[
+        ['region', 'region_book_page_fkey', 'page'],
+        ['claim', 'claim_book_page_fkey', 'page'],
+        ['alert', 'alert_book_page_fkey', 'page'],
+        ['practice_page', 'practice_page_book_page_fkey', 'page'],
+        ['practice_key', 'practice_key_book_page_fkey', 'practice_page'],
+        ['practice_attempt', 'practice_attempt_book_page_fkey', 'practice_page']
+    ] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                        WHERE conrelid = fk[1]::regclass AND conname = fk[2]) THEN
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (book, page) '
+                           'REFERENCES %I (book, page)', fk[1], fk[2], fk[3]);
+        END IF;
+    END LOOP;
+END $$;
+
+-- The indexes keyed by page (their single-column versions above are no longer made).
+DROP INDEX IF EXISTS claim_one_per_page_pass;
+CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_book_page_pass ON claim (book, page, pass)
+    WHERE state = 'active';
+DROP INDEX IF EXISTS region_page;
+CREATE INDEX IF NOT EXISTS region_book_page ON region (book, page, ord);

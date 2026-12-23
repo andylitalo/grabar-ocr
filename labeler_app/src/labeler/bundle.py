@@ -13,7 +13,8 @@ the pick screen (maintainer, 2026-12-04). A drop-cap line may carry ``capital``,
 ``{"pos": int, "letters": {reader: letter|null}}``, from the capital check (the
 readers ``tess-calfa-n``, ``paddle-calfa-tiny`` and ``draft``, or ``typed`` and ``draft``), and
 the header then names its file (``capitals: {file, sha256}``); both optional, so still
-v3."""
+v3. A v3 header names no book: every v3 bundle is the Տօնացոյց's (``book``; the book key,
+docs/backlog/second_book.md, step 1). Bundle v4, which names its book, is step 2."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ import json
 from pathlib import Path
 
 FORMAT, VERSION = "labeler-seed", 3  # v3 (2026-12-04): raw engine readings, capitals
+V3_BOOK = "tonatsoyts"  # the book of a header that names none (every v3 bundle)
 
 
 class SeedError(ValueError):
@@ -37,6 +39,11 @@ def read_page(path: Path) -> tuple[dict, list[dict]]:
     if (header.get("format"), header.get("version")) != (FORMAT, VERSION):
         raise SeedError(f"{path}: not a {FORMAT} v{VERSION} bundle")
     return header, lines
+
+
+def book(header: dict) -> str:
+    """The book of a bundle page: its header's ``book``, else ``V3_BOOK``."""
+    return header.get("book", V3_BOOK)
 
 
 def parse_pages(spec: str) -> list[int]:

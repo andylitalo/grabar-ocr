@@ -183,8 +183,8 @@ def test_a_retired_package_line_brings_in_its_successor_and_no_other(client, poo
     with pool.connection() as c:
         for new, old, ord_ in ((new1, R1, 1), (new2, R2, 2)):
             c.execute(
-                "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
-                "VALUES (%s, 520, %s, %s, '[]', '[]', 'Ա')",
+                "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, prefill) "
+                "VALUES (%s, 'tonatsoyts', 520, %s, %s, '[]', '[]', 'Ա')",
                 (new, f"p520.00{ord_}x", ord_),
             )
             claims.retire_region(c, old, new)
@@ -229,8 +229,8 @@ def test_a_line_fixed_twice_stays_in_the_package_also_on_a_done_page(client, poo
     with pool.connection() as c:
         for new, old, lid in ((mid, R1, "p520.001x"), (end, mid, "p520.001y")):
             c.execute(
-                "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
-                "VALUES (%s, 520, %s, 1, '[]', '[]', 'Ա')",
+                "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, prefill) "
+                "VALUES (%s, 'tonatsoyts', 520, %s, 1, '[]', '[]', 'Ա')",
                 (new, lid),
             )
             claims.retire_region(c, old, new)
@@ -389,8 +389,9 @@ def test_my_done_page_stays_editable_until_pass_b(client, pool) -> None:
     assert save(client, cid, region(522, 1), "Գա").status_code == 200
     with pool.connection() as c:
         c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "SELECT 522, 'B', id, now() + interval '1 day' FROM contributor WHERE uid = 'bob'"
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "SELECT 'tonatsoyts', 522, 'B', id, now() + interval '1 day' FROM contributor "
+            "WHERE uid = 'bob'"
         )
     assert open_pages(client, "alice") == []
 

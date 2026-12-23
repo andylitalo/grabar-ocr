@@ -389,8 +389,8 @@ def test_a_done_page_is_frozen_once_pass_b_claims_it(client: TestClient, pool) -
     with pool.connection() as c:
         bob = c.execute("SELECT id FROM contributor WHERE uid = 'bob'").fetchone()["id"]
         c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "VALUES (522, 'B', %s, now() + interval '1 day')",
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "VALUES ('tonatsoyts', 522, 'B', %s, now() + interval '1 day')",
             (bob,),
         )
     r = save(client, "alice", cid, region(522, 1), "Գ")

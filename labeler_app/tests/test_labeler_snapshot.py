@@ -41,10 +41,10 @@ def fresh(client, pool, seeded: Path) -> TestClient:
 
 def _practice_page(pool) -> None:
     with pool.connection() as c:
-        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 0)")
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 522, 0)")
         c.execute(
-            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
-            "VALUES (%s, 522, %s, %s, 'practice/page_522.json', '{}')",
+            "INSERT INTO practice_key (region, book, page, answer, raw, source, verified) "
+            "VALUES (%s, 'tonatsoyts', 522, %s, %s, 'practice/page_522.json', '{}')",
             (R522, KEY, KEY),
         )
 
@@ -208,7 +208,8 @@ def test_a_snapshot_writes_nothing_and_never_blocks_a_save(client, pool, admin) 
         # the save is committed, and the snapshot doesn't see it
         assert c.execute("SELECT count(*) AS n FROM submission").fetchone()["n"] == 0
         with pytest.raises(Exception, match="read-only"):
-            c.execute("INSERT INTO release (name, kind, pages) VALUES ('x', 'draft', '{}')")
+            c.execute("INSERT INTO release (name, kind, book, pages) "
+                      "VALUES ('x', 'draft', 'tonatsoyts', '{}')")
     with pool.connection() as c:
         assert c.execute("SELECT count(*) AS n FROM submission").fetchone()["n"] == 1
     assert next(ln for ln in s.lines if ln.line_id == "p520.001").text == P1

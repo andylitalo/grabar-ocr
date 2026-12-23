@@ -186,8 +186,8 @@ def test_the_batched_numbers_match_the_per_person_ones(client, pool, worked) -> 
             who = ids["alice"] if i % 3 else ids["carol"]
             page, n = (520, 3) if i % 2 else (521, 2)
             cid = c.execute(
-                "INSERT INTO claim (page, pass, contributor, state, lease_until) "
-                "VALUES (%s, 'A', %s, 'done', now()) RETURNING id",
+                "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+                "VALUES ('tonatsoyts', %s, 'A', %s, 'done', now()) RETURNING id",
                 (page, who),
             ).fetchone()["id"]
             for k in range(1, n + 1):

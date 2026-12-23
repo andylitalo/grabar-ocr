@@ -70,23 +70,26 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
 from grabar_shared import capitals as caps
+from grabar_shared import ids
 from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
 from grabar_shared import text as tx
 from psycopg.rows import dict_row
 
-from . import db
+from . import claims, db
 from . import export as ex
 from . import practice
 from .bundle import SeedError, parse_pages, read_page, refuse_public_answers
+from .bundle import V3_BOOK
+from .bundle import book as book_of_header
+from .errors import Conflict, NotFound
 from .readings import capital_flagged, put_typed
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
@@ -106,7 +109,6 @@ PUBLISHED = (
 GOLD_TASKS = ("ceiling", "testset")
 # The audit plan (Phase 11, "Fixed at the book-wide run"), copied into config at load.
 PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
-LINE_ID = re.compile(r"\bp\d{3}\.\d{3}\b")
 
 
 @dataclass(frozen=True)
@@ -197,8 +199,8 @@ def _differences(
     bundle lacks. A region added since as a bad-crop fix's successor isn't compared, and a
     retired seeded region still is. The readings are compared folded with today's fold;
     ``readings=False`` leaves them out (``refold``, which folds them again)."""
-    page = header["page"]
-    p = conn.execute("SELECT * FROM page WHERE page = %s", (page,)).fetchone()
+    book, page = book_of_header(header), header["page"]
+    p = conn.execute("SELECT * FROM page WHERE book = %s AND page = %s", (book, page)).fetchone()
     out = [
         f"page {page}: {k} {p[k]!r} != {v!r}"
         for k, v in (
@@ -216,14 +218,16 @@ def _differences(
         for r in conn.execute(
             "SELECT region, line_id, ord, prefill_engine, prefill_raw, grp, readings, capital "
             "FROM region "
-            "WHERE page = %s",
-            (page,),
+            "WHERE book = %s AND page = %s",
+            (book, page),
         ).fetchall()
     }
     successors = {
         r["successor"]
         for r in conn.execute(
-            "SELECT successor FROM region WHERE page = %s AND successor IS NOT NULL", (page,)
+            "SELECT successor FROM region WHERE book = %s AND page = %s "
+            "AND successor IS NOT NULL",
+            (book, page),
         ).fetchall()
     }
     seeded = {ln["region"] for ln in lines}
@@ -259,11 +263,24 @@ def _differences(
 def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: Seed) -> bool:
     """Add one page; False if it was already loaded the same. A page loaded differently
     is refused (the layout and prefill are frozen once seeded): the error lists what
-    differs."""
-    page = header["page"]
+    differs. The page's book is its header's (``bundle.book``), and every line's region
+    and line id must name that book and page (``grabar_shared.ids``)."""
+    book, page = book_of_header(header), header["page"]
     if not lines:
         raise SeedError(f"page {page} has no lines")
-    if conn.execute("SELECT 1 FROM page WHERE page = %s", (page,)).fetchone() is not None:
+    for ln in lines:
+        try:
+            r, lid = ids.parse_region(ln["region"]), ids.parse_line(ln["line_id"])
+        except ValueError as e:
+            raise SeedError(f"page {page}: {e}") from None
+        if (r.book, r.page) != (book, page) or (lid.book, lid.page) != (book, page):
+            raise SeedError(
+                f"{ln['region']} ({ln['line_id']}) is not a line of {book} page {page}"
+            )
+    if (
+        conn.execute("SELECT 1 FROM page WHERE book = %s AND page = %s", (book, page)).fetchone()
+        is not None
+    ):
         diff = _differences(conn, header, lines)
         if diff:
             raise SeedError(
@@ -273,9 +290,10 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
             )
         return False
     conn.execute(
-        "INSERT INTO page (page, page_number, layout, width, height, section_titles, image, "
-        "priority) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+        "INSERT INTO page (book, page, page_number, layout, width, height, section_titles, "
+        "image, priority) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
+            book,
             page,
             header["page_number"],
             header["layout"],
@@ -290,11 +308,12 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
         raw = ln["prefill"]
         consensus = group(ln) == "consensus"
         conn.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
-            "prefill_raw, prefill, grp, u_audit, u_blank, u_engine, readings, capital) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, "
+            "prefill_engine, prefill_raw, prefill, grp, u_audit, u_blank, u_engine, readings, "
+            "capital) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 ln["region"],
+                book,
                 page,
                 ln["line_id"],
                 ln["order"],
@@ -423,14 +442,15 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
         if groups_from is None or groups_from["value"] != want:
             raise SeedError(f"{path}: frozen from other groups than this database's")
         pages.append((header, lines))
-    in_bundle = {h["page"] for h, _ in pages}
-    loaded = {r["page"] for r in conn.execute("SELECT page FROM page")}
+    in_bundle = {(book_of_header(h), h["page"]) for h, _ in pages}
+    loaded = {(r["book"], r["page"]) for r in conn.execute("SELECT book, page FROM page")}
     missing = sorted(loaded - in_bundle)
     if missing:
-        raise SeedError(f"the bundle lacks loaded pages {missing[:5]}: refold every page at once")
+        shown = [p if b == V3_BOOK else f"{b} {p}" for b, p in missing[:5]]
+        raise SeedError(f"the bundle lacks loaded pages {shown}: refold every page at once")
     problems = []
     for header, lines in pages:
-        if header["page"] in loaded:
+        if (book_of_header(header), header["page"]) in loaded:
             # everything load froze but the folded readings, which are what refold rewrites
             problems += _differences(conn, header, lines, readings=False)
             problems += [
@@ -448,8 +468,8 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
     counts = {"pages": 0, "not_loaded": 0, "regions": 0, "prefill": 0, "readings": 0, "gold": 0}
     changes: list[dict] = []
     for header, lines in pages:
-        page = header["page"]
-        if page not in loaded:
+        book, page = book_of_header(header), header["page"]
+        if (book, page) not in loaded:
             counts["not_loaded"] += 1
             continue
         counts["pages"] += 1
@@ -457,8 +477,8 @@ def refold(conn: psycopg.Connection, bundle: Path, apply: bool = False) -> tuple
             r["region"]: r
             for r in conn.execute(
                 "SELECT region, line_id, prefill_raw, prefill, readings, capital FROM region "
-                "WHERE page = %s",
-                (page,),
+                "WHERE book = %s AND page = %s",
+                (book, page),
             ).fetchall()
         }
         want = {
@@ -561,7 +581,7 @@ def published_line_ids(repo: Path = REPO, docs: bool = True) -> set[str]:
             for f in sorted((repo / d).rglob("*"))
             if f.is_file() and f.suffix in (".py", ".json", ".jsonl", ".md", ".txt")
         ]
-    return {m for t in texts for m in LINE_ID.findall(t)}
+    return {m for t in texts for m in ids.find_line_ids(t)}
 
 
 def load_gold(
@@ -681,21 +701,32 @@ def load_practice(
     problems: list[str] = []
     keys: list[tuple] = []
     sources: dict[int, str] = {}
+    books: dict[int, str] = {}  # each page's book: pages are named by number alone
     left_out = 0
     gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
-    practising = {r["page"] for r in conn.execute("SELECT page FROM practice_page")}
+    practising = {
+        (r["book"], r["page"]) for r in conn.execute("SELECT book, page FROM practice_page")
+    }
+    practice_book = practice.practice_book(conn)
     finals: dict[str, dict] | None = None
     for page in pages:
-        # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
-        # claim is made on the page between this check and the commit
-        if (
-            conn.execute("SELECT 1 FROM page WHERE page = %s FOR UPDATE", (page,)).fetchone()
-            is None
-        ):
+        try:
+            book = books[page] = claims.book_of(conn, page)
+        except NotFound:
             problems.append(f"p{page}: not loaded")
             continue
+        except Conflict as e:
+            problems.append(f"p{page}: {e}")
+            continue
+        if practice_book is not None and book != practice_book:
+            problems.append(f"p{page}: a {book} page, and the practice pages are {practice_book}'s")
+            continue
+        # the page row locked first, as a claim locks it (claims.claim, _next_free), so no
+        # claim is made on the page between this check and the commit
+        conn.execute("SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (book, page))
         active = conn.execute(
-            "SELECT id, pass FROM claim WHERE page = %s AND state = 'active'", (page,)
+            "SELECT id, pass FROM claim WHERE book = %s AND page = %s AND state = 'active'",
+            (book, page),
         ).fetchone()
         if active is not None:
             problems.append(
@@ -736,12 +767,13 @@ def load_practice(
         # a promoted page's first load: each key must be the line's final text. Once it
         # is a practice page its final text is its key, so a reload (a key fixed after
         # "the key looks wrong") rests on the verify verdicts and --rechecked
-        first = source == "promoted" and page not in practising
+        first = source == "promoted" and (book, page) not in practising
         if first and finals is None:
             finals = ex.finals_of(ex.read_state(conn))
         lines = conn.execute(
-            "SELECT region, line_id FROM region WHERE page = %s AND state = 'live' ORDER BY ord",
-            (page,),
+            "SELECT region, line_id FROM region WHERE book = %s AND page = %s AND state = 'live' "
+            "ORDER BY ord",
+            (book, page),
         ).fetchall()
         out = {  # left out of the key: gold lines, and lines marked other than done
             r["region"]
@@ -790,6 +822,7 @@ def load_practice(
                 page_keys.append(
                     (
                         r["region"],
+                        book,
                         page,
                         tx.fold(rec["text"]),
                         rec["text"],
@@ -800,10 +833,12 @@ def load_practice(
                 )
         dropped = {
             k["region"]
-            for k in conn.execute("SELECT region FROM practice_key WHERE page = %s", (page,))
+            for k in conn.execute(
+                "SELECT region FROM practice_key WHERE book = %s AND page = %s", (book, page)
+            )
         } - {k[0] for k in page_keys}
         tried = conn.execute(
-            "SELECT 1 FROM practice_attempt WHERE page = %s LIMIT 1", (page,)
+            "SELECT 1 FROM practice_attempt WHERE book = %s AND page = %s LIMIT 1", (book, page)
         ).fetchone()
         if dropped and tried:
             problems.append(
@@ -813,15 +848,22 @@ def load_practice(
     if problems:
         more = f"; and {len(problems) - 20} more" if len(problems) > 20 else ""
         raise SeedError(f"practice pages not loaded: {'; '.join(problems[:20])}{more}")
-    loaded = {r["page"]: r["ord"] for r in conn.execute("SELECT page, ord FROM practice_page")}
+    loaded = {
+        (r["book"], r["page"]): r["ord"]
+        for r in conn.execute("SELECT book, page, ord FROM practice_page")
+    }
     after = max(loaded.values(), default=-1) + 1
     for i, page in enumerate(pages):
-        ord_ = (loaded.get(page, after + i)) if add else i
+        book = books[page]
+        ord_ = (loaded.get((book, page), after + i)) if add else i
         conn.execute(
-            "INSERT INTO practice_page (page, ord, source, rechecked) VALUES (%s, %s, %s, %s) "
-            "ON CONFLICT (page) DO UPDATE SET ord = EXCLUDED.ord, source = EXCLUDED.source, "
+            "INSERT INTO practice_page (book, page, ord, source, rechecked) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (book, page) DO UPDATE SET ord = EXCLUDED.ord, "
+            "source = EXCLUDED.source, "
             "rechecked = coalesce(EXCLUDED.rechecked, practice_page.rechecked)",
             (
+                book,
                 page,
                 ord_,
                 sources[page],
@@ -831,14 +873,15 @@ def load_practice(
             ),
         )
         conn.execute(
-            "DELETE FROM practice_key WHERE page = %s AND NOT region = ANY(%s)",
-            (page, [k[0] for k in keys if k[1] == page]),
+            "DELETE FROM practice_key WHERE book = %s AND page = %s AND NOT region = ANY(%s)",
+            (book, page, [k[0] for k in keys if k[1:3] == (book, page)]),
         )
     for k in keys:
         conn.execute(
-            "INSERT INTO practice_key (region, page, answer, raw, source, verified, worn) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (region) DO UPDATE SET "
-            "page = EXCLUDED.page, answer = EXCLUDED.answer, raw = EXCLUDED.raw, "
+            "INSERT INTO practice_key (region, book, page, answer, raw, source, verified, worn) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (region) DO UPDATE SET "
+            "book = EXCLUDED.book, page = EXCLUDED.page, answer = EXCLUDED.answer, "
+            "raw = EXCLUDED.raw, "
             "source = EXCLUDED.source, verified = EXCLUDED.verified, worn = EXCLUDED.worn, "
             "loaded_at = now()",
             k,
@@ -880,10 +923,15 @@ def promote_practice(
             )
         if not (transcriptions / PRACTICE_TASK).is_dir():
             raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
-    practice_pages = set(practice.pages(conn))
+    # pages are named by number: the one book the database holds (export.one_book)
+    book = ex.one_book(conn)
+    practice_pages = set(practice.pages(conn)) if practice.practice_book(conn) == book else set()
     done = {
         r["page"]
-        for r in conn.execute("SELECT DISTINCT page FROM claim WHERE pass = 'A' AND state = 'done'")
+        for r in conn.execute(
+            "SELECT DISTINCT page FROM claim WHERE book = %s AND pass = 'A' AND state = 'done'",
+            (book,),
+        )
     }
     if pages is None:
         pages = sorted(done - practice_pages)
@@ -892,7 +940,8 @@ def promote_practice(
     gold = {r["region"] for r in conn.execute("SELECT region FROM gold")}
     items: dict[int, int] = {}
     for it in adjudicate.items(conn):
-        items[it["page"]] = items.get(it["page"], 0) + 1
+        if it["book"] == book:
+            items[it["page"]] = items.get(it["page"], 0) + 1
     now = datetime.now(UTC).isoformat()
     out = []
     for page in pages:
@@ -902,7 +951,8 @@ def promote_practice(
         if page not in done:
             problems.append("no done pass-A claim")
         active = conn.execute(
-            "SELECT id, pass FROM claim WHERE page = %s AND state = 'active'", (page,)
+            "SELECT id, pass FROM claim WHERE book = %s AND page = %s AND state = 'active'",
+            (book, page),
         ).fetchone()
         if active is not None:
             problems.append(f"being labeled in pass {active['pass']} (claim {active['id']})")
@@ -910,8 +960,8 @@ def promote_practice(
             problems.append(f"{items[page]} open adjudication item(s)")
         known = conn.execute(
             "SELECT count(*) AS n FROM known_item k JOIN region r ON r.region = k.region "
-            "WHERE r.page = %s AND k.answered_at IS NULL",
-            (page,),
+            "WHERE r.book = %s AND r.page = %s AND k.answered_at IS NULL",
+            (book, page),
         ).fetchone()["n"]
         if known:
             problems.append(f"{known} unanswered known-answer item(s)")
