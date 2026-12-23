@@ -11,9 +11,9 @@ one verdict per line, appended in the order they were made::
     {"format": "practice-verify", "version": 1, "page": 530}
     {"region": "p530/0000000000000000", "key_sha256": "…", "verdict": "agree", "note": "", "at": "2026-12-08T10:02:11+00:00"}
 
-- ``region``: the key line's region (``p<N>/<16 hex>``) on the header's page, of the
-  page's book (the file names no book: its reader passes the page's, the Տօնացոյց's
-  unless it says otherwise);
+- ``region``: the key line's region (``p<N>/<16 hex>``) on the header's page, written
+  without a prefix, as a book's own files write its ids (``grabar_shared.ids``):
+  ``load-practice`` gives it its book's (``ids.in_book``);
 - ``key_sha256``: the version of the key the verdict was made on, ``key_version`` of the
   key line's text: a verdict on an earlier text of the line is stale;
 - ``verdict``: ``agree`` (the key is the printed line, after the fold), ``key-wrong``
@@ -78,11 +78,9 @@ def header(page: int) -> dict:
     return {"format": FORMAT, "version": VERSION, "page": page}
 
 
-def _common_errors(
-    rec: dict, page: int, book: str, fields: tuple[str, ...], time: str
-) -> list[str]:
-    """The checks a verdict and a worn record share: the fields, the region (on ``book``'s
-    page ``page``), the key version and the time (field ``time``)."""
+def _common_errors(rec: dict, page: int, fields: tuple[str, ...], time: str) -> list[str]:
+    """The checks a verdict and a worn record share: the fields, the region (on page
+    ``page``, unprefixed), the key version and the time (field ``time``)."""
     errors = []
     missing = [f for f in fields if f not in rec]
     extra = sorted(set(rec) - set(fields))
@@ -99,8 +97,8 @@ def _common_errors(
     except ValueError:
         parsed = None
         errors.append(f"region {region!r} is not [<prefix>:]p<N>/<16 hex>")
-    if parsed is not None and parsed.book != book:
-        errors.append(f"region {region} is a {parsed.book} region, not {book}'s")
+    if parsed is not None and parsed.book != ids.BOOKS[""]:
+        errors.append(f"region {region} carries a prefix: a book's own files write none")
     elif parsed is not None and parsed.page != page:
         errors.append(f"region {region} is not on page {page}")
     sha = rec.get("key_sha256")
@@ -119,12 +117,11 @@ def _common_errors(
     return errors
 
 
-def record_errors(rec: object, page: int, book: str = ids.BOOKS[""]) -> list[str]:
-    """What is wrong with one verdict record of ``book``'s page ``page``'s file (empty if
-    nothing)."""
+def record_errors(rec: object, page: int) -> list[str]:
+    """What is wrong with one verdict record of page ``page``'s file (empty if nothing)."""
     if not isinstance(rec, dict):
         return ["not a JSON object"]
-    errors = _common_errors(rec, page, book, FIELDS, "at")
+    errors = _common_errors(rec, page, FIELDS, "at")
     verdict = rec.get("verdict")
     if "verdict" in rec and verdict not in VERDICTS:
         errors.append(f"verdict {verdict!r} is not one of {', '.join(VERDICTS)}")
@@ -157,12 +154,12 @@ def _parse(text: str, head: dict, check) -> tuple[list[dict], list[str]]:
     return records, errors
 
 
-def parse(text: str, page: int, book: str = ids.BOOKS[""]) -> tuple[list[dict], list[str]]:
+def parse(text: str, page: int) -> tuple[list[dict], list[str]]:
     """``(records, errors)`` of a verify file's ``text`` for page ``page``: the verdict
     records that pass ``record_errors``, in file order, and every format error, each
     naming its line number. A file with any error is not to be trusted at all: callers
     refuse it (the records returned are only safe to read, never to load from)."""
-    return _parse(text, header(page), lambda obj: record_errors(obj, page, book))
+    return _parse(text, header(page), lambda obj: record_errors(obj, page))
 
 
 def current(records: Iterable[Mapping]) -> dict[str, Mapping]:
@@ -204,12 +201,11 @@ def worn_header(page: int) -> dict:
     return {"format": WORN_FORMAT, "version": WORN_VERSION, "page": page}
 
 
-def worn_record_errors(rec: object, page: int, book: str = ids.BOOKS[""]) -> list[str]:
-    """What is wrong with one record of ``book``'s page ``page``'s worn file (empty if
-    nothing)."""
+def worn_record_errors(rec: object, page: int) -> list[str]:
+    """What is wrong with one record of page ``page``'s worn file (empty if nothing)."""
     if not isinstance(rec, dict):
         return ["not a JSON object"]
-    errors = _common_errors(rec, page, book, WORN_FIELDS, "at_time")
+    errors = _common_errors(rec, page, WORN_FIELDS, "at_time")
     at = rec.get("at")
     if "at" in rec and not (type(at) is int and at >= 0):
         errors.append(f"at {at!r} is not an offset (an integer from 0)")
@@ -221,15 +217,11 @@ def worn_record_errors(rec: object, page: int, book: str = ids.BOOKS[""]) -> lis
     return errors
 
 
-def parse_worn(
-    text: str, page: int, book: str = ids.BOOKS[""]
-) -> tuple[list[dict], list[str]]:
+def parse_worn(text: str, page: int) -> tuple[list[dict], list[str]]:
     """``(records, errors)`` of a worn file's ``text`` for page ``page``, as ``parse``
     reads a verify file; two records on one place (region and ``at``) are an error too.
     Callers refuse a file with any error."""
-    records, errors = _parse(
-        text, worn_header(page), lambda obj: worn_record_errors(obj, page, book)
-    )
+    records, errors = _parse(text, worn_header(page), lambda obj: worn_record_errors(obj, page))
     seen = set()
     for r in records:
         if (r["region"], r["at"]) in seen:

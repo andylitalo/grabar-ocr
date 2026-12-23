@@ -6,7 +6,10 @@
   its exports and their readers. The Ճաշոց's are ``ch:p101/<16 hex>`` and
   ``ch:p101.035`` (maintainer, 2026-12-22).
 - **Inside a book's own data repo** and the ``dev/`` tools, which always run in one book's
-  root (``GRABAR_BOOK``), ids stay unprefixed, and this module isn't needed.
+  root (``GRABAR_BOOK``), ids stay unprefixed, and this module isn't needed. So do the
+  private transcriptions and the layout: ``in_book`` gives an id read from them the
+  book's prefix (``load-gold``, ``load-practice``), and ``own`` takes it off again where
+  an export meets the layout (``promote-practice``, the edition).
 
 Every place in ``labeler_app/``, ``grabar_shared/`` and ``edition/`` that reads a page or a
 book out of an id goes through here (``tests/test_book_ids.py`` refuses a hand-written
@@ -125,6 +128,37 @@ def line_id(book: str, page: int, n: int) -> str:
     if not isinstance(n, int) or n < 0:
         raise ValueError(f"line number {n!r} is not a count")
     return f"{_head(book, page)}.{n:03d}"
+
+
+def in_book(own_id: str, book: str) -> str:
+    """A region or line id as ``book``'s own files write it (unprefixed), as the labeler
+    holds it: with ``book``'s prefix (none for the Տօնացոյց). ValueError for an id that
+    carries a prefix already, or is neither."""
+    if is_region(own_id):
+        r = parse_region(own_id)
+        if r.book != BOOKS[""]:
+            raise ValueError(f"{own_id!r} carries a prefix: a book's own files write none")
+        return region_id(book, r.page, r.geometry)
+    try:
+        line = parse_line(own_id)
+    except ValueError:
+        raise ValueError(f"{own_id!r} is neither a region nor a line id") from None
+    if line.book != BOOKS[""]:
+        raise ValueError(f"{own_id!r} carries a prefix: a book's own files write none")
+    return line_id(book, line.page, line.n)
+
+
+def own(shared_id: str) -> tuple[str, str]:
+    """A region or line id as the labeler holds it -> its book, and the id as the book's
+    own files write it (unprefixed): ``in_book`` undone."""
+    if is_region(shared_id):
+        r = parse_region(shared_id)
+        return r.book, region_id(BOOKS[""], r.page, r.geometry)
+    try:
+        line = parse_line(shared_id)
+    except ValueError:
+        raise ValueError(f"{shared_id!r} is neither a region nor a line id") from None
+    return line.book, line_id(BOOKS[""], line.page, line.n)
 
 
 def find_line_ids(text: str) -> list[str]:

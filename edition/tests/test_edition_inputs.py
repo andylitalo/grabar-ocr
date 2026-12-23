@@ -154,13 +154,46 @@ def test_a_malformed_layout_file_is_refused(tmp_path, edit, message):
 
 
 def test_an_export_keeps_each_lines_region_and_provenance(tmp_path):
-    rel = release.from_export(fx.write_export(tmp_path, moved={"p11.001": "p11/x"}))
-    assert rel.lines["p11.001"].region == "p11/x"
+    rel = release.from_export(fx.write_export(tmp_path, moved={"p11.001": "p11/" + "f" * 16}))
+    assert rel.lines["p11.001"].region == "p11/" + "f" * 16
     assert rel.lines["p10.001"].region == f"p10/{1:016x}"
     assert rel.lines["p10.001"].provenance == "consensus"
     (tmp_path / "v").mkdir()
     single = release.from_export(fx.write_export(tmp_path / "v", status="single"))
     assert single.lines["p10.001"].provenance == "labeler"
+
+
+def _prefix(export: Path, prefix: str, pages: tuple[str, ...] = ("page_10.jsonl",)) -> None:
+    """Give the ids on ``pages`` (empty: every page) ``prefix``, as an export of another
+    book carries them."""
+    for f in sorted(export.glob("page_*.jsonl")):
+        if pages and f.name not in pages:
+            continue
+        rows = [json.loads(r) for r in f.read_text(encoding="utf-8").splitlines()]
+        for r in rows[1:]:
+            for k in ("region", "line_id", "successor"):
+                if k in r:
+                    r[k] = prefix + r[k]
+        f.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                     encoding="utf-8")
+
+
+def test_another_books_export_is_read_in_its_layouts_form(tmp_path):
+    """A Ճաշոց export carries ``ch:`` on every id, its layout none: the release is read
+    unprefixed, so its lines join the layout's, the same lines as without the prefix."""
+    plain = release.from_export(fx.write_export(tmp_path))
+    (tmp_path / "ch").mkdir()
+    d = fx.write_export(tmp_path / "ch")
+    _prefix(d, "ch:", ())
+    ch = release.from_export(d)
+    assert ch.lines == plain.lines and "p10.001" in ch.lines
+
+
+def test_an_export_of_two_books_is_refused(tmp_path):
+    d = fx.write_export(tmp_path)
+    _prefix(d, "ch:")
+    with pytest.raises(release.ReleaseError, match="of 2 books"):
+        release.from_export(d)
 
 
 @pytest.mark.parametrize(

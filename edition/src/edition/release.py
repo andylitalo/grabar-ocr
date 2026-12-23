@@ -6,7 +6,10 @@ Two readers, one result:
   and export"): ``page_<N>.jsonl`` per page (a ``grabar-ocr corrections`` v1 header, then
   one record per region) and ``certainty.json``. A retired region has a ``successor`` and
   no ``final``; it is not a line of the release. Each line keeps the region its text was
-  read from: after a bad-crop fix it is not the layout's.
+  read from: after a bad-crop fix it is not the layout's. Another book's export carries
+  its prefix on every id (``ch:p101.035``), and its layout, in the book's own repo, none:
+  the release's ids are read in the layout's form (``grabar_shared.ids.own``), so the
+  two join, and an export of two books is refused.
 - ``from_draft_book``: the committed machine draft, ``corpus/book.grabar.draft.md`` with
   ``corpus/book.grabar.draft.certainty.json`` (``pipeline.draft_book``), since the
   draft's per-page export was not kept. Every line is ``machine``, on the layout's region
@@ -86,7 +89,7 @@ def from_export(export: Path) -> Release:
         raise ReleaseError(f"{export} has no page_<N>.jsonl files")
     digest = hashlib.sha256(certainty_path.read_bytes())
     lines: dict[str, LineText] = {}
-    layouts = set()
+    layouts, books = set(), set()
     for f in files:
         raw = f.read_bytes()
         digest.update(f.name.encode() + b"\0" + raw)
@@ -107,15 +110,25 @@ def from_export(export: Path) -> Release:
             final = r["final"]
             if not isinstance(final.get("text"), str):
                 raise ReleaseError(f"line {r['line_id']} has no text")
-            if r["line_id"] in lines:
+            try:  # as the layout writes them: unprefixed
+                book, lid = ids.own(r["line_id"])
+                region_book, region = ids.own(r["region"])
+            except ValueError as e:
+                raise ReleaseError(f"{f.name}: {e}") from None
+            if region_book != book:
+                raise ReleaseError(f"line {r['line_id']} is on region {r['region']}, another book's")
+            books.add(book)
+            if lid in lines:
                 raise ReleaseError(f"line {r['line_id']} is in the export twice")
             status = _status(r["line_id"], final["status"])
             engine = (r.get("prefill") or {}).get("engine")
-            lines[r["line_id"]] = LineText(
-                final["text"], status, r["region"], engine if status == "machine" else "labeler"
+            lines[lid] = LineText(
+                final["text"], status, region, engine if status == "machine" else "labeler"
             )
     if len(layouts) != 1:
         raise ReleaseError(f"the export's pages name {len(layouts)} layouts: {sorted(layouts)}")
+    if len(books) > 1:
+        raise ReleaseError(f"the export's lines are of {len(books)} books: {sorted(books)}")
     return Release(
         release["name"], release["kind"], release["at"], layouts.pop(), lines, certainty,
         digest.hexdigest(),

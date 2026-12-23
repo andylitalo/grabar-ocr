@@ -344,7 +344,8 @@ def private_rows(
     """The private list (``typo_marks.jsonl``): every mark on a save of a claim not in
     progress (superseded saves' and released or lapsed claims' too), read with today's
     rules, with its intended reading as typed, then every verdict; times written by
-    ``iso``. A mark that no longer reads keeps its stored words."""
+    ``iso``. A mark that no longer reads keeps its stored words. Only the lines of
+    ``line_id``, the book exported."""
     rows = []
     for r in conn.execute(
         """SELECT m.*, s.region, s.raw_text, s.claim, s.pass, s.contributor, s.at
@@ -352,6 +353,8 @@ def private_rows(
            JOIN claim c ON c.id = s.claim WHERE c.state <> 'active'
            ORDER BY s.id, m.n"""
     ):
+        if r["region"] not in line_id:  # another book's
+            continue
         try:
             m = reread(r["raw_text"], r["word"], r["count"], r["intended_raw"])
         except MarkError:
@@ -374,6 +377,8 @@ def private_rows(
             }
         )
     for v in conn.execute("SELECT * FROM typo_verdict ORDER BY id"):
+        if v["region"] not in line_id:
+            continue
         rows.append(
             {
                 "record": "verdict",
