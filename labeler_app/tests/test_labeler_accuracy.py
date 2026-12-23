@@ -288,7 +288,6 @@ def test_the_rough_estimate_shows_only_while_the_live_point_is_missing() -> None
     assert 'id="acc-point-label"' in (web / "admin.html").read_text()
 
 
-
 def _every_plant_missed(client, pool) -> None:
     """``_look_page``'s look (round C1 is p520 alone), with all its plants missed: single
     0 of 2, multi 0 of 1, so the look's c_L is 0. The plant rates set to 0.5 (the
