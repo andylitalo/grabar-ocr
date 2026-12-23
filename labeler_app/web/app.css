@@ -114,7 +114,7 @@ label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.
 #home, #done { max-width: 52rem; margin: 0 auto; }
 #done { text-align: center; }
 #hello { font-size: clamp(1.6rem, 4vw, 2.2rem); margin: .6rem 0 1rem; }
-.book-picker { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: -1rem 0 1.5rem; }
+.book-picker { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1.5rem; }
 .book-picker button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; }
 #home > .notice, #home > .card { margin: 0 0 1.2rem; }
 #home > .practice-card { text-align: center; }
@@ -187,8 +187,6 @@ ol.pages li.none { color: var(--muted); padding: .5rem 0; }
 }
 /* the folded sections at home's end: the contributors' accuracy panel, Open a page */
 #home > details.fold { margin: 0 0 1rem; }
-#home .fold .card-head { margin: 0; }
-.card-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; justify-content: space-between; }
 .count { color: var(--muted); font-weight: 500; }
 .line-list { list-style: none; padding: 0; margin: .9rem 0 0; display: flex; flex-direction: column; gap: .35rem; }
 .line-list li { display: flex; gap: .8rem; align-items: baseline; padding: .45rem .7rem; background: var(--bg); border-radius: 8px; }
@@ -212,7 +210,7 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 3px; }
 .line-list .state { color: var(--muted); font-size: .85rem; margin-left: auto; }
 
 /* the first-time notice, over the label screen */
-.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 1rem; }
+.backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
 .modal { position: relative; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 2rem 2rem 1.2rem; width: min(30rem, 100%); box-shadow: 0 24px 60px rgba(0, 0, 0, .5); }
 .modal h2 { margin: 0 0 .8rem; font-size: 1.35rem; }
 .modal p { color: var(--ink); line-height: 1.55; }

@@ -827,6 +827,7 @@ async function load(alpha) {
   $("views").hidden = out;
   $("subnav").hidden = out;
   $("snapshot").hidden = out;
+  $("nav").hidden = out || r.status === 0; // Labeling | Admin: for admins only (D1)
   if (r.status === 401) return say("Sign in on the labeling page first, then come back.");
   if (r.status === 403) return say("This page is for admins.");
   if (r.status !== 200) {
@@ -880,7 +881,8 @@ function route(focus) {
     if (view === "typos" && TYPOS === null) loadTypos();
   }
   if (focus) {
-    $(`h-${view}`).focus();
+    // one person: the focus on their name; otherwise on the view's heading
+    $(id !== null && DATA ? "person-h" : `h-${view}`).focus();
     window.scrollTo(0, 0);
   }
 }

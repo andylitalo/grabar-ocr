@@ -645,14 +645,18 @@ async function dashboard() {
   $("book-bar").value = book.pages_done;
   finishedPages(r.data.finished, mine.pages_done);
   const waiting = decide && decide.count;
-  $("decide-card").hidden = !waiting;
-  // the count only: no line is named, so none marks the check it isn't (orchestrator,
-  // 2026-12-11)
-  if (waiting) $("decide-count").textContent = `(${decide.count})`;
   // the checks among the items I decided (R1 design: known-answer items), once there is one
   const checks = decide && decide.checks;
-  $("checks-wrap").hidden = !(checks && checks.of);
-  if (checks && checks.of) $("checks-count").textContent = `${checks.found} of ${checks.of}`;
+  const checked = checks && checks.of;
+  // the strip shows while changes wait or I have check results; with none waiting, the
+  // results stay and Decide changes goes
+  $("decide-card").hidden = !(waiting || checked);
+  $("decide").hidden = !waiting;
+  // the count only: no line is named, so none marks the check it isn't (orchestrator,
+  // 2026-12-11)
+  $("decide-count").textContent = waiting ? `(${decide.count})` : "(none waiting)";
+  $("checks-wrap").hidden = !checked;
+  if (checked) $("checks-count").textContent = `${checks.found} of ${checks.of}`;
 }
 
 async function checkResults() {
@@ -771,7 +775,8 @@ async function attention() {
   adminBadge(n || 0);
   const text = $("admin-attention");
   if (n) text.replaceChildren(el("a", { href: "admin.html#overview" }, attentionCount(n)));
-  else text.textContent = n === 0 ? "Nothing needs your attention." : "For admins";
+  else text.textContent = n === 0 ? "Nothing needs your attention."
+    : "What needs your attention didn't load.";
   $("admin-strip").hidden = false;
 }
 

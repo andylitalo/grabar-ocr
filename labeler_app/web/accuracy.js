@@ -1,11 +1,11 @@
 // The admins' accuracy panel (maintainer, 2026-12-08), on the admin page's Overview since
 // the UX redesign (maintainer, 2026-12-23: D3): GET /api/admin/accuracy drawn into the
 // markup admin.html holds (the tiles, the pie, the groups, the release bars). A module of
-// its own, as the panel moved from home's app.js; styles in chrome.css.
+// its own, as the panel moved from home's app.js; its styles and colours in chrome.css.
 import { $ } from "./chrome.js";
 
 // The accuracy panel's kinds of line, in the server's order (labeler.accuracy.KINDS); each
-// takes its colour from app.css (.acc-k0 to .acc-k6, a fixed order, never cycled).
+// takes its colour from chrome.css (.acc-k0 to .acc-k6, a fixed order, never cycled).
 const ACC_KINDS = [
   ["consensus_machine", "Consensus: machine text, not audited"],
   ["flagged_machine", "Flagged: machine text, not yet reviewed"],
@@ -20,9 +20,10 @@ const STEP_NAMES = { now: "already passed" };
 export async function accuracyPanel(api, bookId = null) {
   // Admins: GET /api/admin/accuracy (maintainer, 2026-12-08): the book's estimate as the
   // export computes it, a pie of the kinds of line, and the team's lines to each bar.
-  // Aggregates only. Shown only once its numbers are in; a failure says so quietly. `api`:
-  // the page's own fetch, which signs the request; `bookId`: the book the page shows. The section's summary carries the key
-  // numbers, so it says something folded (D4).
+  // Aggregates only. Shown only once its numbers are in; a failure says so quietly.
+  // `api`: the page's own fetch, which signs the request; `bookId`: the book the page
+  // shows. The section's summary carries the key numbers, so it says something folded
+  // (D4).
   let r;
   try {
     r = await api(`/api/admin/accuracy${bookId ? `?book=${encodeURIComponent(bookId)}` : ""}`);

@@ -13,7 +13,7 @@
   --accent-btn: #3a70d4;
   --accent-btn-hover: #2f62c0;
   --danger-text: #f07a73;
-  --border-strong: #6b7180;
+  --border-strong: #787e8d;
   --topbar-h: 3.25rem;
   --subnav-h: 2.9rem;
 }
@@ -136,6 +136,9 @@ details.fold > .fold-body { padding: 0 1.2rem 1.2rem; }
 /* ---- tables: sideways on any screen (D9), as cards on a phone (D10) --------------------- */
 .scroll-x { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
 .scroll-x th:first-child, .scroll-x td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+/* inside a sideways scroller a header can't stick under the bars: it would be drawn down
+   over the rows; the name column still sticks to the left */
+.scroll-x th { top: auto; }
 .scroll-x th { position: static; }
 @media (max-width: 640px) {
   table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }

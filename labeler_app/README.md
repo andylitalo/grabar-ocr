@@ -683,7 +683,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   Next in page order) named for their list, "11–20 of 300" in a polite live region, and a
   page change moves the focus to the list's heading. Contrast (D8, WCAG 2.2 on the dark
   theme): blue text `#7aa9ff`, the primary button `#3a70d4` (white on it 4.7:1), the
-  danger text `#f07a73`, control outlines `#6b7180` (3.4:1); targets at least 44 px (24 px
+  danger text `#f07a73`, control outlines `#787e8d` (3.4:1 on a panel); targets at least 44 px (24 px
   where tight);
 - home (maintainer, 2026-12-06; the UX redesign, 2026-12-23: D3, D5), from
   `GET /api/progress`: "Hi <first name>", then the one way on first, a card with my page

@@ -12,7 +12,8 @@
 <!-- the top bar, as on the labeling screen (chrome.css; maintainer, 2026-12-23: D1) -->
 <header class="topbar">
   <a class="brand" href="/">Grabar OCR<span class="long"> labeler</span></a>
-  <nav class="nav" aria-label="Main">
+  <!-- shown once the stats answer: a contributor who opens this page sees no admin nav -->
+  <nav id="nav" class="nav" aria-label="Main" hidden>
     <a href="/">Labeling</a>
     <a id="nav-admin" href="admin.html" aria-current="page">Admin <span id="nav-badge" class="badge" hidden></span></a>
   </nav>
@@ -174,7 +175,7 @@
          their trust and role with their controls, and their practice -->
     <section id="person" hidden>
       <p class="back"><a href="#people">‹ Everyone</a></p>
-      <h2>Trust, role and practice: <span id="person-name"></span></h2>
+      <h2 id="person-h" tabindex="-1">Trust, role and practice: <span id="person-name"></span></h2>
       <dl id="person-numbers" class="numbers"></dl>
       <p id="person-links" class="person-links"></p>
       <p id="person-state" class="lead"></p>

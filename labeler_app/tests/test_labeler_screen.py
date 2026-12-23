@@ -1507,6 +1507,9 @@ def test_both_pages_share_the_top_bar_and_chrome() -> None:
         assert 'from "./chrome.js";' in (WEB / js).read_text(), js
     admin = (WEB / "admin.html").read_text()
     assert ('<a id="nav-admin" href="admin.html" aria-current="page">Admin' in admin)
+    # a contributor who opens the admin page sees no admin nav: shown once the stats answer
+    assert '<nav id="nav" class="nav" aria-label="Main" hidden>' in admin
+    assert '$("nav").hidden = out || r.status === 0;' in _function((WEB / "admin.js").read_text(), "load")
     # the admin page's "Agreement and credit" opens the labeling screen's (/#agreement)
     assert '<a id="agreement-link" href="/#agreement">' in admin
     assert 'if (location.hash === "#agreement") {' in _function((WEB / "app.js").read_text(), "start")
@@ -1561,7 +1564,8 @@ def test_the_admin_page_shows_one_view_at_a_time_by_its_hash() -> None:
     assert 'history.replaceState(null, "", `#people/${old[1]}`);' in where
     route = _function(admin, "route")
     assert 'a.setAttribute("aria-current", String(a.getAttribute("href") === `#${view}`));' in route
-    assert "document.title = " in route and "$(`h-${view}`).focus();" in route
+    assert "document.title = " in route
+    assert '$(id !== null && DATA ? "person-h" : `h-${view}`).focus();' in route
     assert admin.count("api(`/api/admin/stats") == 1
     html = (WEB / "admin.html").read_text()
     nav = html.split('<nav id="subnav"')[1].split("</nav>")[0]
@@ -1596,7 +1600,7 @@ def test_the_contrast_tokens_and_touch_targets() -> None:
     targets at least 44 px."""
     css = (WEB / "chrome.css").read_text()
     for token in ("--accent-text: #7aa9ff;", "--accent-btn: #3a70d4;", "--danger-text: #f07a73;",
-                  "--border-strong: #6b7180;"):
+                  "--border-strong: #787e8d;"):
         assert token in css, token
 
     def lum(hex_: str) -> float:
@@ -1612,7 +1616,7 @@ def test_the_contrast_tokens_and_touch_targets() -> None:
     assert ratio("#7aa9ff", bg) >= 4.5 and ratio("#7aa9ff", panel) >= 4.5
     assert ratio("#ffffff", "#3a70d4") >= 4.5 and ratio("#ffffff", "#2f62c0") >= 4.5
     assert ratio("#f07a73", bg) >= 4.5
-    assert ratio("#6b7180", bg) >= 3
+    assert ratio("#787e8d", bg) >= 3 and ratio("#787e8d", panel) >= 3
     for sel in (".topbar .menu button, .topbar .menu a", ".pager button", ".seg button"):
         body = re.search(re.escape(sel) + r" \{([^}]*)\}", css)[1]
         assert "min-height: 44px" in body, sel
@@ -1641,4 +1645,25 @@ console.log(JSON.stringify(out));
     assert out[0].startswith("today, ") and out[1].startswith("yesterday, ")
     assert out[2] == "3 days ago"
     assert "2026" not in out[3] and "2025" in out[4]
+
+
+def test_a_decider_keeps_their_check_results_with_nothing_to_decide() -> None:
+    """The Changes to decide strip holds the checks' results ("found X of Y. Results"): it
+    shows while changes wait or I have results, and with none waiting only the Decide
+    button goes."""
+    dash = _function((WEB / "app.js").read_text(), "dashboard")
+    assert '$("decide-card").hidden = !(waiting || checked);' in dash
+    assert '$("decide").hidden = !waiting;' in dash
+    assert '$("checks-wrap").hidden = !checked;' in dash
+    html = (WEB / "index.html").read_text()
+    card = html.split('<div id="decide-card"')[1].split("</div>")[0]
+    assert 'id="checks-wrap"' in card and 'id="decide"' in card
+
+
+def test_the_people_tables_header_does_not_stick_inside_its_scroller() -> None:
+    """admin.css sticks headers under the bars; inside .scroll-x that would draw the name
+    header over the rows, so there it only sticks to the left."""
+    css = (WEB / "chrome.css").read_text()
+    assert ".scroll-x th { top: auto; }" in css
+    assert ".acc-table:not(.wide) { width: auto; }" in (WEB / "admin.css").read_text()
 
