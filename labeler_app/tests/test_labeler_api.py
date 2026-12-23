@@ -58,6 +58,8 @@ def test_sign_in(client: TestClient, pool) -> None:
     assert me == {
         "first_name": "Alice",
         "role": "contributor",
+        "book": "tonatsoyts",  # the one book loaded: no picker
+        "books": [{"id": "tonatsoyts", "title": "Տօնացոյց"}],
         "trust": "trained",
         "practice": None,
         "claim": None,
@@ -123,6 +125,7 @@ def test_claim_serves_the_next_free_page(client: TestClient) -> None:
 def test_package_shows_the_readings_and_never_the_kind(client: TestClient) -> None:
     pkg = claim(client, "alice", 520).json()
     assert pkg["page"] == {
+        "book": "tonatsoyts",
         "page": 520,
         "page_number": "516",
         "width": 100,
@@ -146,7 +149,8 @@ def test_search_pages(client: TestClient) -> None:
         522,
     ]
     assert client.get("/api/pages?q=517", headers=as_("bob")).json() == [
-        {"page": 521, "page_number": "517", "section_titles": ["Title 521"], "state": "claimed"}
+        {"book": "tonatsoyts", "page": 521, "page_number": "517",
+         "section_titles": ["Title 521"], "state": "claimed"}
     ]
     assert [p["page"] for p in client.get("/api/pages?q=title 522", headers=as_("bob")).json()] == [
         522

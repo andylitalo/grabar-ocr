@@ -51,7 +51,7 @@ from grabar_shared import text as tx
 
 from . import plants
 from . import readings as rd
-from .claims import config, plant_misses, plant_view
+from .claims import chosen_book, config, plant_misses, plant_view
 from .errors import Conflict
 
 PREFIX = "known:"
@@ -104,14 +104,15 @@ def draw(
     conn: psycopg.Connection, me: dict, rng: random.Random, skip: set[str] = frozenset()
 ) -> dict | None:
     """A new known-answer item for me, as a ``pick_lease`` row with no holder yet (the
-    caller leases it), or None when no gold line can make one. The gold lines open to me
+    caller leases it), or None when no gold line can make one. The gold lines of my chosen
+    book (``claims.chosen_book``) open to me
     are tried in a random order until one makes an item (``make``). ``skip``: the
     regions of the real items open to me (``adjudicate.next_item``), never drawn, so a
     line never comes as a check and as a real item at once."""
     rows = conn.execute(
         """SELECT g.region, g.answer, r.readings FROM gold g
            JOIN region r ON r.region = g.region AND r.state = 'live'
-           WHERE g.answer IS NOT NULL
+           WHERE g.answer IS NOT NULL AND r.book = %(book)s
              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
              AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
              AND EXISTS (SELECT 1 FROM claim c WHERE c.book = r.book AND c.page = r.page
@@ -121,7 +122,7 @@ def draw(
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region
                              AND d.contributor = %(me)s)
            ORDER BY g.region""",
-        {"me": me["id"]},
+        {"me": me["id"], "book": chosen_book(conn, me)},
     ).fetchall()
     rows = [r for r in rows if r["region"] not in skip]
     rng.shuffle(rows)

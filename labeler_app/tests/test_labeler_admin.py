@@ -199,7 +199,7 @@ def test_the_batched_numbers_match_the_per_person_ones(client, pool, worked) -> 
                      t0 + timedelta(minutes=rng.randrange(4))),  # ties on purpose
                 )
         windows = admin.recent_windows(c)
-        people = {p["id"]: p for p in admin.contributors(c, [])}
+        people = {p["id"]: p for p in admin.contributors(c, [], "tonatsoyts")}
         assert max(len(w) for w in windows.values()) == claims.MISS_WINDOW
         for uid, cid in ids.items():
             assert windows.get(cid, []) == claims.recent_plants(c, cid), uid

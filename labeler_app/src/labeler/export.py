@@ -115,6 +115,8 @@ PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
 # Each book's layout (books/books.toml, which the container doesn't have:
 # tests/test_book_ids.py checks they agree). Its bundle's pages, audit seed and plan name it.
 LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
+# Each book's title (books/books.toml's, which the same test checks), for the book picker.
+TITLES = {DEFAULT_BOOK: "Տօնացոյց", "chashots": "Ճաշոց Գիրք (Jerusalem, 1967)"}
 # config keys each book has its own of (``config_key``), fixed at its first load: its
 # audit seed, the file its groups came from, its audit plan. The rates stay the
 # database's until each book has its own (second_book.md, "Config and plan per book").

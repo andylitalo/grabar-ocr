@@ -55,15 +55,18 @@ class Snapshot:
     code: str | None
     pages: list[dict]  # {page, page_number}, in printed order
     lines: list[Line]  # live lines, in reading order
+    book: str = ex.DEFAULT_BOOK
 
 
-def take(conn: psycopg.Connection, code: str | None = None) -> Snapshot:
-    """Every live line's final text and status from one snapshot: ``conn`` must be at the
+def take(
+    conn: psycopg.Connection, code: str | None = None, book: str = ex.DEFAULT_BOOK
+) -> Snapshot:
+    """Every live line of ``book``: its final text and status from one snapshot: ``conn`` must be at the
     start of its transaction (this sets it REPEATABLE READ, READ ONLY). ``code``: what
     the header names (``code()``, taken once by the app)."""
     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
     as_of = conn.execute("SELECT now() AS t").fetchone()["t"]
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, book)
     finals = ex.finals_of(st)
     lines = [
         Line(
@@ -76,7 +79,7 @@ def take(conn: psycopg.Connection, code: str | None = None) -> Snapshot:
         if r["state"] == "live"
     ]
     pages = [{"page": p["page"], "page_number": p["page_number"]} for p in st.pages]
-    return Snapshot(as_of.astimezone(UTC), code, pages, lines)
+    return Snapshot(as_of.astimezone(UTC), code, pages, lines, book)
 
 
 def code() -> str | None:
@@ -106,7 +109,8 @@ def note(snap: Snapshot) -> str:
 
 
 def filename(snap: Snapshot, fmt: str) -> str:
-    return f"grabar-ocr-snapshot-{snap.as_of.strftime('%Y-%m-%d')}.{fmt}"
+    book = "" if snap.book == ex.DEFAULT_BOOK else f"{snap.book}-"  # the Տօնացոյց's as it was
+    return f"grabar-ocr-snapshot-{book}{snap.as_of.strftime('%Y-%m-%d')}.{fmt}"
 
 
 def render(snap: Snapshot, fmt: str) -> str:

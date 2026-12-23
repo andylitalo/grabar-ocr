@@ -102,11 +102,11 @@ def _row(
     }
 
 
-def queue(conn: psycopg.Connection) -> list[dict]:
-    """Every marked or judged place on the final texts: places with no verdict first,
+def queue(conn: psycopg.Connection, book: str) -> list[dict]:
+    """Every marked or judged place on ``book``'s final texts: places with no verdict first,
     then in page and line order. Each row carries its line's ``bbox`` and ``boundary``
     for the line image (the page image: ``GET /api/admin/pages/{page}/image``)."""
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, book)
     finals = ex.finals_of(st)
     places = ty.placed(conn, st.subs, finals)
     held = _held(conn)
@@ -128,12 +128,12 @@ def line(conn: psycopg.Connection, line_id: str) -> dict:
     (module docstring): its final text and status, its geometry, whether it waits for a
     decision, and its marked or judged places (``places``, the queue's rows)."""
     r = conn.execute(
-        "SELECT region FROM region WHERE line_id = %s AND state = 'live'", (line_id,)
+        "SELECT region, book FROM region WHERE line_id = %s AND state = 'live'", (line_id,)
     ).fetchone()
     if r is None:
         raise NotFound(f"no live line {line_id}")
     reg = r["region"]
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, r["book"])  # a line id names its book (its prefix)
     finals = ex.finals_of(st)
     places = ty.placed(conn, st.subs, finals)
     region = next(x for x in st.regions if x["region"] == reg)
@@ -186,7 +186,7 @@ def judge(
     ).fetchone()
     if r is None:
         raise NotFound(f"no live line {line_id}")
-    st = ex.read_state(conn)
+    st = ex.read_state(conn, r["book"])
     final = ex.finals_of(st)[r["region"]]
     if final["status"] == "invalid" or not final["text"]:
         raise Conflict("this line is marked illegible, bad crop or unlisted: resolve it first")

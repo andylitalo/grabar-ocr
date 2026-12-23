@@ -29,6 +29,7 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
+from . import export as ex
 from . import snapshot, typo_review
 from . import typos as ty
 from .auth import Authenticator, authenticator
@@ -52,6 +53,11 @@ Line = Annotated[str, Field(max_length=LINE_MAX)]
 
 class ClaimRequest(BaseModel):
     page: int | None = None
+    book: str | None = None  # the page's book; default: my chosen book (``claims.book_named``)
+
+
+class BookRequest(BaseModel):
+    book: str
 
 
 class TypoMark(BaseModel):
@@ -213,12 +219,21 @@ def create_app(
         authoritative (maintainer, 2026-12-03)."""
         return {"char_map": tx.CHAR_MAP, "allowed": "".join(sorted(tx.ALLOWED))}
 
+    def books(c: psycopg.Connection, who: dict) -> dict:
+        """The book I work on (``claims.chosen_book``) and the books I may choose, each
+        ``{id, title}``: home shows the book picker only when there are two or more."""
+        return {
+            "book": claims.chosen_book(c, who),
+            "books": [{"id": b, "title": ex.TITLES[b]} for b in claims.served_books(c)],
+        }
+
     @app.get("/api/me")
     def get_me(c: Conn, who: SignedIn) -> dict:
         claim, notice = claims.current(c, who)
         return {
             "first_name": who["first_name"],
             "role": who["role"],
+            **books(c, who),
             "trust": who["trust"],
             "practice": practice.status(c, who),
             "claim": claims.summary(claim) if claim else None,
@@ -244,6 +259,13 @@ def create_app(
         later, it only changes the credit choice. 409 if the text changed since."""
         return agreement.accept(c, who, texts, req.version, req.credit)
 
+    @app.post("/api/me/book")
+    def post_book(req: BookRequest, c: Conn, who: Me) -> dict:
+        """Choose the book I work on (``claims.choose``): refused while I hold a page of
+        another."""
+        claims.choose(c, who, req.book)
+        return books(c, who)
+
     @app.get("/api/progress")
     def get_progress(c: Conn, who: Me) -> dict:
         """The home page's dashboard: my counts, my page in progress, the book's, and for
@@ -251,14 +273,16 @@ def create_app(
         return {**claims.progress(c, who), "decide": adjudicate.waiting(c, who)}
 
     @app.get("/api/pages")
-    def pages(c: Conn, who: Me, q: str = "") -> list[dict]:
-        return claims.search_pages(c, q)
+    def pages(c: Conn, who: Me, q: str = "", book: str | None = None) -> list[dict]:
+        """``book``'s pages (default: my chosen book) by PDF page, printed number or
+        section title (``claims.search_pages``)."""
+        return claims.search_pages(c, claims.book_named(c, who, book), q)
 
     @app.post("/api/claims")
     def post_claim(req: ClaimRequest, c: Conn, who: Worker) -> dict:
         if settings.rate_limits:
             limiter.take("claim", who["id"], CLAIMS)
-        new = claims.claim(c, who, req.page, settings.lease)
+        new = claims.claim(c, who, req.page, settings.lease, book=req.book)
         return claims.package(c, who, new["id"], settings.lease)
 
     @app.get("/api/claims/current")
@@ -338,23 +362,28 @@ def create_app(
         if who["role"] != "admin":
             raise Forbidden("admins only")
 
+    # The admin routes read one book: the one named (``?book=``), else the admin's chosen
+    # book (``claims.book_named``).
+
     @app.get("/api/admin/queue")
-    def admin_queue(c: Conn, who: SignedIn) -> list[dict]:
+    def admin_queue(c: Conn, who: SignedIn, book: str | None = None) -> list[dict]:
         admin(who)
-        return claims.admin_queue(c)
+        return claims.admin_queue(c, claims.book_named(c, who, book))
 
     @app.get("/api/admin/catch-rate")
-    def catch_rate(c: Conn, who: SignedIn, alpha: float) -> dict:
+    def catch_rate(c: Conn, who: SignedIn, alpha: float, book: str | None = None) -> dict:
         admin(who)
-        return adjudicate.catch_rate(c, alpha)
+        return adjudicate.catch_rate(c, alpha, book=claims.book_named(c, who, book))
 
     @app.get("/api/admin/stats")
-    def stats(c: Conn, who: SignedIn, alpha: float | None = None) -> dict:
-        """The admin page (``web/admin.html``): the catch rate at ``alpha`` (default:
-        the audit plan's α per look), each contributor's numbers, every alert and every
-        scored plant (labeler.admin). Never a gold answer."""
+    def stats(
+        c: Conn, who: SignedIn, alpha: float | None = None, book: str | None = None
+    ) -> dict:
+        """The admin page (``web/admin.html``), of one book: the catch rate at ``alpha``
+        (default: the book's audit plan's α per look), each contributor's numbers, its
+        alerts and its scored plants (labeler.admin). Never a gold answer."""
         admin(who)
-        return admin_stats.stats(c, alpha)
+        return admin_stats.stats(c, claims.book_named(c, who, book), alpha)
 
     def reusing(ttl: float, compute: Callable[[], T]) -> Callable[[], T]:
         """``compute``, reused for ``ttl`` seconds on this instance (it reads every line
@@ -382,39 +411,56 @@ def create_app(
 
         return get
 
-    def compute_accuracy() -> dict:
-        with pool.connection() as snap:  # its own snapshot, read only
-            return accuracy.admin_view(snap, settings.plans_dir())
+    def per_book(ttl: float, compute: Callable[[str], T]) -> Callable[[str], T]:
+        """``reusing`` for each book on its own."""
+        each: dict[str, Callable[[], T]] = {}
+        lock = threading.Lock()
 
-    accuracy_view = reusing(settings.accuracy_ttl, compute_accuracy)  # ``accuracy.admin_view``
+        def get(book: str) -> T:
+            with lock:
+                if book not in each:
+                    each[book] = reusing(ttl, lambda: compute(book))
+            return each[book]()
+
+        return get
+
+    def compute_accuracy(book: str) -> dict:
+        with pool.connection() as snap:  # its own snapshot, read only
+            return accuracy.admin_view(snap, settings.plans_dir(), book)
+
+    accuracy_view = per_book(settings.accuracy_ttl, compute_accuracy)  # ``accuracy.admin_view``
 
     @app.get("/api/admin/accuracy")
-    def get_accuracy(c: Conn, who: SignedIn) -> dict:
+    def get_accuracy(c: Conn, who: SignedIn, book: str | None = None) -> dict:
         """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
         book's estimate as the export computes it, the kinds of line, and the team's lines
-        to each release bar; aggregates only."""
+        to each release bar; aggregates only. The book named, else my chosen one."""
         admin(who)
-        return accuracy_view()
+        return accuracy_view(claims.book_named(c, who, book))
 
     @app.get("/api/accuracy")
     def get_team_accuracy(c: Conn, who: Worker) -> dict:
         """The contributors' accuracy panel on home (``accuracy.team_view``; DC1, DC8 as
-        changed): aggregates only. Its estimate, catch rate and lines to each bar are
-        held per look in ``config`` (``accuracy.held``), the same on every instance."""
-        view = accuracy_view()
-        return accuracy.team_view(view, accuracy.held(c, view))
+        changed), of my chosen book: aggregates only. Its estimate, catch rate and lines
+        to each bar are held per look in ``config`` (``accuracy.held``, per book), the
+        same on every instance."""
+        book = claims.chosen_book(c, who)
+        view = accuracy_view(book)
+        return accuracy.team_view(view, accuracy.held(c, view, book))
 
     code = snapshot.code()  # once: the code this instance runs
 
-    def take_snapshot() -> snapshot.Snapshot:
+    def take_snapshot(book: str) -> snapshot.Snapshot:
         with pool.connection() as c:  # its own transaction, read only
-            return snapshot.take(c, code)
+            return snapshot.take(c, code, book)
 
-    snapshot_now = reusing(settings.snapshot_ttl, take_snapshot)  # ``snapshot.take``
+    snapshot_now = per_book(settings.snapshot_ttl, take_snapshot)  # ``snapshot.take``
 
     @app.get("/api/admin/snapshot")
     def admin_snapshot(
-        request: Request, fmt: Annotated[str, Query(alias="format")] = "txt"
+        request: Request,
+        fmt: Annotated[str, Query(alias="format")] = "txt",
+        book: str | None = None,
     ) -> Response:
         """The working snapshot, for admins only (``labeler.snapshot``; maintainer,
         2026-12-15): every line's final text as the export has it, and in ``jsonl`` its
@@ -425,10 +471,12 @@ def create_app(
         # mustn't hold one of the pool's meanwhile; signed in, agreement or not, as every
         # admin route
         with pool.connection() as c:
-            admin(signed_in(request, c))
+            who = signed_in(request, c)
+            admin(who)
+            book = claims.book_named(c, who, book)
         if fmt not in snapshot.FORMATS:
             raise Invalid(f"format: one of {', '.join(snapshot.FORMATS)}")
-        s = snapshot_now()
+        s = snapshot_now(book)
         return Response(
             snapshot.render(s, fmt),
             media_type=snapshot.MEDIA[fmt],
@@ -436,11 +484,11 @@ def create_app(
         )
 
     @app.get("/api/admin/typos")
-    def get_typos(c: Conn, who: SignedIn) -> list[dict]:
-        """Admins: the typo queue (``typo_review.queue``): each place of a final text
+    def get_typos(c: Conn, who: SignedIn, book: str | None = None) -> list[dict]:
+        """Admins: a book's typo queue (``typo_review.queue``): each place of a final text
         marked as a typo or judged, unjudged first. Never a gold answer."""
         admin(who)
-        return typo_review.queue(c)
+        return typo_review.queue(c, claims.book_named(c, who, book))
 
     @app.get("/api/admin/typos/lines/{line_id}")
     def get_typo_line(line_id: str, c: Conn, who: SignedIn) -> dict:
@@ -460,11 +508,13 @@ def create_app(
         return adjudicate.admin_report(c, who, line_id, req.text)
 
     @app.get("/api/admin/pages/{page}/image")
-    def get_admin_image(page: int, c: Conn, who: SignedIn) -> Response:
+    def get_admin_image(
+        page: int, c: Conn, who: SignedIn, book: str | None = None
+    ) -> Response:
         """Admins: a page's image, as ``/api/claims/{id}/image`` sends it, for the line
-        images on the admin page."""
+        images on the admin page: page ``page`` of ``book`` (default: my chosen book)."""
         admin(who)
-        return _image(c, claims.book_of(c, page), page)
+        return _image(c, claims.book_named(c, who, book), page)
 
     @app.post("/api/admin/typos")
     def post_typo(req: TypoVerdictRequest, c: Conn, who: SignedIn) -> dict:
@@ -576,9 +626,12 @@ def create_app(
         return _image(c, own["book"], own["page"])
 
     def _image(c: psycopg.Connection, book: str, page: int) -> Response:
-        image = c.execute(
+        row = c.execute(
             "SELECT image FROM page WHERE book = %s AND page = %s", (book, page)
-        ).fetchone()["image"]
+        ).fetchone()
+        if row is None:
+            raise NotFound(f"no page {page}")
+        image = row["image"]
         if bucket is not None:
             url, expires = bucket.url(image)
             return JSONResponse({"url": url, "expires": expires.isoformat()})

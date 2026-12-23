@@ -60,7 +60,7 @@ from grabar_shared.stats import clopper_pearson_lower
 from . import known, plants
 from . import readings as rd
 from . import typos as ty
-from .claims import lock_person, machine, own, saved_text, shown_options
+from .claims import chosen_book, lock_person, machine, own, saved_text, shown_options
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
 LEASE = timedelta(minutes=5)
@@ -186,8 +186,9 @@ def _reviewers(conn: psycopg.Connection, book: str, page: int) -> set[int]:
 
 
 def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
-    """The open items I may decide: not my own change or report, not on a page I review
-    or reviewed, and not on a line I had as a known-answer item (its answer was among the
+    """The open items I may decide, on my chosen book (``claims.chosen_book``): not my own
+    change or report, not on a page I review or reviewed, and not on a line I had as a
+    known-answer item (its answer was among the
     readings I saw; ``known.draw`` skips the other order, a line I decided). The one
     exception (maintainer, 2026-12-21): an admin may decide a correction report they
     filed, also on a page they reviewed (module docstring)."""
@@ -201,7 +202,11 @@ def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
             return True  # my own correction: a fix, never an audit find
         return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["book"], it["page"])
 
-    return [it for it in items(conn) if it["region"] not in checked and free(it)]
+    book = chosen_book(conn, me)
+    return [
+        it for it in items(conn)
+        if it["book"] == book and it["region"] not in checked and free(it)
+    ]
 
 
 def _own_report(me: dict, it: dict) -> bool:
