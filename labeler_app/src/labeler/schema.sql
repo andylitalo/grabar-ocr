@@ -561,10 +561,10 @@ CREATE TABLE IF NOT EXISTS practice_dispute (
 -- (docs/backlog/second_book.md, step 1; maintainer, 2026-12-15 and 2026-12-22.) One
 -- database holds several books: a page is keyed by its book and its PDF page, since both
 -- books have a p.101. Rows that exist when the column arrives are the Տօնացոյց's
--- (`tonatsoyts`, the default). The default stays while a revision from before the book
--- key may run, since its inserts name no book; this code names the book in every
--- insert, and a later step drops the defaults before the Ճաշոց is loaded (second_book.md,
--- step 1, "The defaults"). A region's id carries its book's prefix (`ch:p101/<16 hex>`;
+-- (`tonatsoyts`, the default when the column arrives). Then the default goes: every
+-- insert names its book (second_book.md, step 1, "The defaults"; applied only once no
+-- revision from before the book key runs, since its inserts name none). A region's id
+-- carries its book's prefix (`ch:p101/<16 hex>`;
 -- the Տօնացոյց's has none: grabar_shared.ids), checked against its row's book, so the
 -- tables keyed by region need no book. Every statement is idempotent, and the file runs
 -- as one transaction (db.apply_schema: one simple query), so the migration is all or
@@ -581,6 +581,16 @@ ALTER TABLE practice_attempt ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT
 -- the book of `pages`
 ALTER TABLE release ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE practice_set ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
+-- a row naming no book would be a guess once two books are loaded
+ALTER TABLE page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE region ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE claim ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE alert ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_page ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_key ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_attempt ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE release ALTER COLUMN book DROP DEFAULT;
+ALTER TABLE practice_set ALTER COLUMN book DROP DEFAULT;
 
 -- The keys: `page` and `practice_page` become (book, page), and every table that names a
 -- page references it by both; an attempt's set is of its book. The single-column foreign
