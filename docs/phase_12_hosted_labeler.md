@@ -2513,7 +2513,7 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
 - No uptime guarantee; a short outage is fine if no data is lost.
 - Per-user rate limits; an account can be disabled.
 
-## Where this stands (pick-up note, 2026-11-21; updated 2026-12-22)
+## Where this stands (pick-up note, 2026-11-21; updated 2026-12-23)
 
 - **Deployed and loaded** (2026-12-05): A (#79), B (#83), C (#85), D1 (#88), D2 (#89),
   E1 (#94), E2 (#95), the deploy code (#98), its setup fixes (#100) and the draft-only
@@ -2527,7 +2527,7 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   done, 2026-12-05. The site serves the frozen book-wide run: its 183 page images, the
   seed `load` with the audit seed (183 pages) and `load-gold` (172 gold lines). Phase
   11's audit-plan check and both stage-0 estimates are in (#97).
-- **R0 under way** (2026-12-06 → 22). Merged since, most of it from the maintainer's
+- **R0 under way** (2026-12-06 → 23). Merged since, most of it from the maintainer's
   first R0 sessions:
   - the screen: dark, with the line alone above its readings (#103); a changed ՛ ՜ ՞ no
     longer hides its letter (#107); readings on one line and a context view that fits
@@ -2580,16 +2580,33 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   - admins open a chosen page and correct a done line by a report (#164, "The admin's
     tools");
   - the misprint panel, a word picker for marking a typo in the print (#166, "Typo in
-    print").
+    print");
+  - a second book in the labeler (`docs/backlog/second_book.md`, steps 1–3, 2026-12-23):
+    the book key (#176, #177, #178), serving by book (#182), trust and practice per book
+    (#184) and the provisional rules (#187); the Տօնացոյց's export is unchanged;
+  - grown checks G1, their selection and loading (#183; "R1 design", Part 3): on the
+    live database `grow-checks --check` found 10 candidates, 6 qualifying (2026-12-23),
+    against the 14 G2 is served at; nothing written yet, waiting for p470 and p560 to
+    become practice pages;
+  - the accuracy panels answer, with a reason under "missing", at a look whose catch
+    rate's lower limit is 0 or whose effective share is 0, and the looks after it still
+    project (#186);
+  - the UX redesign, phase 1 (#188; maintainer, 2026-12-23, D1–D10 as recommended): a
+    shared top bar with Labeling | Admin, the admin page in views by hash, "Needs your
+    attention" and the admins' accuracy panel on its Overview, folds remembered per
+    device, one row per finished page latest first, and paging on the client.
 
   Practice pages live: p497 and p610, typed, verified and loaded (`load-practice`, 136
   keys, 2026-12-08; the poorly printed letters added 2026-12-09), and p517 and p616,
   promoted from R0 and loaded 2026-12-22, their keys checked line by line. Each practice
   set pairs one Volume I page with one Volume II page (pp.553–643; maintainer,
-  2026-12-18). The live revision is `labeler-00037-99v`, at `3ae3dc3` (#178), deployed
-  2026-12-23, after `labeler-00036-4sf` at `89c0cac` (the book key #176, and #177) the
-  same day, the book key's `init-db` after a backup and a dry run on a copy (second_book.md,
-  step 1); earlier,
+  2026-12-18). The live revision is `labeler-00042-s9c`, at `115fcc4` (#187), deployed
+  2026-12-23, after, the same day, `labeler-00041-whs` at `7e1333f` (#188),
+  `labeler-00040-fmm` at `ae56e9d` (#186), `labeler-00039-gpw` at `9ace5d3` (#183, with
+  `grown_answer`'s `init-db` after a backup), `labeler-00038-84z` at `cc53582` (#182,
+  #184), `labeler-00037-99v` at `3ae3dc3` (#178) and `labeler-00036-4sf` at `89c0cac`
+  (the book key #176, and #177); the book key's, #184's and #187's `init-db` each ran
+  after a backup and a dry run on a copy (second_book.md, step 1); earlier,
   `labeler-00035-4bn` at `6a6e614` (#166, 2026-12-21), `labeler-00033-wh2` at `4ed87f4` (#154) and
   `labeler-00034-wjl` at `3acdc6e` (#164, #165). Cloud SQL `init-db` runs, each after a backup,
   added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
@@ -2600,9 +2617,10 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   the export only; #164, #165 and #166 changed no schema.
 - **Next:** R0 goes on ("Order of work", step 6): the maintainer labels more pages,
   which gives the 14 verified corrections R9 needs ("R1 design"), now with the whole-line
-  confirm. The next practice set is p470 (Volume I; key promoted, being checked) with
-  p560 (Volume II; labeled 2026-12-22 through *Open a page*, waiting on one open
-  adjudication item before it can be promoted). Then R2, invites. Step 3, the moves, is
+  confirm. The next practice set is p470 (Volume I; key promoted and checked line by
+  line, ready, 2026-12-22) with p560 (Volume II; labeled 2026-12-22 through *Open a page*,
+  waiting on one open adjudication item before it can be promoted). Then the grown checks'
+  files and `load-grown`, and G2, serving and the tile (being built). Then R2, invites. Step 3, the moves, is
   still not done.
 - **Queued follow-ups:**
   - Audit items (`adjudicate.items`) revert through `plants.unplant`, as the export and a

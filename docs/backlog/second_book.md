@@ -2,8 +2,10 @@
 
 **Status: steps 1–3 built and live, step 3's provisional rules built (#187)**
 (2026-12-23; step 3 live, labeler-00040-fmm at ae56e9d). Built during R0
-rather than after it (maintainer, 2026-12-22: "continue through the plan"). No Ճաշոց
-page reaches a contributor before the licensing gate passes ("Licensing gate", below).
+rather than after it (maintainer, 2026-12-22: "continue through the plan"). The licensing
+gate passed (2026-12-23, "Licensing gate", below); the Ճաշոց's data stays private until
+step 4 is done (maintainer, 2026-12-23), and no Ճաշոց page reaches a contributor before
+step 5.
 Decided: **one database with a book key** (maintainer, 2026-12-15).
 
 The book: *Ճաշոց Գիրք*, St. James press, Jerusalem, 1967. It has 828 PDF pages in slanted
@@ -311,7 +313,8 @@ bundle writer, plan, gold and practice pages are step 4.
     change.
 - **Panels:** the admin page and the contributors' accuracy panel filter by book. The
   export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's goes
-  to `grabar-ocr-private` until the licensing gate passes.
+  to `grabar-ocr-private` while its data stays private (until step 4 is done; maintainer,
+  2026-12-23).
 - **What step 3 built (2026-12-23), serving by book:**
   - **The chosen book** is server-side, `contributor.book`, set with `POST /api/me/book`
     (`claims.choose`). It is NULL until a contributor chooses, which serves the Տօնացոյց
@@ -322,7 +325,7 @@ bundle writer, plan, gold and practice pages are step 4.
     page: one page at a time, across books.
   - **The books offered** are those with a page loaded (`claims.served_books`), the
     Տօնացոյց first: the Ճաշոց is never offered before step 4 loads it, and isn't loaded
-    live before the licensing gate. Home shows the picker only for two or more, so the
+    live before step 5. Home shows the picker only for two or more, so the
     Տօնացոյց-only screen is unchanged. `/api/me` gives `book` and `books`, each
     `{id, title}`; the titles are `export.TITLES`, the registry's (a test checks).
   - **Within the chosen book:** the next free page, home's book tile, the page search,
@@ -340,24 +343,24 @@ bundle writer, plan, gold and practice pages are step 4.
     is as it was.
   - **Schema:** one nullable column, so the running revision works on it unchanged.
 - **The agreement** already covers "corrections" without naming a book. A new version
-  that names both books asks everyone again (Phase 12, "Accounts and licence"). Only if
-  the gate settles on a licence other than CC BY-NC 4.0 does it need more than that.
+  that names both books asks everyone again (Phase 12, "Accounts and licence"). The gate
+  settled on the same CC BY-NC 4.0 terms as the Տօնացոյց, so that new version is all it
+  needs.
 
 ## Licensing gate
 
-**No Ճաշոց page reaches a contributor until this passes.**
-
-**Working assumption** (maintainer, 2026-12-21): the licence can be obtained, since the
-text is ancient, and the maintainer is contacting the publisher. The work up to step 4
-goes ahead on that assumption. Step 5, going live, still waits for the recorded note.
+**Passed** (maintainer, 2026-12-23). The Ճաշոց's text is in the public domain, and the
+scan may be used: our outputs take the same CC BY-NC 4.0 terms as the Տօնացոյց's (Phase
+12), crediting the edition. This isn't legal advice; it records the maintainer's ruling and
+what it rests on.
 
 - Contributors seeing the scans distributes them.
 - The export and releases publish the text.
-- The Տօնացոյց rests on Calfa's CC BY-NC terms (Phase 12). The Ճաշոց has no such grant
-  yet.
+- The Տօնացոյց rests on Calfa's CC BY-NC terms (Phase 12). The Ճաշոց rests on the ruling
+  below.
 
-The gate is a written note, recorded here, of who holds rights in the edition, plus either
-their permission or the reason none is needed. This isn't legal advice. To get there:
+The gate was a written note, recorded here, of who holds rights in the edition, plus either
+their permission or the reason none is needed:
 
 1. **Read the book for a notice: done (2026-12-22), none found.** The title page (PDF
    p.5) says the book was printed by order of Patriarch Yeghishe of Jerusalem; its imprint
@@ -368,22 +371,22 @@ their permission or the reason none is needed. This isn't legal advice. To get t
      427);
    - the last page of text (PDF p.824, printed 398) ends with an engraved tailpiece.
 
-   A handwritten mark in the top corner of PDF p.3, most likely a library's shelf or
-   accession mark, is a lead for step 4 (the maintainer has it).
-2. **Separate what could be protected.** The readings are ancient, and their text is in
-   the public domain. A 1967 edition may still hold rights in what its editors added: the
-   selection and order of the readings, the rubrics, prefaces and notes, and in some
-   countries the typography. The OCR text copies the words, not the typography. The
-   engraved head- and tailpieces (step 1) are in the scans contributors see, not in the
-   text.
-3. **Ask the publisher.** The Armenian Patriarchate of Jerusalem, which owns the St. James
-   press, is the rights holder for the edition, and a letter settles the question for
-   certain. Ask for permission to put the scans in front of invited volunteers and to
-   publish the corrected text under CC BY-NC 4.0, crediting the edition.
-4. **Settle the scan's own terms:** whose copy was scanned (the mark on PDF p.3, step 1,
-   may name its library), and whether the scan came with conditions.
-5. **Record the answer here,** and adjust the release terms if the Patriarchate asks for
-   something narrower, such as no publication of the images.
+   A handwritten mark in the top corner of PDF p.3 is most likely a library's shelf or
+   accession mark (the maintainer has it).
+2. **What could be protected: settled (maintainer, 2026-12-23).** The readings are
+   ancient. A 1967 edition might still have held rights in what its editors added: the
+   selection and order of the readings, the rubrics, and in some countries the typography.
+   On a priest's advice, the Ճաշոց is the church's liturgical text, not authored by its
+   publishers, so it is in the public domain. The OCR text copies the words, not the
+   typography. The engraved head- and tailpieces (step 1) are in the scans contributors
+   see, not in the text.
+3. **The publisher:** not asked. The Armenian Patriarchate of Jerusalem owns the St. James
+   press. A letter would have settled the question for certain, but the maintainer judged
+   it unnecessary given step 2 (2026-12-23).
+4. **The scan's own terms: settled.** The maintainer has the scanner's permission
+   (2026-12-23). As for the Տօնացոյց, the scanner is not named.
+5. **Recorded here** (2026-12-23). The release terms are unchanged: CC BY-NC 4.0, crediting
+   the edition.
 
 ## Order of work (after R0/R1 settle)
 
@@ -404,12 +407,11 @@ their permission or the reason none is needed. This isn't legal advice. To get t
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
    images uploaded; loaded on a dev database and checked page by page. Its data repo
-   was written before the registry named each book's layout, so its drop-cap list is
-   still `data/drop_caps/review-2026.jsonl` (with `"layout": "review-2026"` in its
-   header), where the dev tools now look for `chashots-2026.jsonl`; its rename is the
-   maintainer's call.
-5. **Live, after the licensing gate.** Before the Ճաշոց opens to contributors trained on
-   the Տօնացոյց, a **requeue command** for the pages a failed check lists (section 4,
+   was written before the registry named each book's layout: its drop-cap list is now
+   `data/drop_caps/chashots-2026.jsonl` (renamed 2026-12-23, bytes kept, so its header
+   still says `"layout": "review-2026"` and the drop-cap runs' settings ids hold).
+5. **Live** (the licensing gate passed 2026-12-23). Before the Ճաշոց opens to
+   contributors trained on the Տօնացոյց, a **requeue command** for the pages a failed check lists (section 4,
    "Provisional rules"): until then, the only remedy is correcting their lines one by
    one through the admin's reports (#164).
 
