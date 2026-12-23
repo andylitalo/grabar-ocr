@@ -479,7 +479,7 @@ the 12 pages.
     The typed lines (9) are too few to set beside R0's 36.5 s (12 typed multi-option
     lines). Nothing here reverses the decision for the confirm (4 of 9, upper limit
     0.749); a reversal needs a lower limit of at least 0.75. Whether the confirm stays
-    as built is an open question for the maintainer (#PR_NUMBER).
+    as built is an open question for the maintainer (#179).
 
 **(b) Plant realism.** Plants: 11 scored, 6 caught (one-option lines 2 of 2, several
 options 4 of 9).
@@ -513,7 +513,7 @@ options 4 of 9).
   verification and serving are designed when the 14 exist: proposed in Part 3,
   2026-12-23, with 16 such lines.
 
-#### Part 3: grown checks (proposed 2026-12-23, #PR_NUMBER; not decided)
+#### Part 3: grown checks (proposed 2026-12-23, #179; not decided)
 
 The real errors with known answers that Part 2(b) grows from R0, designed now that there
 are enough of them (maintainer, 2026-12-23). From a read-only snapshot of the live
@@ -718,7 +718,7 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       database holding work. It needs `init-db` after a backup, before its deploy, and
       it should be live before R2's invites so the first R2 decider is measured.
 
-**Open** (for the maintainer, #PR_NUMBER): whether the confirm stays as built (Part
+**Open** (for the maintainer, #179): whether the confirm stays as built (Part
 2(a)); the answers' place and format, and the two tables; a line with a single wrong
 reading (left out, or paired with a partial fix: the answer with one of the reading's
 differences left in); `grown_share`; what the person sees; what the rate is set against,
