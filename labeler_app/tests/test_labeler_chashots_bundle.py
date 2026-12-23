@@ -38,9 +38,12 @@ TRIO = {
 # the Տօնացոյց's bundle of the ceiling pages (dev groups, the raw engines, its capitals),
 # as main wrote it before the Ճաշոց's writer (bb31946): every file's name and bytes
 TONATSOYTS_SHA256 = "8e532fe1eb60bcbd044d7c67c2ee9335bf52b5588c288f448ea03a335753e00a"
-# and its live bundle: the book-wide run's 183 pages in the frozen groups, as main's
-# writer (bb31946) builds it from the local copies of the run (runs/, gitignored; the
-# test skips without them; GRABAR_TEST_RUNS names another checkout's runs/)
+# and the book-wide run's 183 pages in the frozen groups, as main's writer (bb31946)
+# builds it from the local copies of the run (runs/, gitignored; the test skips without
+# them; GRABAR_TEST_RUNS names another checkout's runs/). A code-regression pin, not the
+# deployed file: runs/labeler_seed/cycle1 (built 2026-12-04, before #109) names opus,
+# not argon, as the prefill engine of 3 flagged lines (p478.046, p478.092, p533.012),
+# fold-equal, and is kept, since load and refold check the live database against it
 FROZEN_SHA256 = "3ab8755a4993561f5730f50ca8235c602be56486659a3305d50d2985f6020d1d"
 RUNS = Path(os.environ.get("GRABAR_TEST_RUNS", REPO / "runs"))
 BOOKWIDE = {

@@ -448,7 +448,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   names is never gold, since the lines typed there start the key (the Ճաշոց's p.101 and
   p.520; maintainer, 2026-12-22). Those lines are counted as `practice` (always 0 for the
   Տօնացոյց), and a gold row a key now names is removed. So for another book, write its
-  keys before `load-gold`, or run it again after.
+  keys before `load-gold`, or run it again after. A line a key file names but leaves out of
+  the key (marked bad crop or illegible) is then in neither gold nor the key.
 - **`refold`** folds a loaded database again after a change to the fold (chapter
   numerals, 2026-12-06): each seeded region's `prefill` and `readings` become what `load`
   stores from the bundle today, a bad-crop fix's successor's are folded again from what
