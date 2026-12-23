@@ -31,8 +31,10 @@ handles that size fine. **Size isn't what decides this.**
 ## What decides it
 
 1. **Each book has its own licence and its own visibility.**
-   - The Տօնացոյց is CC BY-NC 4.0, on Calfa's terms. The Ճաշոց must stay private until its
-     licensing gate passes, and may end up on other terms.
+   - The Տօնացոյց is CC BY-NC 4.0, on Calfa's terms. The Ճաշոց's licensing gate passed
+     (2026-12-23; second_book.md): its text is in the public domain, and its outputs take
+     the same CC BY-NC 4.0 terms. Its data stays private until step 4 of second_book.md is
+     done (maintainer, 2026-12-23).
    - A public repo can't hold a private book. Once a commit is pushed to a public repo,
      taking it back means rewriting history, and copies made in the meantime stay out.
 2. **Code and data change at different rates and for different reasons.** Code changes in
@@ -78,7 +80,7 @@ grabar-tonatsoyts/             # data, public, CC BY-NC 4.0 (stage 4; until then
 ├── data/  corpus/  reports/   # the layout today's tools write under the repo root
 └── LICENSE
 
-grabar-chashots/               # data, PRIVATE until its licensing gate passes
+grabar-chashots/               # data, PRIVATE until second_book.md's step 4 is done
 └── (same layout)
 
 grabar-ocr-private/            # answers for every book, private always
