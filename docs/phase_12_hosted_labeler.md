@@ -707,7 +707,7 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       `init-db` after a backup before `load-grown` runs. Then the orchestrator runs
       `grow-checks --check` and `--transcriptions` on the live database, the Claude
       check and the maintainer's look follow, the master commits the files to
-      `grabar-ocr-private`, and `load-grown` runs. **Built** (#PR_G1): `labeler.grown`
+      `grabar-ocr-private`, and `load-grown` runs. **Built** (#183): `labeler.grown`
       (`candidates`, `write`, `load`; its rules and fields in `labeler_app/README.md`),
       `known.wrong_readings` (the *n* nearest, which `known.wrong_reading` now takes the
       first of), and `dev/line_review/practice --task grown`. `grown_answer` carries its
