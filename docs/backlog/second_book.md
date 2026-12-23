@@ -140,10 +140,11 @@ could be meant; steps 2 and 3 add the book:
   `GET /api/admin/pages/{page}/image` take the page's book, and a claim is compared with
   mine by book and page. `GET /api/pages?q=` searches one book and its results carry it.
   (`load-practice --pages` takes `--book` since step 2.)
-- Practice (`labeler.practice`) is served from the one book that has practice pages
-  (`practice.practice_book`), and refuses practice pages of two books: `pages`,
-  `practised`, the status and a set's start, and `remove-practice PAGE`. Step 3 serves it
-  by the chosen book, with trust per book (section 4).
+- Built in step 3 (section 4, "Trust and practice per book"): practice is served by the
+  chosen book. `practice.practice_book` is gone; `pages`, `practised`, the status, a
+  set's start and its failed sets count on the book named, `load-practice` loads each
+  book's pages beside the other's, and `remove-practice PAGE`, `practice-dispute` and
+  `trust` take `--book`.
 - Built in step 3: what reads as the export does in the app (the accuracy panels, the
   snapshot, the typo queue) reads one book, named or chosen; `export.one_book` and
   `export.TwoBooks` remain for a reader that names none. On the command line, the export
@@ -151,7 +152,7 @@ could be meant; steps 2 and 3 add the book:
   the book named.
 - Built in step 3: the next free page (`claims._next_free`) is drawn from the chosen book,
   home's book tile counts it, and the API's pages carry their book. Trust and practice per
-  book are the stacked PR's (section 4).
+  book: section 4.
 
 - **Config and plan per book.** Each book has its own:
   - audit plan (`data/audit/<layout>-cycle1.json`) and `config` keys;
@@ -248,8 +249,42 @@ bundle writer, plan, gold and practice pages are step 4.
 - **Picking a book:** the screen shows a book picker once a contributor can work on more
   than one book. Until then, nothing changes on screen. The queue, claims, plants and
   known-answer lines are served within the chosen book.
-- **Trust and practice are per book.** Slanted type is its own skill, so a trusted
-  Տօնացոյց labeler starts the Ճաշոց with its practice pages. The trust row gains `book`.
+- **Trust and practice are per book** (maintainer, 2026-12-23). Slanted type is its own
+  skill, so trust doesn't carry over: a trusted Տօնացոյց labeler starts the Ճաշոց with
+  its practice pages. But their practice is shortened: two full pages of a second book
+  would sap a trained labeler's motivation. Built (step 3, `labeler.practice`):
+  - **Storage.** The Տօնացոյց's trust stays on the contributor's row (`trust`,
+    `trust_at`), so the running revision and every Տօնացոյց contributor's state are
+    untouched. Another book's is a `book_trust` row (none: `practice`, counted from when
+    the contributor joined). `trust_change` names its book. Real work on a book is gated
+    by the trust on it: a claim by the book it names (else the chosen one), the next pick
+    item by the chosen book, and a save, a report, a decision or a known-answer item's
+    answer by the book of its claim or item, whichever book is chosen since
+    (`claims.gate_on`). A change on one book releases only that book's claim and pick
+    items and stops only its practice.
+  - **Practice by the chosen book:** its pages, sets and failed sets, counted from that
+    book's `trust_at`. A contributor has one open set per book and one open practice page
+    in all: choosing another book waits for the open page.
+  - **The short set.** A contributor `trained` on another book takes a first set on this
+    one of one page, not two. Passing it makes them `provisional` there, which does real
+    work. Every later set on the book is the full two pages: after a failed short set, a
+    failed check, or the maintainer setting `practice` again. A first-time contributor
+    does the full set.
+  - **The check.** A provisional contributor's first 4 checked plants in real work on the
+    book (claims' plants and answered known-answer items, `caught` not null, since its
+    `trust_at`) decide, at the practice set's bar: at least half caught. At 4 with 2
+    caught or more they are `trained` (source `verification`). With fewer, or as soon as 3
+    misses put the bar out of reach, they are back to `practice` on the book: their page
+    of it is released, the maintainer is alerted (`provisional check failed`, naming the
+    book), and their next set is the full one. The check is judged when a claim is done
+    or a known-answer item is answered. Home says where it stands (`/api/me`'s `verification`), and so does the
+    admin page's report.
+  - **Schema:** `book_trust`; `trust_change.book` and `practice_set.short`, both with
+    defaults (`tonatsoyts`, `false`) so the running revision's inserts stay valid; the
+    trust checks widened in place to take `provisional` and the source `verification`;
+    one open set per contributor and book. A later change drops `trust_change.book`'s
+    default, as step 2's change dropped the book key's, once no revision from before it
+    runs.
 - **Panels:** the admin page and the contributors' accuracy panel filter by book. The
   export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's goes
   to `grabar-ocr-private` until the licensing gate passes.
@@ -354,8 +389,9 @@ don't change.
 
 ## Open questions
 
-- **Does Տօնացոյց trust carry over?** The recommendation is no (practice per book), but a
-  shorter practice set for trusted labelers is an option.
+- **Does Տօնացոյց trust carry over?** Decided (maintainer, 2026-12-23): no, but someone
+  trained on one book practises the next on one page, then a check on their first plants
+  in real work (section 4, "Trust and practice are per book").
 
 ## Considered and not chosen
 

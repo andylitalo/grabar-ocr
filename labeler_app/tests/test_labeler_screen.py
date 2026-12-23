@@ -854,8 +854,8 @@ def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> No
     body = admin.split("async function setTrust(")[1].split("\n// ---")[0]
     assert body.index("if (!note)") < body.index("confirm(") < body.index('method: "POST"')
     assert 'held && to !== "trained" && !confirm(' in body
-    assert "`/api/admin/contributors/${id}/practice`" in body  # the claim held now
-    assert "`/api/admin/contributors/${id}/trust`" in body
+    assert "`/api/admin/contributors/${id}/practice?book=${book}`" in body  # the claim held now
+    assert "`/api/admin/contributors/${id}/trust?book=${book}`" in body
     p = admin.split("async function person()")[1].split("\nasync function ")[0]
     assert "d.changes" in p and "d.attempts" in p
     assert "person();" in _function(admin, "only")

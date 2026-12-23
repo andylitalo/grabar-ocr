@@ -60,7 +60,15 @@ from grabar_shared.stats import clopper_pearson_lower
 from . import known, plants
 from . import readings as rd
 from . import typos as ty
-from .claims import chosen_book, lock_person, machine, own, saved_text, shown_options
+from .claims import (
+    chosen_book,
+    gate_on,
+    lock_person,
+    machine,
+    own,
+    saved_text,
+    shown_options,
+)
 from .errors import Conflict, Forbidden, Invalid, NotFound
 
 LEASE = timedelta(minutes=5)
@@ -387,7 +395,8 @@ def decide(
 
     My contributor row is locked first (``claims.lock_person``), then the lease, the order
     ``next_item`` takes them in: a retry that waited for the first request finds its
-    decision or answer, and returns it."""
+    decision or answer, and returns it. A decision or an answer is gated by my trust on
+    the item's book (``claims.gate_on``)."""
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
     try:
@@ -403,6 +412,10 @@ def decide(
             raise Conflict("client_id already used")
         return _decision(first)
     lease = held(conn, me, token, for_update=True)
+    book = conn.execute(
+        "SELECT book FROM region WHERE region = %s", (lease["region"],)
+    ).fetchone()["book"]
+    gate_on(conn, me, book)  # the item's book's trust, whichever book I have chosen since
     if lease["item"].startswith(known.PREFIX):
         raw, _, _ = _chosen(lease, key, text)
         row = known.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,
@@ -497,8 +510,10 @@ def _decision(d: dict) -> dict:
 
 def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: str) -> dict:
     """Report a correction on a line of my claim's page outside its package: it becomes
-    an adjudication item. Never counted toward the audit."""
+    an adjudication item. Never counted toward the audit. Gated by my trust on the claim's
+    book (``claims.gate_on``)."""
     c = own(conn, me, claim_id)
+    gate_on(conn, me, c["book"])
     if c["state"] not in ("active", "done"):
         raise Conflict(f"this page's claim was {c['state']}: reload")
     r = conn.execute(
