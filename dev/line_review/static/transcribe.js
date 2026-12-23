@@ -202,7 +202,12 @@ $("pill-strip").addEventListener("click", (ev) => {
 });
 $("top-up").addEventListener("click", async () => {
   const before = state.picks.length;
-  await api("POST", "/api/transcribe/sample");
+  try {
+    await api("POST", "/api/transcribe/sample");
+  } catch (e) {  // e.g. 409: a stratum the quotas don't name (another book's volumes)
+    flash(e.message, "err");
+    return;
+  }
   await refresh(true);
   flash(`${state.picks.length - before} line(s) added`, "ok");
 });
