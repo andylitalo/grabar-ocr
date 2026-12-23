@@ -251,7 +251,7 @@ def test_ctrl_c_in_the_main_thread_lets_handle_finish():
     ``pool.submit`` it could leave a call queued that nothing cancels (sent, and its result
     lost) or break the pool's lock; here, inside ``handle``, it would cut a save short."""
     from concurrent.futures import ThreadPoolExecutor
-    calls, got = [], []
+    calls, got, before = [], [], signal.getsignal(signal.SIGINT)
 
     def handle(i, fut) -> None:
         if i == 0:
@@ -264,7 +264,7 @@ def test_ctrl_c_in_the_main_thread_lets_handle_finish():
         except KeyboardInterrupt:  # caught, or it would stop the whole test session
             pytest.fail("Ctrl-C raised a KeyboardInterrupt into the main thread")
     assert interrupted and 0 in got and sorted(got) == calls == list(range(len(calls)))
-    assert signal.getsignal(signal.SIGINT) is signal.default_int_handler  # put back
+    assert signal.getsignal(signal.SIGINT) == before  # put back
 
 
 def test_drain_sends_nothing_more_when_handle_fails():

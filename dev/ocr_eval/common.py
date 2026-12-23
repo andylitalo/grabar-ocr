@@ -304,7 +304,9 @@ def drain(pool, fn, items, handle, poll: float = 0.1) -> bool:
             previous = signal.default_int_handler
     except ValueError:  # not the main thread, which alone gets Ctrl-C
         previous = None
-    futures, done = {}, queue.SimpleQueue()
+    # queue.Queue, not SimpleQueue: on 3.12 a signal near the end of SimpleQueue.get's
+    # timeout leaves it waiting with no timeout, and a second Ctrl-C goes unseen
+    futures, done = {}, queue.Queue()
     try:
         for k in range(len(items)):
             if presses:
