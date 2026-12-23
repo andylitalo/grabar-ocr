@@ -727,7 +727,10 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
    2. **G2, serving and the tile** (stacked on G1, or after it lands): `grown_item`,
       `grown_share`, the mix, the scoring, the exclusions in the readers listed above,
       the alert, `promote-practice`'s refusal, released pages skipped for both kinds of
-      check, and the admin tile and list, with tests.
+      check, and the admin tile and list, with tests. Its draw takes grown answers of
+      the decider's chosen book only (`grown_answer.book`, `claims.chosen_book`), as
+      `known.draw` does since serving by book (#182). G1 is per book already: each
+      command takes `--book`.
       Tests cover: no plant and no `decision` row; the export and `certainty.json`
       unchanged; a payload no different from a real item's; never on a page the decider
       claimed, never twice, never to the maintainer on R0 pages; at most one check of
