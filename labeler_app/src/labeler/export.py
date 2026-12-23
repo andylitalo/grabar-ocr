@@ -85,6 +85,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
+from grabar_shared.ids import DEFAULT_BOOK  # the book of a command that names none
 from grabar_shared.text import normalize
 
 from . import plants
@@ -111,7 +112,9 @@ TYPOS_FILE = "typos.jsonl"
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 PLAN_FORMAT = "grabar-ocr audit plan"
 PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
-DEFAULT_BOOK = "tonatsoyts"  # bundle.V3_BOOK: the book of a command that names none
+# Each book's layout (books/books.toml, which the container doesn't have:
+# tests/test_book_ids.py checks they agree). Its bundle's pages, audit seed and plan name it.
+LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
 # config keys each book has its own of (``config_key``), fixed at its first load: its
 # audit seed, the file its groups came from, its audit plan. The rates stay the
 # database's until each book has its own (second_book.md, "Config and plan per book").
@@ -243,8 +246,13 @@ def audit_share(conn: psycopg.Connection) -> float:
 
 def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> None:
     """Copy the plan's fixed inputs into ``config`` (``book``'s) the first time (at
-    ``load``), and refuse a plan whose fixed inputs differ from the ones copied."""
+    ``load``, or the first export), and refuse a plan for another layout than the book's
+    or whose fixed inputs differ from the ones copied."""
     fixed, key = plan["fixed"], config_key(book, PLAN_KEY)
+    if fixed["layout"] != LAYOUTS[book]:
+        raise ExportError(
+            f"{plan['path']}: a plan for layout {fixed['layout']}, not {book}'s {LAYOUTS[book]}"
+        )
     have = conn.execute("SELECT value FROM config WHERE key = %s", (key,)).fetchone()
     if have is None:
         conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(fixed)))
@@ -1238,7 +1246,7 @@ def _private(
             **head,
             "what": "contributor agreement acceptances",
             "note": AGREEMENTS_NOTE,
-            "work_before_acceptance": _work_before_acceptance(conn, public),
+            "work_before_acceptance": _work_before_acceptance(conn, public, st.book),
         },
         _agreement_rows(conn, st, credit_names=credit_names),
     )
@@ -1276,8 +1284,11 @@ def _agreement_rows(conn: psycopg.Connection, st: State, *, credit_names: bool) 
     return rows
 
 
-def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict]:
-    """Each contributor whose saves, decisions or reports on real pages (any claim) include
+def _work_before_acceptance(
+    conn: psycopg.Connection, public: dict, book: str | None
+) -> list[dict]:
+    """Each contributor whose saves, decisions or reports on ``book``'s real pages (any
+    claim) include
     some made before their first acceptance of any version, or who has none on record:
     how many of each, the first and last, and when they first accepted (null: never). A
     flag for the maintainer, not a refusal: R0's work began before the agreement step
@@ -1297,9 +1308,12 @@ def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict
             "accepted_at": None if r["accepted_at"] is None else _iso(r["accepted_at"]),
         }
         for r in conn.execute(
-            """WITH work AS (SELECT contributor, at, 'save' AS kind FROM submission
-                             UNION ALL SELECT contributor, at, 'decision' FROM decision
-                             UNION ALL SELECT contributor, at, 'report' FROM report),
+            """WITH work AS (SELECT s.contributor, s.at, 'save' AS kind FROM submission s
+                               JOIN claim c ON c.id = s.claim WHERE c.book = %(book)s
+                             UNION ALL SELECT d.contributor, d.at, 'decision' FROM decision d
+                               JOIN region r USING (region) WHERE r.book = %(book)s
+                             UNION ALL SELECT p.contributor, p.at, 'report' FROM report p
+                               JOIN claim c ON c.id = p.claim WHERE c.book = %(book)s),
                     accepted AS (SELECT contributor, min(agreed_at) AS at
                                  FROM agreement_acceptance GROUP BY contributor)
                SELECT w.contributor,
@@ -1310,6 +1324,7 @@ def _work_before_acceptance(conn: psycopg.Connection, public: dict) -> list[dict
                FROM work w LEFT JOIN accepted a USING (contributor)
                WHERE a.at IS NULL OR w.at < a.at
                GROUP BY w.contributor, a.at
-               ORDER BY w.contributor"""
+               ORDER BY w.contributor""",
+            {"book": book},
         )
     ]

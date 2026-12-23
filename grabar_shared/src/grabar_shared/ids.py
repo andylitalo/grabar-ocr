@@ -23,8 +23,11 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
+# The Տօնացոյց: its ids carry no prefix, and it is the book of a bundle, a command or a
+# file that names none. The one spelling of it in labeler_app/, grabar_shared/ and edition/.
+DEFAULT_BOOK = "tonatsoyts"
 # Prefix -> book id (books/books.toml; tests/test_book_ids.py checks they agree).
-BOOKS = {"": "tonatsoyts", "ch": "chashots"}
+BOOKS = {"": DEFAULT_BOOK, "ch": "chashots"}
 PREFIXES = {book: prefix for prefix, book in BOOKS.items()}
 
 # What the writers produce, and nothing else: a page from 1 with no leading zero, a line
@@ -136,14 +139,14 @@ def in_book(own_id: str, book: str) -> str:
     carries a prefix already, or is neither."""
     if is_region(own_id):
         r = parse_region(own_id)
-        if r.book != BOOKS[""]:
+        if r.book != DEFAULT_BOOK:
             raise ValueError(f"{own_id!r} carries a prefix: a book's own files write none")
         return region_id(book, r.page, r.geometry)
     try:
         line = parse_line(own_id)
     except ValueError:
         raise ValueError(f"{own_id!r} is neither a region nor a line id") from None
-    if line.book != BOOKS[""]:
+    if line.book != DEFAULT_BOOK:
         raise ValueError(f"{own_id!r} carries a prefix: a book's own files write none")
     return line_id(book, line.page, line.n)
 
@@ -153,12 +156,12 @@ def own(shared_id: str) -> tuple[str, str]:
     own files write it (unprefixed): ``in_book`` undone."""
     if is_region(shared_id):
         r = parse_region(shared_id)
-        return r.book, region_id(BOOKS[""], r.page, r.geometry)
+        return r.book, region_id(DEFAULT_BOOK, r.page, r.geometry)
     try:
         line = parse_line(shared_id)
     except ValueError:
         raise ValueError(f"{shared_id!r} is neither a region nor a line id") from None
-    return line.book, line_id(BOOKS[""], line.page, line.n)
+    return line.book, line_id(DEFAULT_BOOK, line.page, line.n)
 
 
 def find_line_ids(text: str) -> list[str]:

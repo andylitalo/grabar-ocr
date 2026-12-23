@@ -190,8 +190,16 @@ def test_another_books_export_is_read_in_its_layouts_form(tmp_path):
 
 
 def test_an_export_of_two_books_is_refused(tmp_path):
+    """Even where the two books' lines share their own ids (both have a p.10), the export
+    is refused as one of two books, not as a line given twice."""
     d = fx.write_export(tmp_path)
     _prefix(d, "ch:")
+    with pytest.raises(release.ReleaseError, match="of 2 books"):
+        release.from_export(d)
+    (tmp_path / "same").mkdir()
+    d = fx.write_export(tmp_path / "same")
+    (d / "page_12.jsonl").write_bytes((d / "page_10.jsonl").read_bytes())
+    _prefix(d, "ch:", ("page_12.jsonl",))
     with pytest.raises(release.ReleaseError, match="of 2 books"):
         release.from_export(d)
 

@@ -58,9 +58,10 @@ rewritten: every read folds them again from their raw text.
 
 ``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``, ``refold``,
 ``export``; docs/backlog/second_book.md, step 2) names the book a command works on, the
-Տօնացոյց by default: its pages, its layout (``LAYOUTS``), its own seed, groups and audit
-plan in ``config`` (``export.config_key``), and its prefix on the ids read from its own
-files (``grabar_shared.ids.in_book``). Another book's audit plan is named with ``--plan``.
+Տօնացոյց by default: its pages, its layout (``export.LAYOUTS``), its own seed, groups
+and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
+its own files (``grabar_shared.ids.in_book``). Another book's audit plan is named with
+``--plan``.
 
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
@@ -83,6 +84,7 @@ from pathlib import Path
 import psycopg
 from grabar_shared import capitals as caps
 from grabar_shared import ids
+from grabar_shared.ids import DEFAULT_BOOK
 from grabar_shared import jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared.audit import BLANK, CONSENSUS_AUDIT, ENGINE, audit_u, check_seed, seed_sha256
@@ -93,15 +95,14 @@ from . import db
 from . import export as ex
 from . import practice
 from .bundle import SeedError, groups_made_by, parse_pages, read_page, refuse_public_answers
-from .bundle import V3_BOOK
 from .bundle import book as book_of_header
 from .readings import capital_flagged, put_typed
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
-LAYOUT = "review-2026"  # the frozen layout (dev/line_review/layout.py, LAYOUT_ID)
-# Each book's layout (docs/backlog/second_book.md, step 2): its bundle's pages, audit seed
-# and plan must name it. ``--book`` takes one of these (the Տօնացոյց by default).
-LAYOUTS = {V3_BOOK: LAYOUT, "chashots": "chashots-2026"}
+LAYOUT = ex.LAYOUTS[DEFAULT_BOOK]  # the Տօնացոյց's frozen layout (dev/line_review/layout.py)
+# Each book's layout (``export.LAYOUTS``; docs/backlog/second_book.md, step 2): its bundle's
+# pages, audit seed and plan must name it. ``--book`` takes one of these.
+LAYOUTS = ex.LAYOUTS
 DEV = "dev"
 # Where answers were published beside their line ids ("Seed and export"): gold leaves
 # these lines out. Test fixtures are scanned too.
@@ -346,7 +347,7 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
     return True
 
 
-def record_plan(conn: psycopg.Connection, path: Path, book: str = V3_BOOK) -> dict:
+def record_plan(conn: psycopg.Connection, path: Path, book: str = DEFAULT_BOOK) -> dict:
     """Copy ``book``'s audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
     once: a later load or export with other round shares, alphas or strata is refused.
     The plan is for the book's layout, and round 1's share must be the database's
@@ -354,10 +355,6 @@ def record_plan(conn: psycopg.Connection, path: Path, book: str = V3_BOOK) -> di
     try:
         plan = ex.read_plan(path, REPO)
         fixed = plan["fixed"]
-        if fixed["layout"] != LAYOUTS[book]:
-            raise SeedError(
-                f"{path}: a plan for layout {fixed['layout']}, not {book}'s {LAYOUTS[book]}"
-            )
         share = ex.audit_share(conn)
         if fixed["groups"]["consensus"]["rounds"][0] != share:
             raise SeedError(
@@ -376,7 +373,7 @@ def load(
     seed: Seed,
     pages: set[int] | None = None,
     plan: Path | None = None,
-    book: str = V3_BOOK,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
     """Load a bundle directory of ``book`` with its audit ``seed`` (and copy its audit
     ``plan`` into ``config``); counts of pages added and pages already there. Refuses
@@ -438,7 +435,7 @@ def _capital_drift(line: dict) -> bool:
 
 
 def refold(
-    conn: psycopg.Connection, bundle: Path, apply: bool = False, book: str = V3_BOOK
+    conn: psycopg.Connection, bundle: Path, apply: bool = False, book: str = DEFAULT_BOOK
 ) -> tuple[dict, list]:
     """Fold ``book``'s loaded prefills and readings again with today's fold (maintainer,
     2026-12-06; docs/backlog/bible_verse_lookup.md, decision 5): each seeded region's
@@ -608,7 +605,7 @@ def _texts(root: Path) -> list[str]:
     ]
 
 
-def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = V3_BOOK) -> set[str]:
+def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT_BOOK) -> set[str]:
     """Line ids printed in the reports that published answers, in test files, and (with
     ``docs``) in ``docs/``, whose findings quote lines beside their ids. Another book's:
     its prefixed ids found there, and its unprefixed ones where its own answers were
@@ -619,12 +616,12 @@ def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = V3_BOOK
     for d in ("tests", "labeler_app/tests", "grabar_shared/tests"):
         texts += _texts(repo / d)
     found = {m for t in texts for m in ids.find_line_ids(t)}
-    if book == V3_BOOK:
+    if book == DEFAULT_BOOK:
         return found
     own = {m for d in OWN_PUBLISHED.get(book, ()) for t in _texts(repo / d)
            for m in ids.find_line_ids(t)}
     return {m for m in found if ids.parse_line(m).book == book} | {
-        ids.in_book(m, book) for m in own if ids.parse_line(m).book == V3_BOOK
+        ids.in_book(m, book) for m in own if ids.parse_line(m).book == DEFAULT_BOOK
     }
 
 
@@ -634,7 +631,7 @@ def load_gold(
     repo: Path = REPO,
     tasks: tuple[str, ...] = GOLD_TASKS,
     exclude_docs: bool = True,
-    book: str = V3_BOOK,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
     """``book``'s gold lines from its private transcriptions (``<task>/page_<N>.json`` for
     each of ``tasks``, region-keyed records ``{text, status, typed_as}``, the ids
@@ -666,7 +663,8 @@ def load_gold(
             if "choice" in rec or rec.get("prefill") is not None:
                 counts["not_blank_typed"] += 1
                 continue
-            region, typed_as = _in_book(own_region, book), _in_book(rec.get("typed_as"), book)
+            region = _in_book(own_region, book, path)
+            typed_as = _in_book(rec.get("typed_as"), book, path)
             r = conn.execute(
                 "SELECT line_id FROM region WHERE region = %s AND book = %s AND state = 'live'",
                 (region, book),
@@ -700,13 +698,24 @@ def load_gold(
     return counts
 
 
-def _in_book(own_id: str | None, book: str) -> str | None:
-    """An id from a book's own files with the book's prefix (``ids.in_book``); one that
-    isn't an id, as it is (it matches no loaded line)."""
-    try:
+def _in_book(own_id: str | None, book: str, where: Path) -> str | None:
+    """An id from a book's own file ``where`` with the book's prefix (``ids.in_book``).
+    SeedError for an id that carries a prefix already (a book's own files write none), or
+    one no book has; anything that isn't an id is passed through as it is (it matches no
+    loaded line)."""
+    for parse in (ids.parse_region, ids.parse_line):
+        try:
+            parsed = parse(own_id)
+        except ids.UnknownPrefix as e:
+            raise SeedError(f"{where}: {own_id!r}: {e}") from None
+        except ValueError:
+            continue
+        if parsed.book != DEFAULT_BOOK:
+            raise SeedError(
+                f"{where}: {own_id!r} carries a prefix: a book's own files write none"
+            )
         return ids.in_book(own_id, book)
-    except ValueError:
-        return own_id
+    return own_id
 
 
 PRACTICE_TASK = "practice"  # the practice keys' task in the private transcriptions
@@ -720,7 +729,7 @@ def load_practice(
     *,
     add: bool = False,
     rechecked: str | None = None,
-    book: str = V3_BOOK,
+    book: str = DEFAULT_BOOK,
 ) -> dict:
     """Load ``book``'s practice pages ``pages``, in that order, with their answer keys
     (Phase 12, "Practice pages"; maintainer, 2026-12-07 and 2026-12-15). The keys are
@@ -774,7 +783,7 @@ def load_practice(
         if conn.execute(
             "SELECT 1 FROM page WHERE book = %s AND page = %s", (book, page)
         ).fetchone() is None:
-            problems.append(f"p{page}: not loaded" + ("" if book == V3_BOOK else f" ({book})"))
+            problems.append(f"p{page}: not loaded" + ("" if book == DEFAULT_BOOK else f" ({book})"))
             continue
         if practice_book is not None and book != practice_book:
             problems.append(f"p{page}: a {book} page, and the practice pages are {practice_book}'s")
@@ -813,7 +822,7 @@ def load_practice(
             problems.append(f"p{page}: {worn_file.name}: {'; '.join(errors[:3])}")
             continue
         records = {
-            _in_book(reg, book): rec
+            _in_book(reg, book, path): rec
             for reg, rec in json.loads(path.read_text(encoding="utf-8")).items()
         }
         promoted = {bool((rec or {}).get("promoted")) for rec in records.values()}
@@ -956,7 +965,7 @@ def promote_practice(
     transcriptions: Path | None,
     pages: list[int] | None = None,
     repo: Path = REPO,
-    book: str = V3_BOOK,
+    book: str = DEFAULT_BOOK,
 ) -> list[dict]:
     """Promote ``book``'s pages reviewed in R0 to practice pages, step one (Phase 12, "Practice
     pages", "Promoted pages"; maintainer, 2026-12-15): write each page's key,
@@ -1122,7 +1131,7 @@ def _book_arg(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--book",
         choices=sorted(LAYOUTS),
-        default=V3_BOOK,
+        default=DEFAULT_BOOK,
         help="the book (default: %(default)s)",
     )
 
@@ -1132,7 +1141,7 @@ def _plan_of(book: str, given: Path | None) -> Path:
     book's lives in its data repo, so it must be named."""
     if given is not None:
         return given
-    if book != V3_BOOK:
+    if book != DEFAULT_BOOK:
         raise SeedError(f"name {book}'s audit plan with --plan")
     return PLAN
 
@@ -1282,7 +1291,7 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "load":
             layout = LAYOUTS[args.book]
             seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed, layout)
-            plan = args.plan or (PLAN if args.book == V3_BOOK else None)
+            plan = args.plan or (PLAN if args.book == DEFAULT_BOOK else None)
             if plan is None or not plan.exists():
                 if os.environ.get("LABELER_AUTH") != DEV:
                     _plan_of(args.book, plan)  # names the plan to give

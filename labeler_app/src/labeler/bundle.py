@@ -37,12 +37,13 @@ import json
 from pathlib import Path
 
 from grabar_shared import ids
+from grabar_shared.ids import DEFAULT_BOOK  # the book of a header that names none (v3)
 
 # v3 (2026-12-04): raw engine readings, capitals; the Տօնացոյց's writer's (seed/build.py)
 FORMAT, VERSION = "labeler-seed", 3
 VERSIONS = (3, 4)  # what the reader reads: v4 names its book
-V3_BOOK = "tonatsoyts"  # the book of a header that names none (every v3 bundle)
 GROUP_RULES = ("freeze", "gemini-engine")  # v4's ``groups.from``, beside ``dev``
+GROUP_KEYS = ("file", "sha256", "seed_sha256")  # v4's groups, beside ``from``
 DEV = "dev"
 
 
@@ -86,12 +87,11 @@ def header_problem(header: dict) -> str | None:
     names = [header.get("engines"), header.get("raw")]
     if not all(isinstance(n, list) and all(isinstance(e, str) for e in n) for n in names):
         return "engines and raw are lists of engine names"
-    if not header["engines"] or set(header["engines"]) & set(header["raw"]):
-        return "engines names the correctors, raw the other engines, and none is both"
+    every = header["engines"] + header["raw"]
+    if not header["engines"] or len(set(every)) != len(every):
+        return "engines names the correctors, raw the other engines, each once and none in both"
     return None
 
-
-GROUP_KEYS = ("file", "sha256", "seed_sha256")  # v4's groups, beside ``from``
 
 
 def line_problem(header: dict, line: dict) -> str | None:
@@ -103,8 +103,8 @@ def line_problem(header: dict, line: dict) -> str | None:
 
 
 def book(header: dict) -> str:
-    """The book of a bundle page: its header's ``book``, else ``V3_BOOK``."""
-    return header.get("book", V3_BOOK)
+    """The book of a bundle page: its header's ``book``, else ``DEFAULT_BOOK``."""
+    return header.get("book", DEFAULT_BOOK)
 
 
 def groups_made_by(header: dict) -> str:

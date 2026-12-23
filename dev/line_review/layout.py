@@ -8,9 +8,10 @@
   region ever made, append-only, so data on a region that no layout uses any more (a
   transcription typed before a line was reshaped) can still be cropped or matched by
   overlap. Every region that data is keyed by is in it.
-- A **layout** is one complete segmentation of the book. ``review-2026`` is the reviewed
-  one, ``data/verified_lines/``: it owns reading order and line ids, so ``p520.013`` is
-  an attribute of a line in the layout, and data is keyed by region.
+- A **layout** is one complete segmentation of the book. The book's (``books.toml``:
+  the Տօնացոյց's ``review-2026``) is the reviewed one, ``data/verified_lines/``: it owns
+  reading order and line ids, so ``p520.013`` is an attribute of a line in the layout,
+  and data is keyed by region.
 
 Stdlib only: the OCR engine venvs import it too.
 """
@@ -28,7 +29,7 @@ import books
 from . import jsonfmt
 
 REPO_ROOT = books.root()  # the chosen book's data root (books/)
-LAYOUT_ID = "review-2026"
+LAYOUT_ID = books.current().layout  # the chosen book's (the Տօնացոյց's: review-2026)
 LAYOUT_DIR = REPO_ROOT / "data" / "verified_lines"
 REGIONS_DIR = REPO_ROOT / "data" / "regions"
 

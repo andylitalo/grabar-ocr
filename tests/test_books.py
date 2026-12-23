@@ -160,6 +160,10 @@ out["private"] = str(transcribe.PRIVATE_ROOT)
 from dev.ocr_eval import ceiling
 out["rules"] = {"excluded": sorted(ceiling.EXCLUDED_PAGES), "excluded_tr": sorted(transcribe.EXCLUDED_PAGES),
                 "printed_824": storage.expected_page_number(824)}
+from dev.line_review import layout
+from dev.ocr_eval import bookwide, capitals
+out["layout"] = sorted({layout.LAYOUT_ID, bookwide.LAYOUT, capitals.LAYOUT})
+out["drop_caps"] = common.DROP_CAPS.name
 print(json.dumps(out))
 """
 
@@ -181,6 +185,7 @@ def test_the_pipeline_reads_the_tonatsoyts_from_this_checkout_by_default():
     assert all(p.startswith(str(REPO) + "/") for p in out["book_paths"])
     assert len(out["loaded"]) == len(PIPELINE) + len(SCRIPTS)
     assert out["rules"] == {"excluded": [641], "excluded_tr": [641], "printed_824": "820"}
+    assert (out["layout"], out["drop_caps"]) == (["review-2026"], "review-2026.jsonl")
 
 
 def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tmp_path):
@@ -195,6 +200,7 @@ def test_the_pipeline_reads_another_book_from_its_root_and_its_code_from_here(tm
     assert code[4].startswith(str(REPO.parent / "armenian-lectionary"))
     assert out["private"] == str(REPO.parent / "grabar-ocr-private" / "books" / "chashots")
     assert out["rules"] == {"excluded": [], "excluded_tr": [], "printed_824": "398"}
+    assert (out["layout"], out["drop_caps"]) == (["chashots-2026"], "chashots-2026.jsonl")
 
 
 # The one book-id test outside books/: the private checkout's folder layout, not a book's fact.

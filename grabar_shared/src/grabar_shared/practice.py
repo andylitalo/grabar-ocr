@@ -97,7 +97,7 @@ def _common_errors(rec: dict, page: int, fields: tuple[str, ...], time: str) -> 
     except ValueError:
         parsed = None
         errors.append(f"region {region!r} is not [<prefix>:]p<N>/<16 hex>")
-    if parsed is not None and parsed.book != ids.BOOKS[""]:
+    if parsed is not None and parsed.book != ids.DEFAULT_BOOK:
         errors.append(f"region {region} carries a prefix: a book's own files write none")
     elif parsed is not None and parsed.page != page:
         errors.append(f"region {region} is not on page {page}")
