@@ -9,6 +9,7 @@ Each test points storage at a tmp dir holding one synthetic two-column baseline 
 from __future__ import annotations
 
 import json
+import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -520,3 +521,13 @@ def test_pick_crops_a_region_from_the_store_even_one_the_layout_no_longer_has(cl
     w, h = Image.open(io.BytesIO(crop.content)).size
     assert (w, h) == (600 + 2 * crops.PAD, 40 + 2 * crops.PAD)  # the retired shape's own box
     assert client.get(f"/api/regions/p{PAGE}/0123456789abcdef/crop.png").status_code == 404
+
+
+def test_top_up_refuses_a_book_whose_strata_its_quotas_dont_name(client, monkeypatch):
+    """Under another book (here a page put in a part, as the Ճաշոց's are) the test set's
+    Տօնացոյց quotas name none of its body strata: the top-up answers 409, saving nothing."""
+    verify()
+    monkeypatch.setattr(tr, "_RULES", types.SimpleNamespace(volume=lambda pdf: "part1"))
+    r = client.post("/api/transcribe/sample")
+    assert r.status_code == 409 and "part1-body" in r.json()["detail"]
+    assert not tr.sample_path().exists()

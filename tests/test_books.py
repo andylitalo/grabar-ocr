@@ -40,6 +40,11 @@ def test_every_book_defines_its_rules(book):
     assert callable(rules.printed_page)
     assert isinstance(rules.EXCLUDED_PAGES, frozenset)
     assert rules.DROP_CAP_KINDS is None or rules.DROP_CAP_KINDS.is_file()
+    pages = rules.PRACTICE_PAGES
+    assert isinstance(pages, tuple) and len(pages) == len(set(pages))
+    assert all(rules.printed_page(p) is not None for p in pages)  # pages of the text
+    assert not set(pages) & rules.EXCLUDED_PAGES
+    assert all(isinstance(rules.volume(p), str) for p in pages)
 
 
 def test_a_book_lacking_a_rule_is_refused(monkeypatch):
@@ -52,6 +57,27 @@ def test_a_book_lacking_a_rule_is_refused(monkeypatch):
 def test_tonatsoyts_rules():
     r = books.rules(books.registry()["tonatsoyts"])
     assert r.printed_page(458) == "454" and r.EXCLUDED_PAGES == {641}
+    assert r.PRACTICE_PAGES == (497, 610)
+    # The test set's strata are stored by these names: the split is exactly the old VOL1.
+    assert all(r.volume(p) == ("vol1" if p in range(453, 552) else "vol2")
+               for p in range(1, 700))
+
+
+def test_chashots_practice_pages_are_one_per_part():
+    """p.101 in part 1 (PDF 7-424), p.520 in part 2 (427-824): maintainer, 2026-12-22."""
+    rules = books.rules(books.registry()["chashots"])
+    pages = rules.PRACTICE_PAGES
+    assert pages == (101, 520)
+    parts = [next(i for i, (lo, hi, _) in enumerate(rules.PARTS) if lo <= p <= hi)
+             for p in pages]
+    assert sorted(parts) == list(range(len(rules.PARTS)))
+    assert [rules.volume(p) for p in pages] == ["part1", "part2"]
+
+
+def test_chashots_volume_follows_its_paginations():
+    volume = books.rules(books.registry()["chashots"]).volume
+    assert [volume(p) for p in (7, 101, 424, 427, 428, 520, 824)] == [
+        "part1", "part1", "part1", "part2", "part2", "part2", "part2"]
 
 
 def test_chashots_prints_two_paginations():

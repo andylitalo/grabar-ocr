@@ -329,7 +329,11 @@ def top_up_sample() -> dict:
     """Top up the Phase 10 test set (the ceiling sample is made by dev/ocr_eval/ceiling.py)."""
     pool = tr.candidates(_verified_pages())
     with tr.locked():
-        tr.save_sample(tr.top_up(tr.load_sample(), pool))
+        try:
+            sample = tr.top_up(tr.load_sample(), pool)
+        except ValueError as e:  # a stratum the quotas don't name (another book's volumes)
+            raise HTTPException(status_code=409, detail=str(e))
+        tr.save_sample(sample)
     return _transcribe_state(tr.TESTSET)
 
 

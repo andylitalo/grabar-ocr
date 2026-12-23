@@ -306,3 +306,13 @@ def test_writers_in_two_processes_lose_no_update(tmp_path):
              for _ in range(2)]
     assert all(p.wait(timeout=60) == 0 for p in procs)
     assert json.loads((tmp_path / "ceiling" / "sample.json").read_text())["n"] == 80
+
+
+def test_top_up_refuses_a_stratum_its_quotas_dont_name():
+    """Another book's body strata (the Ճաշոց's part1-body) aren't in the Տօնացոյց's
+    quotas: its lines could never be picked, so the top-up refuses instead of quietly
+    leaving them out."""
+    pool = [{"id": "p101.001", "region": "p101/" + "0" * 16, "page": 101,
+             "stratum": "part1-body"}]
+    with pytest.raises(ValueError, match="part1-body"):
+        tr.top_up(tr.new_sample(seed="s"), pool)

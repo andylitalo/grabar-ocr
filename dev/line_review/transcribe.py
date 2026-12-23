@@ -64,14 +64,14 @@ def transcriptions_dir() -> Path:
     return TRANSCRIPTIONS_DIR
 TESTSET = "testset"
 PRACTICE = "practice"
-# The practice pages (maintainer: p497 2026-11-17, p610 2026-12-07): Vol I, 64 lines;
-# Vol II, 72 lines.
-PRACTICE_PAGES = (497, 610)
+_RULES = books.rules()  # the chosen book's (books/<id>.py)
+PRACTICE_PAGES = _RULES.PRACTICE_PAGES  # the book's, typed blank
 
 STATUSES = ("done", "illegible", "bad-crop")
-VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
-EXCLUDED_PAGES = books.rules().EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
+EXCLUDED_PAGES = _RULES.EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
 DISPLAY_RATIO = 1.4         # line height / page median height for display type
+# The test set's quotas (Phase 10, the Տօնացոյց's ``testset`` task): its body strata are
+# named by its volumes (``volume`` in books/tonatsoyts.py).
 QUOTAS = {"vol1-body": 110, "vol2-body": 110, "display": 50, "drop-cap": 30}
 # Max picks per stratum per page, so each stratum spreads through the book as pages are
 # verified instead of filling from the first pages (or one stratum crowding out another).
@@ -137,7 +137,7 @@ def stratum(line: dict, page: int, median_height: float) -> str:
         return "drop-cap"
     if line["bbox"][3] - line["bbox"][1] >= DISPLAY_RATIO * median_height:
         return "display"
-    return "vol1-body" if page in VOL1 else "vol2-body"
+    return f"{_RULES.volume(page)}-body"
 
 
 def candidates(verified_pages: list[dict]) -> list[dict]:
@@ -168,8 +168,14 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
     Append-only: existing picks never move here, even if their line has since been
     retired or reshaped (``missing_picks`` reports those until ``migrate repair`` moves
     them). Ranked by line id, as the first picks were; each new pick names its region
-    and its id.
+    and its id. Refuses a pool with a stratum the quotas don't name: its lines could never
+    be picked (the test set's quotas are the Տօնացոյց's; another book's body strata are
+    named by its own volumes).
     """
+    unnamed = sorted({c["stratum"] for c in pool} - set(sample["quotas"]))
+    if unnamed:
+        raise ValueError(f"the sample's quotas name no stratum {unnamed}: give this book "
+                         "its own quotas before topping up its test set")
     picks = list(sample["picks"])
     taken = {p["id"] for p in picks}
     caps = sample.get("per_page", PER_PAGE)
