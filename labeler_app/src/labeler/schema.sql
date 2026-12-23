@@ -710,8 +710,8 @@ ALTER TABLE contributor ADD COLUMN IF NOT EXISTS book text;
 -- `provisional`: a one-page practice set passed by someone trained on another book, until
 -- their first checked plants in real work on the book decide (labeler.practice, "Trust").
 -- Only added and widened, so the revision before it runs on this schema: its inserts name
--- no book, and `trust_change.book` defaults to the Տօնացոյց until a later change drops
--- the default, as the book key's was dropped.
+-- no book, and `trust_change.book` defaulted to the Տօնացոյց until "provisional rules"
+-- (below) dropped the default, as the book key's was dropped.
 CREATE TABLE IF NOT EXISTS book_trust (
     contributor  bigint NOT NULL REFERENCES contributor,
     book         text NOT NULL CHECK (book <> 'tonatsoyts'),
@@ -757,3 +757,10 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- ------------------------------------------------------------------ provisional rules
+-- (docs/backlog/second_book.md, section 4, "Provisional"; maintainer, 2026-12-23.) Every
+-- trust change names its book: the revision before this one (cc53582) does, so the
+-- default kept for the one before it (3ae3dc3) goes, as the book key's did (a no-op once
+-- dropped).
+ALTER TABLE trust_change ALTER COLUMN book DROP DEFAULT;

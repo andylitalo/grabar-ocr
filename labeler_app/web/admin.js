@@ -171,7 +171,10 @@ function lists() {
   ta.replaceChildren();
   for (const a of alerts) {
     const { claim, region, ...rest } = a.detail;
-    const detail = Object.entries(rest).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ");
+    // a failed check's pages finished while provisional: as the page column shows a page
+    const shown = (k, v) => k === "pages" && Array.isArray(v)
+      ? v.map((x) => page(x.page, x.page_number)).join(" ") || "none" : JSON.stringify(v);
+    const detail = Object.entries(rest).map(([k, v]) => `${k} ${shown(k, v)}`).join(", ");
     const kind = el("td", { class: "kind" }, a.kind);
     ta.append(row(when(a.at), kind, personLink(a.contributor, a.first_name), page(a.page, a.page_number),
       el("td", { class: "id" }, a.line_id || "–"), detail + (claim ? ` (claim ${claim})` : "")));
@@ -247,7 +250,8 @@ async function person() {
     + `${entry.checks.found} of ${entry.checks.of}` : "";
   let state = `Trust (${d.book_title}): ${d.trust} since ${when(d.trust_at)}.`;
   const v = d.verification; // provisional: the check after a one-page practice set
-  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} (needs ${v.needed}).`;
+  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} `
+    + `(needs ${v.needed}), over ${v.pages} ${v.pages === 1 ? "page" : "pages"} finished since.`;
   const st = d.practice;
   if (st) {
     const where = { todo: "to do", active: "a page open",

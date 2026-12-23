@@ -674,10 +674,18 @@ def alert_summary(
             f"{detail['caught']} of {_count(detail['plants'], 'planted mistake')} found){then}"
         )
     if kind == "provisional check failed":
+        done = len(detail.get("pages", []))
         return (
             f"{who} didn't pass the check after a one-page practice set on {detail['book']} "
             f"({detail['caught']} of {_count(detail['checked'], 'planted mistake')} found); "
-            "a full practice set comes next"
+            f"a full practice set comes next; {_count(done, 'page')} finished while "
+            "provisional, not requeued (listed on the admin page)"
+        )
+    if kind == "provisional check open":
+        return (
+            f"{who} has finished {_count(detail['pages'], 'page')} on {detail['book']} while "
+            f"provisional, the check still open ({detail['checked']} of "
+            f"{detail['of']} planted mistakes checked, {detail['caught']} found)"
         )
     if kind == "practice key disputed":
         line = f", line {line_id}" if line_id else ""

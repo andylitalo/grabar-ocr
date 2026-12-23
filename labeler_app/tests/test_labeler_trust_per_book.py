@@ -155,6 +155,13 @@ def work(client, who: str, page: int, caught: int) -> None:
         assert r.status_code == 200, r.text
 
 
+def check(pool, uid: str, book: str = CH) -> dict | None:
+    """Where ``uid``'s check on ``book`` stands, as the admin report shows it (home shows
+    only that one is under way)."""
+    with pool.connection() as c:
+        return practice.verification(c, _id(pool, uid), book)
+
+
 def changes(pool, uid: str) -> list[tuple]:
     with pool.connection() as c:
         return [
@@ -288,7 +295,10 @@ def test_trained_on_another_book_practises_one_page_and_is_provisional(
     assert result.json()["practice"] is None
     got = me(client, "dora")
     assert (got["trust"], got["practice"]) == ("provisional", None)
-    assert got["verification"] == {"book": CH, "checked": 0, "caught": 0, "of": 4, "needed": 2}
+    assert got["verification"] == {"book": CH}  # under way: home shows no counts
+    assert check(pool, "dora") == {
+        "book": CH, "checked": 0, "caught": 0, "of": 4, "needed": 2, "pages": 0,
+    }
     assert changes(pool, "dora") == [(CH, "provisional", "practice")]
     with pool.connection() as c:  # her Տօնացոյց trust is as it was
         assert c.execute("SELECT trust, trust_at FROM contributor WHERE id = %s",
@@ -347,9 +357,8 @@ def test_the_maintainer_setting_practice_again_means_the_full_set(
 def test_the_check_passes_at_four_plants_with_half_caught(client, pool, books) -> None:
     provisional(client)
     work(client, "dora", 540, caught=0)  # 2 of the 4 missed: still reachable
-    got = me(client, "dora")
-    assert got["trust"] == "provisional"
-    assert (got["verification"]["checked"], got["verification"]["caught"]) == (2, 0)
+    assert me(client, "dora")["trust"] == "provisional"
+    assert (check(pool, "dora")["checked"], check(pool, "dora")["caught"]) == (2, 0)
     work(client, "dora", 541, caught=2)  # 2 of 4: the set's bar (caught × 2 ≥ checked)
     got = me(client, "dora")
     assert (got["trust"], got["verification"]) == ("trained", None)
@@ -369,7 +378,10 @@ def test_one_of_four_fails_the_check_and_the_next_set_is_full(client, pool, book
     assert changes(pool, "dora")[-1] == (CH, "practice", "verification")
     (a,) = alerts(pool, "provisional check failed")
     assert (a["book"], a["page"], a["detail"]) == (
-        CH, None, {"book": CH, "checked": 4, "caught": 1, "of": 4},
+        CH, None, {"book": CH, "checked": 4, "caught": 1, "of": 4, "pages": [
+            {"page": 540, "page_number": "534", "pass": "A"},
+            {"page": 541, "page_number": "535", "pass": "A"},
+        ]},
     )
     assert client.post("/api/claims", json={}, headers=as_("dora")).status_code == 403
     with pool.connection() as c:
@@ -387,23 +399,21 @@ def test_three_misses_fail_the_check_early(client, pool, books) -> None:
     got = me(client, "dora")
     assert got["trust"] == "practice"
     (a,) = alerts(pool, "provisional check failed")
-    assert a["detail"] == {"book": CH, "checked": 3, "caught": 0, "of": 4}
+    assert a["detail"] == {"book": CH, "checked": 3, "caught": 0, "of": 4, "pages": [
+        {"page": 540, "page_number": "534", "pass": "A"},
+        {"page": 542, "page_number": "536", "pass": "A"},
+    ]}
     assert claims.alert_summary("provisional check failed", 7, "Dora", None, None, a["detail"]) == (
         "Dora (contributor 7) didn't pass the check after a one-page practice set on chashots "
-        "(0 of 3 planted mistakes found); a full practice set comes next"
+        "(0 of 3 planted mistakes found); a full practice set comes next; 2 pages finished "
+        "while provisional, not requeued (listed on the admin page)"
     )
 
 
-def test_a_known_answer_item_counts_in_the_check(client, pool, books) -> None:
-    """Known-answer items are plants in real work too (``claims.PERSON_PLANTS``): one
-    missed on the pick screen, after p540's two, fails the check early, as it is
-    answered, and releases the page of the book she holds, as any change away from real
-    work does."""
-    provisional(client)
-    work(client, "dora", 540, caught=0)
-    held = client.post("/api/claims", json={"page": 541}, headers=as_("dora")).json()
-    reg = ch(543, 1)
-    answer = fold(AGREED)
+def _ch_check(pool, page: int) -> None:
+    """A gold line, the first of Ճաշոց ``page``, with a reading one letter off, on a page
+    alice has done in pass A: a known-answer item of the Ճաշոց for anyone else."""
+    reg, answer = ch(page, 1), fold(AGREED)
     with pool.connection() as c:
         c.execute(
             "UPDATE region SET readings = %s WHERE region = %s",
@@ -413,27 +423,49 @@ def test_a_known_answer_item_counts_in_the_check(client, pool, books) -> None:
                   (reg, answer))
         c.execute(
             "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
-            "SELECT %s, 543, 'A', id, 'done', now() FROM contributor WHERE uid = 'alice'",
-            (CH,),
+            "SELECT %s, %s, 'A', id, 'done', now() FROM contributor WHERE uid = 'alice'",
+            (CH, page),
         )
+
+
+def test_a_provisional_contributor_does_real_pages_but_decides_nothing(
+    client, pool, books
+) -> None:
+    """Deciding needs ``trained`` on the item's book (maintainer, 2026-12-23): Dora, a
+    trusted labeler provisional on the Ճաշոց, does its pages, but the pick screen refuses
+    her there, home offers her nothing to decide, and a known-answer item of it leased to
+    her is refused when she answers. Her Տօնացոյց items she decides as before; once her
+    Ճաշոց check passes, that book's too."""
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'dora'")
+    _rate(pool, 0)
+    provisional(client)
+    r = client.get("/api/pick/next", headers=as_("dora"))
+    assert r.status_code == 403 and "check on this book" in r.json()["detail"], r.text
+    assert client.get("/api/progress", headers=as_("dora")).json()["decide"] is None
+    _ch_check(pool, 543)
     with pool.connection() as c:
-        dora = practice.on_book(
-            c, c.execute("SELECT * FROM contributor WHERE uid = 'dora'").fetchone()
-        )
-        claims.lock_person(c, dora)  # as a decision takes it (adjudicate.decide)
-        lease = known.draw(c, dora, random.Random(4))
-        assert lease is not None
-        lease = known.lease(c, lease["id"], dora, timedelta(minutes=5))
-        o = lease["options"][0]  # picked as shown: the plant kept
-        row = known.answer(c, dora, lease, client_id=str(uuid.uuid4()), key=o["key"],
-                           raw=o["text"], seconds=1.0)
-        assert row["caught"] is False
-        assert practice.trust_of(c, dora["id"], CH)["trust"] == "practice"
-    (a,) = alerts(pool, "provisional check failed")
-    assert a["detail"]["checked"] == 3
-    with pool.connection() as c:
-        state = c.execute("SELECT state FROM claim WHERE id = %s", (held["claim"]["id"],))
-        assert state.fetchone()["state"] == "released"
+        dora = c.execute("SELECT * FROM contributor WHERE uid = 'dora'").fetchone()
+        drawn = known.draw(c, dora, random.Random(4))
+        assert drawn is not None
+        lease = known.lease(c, drawn["id"], dora, timedelta(minutes=5))
+    r = _decide(client, {"id": lease["token"]}, who="dora", key=lease["options"][0]["key"])
+    assert r.status_code == 403 and "check on this book" in r.json()["detail"], r.text
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item WHERE answered_at IS NOT NULL"
+                )[0]["n"] == 0
+    # the Տօնացոյց, where she is trained: as before
+    _audit_change(client, pool)
+    choose(client, "dora", TON)
+    assert client.get("/api/progress", headers=as_("dora")).json()["decide"]["count"] == 1
+    item = _next(client, "dora")
+    assert item["line_id"] == "p520.001"
+    assert _decide(client, item, who="dora", key=item["options"][0]["key"]).status_code == 200
+    # the check passed: the Ճաշոց's items are hers to decide
+    choose(client, "dora", CH)
+    work(client, "dora", 540, caught=2)
+    work(client, "dora", 541, caught=2)
+    assert me(client, "dora")["trust"] == "trained"
+    assert client.get("/api/progress", headers=as_("dora")).json()["decide"] is not None
+    assert client.get("/api/pick/next", headers=as_("dora")).status_code == 200
 
 
 def test_the_check_counts_only_its_books_plants(client, pool, books) -> None:
@@ -444,11 +476,11 @@ def test_the_check_counts_only_its_books_plants(client, pool, books) -> None:
     with pool.connection() as c:
         assert claims.recent_plants(c, _id(pool, "dora")) == [False]
     provisional(client)
-    assert me(client, "dora")["verification"]["checked"] == 0
+    assert check(pool, "dora")["checked"] == 0
     choose(client, "dora", TON)
     work(client, "dora", 521, caught=0)  # on the Տօնացոյց since: still none of the Ճաշոց's
     choose(client, "dora", CH)
-    assert me(client, "dora")["verification"]["checked"] == 0
+    assert check(pool, "dora")["checked"] == 0
 
 
 def test_plants_from_before_the_provisional_trust_are_no_part_of_the_check(
@@ -467,10 +499,10 @@ def test_plants_from_before_the_provisional_trust_are_no_part_of_the_check(
         cli.add_contributor(c, "andy", "Andy", role="contributor")
         c.execute("UPDATE contributor SET trust = 'trained' WHERE id = %s", (andy,))
     provisional(client, "andy")
-    assert me(client, "andy")["verification"]["checked"] == 0
+    assert (check(pool, "andy")["checked"], check(pool, "andy")["pages"]) == (0, 0)
     work(client, "andy", 541, caught=2)
-    got = me(client, "andy")["verification"]
-    assert (got["checked"], got["caught"]) == (2, 2)
+    got = check(pool, "andy")
+    assert (got["checked"], got["caught"], got["pages"]) == (2, 2, 1)
 
 
 def test_a_trust_change_on_another_book_waits_for_a_save_under_way(pool, books) -> None:

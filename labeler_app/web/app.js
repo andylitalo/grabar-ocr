@@ -495,15 +495,16 @@ const BLOCKED = "Thank you for your work on the practice pages. The maintainer w
   + "touch about next steps.";
 
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+const VERIFY_NOTE = "You passed a one-page practice set for this book. A check is under "
+  + "way: the planted mistakes in your first real pages of it confirm it.";
 
 function verifyNote(v) {
   // Provisional on this book (GET /api/me's `verification`; maintainer, 2026-12-23): a
   // one-page practice set passed, and the first planted mistakes in real work decide.
+  // Home says only that a check is under way, never its counts.
   $("verify-note").hidden = !v;
   if (!v) return;
-  $("verify-note").textContent = `You passed a one-page practice set for this book. Your `
-    + `first ${v.of} planted mistakes in real work confirm it: find at least ${v.needed}. `
-    + `${v.checked} of ${v.of} so far.`;
+  $("verify-note").textContent = VERIFY_NOTE;
 }
 
 function practiceHome(me) {
@@ -2629,8 +2630,10 @@ async function practiceResult(attemptId) {
       pending: "waiting on a flagged key" }[state] || state}`;
   const button = $("done-home");
   let text;
-  if (d.trust === "trained") {
-    text = "You've passed the practice pages: real pages are open to you now.";
+  if (d.trust === "trained" || d.trust === "provisional") {
+    text = d.trust === "trained"
+      ? "You've passed the practice pages: real pages are open to you now."
+      : `Real pages are open to you now. ${VERIFY_NOTE}`; // a one-page set passed
     button.textContent = "Start labeling";
     button.onclick = async () => { await goHome(); claim(null); }; // as Continue labeling
   } else if (!st) {

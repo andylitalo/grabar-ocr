@@ -121,11 +121,15 @@ from .errors import Conflict, Forbidden, Invalid, NotFound
 TRUSTS = ("practice", "provisional", "trained", "paused")
 SETTABLE = ("practice", "trained", "paused")  # the maintainer's; provisional is a short set's
 WORKING = ("trained", "provisional")  # real work (``gate``)
+DECIDING = ("trained",)  # decisions and known-answer items (``gate_decide``)
 SOURCES = ("cli", "admin", "practice", "verification")
 PLANTS = 2  # per practice page: no higher a rate than real work (maintainer, 2026-12-15)
 SET_PAGES = 2  # pages in a practice set
 SHORT_SET_PAGES = 1  # for someone trained on another book (maintainer, 2026-12-23)
 VERIFY_PLANTS = 4  # checked plants in real work that decide a provisional contributor
+# pages finished while provisional on a book, the check still open, that alert the
+# maintainer once (``provisional check open``; maintainer, 2026-12-23)
+PROVISIONAL_PAGES = 6
 MAX_SETS = 3  # failed sets since trust_at that block the contributor (no more pages)
 RULINGS = ("key-right", "key-fixed")
 _RNG = random.SystemRandom()
@@ -186,13 +190,28 @@ def on_book(conn: psycopg.Connection, me: dict, book: str | None = None) -> dict
 
 
 def gate(me: dict) -> None:
-    """Real work (a claim, a save on one, a report, a decision) is for admins and for
-    contributors trained, or provisional, on the book (``me`` from ``on_book``)."""
+    """Real work (a claim, a save on one, a report) is for admins and for contributors
+    trained, or provisional, on the book (``me`` from ``on_book``)."""
     if me["role"] == "admin" or me["trust"] in WORKING:
         return
     if me["trust"] == "paused":
         raise Forbidden("your labeling is paused: the maintainer will be in touch")
     raise Forbidden("the practice pages come first")
+
+
+def may_decide(me: dict) -> bool:
+    """Whether ``me`` (from ``on_book``) decides items of the book: admins, and
+    contributors ``trained`` there (``DECIDING``). A provisional contributor does real
+    pages but decides nothing until their check passes (maintainer, 2026-12-23)."""
+    return me["role"] == "admin" or me["trust"] in DECIDING
+
+
+def gate_decide(me: dict) -> None:
+    """A decision, a known-answer item, and the pick screen's next item (``me`` from
+    ``on_book``, of the item's book): ``gate``, then ``may_decide``."""
+    gate(me)
+    if not may_decide(me):
+        raise Forbidden("deciding items waits until your check on this book is done")
 
 
 def set_trust(
@@ -1577,12 +1596,33 @@ def report(conn: psycopg.Connection, contributor: int, book: str) -> dict:
 # ------------------------------------------------------------------ the check after a short set
 
 
+def provisional_pages(conn: psycopg.Connection, contributor: int, book: str) -> list[dict]:
+    """The pages of ``book`` a contributor provisional there has finished since: their
+    claims of it taken since its ``trust_at`` and done, in the order finished, each
+    ``{page, page_number, pass}``. None are requeued on a failed check; the maintainer
+    decides (maintainer, 2026-12-23)."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            f"""SELECT c.page, p.page_number, c.pass FROM claim c
+                JOIN page p ON p.book = c.book AND p.page = c.page
+                JOIN contributor k ON k.id = c.contributor
+                WHERE c.contributor = %(c)s AND c.book = %(book)s AND c.state = 'done'
+                  AND c.claimed_at >= {TRUST_AT_SQL.format(k='k')}
+                ORDER BY c.ended_at, c.id""",
+            {"c": contributor, "book": book},
+        )
+    ]
+
+
 def verification(conn: psycopg.Connection, contributor: int, book: str) -> dict | None:
     """Where a contributor ``provisional`` on ``book`` stands (None for anyone else):
     their first ``VERIFY_PLANTS`` checked plants in real work on the book since its
     ``trust_at`` (claims' plants and answered known-answer items, ``caught`` not null:
-    ``claims.PERSON_PLANTS``), ``{book, checked, caught, of, needed}`` (``needed``: the
-    plants to catch, half of ``of``)."""
+    ``claims.PERSON_PLANTS``), ``{book, checked, caught, of, needed, pages}``
+    (``needed``: the plants to catch, half of ``of``; ``pages``: how many pages they have
+    finished there since, ``provisional_pages``). For admins: home shows the person only
+    that a check is under way (maintainer, 2026-12-23)."""
     t = trust_of(conn, contributor, book)
     if t["trust"] != "provisional":
         return None
@@ -1603,6 +1643,7 @@ def verification(conn: psycopg.Connection, contributor: int, book: str) -> dict 
         "caught": sum(got),
         "of": VERIFY_PLANTS,
         "needed": (VERIFY_PLANTS + 1) // 2,
+        "pages": len(provisional_pages(conn, contributor, book)),
     }
 
 
@@ -1611,11 +1652,14 @@ def verify(conn: psycopg.Connection, contributor: int, book: str) -> dict | None
     when a claim of theirs is done (``claims.score_plants``) or a known-answer item is
     answered (``known.answer``; their row locked by then, ``claims.lock_person``). At
     ``VERIFY_PLANTS`` checked, the set's bar (``passes``: caught × 2 ≥ checked) makes
-    them ``trained``; failing it, or once
-    too many misses make it unreachable, sends them back to ``practice`` on the book
-    (their active claim there released, as any change away from real work), with an alert
-    (``provisional check failed``), and their next set is the full one (``set_size``).
-    Both changes are recorded with source ``verification``. Returns the check
+    them ``trained``; failing it, or once too many misses make it unreachable, sends them
+    back to ``practice`` on the book (their active claim there released, as any change
+    away from real work), with an alert (``provisional check failed``) that lists the
+    pages they finished while provisional (``provisional_pages``: none is requeued, the
+    maintainer decides), and their next set is the full one (``set_size``). Both changes
+    are recorded with source ``verification``. While it is open, once they have finished
+    ``PROVISIONAL_PAGES`` pages there, the maintainer is alerted, once per person and
+    book (``provisional check open``); nothing else changes. Returns the check
     (``verification``) with ``state`` ``passed``, ``failed`` or ``open``; None when they
     aren't provisional."""
     v = verification(conn, contributor, book)
@@ -1625,10 +1669,25 @@ def verify(conn: psycopg.Connection, contributor: int, book: str) -> dict | None
     best = VERIFY_PLANTS - (v["checked"] - v["caught"])
     reachable = passes({"new_errors": 0, "plants": VERIFY_PLANTS, "caught": best})
     if reachable and v["checked"] < VERIFY_PLANTS:
+        if v["pages"] >= PROVISIONAL_PAGES and not conn.execute(
+            "SELECT 1 FROM alert WHERE kind = 'provisional check open' AND contributor = %s "
+            "AND book = %s",
+            (contributor, book),
+        ).fetchone():
+            claims.alert(
+                conn,
+                "provisional check open",
+                contributor,
+                book,
+                None,
+                {**{k: v[k] for k in ("book", "pages", "checked", "caught", "of")},
+                 "bound": PROVISIONAL_PAGES},
+            )
         return {**v, "state": "open"}
     if reachable:  # all checked: the bar is met
         set_trust(conn, contributor, "trained", "verification", book=book)
         return {**v, "state": "passed"}
+    pages = provisional_pages(conn, contributor, book)  # before trust_at moves
     set_trust(conn, contributor, "practice", "verification", book=book)
     claims.alert(
         conn,
@@ -1636,7 +1695,7 @@ def verify(conn: psycopg.Connection, contributor: int, book: str) -> dict | None
         contributor,
         book,
         None,
-        {k: v[k] for k in ("book", "checked", "caught", "of")},
+        {**{k: v[k] for k in ("book", "checked", "caught", "of")}, "pages": pages},
     )
     return {**v, "state": "failed"}
 

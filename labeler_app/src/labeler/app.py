@@ -232,13 +232,16 @@ def create_app(
     @app.get("/api/me")
     def get_me(c: Conn, who: SignedIn) -> dict:
         claim, notice = claims.current(c, who)
+        # provisional on the book: that a check is under way there, never its counts
+        # (maintainer, 2026-12-23); the admin report has them
+        check = practice.verification(c, who["id"], who["trust_book"])
         return {
             "first_name": who["first_name"],
             "role": who["role"],
             **books(c, who),
             "trust": who["trust"],
             "practice": practice.status(c, who, who["trust_book"]),
-            "verification": practice.verification(c, who["id"], who["trust_book"]),
+            "verification": {"book": check["book"]} if check else None,
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
             "agreement": agreement.status(c, who, texts),
