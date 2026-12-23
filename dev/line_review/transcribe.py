@@ -168,8 +168,14 @@ def top_up(sample: dict, pool: list[dict]) -> dict:
     Append-only: existing picks never move here, even if their line has since been
     retired or reshaped (``missing_picks`` reports those until ``migrate repair`` moves
     them). Ranked by line id, as the first picks were; each new pick names its region
-    and its id.
+    and its id. Refuses a pool with a stratum the quotas don't name: its lines could never
+    be picked (the test set's quotas are the Տօնացոյց's; another book's body strata are
+    named by its own volumes).
     """
+    unnamed = sorted({c["stratum"] for c in pool} - set(sample["quotas"]))
+    if unnamed:
+        raise ValueError(f"the sample's quotas name no stratum {unnamed}: give this book "
+                         "its own quotas before topping up its test set")
     picks = list(sample["picks"])
     taken = {p["id"] for p in picks}
     caps = sample.get("per_page", PER_PAGE)
