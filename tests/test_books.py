@@ -61,7 +61,11 @@ def test_tonatsoyts_rules():
 
 def test_chashots_practice_pages_are_one_per_part():
     """p.101 in part 1 (PDF 7-424), p.520 in part 2 (427-824): maintainer, 2026-12-22."""
-    assert books.rules(books.registry()["chashots"]).PRACTICE_PAGES == (101, 520)
+    import books.chashots as ch
+    pages = books.rules(books.registry()["chashots"]).PRACTICE_PAGES
+    assert pages == (101, 520)
+    parts = [next(i for i, (lo, hi, _) in enumerate(ch.PARTS) if lo <= p <= hi) for p in pages]
+    assert sorted(parts) == list(range(len(ch.PARTS)))
 
 
 def test_chashots_prints_two_paginations():

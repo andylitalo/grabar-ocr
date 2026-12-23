@@ -187,7 +187,10 @@ clone; private books are checked locally.
      The rules:
      - `printed_page(pdf)`: the number the page prints;
      - `EXCLUDED_PAGES`: the pages the OCR leaves out;
-     - `DROP_CAP_KINDS`: the drop-cap sweep's hand-sorted file, or None.
+     - `DROP_CAP_KINDS`: the drop-cap sweep's hand-sorted file, or None;
+     - `corrector_prompts(base)`: the corrector's prompts for this book alone (step 3);
+     - `PRACTICE_PAGES`: the pages whose practice keys are typed blank (the transcribe
+       page's `practice` task).
    - **What they replace:** `storage.PRINTED_OFFSET`, both `EXCLUDED_PAGES = {641}`, and
      step 1's book-id branch in the sweep. A test refuses a book-id branch anywhere in
      `dev/` or `experiments/`.

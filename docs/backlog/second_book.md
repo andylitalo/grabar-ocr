@@ -67,8 +67,8 @@ The labeler reads a **bundle** (`labeler/bundle.py`): one `page_<N>.jsonl` per p
   collide.
 - **Gold and practice:** the pilot's typed lines (148 on 10 pages, in `grabar-ocr-private`)
   seed the gold lines. Two of those pages are the practice pages, kept out of the served
-  pages as on the Տօնացոյց: p.101 from part 1 and p.520 from part 2, a set of two as the
-  Տօնացոյց's pair its volumes (maintainer, 2026-12-22). They are `PRACTICE_PAGES` in
+  pages as on the Տօնացոյց: p.101 from part 1 and p.520 from part 2, one page per part,
+  as the Տօնացոյց's pair has one per volume (maintainer, 2026-12-22). They are `PRACTICE_PAGES` in
   `books/chashots.py`, so the transcribe page's `practice` task serves their 179 lines.
   The pilot's 28 typed lines on them start their keys (maintainer, 2026-12-22); the other
   151 are typed blank, then every key line is checked against its image before loading, as
