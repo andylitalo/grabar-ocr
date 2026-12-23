@@ -376,15 +376,25 @@ def _held(conn: psycopg.Connection, book: str, page: int) -> str | None:
     return row["state"] if row else None
 
 
-# A page with a known-answer item drawn for me ("R1 design"; orchestrator, 2026-12-11): its
-# gold line was shown to me with its answer among the readings, so the page is never mine
-# to review, in any pass. A condition on ``page p`` with the parameter ``me``. A check is
-# drawn only on a page whose pass A is done (``known.draw``), so pass A never serves it
-# anyway, and a claim by number is refused as done; pass B's serving must use it when it
-# is built.
-CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
-                         WHERE kr.book = p.book AND kr.page = p.page
-                           AND k.contributor = %(me)s)"""
+# A page with a check drawn for me, a known-answer item or a grown check ("R1 design",
+# Parts 1b and 3; orchestrator, 2026-12-11): its line was shown to me with its answer
+# among the readings, or its answer is a save on the page, so the page is never mine to
+# review, in any pass. A condition on ``page p`` with the parameter ``me``. A check is
+# drawn only on a page whose pass A is done (``known.draw``, ``grown.draw``), so pass A
+# never serves it anyway, and a claim by number is refused as done; pass B's serving must
+# use it when it is built.
+CHECKED_PAGE = """(EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
+                          WHERE kr.book = p.book AND kr.page = p.page
+                            AND k.contributor = %(me)s)
+                  OR EXISTS (SELECT 1 FROM grown_item k JOIN region kr ON kr.region = k.region
+                             WHERE kr.book = p.book AND kr.page = p.page
+                               AND k.contributor = %(me)s))"""
+
+# A page a release has published (``release.pages``; "R1 design", Part 3): its final
+# texts are public in the export, the answers of the checks on it among them, so no
+# check, planted or grown, is drawn or served there. A condition on ``region r``. A draft
+# locks no page (its ``pages`` are empty).
+RELEASED = """EXISTS (SELECT 1 FROM release rl WHERE rl.book = r.book AND r.page = ANY(rl.pages))"""
 
 
 def gate_on(conn: psycopg.Connection, me: dict, book: str) -> None:
@@ -406,7 +416,7 @@ def lock_person(conn: psycopg.Connection, me: dict) -> None:
 
 def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
     """The next free page of ``book``, locked (never a practice page, nor one with a
-    known-answer item drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages
+    check drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages
     others are claiming right now; a page whose claim committed after this query's snapshot
     is locked but held, so it is skipped too and the next one tried."""
     skip_books: list[str] = []
@@ -710,6 +720,9 @@ def alert_summary(
             f"provisional, check open ({detail['checked']} of {detail['of']} plants checked, "
             f"{detail['caught']} found)"
         )
+    if kind == "grown disagreement":
+        line = f", line {line_id}" if line_id else ""
+        return f"{who}: a check in the queue disagrees with its grown answer{at}{line}"
     if kind == "practice key disputed":
         line = f", line {line_id}" if line_id else ""
         return f"{who} flagged a practice key as wrong{at}{line}"

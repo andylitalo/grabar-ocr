@@ -1,7 +1,7 @@
-"""Grown checks, G1: which lines qualify, and their verified answers loaded
-(docs/phase_12_hosted_labeler.md, "R1 design", Part 3; decided by the maintainer,
-2026-12-23). Serving them on the pick screen is G2. Every function runs inside the
-caller's transaction.
+"""Grown checks: which lines qualify, their verified answers loaded (G1), and their
+serving on the pick screen (G2) (docs/phase_12_hosted_labeler.md, "R1 design", Part 3;
+decided by the maintainer, 2026-12-23). Every function runs inside the caller's
+transaction.
 
 **A grown check** is a known-answer item with no plant: a line every reading of which
 was wrong, its answer an admin's pass-A save (R0's are the maintainer's) verified on the
@@ -22,7 +22,9 @@ qualifies when nothing in ``problems`` holds:
 - it isn't gold, and its page isn't a practice page;
 - the save has no typo mark: a decider who typed the intended form would be scored wrong
   on a convention, not a reading;
-- it has two distinct wrong readings to show (``known.wrong_readings``);
+- it can make an item (``item_problems``, shared with ``make``): a machine text that is
+  there, inside the allowlist and not the answer, and another wrong reading to show
+  beside it (``known.wrong_readings``);
 - no answer is loaded for it from another save (``grown_answer.submission``).
 
 **The answers** (``write``, ``labeler.cli grow-checks --transcriptions``) go in
@@ -47,13 +49,50 @@ save, or was withdrawn as ``wrong``. Loading again replaces the set: a loaded li
 files is withdrawn, as ``practice`` when its page is a practice page now, else as
 ``changed``, and kept for the checks answered on it. So a line whose page is promoted,
 or whose save changed, leaves by running ``grow-checks --transcriptions`` again, then
-``load-grown``. ``wrong`` (an answer the maintainer
-found wrong) is G2's.
+``load-grown``. ``wrong`` (``withdraw``, ``labeler.cli withdraw-grown LINE --wrong``;
+maintainer, 2026-12-23, G2-D2: an answer the maintainer found wrong on the crop, after a
+``grown disagreement``) leaves the count of the checks answered on it
+(``labeler.admin.grown``), and ``load`` refuses its record from then on.
+
+**Served** (G2), mixed in beside the planted checks (``labeler.known``) by
+``adjudicate.next_item``: a check is drawn with probability ``known_rate``, only while a
+real item is open to the decider, at most one unanswered of either kind; it is a grown
+one with probability ``grown_share`` (``config``, 0.5) if one is open to them (``draw``),
+else a planted one, and a grown one when no planted one can be made. ``draw`` takes a
+loaded answer of the decider's chosen book (``claims.chosen_book``), not withdrawn, on a
+live line of a page whose pass A someone else has done, as a planted check's line: never
+on a page they have claimed (any pass, released or lapsed too), a practice page, or a
+page a release has published (``claims.RELEASED``: its final texts are public); never a
+line among the real items open to them (``skip``), and each line at most once per
+decider (``UNIQUE (region, contributor)``). The line's latest save must still be the one
+the answer grew from, with no decision on the line (``UNCHANGED``): a line whose final
+text changed is neither drawn nor served, and is left until ``load-grown`` withdraws it as
+``changed``. Afterwards the line never comes to
+them as a real item (``adjudicate._mine``) and its page is never served to them for
+review (``claims.CHECKED_PAGE``).
+
+**The item** (``make``; maintainer, 2026-12-23, G2-D4): the line's machine text, which
+every real item shows as one of its two and the public draft has, and the other wrong
+reading nearest the answer (``known.wrong_readings``), shuffled under opaque keys, with no
+plant, highlighted as any item's. A line whose machine text is missing or right, or with
+no other wrong reading, makes no item. The lease (``pick_lease``, item ``grown:<id>``), payload and response are a real
+item's (blind).
+
+**Scored** (``answer``) right when the save, read with today's rules, equals the answer,
+as the gold agreement compares (``admin._gold_agreement``): ``matched``, the pick or the
+typed text, ``seconds``, and two edit distances to the answer (``plants.lev``), the
+save's (``distance``) and the nearer reading's (``nearest``). Never a decision: the
+answer stays in ``grown_item``, so the export and ``certainty.json`` are unchanged by it.
+Silent for the person: not in home's checks, its Results, or the plant-miss window. A
+save that isn't the answer raises a ``grown disagreement`` alert, which names the item
+and its line, never a text.
 """
 
 from __future__ import annotations
 
 import json
+import logging
+import random
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -63,12 +102,18 @@ from grabar_shared import ids, jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared import text as tx
 
-from . import adjudicate, known, plants
-from . import export as ex
+from . import known, plants
+from . import readings as rd
 from .bundle import SeedError, refuse_public_transcriptions
+from .claims import RELEASED, alert, chosen_book, config, machine
+from .errors import Conflict, Invalid, NotFound
+
+log = logging.getLogger("labeler")
 
 TASK = "grown"  # the task in the private transcriptions
 BY = "grow-checks"
+PREFIX = "grown:"  # a grown check's pick_lease item
+SOURCE = "wrong"  # an option's private src: every reading shown is wrong
 
 
 def _shown(save: dict, readings: dict) -> list[str]:
@@ -100,6 +145,12 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
     line_id, region, submission, text, prefill, final_status, problems}``; it qualifies
     when ``problems`` is empty. ``text`` is the save as read: it never leaves the private
     files."""
+    # imported here, not at the top: adjudicate imports this module (the pick screen
+    # serves grown checks), so a top-level import would make a cycle, grown → adjudicate
+    # → grown, and grown → export → adjudicate → grown
+    from . import adjudicate
+    from . import export as ex
+
     st = ex.read_state(conn, book)
     finals = ex.finals_of(st)
     admins = {r["id"] for r in conn.execute("SELECT id FROM contributor WHERE role = 'admin'")}
@@ -156,8 +207,7 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
             problems.append("on a practice page")
         if a["id"] in marked:
             problems.append("a typo mark")
-        if len(known.wrong_readings(readings.get(reg, {}), a["text"], 2)) < 2:
-            problems.append("fewer than two distinct wrong readings")
+        problems += item_problems(a["text"], machine(r["prefill"]), readings.get(reg, {}))
         if loaded.get(reg, a["id"]) != a["id"]:
             problems.append("its loaded answer grew from another save")
         out.append(
@@ -359,3 +409,207 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
         "answers": len(rows),
         "withdrawn": len(withdrawn),
     }
+
+
+# ------------------------------------------------------------------ serving (G2)
+
+
+# The line's final text is still its answer's save: its latest save is the one the answer
+# grew from, and no decision is on the line. A condition on ``grown_answer g``. A line
+# that fails it is left until ``load-grown`` withdraws it as ``changed``.
+UNCHANGED = """NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region)
+              AND g.submission = (SELECT s.id FROM submission s WHERE s.region = g.region
+                                  ORDER BY s.id DESC LIMIT 1)"""
+
+
+def share(conn: psycopg.Connection) -> float:
+    """``grown_share`` from ``config`` (0 if the key is missing)."""
+    return float(config(conn).get("grown_share", 0))
+
+
+def pending(conn: psycopg.Connection, me: dict) -> dict | None:
+    """My unanswered grown check of my chosen book: its lease, served before anything
+    new, as ``known.pending`` serves a planted one. One whose answer is withdrawn, whose
+    line a bad-crop fix has retired or whose final text has changed since (``UNCHANGED``),
+    whose page I have claimed since, or which is a practice page or published by a
+    release now, is never served: it stays unanswered, counted nowhere, and a new check
+    may be drawn."""
+    return conn.execute(
+        f"""SELECT l.* FROM grown_item k JOIN pick_lease l ON l.id = k.lease
+            JOIN grown_answer g ON g.region = k.region AND g.withdrawn IS NULL
+            JOIN region r ON r.region = k.region AND r.state = 'live'
+            WHERE k.contributor = %(me)s AND k.answered_at IS NULL AND r.book = %(book)s
+              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim
+                                           WHERE contributor = %(me)s)
+              AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
+              AND NOT {RELEASED}
+              AND {UNCHANGED}
+            ORDER BY k.id LIMIT 1""",
+        {"me": me["id"], "book": chosen_book(conn, me)},
+    ).fetchone()
+
+
+def draw(
+    conn: psycopg.Connection, me: dict, rng: random.Random, skip: set[str] = frozenset()
+) -> dict | None:
+    """A new grown check for me (module docstring, "Served"), as a ``pick_lease`` row with
+    no holder yet (the caller leases it), or None when no loaded answer is open to me.
+    The open ones are tried in a random order until one makes an item (``make``).
+    ``skip``: the regions of the real items open to me (``adjudicate.next_item``)."""
+    rows = conn.execute(
+        f"""SELECT g.region, g.answer, r.readings, r.prefill FROM grown_answer g
+            JOIN region r ON r.region = g.region AND r.state = 'live'
+            WHERE g.withdrawn IS NULL AND g.book = %(book)s
+              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim
+                                           WHERE contributor = %(me)s)
+              AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
+              AND NOT {RELEASED}
+              AND EXISTS (SELECT 1 FROM claim c WHERE c.book = r.book AND c.page = r.page
+                          AND c.pass = 'A' AND c.state = 'done' AND c.contributor <> %(me)s)
+              AND NOT EXISTS (SELECT 1 FROM grown_item k WHERE k.region = g.region
+                              AND k.contributor = %(me)s)
+              AND {UNCHANGED}
+            ORDER BY g.region""",
+        {"me": me["id"], "book": chosen_book(conn, me)},
+    ).fetchall()
+    rows = [r for r in rows if r["region"] not in skip]
+    rng.shuffle(rows)
+    for r in rows:
+        opts = make(tx.normalize(r["answer"]), machine(r["prefill"]), r["readings"] or {}, rng)
+        if opts is None:
+            continue
+        k = conn.execute(
+            "INSERT INTO grown_item (region, contributor) VALUES (%s, %s) RETURNING id",
+            (r["region"], me["id"]),
+        ).fetchone()
+        lease = conn.execute(
+            "INSERT INTO pick_lease (item, region, options) VALUES (%s, %s, %s) RETURNING *",
+            (f"{PREFIX}{k['id']}", r["region"], json.dumps(opts)),
+        ).fetchone()
+        conn.execute("UPDATE grown_item SET lease = %s WHERE id = %s", (lease["id"], k["id"]))
+        return lease
+    return None
+
+
+def make(
+    answer: str, prefill: str | None, readings: dict, rng: random.Random
+) -> list[dict] | None:
+    """A grown check's two options ``[{key, text, src}]`` (maintainer, 2026-12-23, G2-D4):
+    the line's machine text (``prefill``, as read: ``claims.machine``), as every real
+    item shows it and the public draft has it, and the other wrong reading nearest
+    ``answer`` (``known.wrong_readings``), shuffled under opaque keys, with no plant
+    (``src`` private: ``machine``, ``wrong``). None when the machine text is missing,
+    right, or has a character outside the allowlist, or when no other wrong reading is
+    left."""
+    if item_problems(answer, prefill, readings):
+        return None
+    opts = [{"key": rd.key(rng), "text": t, "src": src}
+            for t, src in ((prefill, "machine"), (_others(answer, prefill, readings)[0], SOURCE))]
+    rng.shuffle(opts)
+    return opts
+
+
+def item_problems(answer: str, prefill: str | None, readings: dict) -> list[str]:
+    """Why a line with ``answer`` can't make a grown check (``make``), as ``candidates``
+    reports it; empty when it can. ``prefill``: the machine text as read
+    (``claims.machine``). A machine text missing, outside the allowlist or the answer
+    itself has its own reason; "fewer than two distinct wrong readings" when no wrong
+    reading is left beside the machine text."""
+    out = []
+    if not prefill:
+        out.append("no machine text")
+    elif tx.unlisted(prefill):
+        out.append("a machine text outside the allowlist")
+    elif prefill == answer:
+        out.append("its machine text is the answer")
+    if not _others(answer, prefill, readings):
+        out.append("fewer than two distinct wrong readings")
+    return out
+
+
+def _others(answer: str, prefill: str | None, readings: dict) -> list[str]:
+    """The line's wrong readings other than its machine text, nearest ``answer`` first."""
+    return [t for t in known.wrong_readings(readings, answer, len(_texts(readings)))
+            if t != prefill]
+
+
+def _texts(readings: dict) -> list[str]:
+    """Every reading of the line, of the trio's and the engines'."""
+    return [t for group in ("trio", "engines") for t in (readings.get(group) or {}).values()]
+
+
+def by_client_id(conn: psycopg.Connection, client_id: str) -> dict | None:
+    """The grown check a ``client_id`` answered, if any."""
+    return conn.execute("SELECT * FROM grown_item WHERE client_id = %s", (client_id,)).fetchone()
+
+
+def answer(
+    conn: psycopg.Connection,
+    me: dict,
+    lease: dict,
+    *,
+    client_id: str,
+    key: str | None,
+    raw: str,
+    seconds: float | None,
+) -> dict:
+    """Answer my leased grown check (module docstring, "Scored"), stored in
+    ``grown_item``, never in ``decision``. ``raw``: the option's text or the typed line,
+    already checked as a decision is. The row is locked and checked again here, after the
+    lease's lock: a second answer is refused. A save that isn't the answer raises a
+    ``grown disagreement`` alert. Returns the row."""
+    k = conn.execute(
+        "SELECT * FROM grown_item WHERE lease = %s FOR UPDATE", (lease["id"],)
+    ).fetchone()
+    if k["answered_at"] is not None:
+        raise Conflict("this item is already decided")
+    g = conn.execute(
+        "SELECT answer, book, page FROM grown_answer WHERE region = %s", (k["region"],)
+    ).fetchone()
+    want, saved = tx.normalize(g["answer"]), tx.normalize(raw)
+    nearest = min(plants.lev(tx.normalize(o["text"]), want) for o in lease["options"])
+    row = conn.execute(
+        """UPDATE grown_item SET client_id = %s, pick = %s, raw_text = %s, seconds = %s,
+                  answered_at = now(), matched = %s, distance = %s, nearest = %s
+           WHERE id = %s RETURNING *""",
+        (client_id, key, raw, seconds, saved == want, plants.lev(saved, want), nearest, k["id"]),
+    ).fetchone()
+    if not row["matched"]:
+        alert(
+            conn, "grown disagreement", me["id"], g["book"], g["page"],
+            {"grown_item": k["id"], "region": k["region"]},
+        )
+    return row
+
+
+def withdraw(conn: psycopg.Connection, line_id: str, book: str) -> dict:
+    """Withdraw a loaded grown answer as ``wrong`` (module docstring; G2-D2): the line
+    ``line_id`` as the labeler holds it (the admin page and the alerts name it so), of
+    ``book``. Refused unless its answer is loaded (404) and not withdrawn as ``wrong``
+    already (409); one withdrawn as ``practice`` or ``changed`` becomes ``wrong``, so the
+    checks answered on it leave the count. Sets ``withdrawn_at`` and logs one JSON line
+    with the ids, never the text. Returns ``{line_id, region, withdrawn, was}``."""
+    try:
+        of = ids.own(line_id)[0]
+    except ValueError as e:
+        raise Invalid(str(e)) from None
+    if of != book:
+        raise Invalid(f"{line_id} is a {of} line, not {book}'s (--book)")
+    g = conn.execute(
+        """SELECT g.region, g.withdrawn FROM grown_answer g JOIN region r ON r.region = g.region
+           WHERE r.line_id = %s AND g.book = %s FOR UPDATE OF g""",
+        (line_id, book),
+    ).fetchone()
+    if g is None:
+        raise NotFound(f"no grown answer is loaded for {line_id}")
+    if g["withdrawn"] == "wrong":
+        raise Conflict(f"{line_id}'s grown answer is withdrawn as wrong already")
+    conn.execute(
+        "UPDATE grown_answer SET withdrawn = 'wrong', withdrawn_at = now() WHERE region = %s",
+        (g["region"],),
+    )
+    out = {"line_id": line_id, "region": g["region"], "withdrawn": "wrong", "was": g["withdrawn"]}
+    # WARNING: the "labeler" logger has no handler under uvicorn, and Python's last-resort
+    # handler writes WARNING and above only. Not an alert: no ``alert`` key.
+    log.warning(json.dumps({"grown_withdrawn": g["region"], **out}))
+    return out

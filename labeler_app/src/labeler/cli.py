@@ -14,6 +14,7 @@
     python -m labeler.cli grow-checks --check
     python -m labeler.cli grow-checks --transcriptions ../grabar-ocr-private/transcriptions
     python -m labeler.cli load-grown ../grabar-ocr-private/transcriptions
+    python -m labeler.cli withdraw-grown LINE --wrong [--book chashots]
     python -m labeler.cli practice-dispute list [--all] [--book chashots]
     python -m labeler.cli practice-dispute rule ID key-right|key-fixed [--note …] [--book chashots]
     python -m labeler.cli remove-practice PAGE [--book chashots]
@@ -50,7 +51,9 @@ shown, by line id with why it doesn't qualify, never with text (``--check``); wi
 transcriptions, to be checked on their crops (``dev/line_review/practice --task grown``).
 ``load-grown`` loads the verified answers into ``grown_answer``, refused whole unless
 every line is verified and still qualifies; a loaded line no longer in the files is
-withdrawn.
+withdrawn. ``withdraw-grown LINE --wrong`` withdraws a loaded answer the maintainer found
+wrong on the crop (``grown.withdraw``; maintainer, 2026-12-23): the checks answered on it
+leave the admin page's count.
 
 ``practice-dispute`` lists the practice keys contributors flagged as wrong, and rules on
 one (``labeler.practice.rule``): ``key-right``, or ``key-fixed`` once the fixed key is
@@ -69,8 +72,8 @@ the commit and marks it committed after (``write_refold_log``). Saves are never
 rewritten: every read folds them again from their raw text.
 
 ``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``,
-``grow-checks``, ``load-grown``, ``refold``, ``export``; docs/backlog/second_book.md,
-step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
+``grow-checks``, ``load-grown``, ``withdraw-grown``, ``refold``, ``export``;
+docs/backlog/second_book.md, step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
 book a command works on, the Տօնացոյց by default: its pages, its layout
 (``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
 its own files (``grabar_shared.ids.in_book``). A book's audit plan is in its data root,
@@ -1027,7 +1030,8 @@ def promote_practice(
     A page is refused (``problems``) when it is a practice page already, has no done
     pass-A claim, has an active claim, an open adjudication item (an audit change waiting
     for its decision, or a report: keyed lines leave adjudication, so the change would be
-    lost) or an unanswered known-answer item, a line with no final text or one outside
+    lost), an unanswered known-answer item, or an unanswered grown check whose answer isn't
+    withdrawn (the page's key would give its answer away), a line with no final text or one outside
     the allowlist, or a key file typed blank already. Left out of the key (``left_out``):
     gold lines (no record: their answers never leave the server) and lines whose final
     text is ``invalid`` (their record keeps the status the line was marked). The key is
@@ -1081,6 +1085,13 @@ def promote_practice(
         ).fetchone()["n"]
         if known:
             problems.append(f"{known} unanswered known-answer item(s)")
+        grown_ = conn.execute(  # one on a withdrawn answer is never served
+            "SELECT count(*) AS n FROM grown_item k JOIN grown_answer g ON g.region = k.region "
+            "WHERE g.book = %s AND g.page = %s AND k.answered_at IS NULL AND g.withdrawn IS NULL",
+            (book, page),
+        ).fetchone()["n"]
+        if grown_:
+            problems.append(f"{grown_} unanswered grown check(s)")
         lines = [r for r in st.regions if r["page"] == page and r["state"] == "live"]
         records: dict[str, dict] = {}
         left: dict[str, int] = {}
@@ -1282,6 +1293,11 @@ def main(argv: list[str] | None = None) -> None:
     lgr = sub.add_parser("load-grown", help="load the verified answers of the grown checks")
     lgr.add_argument("transcriptions", type=Path, help="the private transcriptions")
     _book_arg(lgr)
+    wg = sub.add_parser("withdraw-grown", help="withdraw a loaded grown answer found wrong")
+    wg.add_argument("line", help="the line id, as the admin page and the alerts name it")
+    wg.add_argument("--wrong", action="store_true", required=True,
+                    help="the answer is wrong (the one reason this command takes)")
+    _book_arg(wg)
     pd = sub.add_parser("practice-dispute", help="the practice keys flagged as wrong")
     pd_sub = pd.add_subparsers(dest="action", required=True)
     pdl = pd_sub.add_parser("list", help="the flagged keys not yet ruled on")
@@ -1426,6 +1442,8 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps({"candidates": len(entries), "qualify": qualify, "written": written}))
         elif args.cmd == "load-grown":
             print(json.dumps(grown.load(conn, args.transcriptions, REPO, args.book)))
+        elif args.cmd == "withdraw-grown":
+            print(json.dumps(grown.withdraw(conn, args.line, args.book)))
         elif args.cmd == "practice-dispute":
             if args.action == "list":
                 for d in practice.disputes(conn, open_only=not args.all, book=args.book):

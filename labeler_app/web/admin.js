@@ -2,7 +2,8 @@
 // 2026-12-07), one view at a time by the URL's hash under a section nav (the UX redesign,
 // maintainer, 2026-12-23: D2):
 // - #overview: the lines needing an admin (GET /api/admin/queue), the catch rate, both
-//   readings wrong on the pick screen ("R1 design", Part 2(a)) and the accuracy panel
+//   readings wrong on the pick screen ("R1 design", Part 2(a)), real errors there (the
+//   grown checks, Part 3) and the accuracy panel
 //   (accuracy.js, GET /api/admin/accuracy), each a section that folds (D4);
 // - #people: each contributor's numbers; #people/<id> one person: every number of theirs,
 //   their trust and role with their controls and changes, and their practice attempts
@@ -122,6 +123,37 @@ function bothWrong(d) {
     + `done pages. Checks in the queue (known-answer items, typed or kept): ${b.known.undone} of `
     + `${b.known.plants} undone. One-option lines, outside the rule: ${b.single.undone} of `
     + `${b.single.plants} undone.`;
+}
+
+function grownChecks(d) {
+  // Part 3's grown checks (admin.grown): real errors on the pick screen, set against the
+  // planted checks of the same weeks, with every answer below for the maintainer to look at
+  const g = d.grown;
+  const p = g.planted;
+  $("grown-count").textContent = `${g.matched} of ${g.answered} matched`
+    + ` on ${plural(g.lines, "line")} (${g.answered} of the ${g.target} answers wanted)`;
+  $("grown-limits").textContent = g.answered
+    ? `(ĉ ${pct(g.matched / g.answered)}; upper limit ${pct(g.upper)})` : "(no answer yet)";
+  const reading = $("grown-reading");
+  reading.textContent = g.reading;
+  reading.className = { "plants easier": "easier", "not shown": "not-shown" }[g.reading] || "collect";
+  $("grown-sum").textContent = `${g.matched} of ${g.answered} matched · ${g.reading}`;
+  $("grown-detail").textContent = `Planted checks of the same weeks (answered by the `
+    + `${plural(p.deciders, "decider")} with a grown check answered, each from when their first `
+    + `was drawn): ${p.undone} of ${p.checks} undone, ĉ ${pct(p.c)}. `
+    + `Pass A's pooled ĉ: ${pct(g.pass_a_c)}.`
+    + (g.left_out ? ` Left out, withdrawn as wrong: ${g.left_out}.` : "");
+  const tb = $("grown-items").tBodies[0];
+  tb.replaceChildren(...g.items.map((i) => row(
+    when(i.at), i.line_id, personLink(i.contributor, i.first_name),
+    el("td", { class: "texts" }, el("span", { class: "role" }, "save"),
+      el("div", { class: "armenian" }, i.save), el("span", { class: "role" }, "answer"),
+      el("div", { class: "armenian answer" }, i.answer)),
+    el("td", { class: i.matched ? "ok" : "bad" }, (i.matched ? "matched" : "missed")
+      + (i.picked ? ", picked" : ", typed") + (i.withdrawn ? ` (withdrawn: ${i.withdrawn})` : "")),
+    num(i.distance), num(i.nearest), num(i.seconds === null ? null : i.seconds.toFixed(1)))));
+  if (!g.items.length) tb.append(row(el("td", { colspan: 8, class: "empty" }, "No grown check answered yet.")));
+  stackLabels($("grown-items"));
 }
 
 const NUMBERS = new Map(); // contributor id → [[column, value]]: the person view's list (D9)
@@ -845,6 +877,7 @@ async function load(alpha) {
   $("book").textContent = DATA.books.length > 1 ? DATA.title : "";
   catchRate(DATA);
   bothWrong(DATA);
+  grownChecks(DATA);
   people(DATA);
   filters();
   alertsView(true);

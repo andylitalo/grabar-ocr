@@ -131,6 +131,10 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         # 12 of the book key's, and grown_answer's (book, page) foreign key (Phase 12,
         # "R1 design", Part 3), made once with its table
         assert _book_key_oids(c) == oids and len(oids) == 13
+    # the one row added: G2's grown_share (Phase 12, "R1 design", Part 3), seeded where
+    # it is missing
+    assert {"key": "grown_share", "value": 0.5} in after["config"]
+    after["config"].remove({"key": "grown_share", "value": 0.5})
     for t in TABLES:
         assert len(after[t]) == len(before[t]) and before[t], t
         for b, a in zip(before[t], after[t]):

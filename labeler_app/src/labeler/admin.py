@@ -1,7 +1,8 @@
 """The admin page's numbers (docs/phase_12_hosted_labeler.md, "Contributors" and "Audit:
 gold lines and plants"; maintainer, 2026-12-07): per contributor their work, plants,
 gold agreement and decisions; every alert; every scored plant; the catch rate; and how
-often both readings on the pick screen are wrong ("R1 design", Part 2(a)). Every
+often both readings on the pick screen are wrong ("R1 design", Part 2(a)); and how
+often deciders catch real errors there, on the grown checks (Part 3). Every
 function runs inside the caller's transaction; the route checks the caller is an admin.
 
 **Roles** ("R1 design", Part 1b; maintainer, 2026-12-11): the admin page makes a
@@ -52,25 +53,33 @@ BOTH_WRONG_ALPHA = 0.05
 CONFIRM_NEEDED_BELOW = 0.90
 CONFIRM_NOT_NEEDED_AT = 0.75
 
+# Part 2(b)'s rule (maintainer, 2026-12-11) on the grown checks (Part 3, 2026-12-23):
+# plants are easier than real errors when the grown checks' rate has a one-sided 95%
+# upper limit below the planted checks' ĉ; 14 real errors show a 15-point gap.
+GROWN_ALPHA = 0.05
+GROWN_TARGET = 14
+
 
 def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> dict:
     """Everything the admin page shows of ``book``: the catch rate at ``alpha`` (default:
     the book's plan's α per look), both readings wrong (``both_wrong``), the contributors'
-    numbers on it, its alerts and its plants."""
+    numbers on it, its alerts and its plants, and the grown checks (``grown``)."""
     source = "query"
     if alpha is None:
         alpha, source = plan_alpha(conn, book), "plan"
         if alpha is None:
             raise Invalid(f"{book} has no audit plan in this database: pass alpha")
     alerts_ = alerts(conn, book)
+    cr = catch_rate(conn, alpha, book)
     return {
         "book": book,
         "title": TITLES[book],
         "books": served_books(conn),  # the admin page names the book when there are two
         "alpha": alpha,
         "alpha_from": source,
-        "catch_rate": catch_rate(conn, alpha, book),
+        "catch_rate": cr,
         "both_wrong": both_wrong(conn, book),
+        "grown": grown(conn, book, cr["pooled"]["c"]),
         "contributors": contributors(conn, alerts_, book),
         "alerts": alerts_,
         "plants": plant_history(conn, book),
@@ -498,4 +507,96 @@ def both_wrong(conn: psycopg.Connection, book: str) -> dict:
         "known": {"plants": k["plants"], "undone": k["undone"]},
         "single": {"plants": len(single), "undone": sum(bool(r["caught"]) for r in single)},
         **confirm_reading(done, n),
+    }
+
+
+# ------------------------------------------------------------------ real errors
+
+
+def grown(conn: psycopg.Connection, book: str, pass_a_c: float | None = None) -> dict:
+    """Real errors on the pick screen ("R1 design", Part 3, 4; maintainer, 2026-12-23):
+    the grown checks of ``book`` answered, set against the planted checks of the same
+    weeks. Shown, and fed to no bound.
+
+    ``answered`` (*n*: answers, each line once per decider) and ``matched`` (*k*), leaving
+    out answers withdrawn as ``wrong`` (``left_out``), with the ``lines`` they fall on
+    (several deciders on one line aren't independent errors) and *k*'s one-sided
+    Clopper–Pearson ``upper`` limit at ``GROWN_ALPHA``; ``planted``, the planted checks
+    of the same weeks (maintainer, 2026-12-23, G2-D1): the known-answer items of ``book``
+    answered and checked by the deciders with a grown check of ``book`` answered (one
+    withdrawn as ``wrong`` left out, as in *n*), each from when their first such grown
+    check was drawn, ``{deciders, checks, undone, c}``; ``pass_a_c``: pass A's pooled ĉ,
+    beside them; the ``reading`` (G2-D5): ``collect more`` while *n* is below ``target``
+    (14, the *n* a 15-point gap shows by), then ``plants easier`` (``upper`` below the
+    planted checks' ĉ) or ``not shown``; and ``items``, every
+    grown check answered, newest first, with its line, the save and the answer as read,
+    for the maintainer to look at (admins see checks' answers already, Part 1b)."""
+    rows = conn.execute(
+        """SELECT k.*, g.answer, g.withdrawn, r.line_id, r.page, p.page_number, c.first_name
+           FROM grown_item k JOIN grown_answer g ON g.region = k.region
+           JOIN region r ON r.region = k.region
+           JOIN page p ON p.book = r.book AND p.page = r.page
+           JOIN contributor c ON c.id = k.contributor
+           WHERE g.book = %s AND k.answered_at IS NOT NULL
+           ORDER BY k.answered_at DESC, k.id DESC""",
+        (book,),
+    ).fetchall()
+    counted = [r for r in rows if r["withdrawn"] != "wrong"]
+    n, k = len(counted), sum(bool(r["matched"]) for r in counted)
+    q = conn.execute(
+        """WITH first AS (
+               SELECT k.contributor, min(k.drawn_at) AS at
+               FROM grown_item k JOIN grown_answer g ON g.region = k.region
+               WHERE g.book = %(book)s AND k.answered_at IS NOT NULL
+                 AND g.withdrawn IS DISTINCT FROM 'wrong'
+               GROUP BY k.contributor)
+           SELECT (SELECT count(*) FROM first) AS deciders, count(k.id) AS checks,
+                  count(k.id) FILTER (WHERE k.caught) AS undone
+           FROM first f
+           JOIN known_item k ON k.contributor = f.contributor AND k.answered_at >= f.at
+                AND k.caught IS NOT NULL
+           JOIN region r ON r.region = k.region AND r.book = %(book)s""",
+        {"book": book},
+    ).fetchone()
+    planted = {
+        "deciders": q["deciders"],
+        "checks": q["checks"],
+        "undone": q["undone"],
+        "c": q["undone"] / q["checks"] if q["checks"] else None,
+    }
+    upper = clopper_pearson_upper(k, n, GROWN_ALPHA) if n else None
+    easier = upper is not None and planted["c"] is not None and upper < planted["c"]
+    reading = (
+        "collect more" if n < GROWN_TARGET else "plants easier" if easier else "not shown"
+    )
+    return {
+        "answered": n,
+        "matched": k,
+        "lines": len({r["region"] for r in counted}),
+        "left_out": len(rows) - n,
+        "alpha": GROWN_ALPHA,
+        "upper": upper,
+        "planted": planted,
+        "pass_a_c": pass_a_c,
+        "reading": reading,
+        "target": GROWN_TARGET,
+        "items": [
+            {
+                "at": r["answered_at"].isoformat(),
+                "contributor": r["contributor"],
+                "first_name": r["first_name"],
+                "line_id": r["line_id"],
+                "page": r["page"],
+                "page_number": r["page_number"],
+                "picked": r["pick"] is not None,
+                "save": saved_text(r),
+                "answer": tx.normalize(r["answer"]),
+                "matched": r["matched"],
+                "distance": r["distance"],
+                "nearest": r["nearest"],
+                "seconds": r["seconds"],
+                "withdrawn": r["withdrawn"],
+            }
+            for r in rows
+        ],
     }

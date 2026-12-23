@@ -792,3 +792,32 @@ CREATE TABLE IF NOT EXISTS grown_answer (
 -- every revision since trust per book (cc53582) has, so the default kept for the one
 -- before them (3ae3dc3) goes, as the book key's did (a no-op once dropped).
 ALTER TABLE trust_change ALTER COLUMN book DROP DEFAULT;
+
+-- ------------------------------------------------------------------ grown checks served
+-- (docs/phase_12_hosted_labeler.md, "R1 design", Part 3; maintainer, 2026-12-23.) G2.
+-- Additive: a new table and a new config key, so the revision before it runs on this
+-- schema: it never draws a grown check, and a grown check's lease ('grown:<id>') is no
+-- real item to it, so a decision on one is refused there as changed (409).
+
+-- A grown check drawn for a decider: a line every reading of which was wrong, shown with
+-- its two wrong readings nearest the answer and no plant; never a decision. `matched`:
+-- the save, read with today's rules, is the answer; `distance` the save's edit distance
+-- to the answer; `nearest` the nearer reading shown's.
+CREATE TABLE IF NOT EXISTS grown_item (
+    id           bigserial PRIMARY KEY,
+    region       text NOT NULL REFERENCES grown_answer,
+    contributor  bigint NOT NULL REFERENCES contributor,
+    lease        bigint UNIQUE REFERENCES pick_lease,    -- item 'grown:<id>'
+    drawn_at     timestamptz NOT NULL DEFAULT now(),
+    client_id    uuid UNIQUE,                            -- the answer, as a decision's
+    pick         text,
+    raw_text     text,
+    seconds      double precision,
+    answered_at  timestamptz,
+    matched      boolean,
+    distance     integer,
+    nearest      integer,
+    UNIQUE (region, contributor)
+);
+-- the share of checks drawn that are grown, while one is open to the decider
+INSERT INTO config (key, value) VALUES ('grown_share', '0.5') ON CONFLICT (key) DO NOTHING;
