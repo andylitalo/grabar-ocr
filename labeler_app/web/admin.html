@@ -3,77 +3,154 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Grabar OCR labeler: admin</title>
+<title>Overview · Admin · Grabar OCR labeler</title>
 <link rel="preload" href="fonts/NotoSansArmenian-v2.008.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="admin.css">
+<link rel="stylesheet" href="chrome.css">
 </head>
 <body>
-<header>
-  <strong>Grabar OCR labeler: admin</strong>
-  <a href="/">Labeling</a>
-  <span id="book"></span>
-  <span id="who"></span>
+<!-- the top bar, as on the labeling screen (chrome.css; maintainer, 2026-12-23: D1) -->
+<header class="topbar">
+  <a class="brand" href="/">Grabar OCR<span class="long"> labeler</span></a>
+  <!-- shown once the stats answer: a contributor who opens this page sees no admin nav -->
+  <nav id="nav" class="nav" aria-label="Main" hidden>
+    <a href="/">Labeling</a>
+    <a id="nav-admin" href="admin.html" aria-current="page">Admin <span id="nav-badge" class="badge" hidden></span></a>
+  </nav>
+  <!-- the book shown (the admin's chosen one, picked on home), named once there are two -->
+  <span id="book" class="book"></span>
+  <details id="account" class="account" hidden>
+    <summary><span class="sr-only">Account menu: </span><span id="who" class="name"></span></summary>
+    <div class="menu">
+      <p id="account-who" class="who" hidden></p>
+      <a id="agreement-link" href="/#agreement">Agreement and credit</a>
+      <button id="sign-out" type="button">Sign out</button>
+    </div>
+  </details>
 </header>
+<!-- the admin page's views, one at a time, by the URL's hash (admin.js, route; D2) -->
+<nav id="subnav" class="subnav" aria-label="Admin sections" hidden>
+  <a href="#overview">Overview <span id="n-overview" class="badge" hidden></span></a>
+  <a href="#people">People <span id="n-people" class="n"></span></a>
+  <a href="#alerts">Alerts <span id="n-alerts" class="n"></span></a>
+  <a href="#plants">Plants <span id="n-plants" class="n"></span></a>
+  <a href="#typos">Typos <span id="n-typos" class="n"></span></a>
+  <a href="#tools">Tools</a>
+</nav>
 
 <main>
   <p id="msg" class="notice" hidden></p>
 
-  <!-- the working snapshot (GET /api/admin/snapshot; maintainer, 2026-12-15); outside
-       #stats, as the α form: it needs no audit plan -->
-  <section id="snapshot" hidden>
-    <div class="head">
-      <h2>Download current text</h2>
-      <span>
-        <button id="snapshot-txt" data-format="txt">Text (.txt)</button>
-        <button id="snapshot-jsonl" data-format="jsonl">Lines with status (.jsonl)</button>
-      </span>
-    </div>
-    <p id="snapshot-msg" class="hint">Every line's final text as the export reads it (a
-      missed plant reverted, an audit change waiting for its decision kept back), the
-      practice pages with their keys; the JSON lines add each line's status. A working
-      snapshot, read only: no release is recorded and no page is locked.</p>
-  </section>
-
-  <section id="alpha-section" hidden>
-    <div class="head">
-      <h2>Catch rate</h2>
-      <!-- outside #stats: a database with no audit plan needs α typed in (422 without it) -->
-      <form id="alpha-form" class="inline">
-        <label>α <input id="alpha" inputmode="decimal" size="12"></label>
-        <button>Update</button>
-        <span id="alpha-from" class="hint"></span>
-      </form>
-    </div>
-  </section>
-
-  <div id="stats" hidden>
-    <section>
-      <p class="hint">Plants drawn at the rate, on done claims (<code>adjudicate.catch_rate</code>).
-        <i>c</i><sub>L</sub> is the one-sided Clopper–Pearson lower limit at α. The pooled
-        row is for information only: no bound uses it.</p>
-      <table id="catch-rate">
-        <thead><tr><th>stratum</th><th class="num">plants</th><th class="num">caught</th><th class="num">ĉ</th><th class="num"><i>c</i><sub>L</sub></th>
-          <th class="num">lines</th><th class="num">placed</th><th class="num">realized rate</th><th class="num">skipped</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p class="lead">Every bound uses the lowest <i>c</i><sub>L</sub> over the strata: <strong id="bound"></strong></p>
-    </section>
-
+  <div id="views" hidden>
+  <section id="v-overview" class="view" data-view="overview" aria-labelledby="h-overview">
+    <h1 id="h-overview" tabindex="-1">Overview</h1>
+    <div id="kpis" class="kpis"></div>
+    <!-- the lines whose latest save needs an admin (GET /api/admin/queue): open, a queue -->
+    <details id="fold-attention" class="fold" open>
+      <summary><h2 id="attention-h">Needs your attention</h2><span id="attention-sum" class="sum"></span></summary>
+      <div class="fold-body">
+        <p class="hint">Each line whose latest save needs an admin: a pativ, a bad crop or an
+          unlisted character, newest first.</p>
+        <table id="attention" class="stack">
+          <thead><tr><th>when</th><th>line</th><th>why</th><th>who</th><th>text</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div id="attention-pager"></div>
+      </div>
+    </details>
+    <details id="fold-catch" class="fold">
+      <summary><h2>Catch rate</h2><span id="catch-sum" class="sum"></span></summary>
+      <div class="fold-body">
+        <!-- shown whatever the stats say: a database with no audit plan needs α typed in
+             (422 without it) -->
+        <div id="alpha-section" class="head">
+          <form id="alpha-form" class="inline">
+            <label>α <input id="alpha" inputmode="decimal" size="12"></label>
+            <button>Update</button>
+            <span id="alpha-from" class="hint"></span>
+          </form>
+        </div>
+        <div id="catch-body" hidden>
+          <p class="hint">Plants drawn at the rate, on done claims (<code>adjudicate.catch_rate</code>).
+            <i>c</i><sub>L</sub> is the one-sided Clopper–Pearson lower limit at α. The pooled
+            row is for information only: no bound uses it.</p>
+          <table id="catch-rate">
+            <thead><tr><th>stratum</th><th class="num">plants</th><th class="num">caught</th><th class="num">ĉ</th><th class="num"><i>c</i><sub>L</sub></th>
+              <th class="num">lines</th><th class="num">placed</th><th class="num">realized rate</th><th class="num">skipped</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p class="lead">Every bound uses the lowest <i>c</i><sub>L</sub> over the strata: <strong id="bound"></strong></p>
+        </div>
+      </div>
+    </details>
     <!-- Part 2(a) of the R1 design: does the pick screen need a whole-line confirm? -->
-    <section id="both-wrong" class="tile">
-      <h2>Both readings wrong</h2>
-      <p class="hint">Pass A's plants on lines shown with several options, on done pages:
-        every reading carries the planted mistake, so only typing or correcting the line
-        undoes it. The rule (maintainer, 2026-12-11), on one-sided 95% Clopper–Pearson
-        limits: a whole-line confirm is needed when the upper limit is below 90%, not needed
-        when the lower limit is at least 75%; otherwise collect more.</p>
-      <p class="lead"><strong id="both-wrong-count"></strong> <span id="both-wrong-limits"></span></p>
-      <p class="lead">The rule reads: <strong id="both-wrong-reading"></strong></p>
-      <p id="both-wrong-detail" class="hint"></p>
-    </section>
+    <details id="fold-both" class="fold">
+      <summary><h2>Both readings wrong</h2><span id="both-sum" class="sum"></span></summary>
+      <div id="both-wrong" class="fold-body">
+        <p class="hint">Pass A's plants on lines shown with several options, on done pages:
+          every reading carries the planted mistake, so only typing or correcting the line
+          undoes it. The rule (maintainer, 2026-12-11), on one-sided 95% Clopper–Pearson
+          limits: a whole-line confirm is needed when the upper limit is below 90%, not needed
+          when the lower limit is at least 75%; otherwise collect more.</p>
+        <p class="lead"><strong id="both-wrong-count"></strong> <span id="both-wrong-limits"></span></p>
+        <p class="lead">The rule reads: <strong id="both-wrong-reading"></strong></p>
+        <p id="both-wrong-detail" class="hint"></p>
+      </div>
+    </details>
+    <!-- the accuracy panel (GET /api/admin/accuracy; maintainer, 2026-12-08; accuracy.js),
+         moved here from home (maintainer, 2026-12-23: D3) -->
+    <details id="fold-acc" class="fold accuracy">
+      <summary><h2>How accurate the book is</h2><span id="acc-sum" class="sum"></span></summary>
+      <div class="fold-body">
+        <p id="acc-asof" class="hint"></p>
+        <div id="accuracy-card" hidden>
+          <div class="stats acc-tiles">
+            <div class="tile">
+              <div class="tile-value" id="acc-point"></div>
+              <div class="tile-label" id="acc-point-label">of lines right (point estimate)</div>
+              <div class="tile-note" id="acc-point-note"></div>
+            </div>
+            <div class="tile">
+              <div class="tile-value" id="acc-lower"></div>
+              <div class="tile-label">right at least (95% confidence)</div>
+              <div class="tile-note" id="acc-lower-note"></div>
+            </div>
+            <div class="tile">
+              <div class="tile-value" id="acc-catch"></div>
+              <div class="tile-label">planted mistakes found</div>
+              <div class="tile-note" id="acc-catch-note"></div>
+            </div>
+          </div>
+          <div class="acc-split">
+            <svg id="acc-pie" class="acc-pie" viewBox="-1.05 -1.05 2.1 2.1" role="img"
+                 aria-labelledby="acc-pie-title"><title id="acc-pie-title">The book's lines by kind</title></svg>
+            <table class="acc-table" aria-label="The book's lines by kind">
+              <thead><tr><th></th><th>Lines</th><th class="num">count</th><th class="num">share</th></tr></thead>
+              <tbody id="acc-kinds"></tbody>
+            </table>
+          </div>
+          <h3>Estimate per group</h3>
+          <table class="acc-table wide">
+            <thead><tr><th>Group</th><th class="num">lines</th><th class="num">wrong, point</th>
+              <th class="num">wrong, 95% bound</th><th>from</th></tr></thead>
+            <tbody id="acc-groups"></tbody>
+          </table>
+          <h3>Lines the team still has to check</h3>
+          <table class="acc-table wide">
+            <thead><tr><th>Release bar</th><th class="num">lines to check</th><th>passed after</th></tr></thead>
+            <tbody id="acc-bars"></tbody>
+          </table>
+          <p id="acc-assume" class="hint"></p>
+          <ul id="acc-missing" class="acc-missing hint"></ul>
+        </div>
+        <p id="acc-note" class="hint" hidden>The accuracy panel isn't available right now.</p>
+      </div>
+    </details>
+  </section>
 
-    <section>
-      <h2>Contributors</h2>
+  <section id="v-people" class="view" data-view="people" aria-labelledby="h-people" hidden>
+    <h1 id="h-people" tabindex="-1">People</h1>
+    <div id="people-all">
       <p class="hint">Trust, on the book shown (trust is per book): practice (a new
         contributor, on the practice pages), provisional (passed a one-page set, trained on
         another book: real pages, while their first 4 checked plants decide), trained (real
@@ -81,23 +158,26 @@
         too. “Recent”: misses among the person's last checked plants in real work (no
         practice plants), the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
-        that match the answer (the answers stay on the server). Click a name to show only
-        their alerts and plants. Decisions: changes they decided on the pick screen.</p>
-      <table id="people">
-        <thead><tr><th>name</th><th>trust</th><th title="the latest contributor agreement accepted, when, and the credit choice">agreement</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
-          <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
-          <th class="num">recent</th><th class="num">gold</th><th class="num">decisions</th><th class="num" title="known-answer items on the pick screen: plants undone of those answered">checks</th><th class="num">alerts</th><th>last save</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </section>
+        that match the answer (the answers stay on the server). Click a name for their
+        numbers, trust, role and practice, and links to their alerts and plants. Scroll
+        sideways for every column: the name stays put. Decisions: changes they decided on the pick screen.</p>
+      <div class="scroll-x">
+        <table id="people">
+          <thead><tr><th>name</th><th>trust</th><th title="the latest contributor agreement accepted, when, and the credit choice">agreement</th><th class="num">pages</th><th class="num">Can't finish</th><th class="num">lines</th><th class="num">time</th>
+            <th class="num">plants</th><th class="num">caught</th><th class="num">missed</th><th class="num">not checked</th><th class="num">ĉ</th>
+            <th class="num">recent</th><th class="num">gold</th><th class="num">decisions</th><th class="num" title="known-answer items on the pick screen: plants undone of those answered">checks</th><th class="num">alerts</th><th>last save</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
 
-    <p id="filter" class="notice" hidden>
-      Showing <strong id="filter-name"></strong> only. <button id="filter-clear" class="link">Show everyone</button>
-    </p>
-
-    <!-- the person shown (a name clicked): their trust and role, their controls, and their practice -->
+    <!-- #people/<id>: the person, every number of theirs, links to their alerts and plants,
+         their trust and role with their controls, and their practice -->
     <section id="person" hidden>
-      <h2>Trust, role and practice: <span id="person-name"></span></h2>
+      <p class="back"><a href="#people">‹ Everyone</a></p>
+      <h2 id="person-h" tabindex="-1">Trust, role and practice: <span id="person-name"></span></h2>
+      <dl id="person-numbers" class="numbers"></dl>
+      <p id="person-links" class="person-links"></p>
       <p id="person-state" class="lead"></p>
       <form id="trust-form" class="inline">
         <!-- the book it acts on (the admin's chosen book); provisional shows, but only the
@@ -156,24 +236,90 @@
         <tbody></tbody>
       </table>
     </section>
+  </section>
 
-    <section>
-      <h2>Alerts <span id="alerts-count" class="count"></span></h2>
-      <table id="alerts">
-        <thead><tr><th>when</th><th>kind</th><th>who</th><th>page</th><th>line</th><th>detail</th></tr></thead>
-        <tbody></tbody>
-      </table>
-    </section>
+  <section id="v-alerts" class="view" data-view="alerts" aria-labelledby="h-alerts" hidden>
+    <h1 id="h-alerts" tabindex="-1">Alerts <span id="alerts-count" class="count"></span></h1>
+    <p class="hint">Newest first. A person's repeats of one kind (the plant-miss alert fires
+      again on each new miss while its window holds) show as one row, with how many and
+      since when; untick Group repeats for every alert.</p>
+    <div class="filters">
+      <label>Who <select id="alerts-who"><option value="">everyone</option></select></label>
+      <label>Kind <select id="alerts-kind"><option value="">every kind</option></select></label>
+      <label class="check"><input type="checkbox" id="alerts-group" checked> Group repeats</label>
+    </div>
+    <table id="alerts" class="stack">
+      <thead><tr><th>when</th><th>kind</th><th>who</th><th>page</th><th>line</th><th>detail</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div id="alerts-pager"></div>
+  </section>
 
-    <section>
-      <h2>Plants <span id="plants-count" class="count"></span></h2>
+  <section id="v-plants" class="view" data-view="plants" aria-labelledby="h-plants" hidden>
+    <h1 id="h-plants" tabindex="-1">Plants <span id="plants-count" class="count"></span></h1>
       <p class="hint">Every scored plant, newest first: the reading as shown with the planted
         change marked, as it was before, and the note the reveal gives on what to look for.</p>
-      <table id="plants">
-        <thead><tr><th>when</th><th>who</th><th>page</th><th>line</th><th>type</th>
-          <th>result</th><th>shown / before</th></tr></thead>
-        <tbody></tbody>
-      </table>
+    <div class="filters">
+      <label>Who <select id="plants-who"><option value="">everyone</option></select></label>
+      <label>Result <select id="plants-result"><option value="">every result</option>
+        <option value="found">found</option><option value="slipped">slipped by</option>
+        <option value="unchecked">not checked</option></select></label>
+      <label>Source <select id="plants-source"><option value="">every source</option>
+        <option value="rate">rate</option><option value="practice">practice</option>
+        <option value="known">checks in the queue</option></select></label>
+    </div>
+    <table id="plants" class="stack">
+      <thead><tr><th>when</th><th>who</th><th>page</th><th>line</th><th>type</th>
+        <th>result</th><th>shown / before</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div id="plants-pager"></div>
+  </section>
+
+  <!-- the typos marked in the print (GET /api/admin/typos), loaded when the view first opens -->
+  <section id="v-typos" class="view" data-view="typos" aria-labelledby="h-typos" hidden>
+    <h1 id="h-typos" tabindex="-1">Typos marked <span id="typos-count" class="count"></span></h1>
+    <p class="hint">Each place in a line's final text that a contributor marked as a typo in
+      the print, or that has a verdict: not yet judged first. A verdict: a typo (with its
+      class, as <code>corpus/TYPOS.md</code> classes them), not a typo (printed so, rightly),
+      or a misread (the print has what was meant: the line is corrected, on a reviewed line
+      only). A line with a change waiting for a decision waits for it. Any live line can be
+      judged by its id, marked or not.</p>
+    <form id="typo-find" class="inline">
+      <label>Line id <input id="typo-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>
+      <button>Show the line</button>
+      <span id="typo-find-msg" class="hint"></span>
+    </form>
+    <div id="typo-added"></div>
+    <p id="typo-msg" class="lead" aria-live="polite"></p>
+    <h2 id="typo-open-h">Not yet judged <span id="typo-open-count" class="count"></span></h2>
+    <ol id="typo-list" class="typo-list"></ol>
+    <div id="typo-pager"></div>
+    <details id="fold-judged" class="fold">
+      <summary><h2 id="typo-judged-h">Judged</h2><span id="typo-judged-count" class="sum"></span></summary>
+      <div class="fold-body">
+        <ol id="typo-judged" class="typo-list"></ol>
+        <div id="judged-pager"></div>
+      </div>
+    </details>
+  </section>
+
+  <section id="v-tools" class="view" data-view="tools" aria-labelledby="h-tools" hidden>
+    <h1 id="h-tools" tabindex="-1">Tools</h1>
+    <!-- the working snapshot (GET /api/admin/snapshot; maintainer, 2026-12-15): it needs
+         no audit plan -->
+    <section id="snapshot" hidden>
+      <div class="head">
+        <h2>Download current text</h2>
+        <span>
+          <button id="snapshot-txt" data-format="txt">Text (.txt)</button>
+          <button id="snapshot-jsonl" data-format="jsonl">Lines with status (.jsonl)</button>
+        </span>
+      </div>
+      <p id="snapshot-msg" class="hint">Every line's final text as the export reads it (a
+        missed plant reverted, an audit change waiting for its decision kept back), the
+        practice pages with their keys; the JSON lines add each line's status. A working
+        snapshot, read only: no release is recorded and no page is locked.</p>
     </section>
 
     <!-- correct a done line: a report the admin then decides (POST /api/admin/lines/{id}/reports) -->
@@ -192,24 +338,7 @@
       </form>
       <div id="correct-card"></div>
     </section>
-
-    <section id="typos-section">
-      <h2>Typos marked <span id="typos-count" class="count"></span></h2>
-      <p class="hint">Each place in a line's final text that a contributor marked as a typo in
-        the print, or that has a verdict: not yet judged first. A verdict: a typo (with its
-        class, as <code>corpus/TYPOS.md</code> classes them), not a typo (printed so, rightly),
-        or a misread (the print has what was meant: the line is corrected, on a reviewed line
-        only). A line with a change waiting for a decision waits for it. Any live line can be
-        judged by its id, marked or not.</p>
-      <form id="typo-find" class="inline">
-        <label>Line id <input id="typo-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>
-        <button>Show the line</button>
-        <span id="typo-find-msg" class="hint"></span>
-      </form>
-      <div id="typo-added"></div>
-      <p id="typo-msg" class="lead" aria-live="polite"></p>
-      <ol id="typo-list" class="typo-list"></ol>
-    </section>
+  </section>
   </div>
 </main>
 <script type="module" src="admin.js"></script>

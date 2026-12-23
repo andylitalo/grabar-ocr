@@ -1,0 +1,198 @@
+/* What the labeling screen and the admin page share (chrome.js; the UX redesign,
+   maintainer, 2026-12-23): the contrast tokens (D8), the top bar (D1), sections that fold
+   (D4), the pager (D6), the list tools, tables that stack as cards on a phone (D10) or
+   scroll sideways (D9), and the admin page's section nav (D2). Loaded after app.css or
+   admin.css, whose custom properties it uses; the rest of the two pages' styles stay
+   apart. */
+
+/* Contrast (WCAG 2.2, on the dark theme): blue text 7.0:1 on --bg and 5.9:1 on --panel;
+   white on the primary button 4.7:1 (5.6:1 on its hover); the danger text 6.1:1 on --bg;
+   control outlines 3.4:1 on --bg (non-text contrast). */
+:root {
+  --accent-text: #7aa9ff;
+  --accent-btn: #3a70d4;
+  --accent-btn-hover: #2f62c0;
+  --danger-text: #f07a73;
+  --border-strong: #787e8d;
+  --topbar-h: 3.25rem;
+  --subnav-h: 2.9rem;
+}
+a, button.link { color: var(--accent-text); }
+button.primary { background: var(--accent-btn); border-color: var(--accent-btn); color: #fff; }
+button.primary:hover { background: var(--accent-btn-hover); border-color: var(--accent-btn-hover); }
+/* element selectors, so a class's own border (a pill, a reading's colour, a link) still wins */
+input, select, button { border-color: var(--border-strong); }
+input:focus, select:focus { border-color: var(--accent-text); }
+.error { color: var(--danger-text); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.off { display: none !important; }
+
+/* ---- the top bar: the name (home), Labeling | Admin (admins), the account menu ---------- */
+header.topbar {
+  position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center;
+  gap: 0 1rem; min-height: var(--topbar-h); padding: 0 1rem; background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.topbar .brand {
+  display: inline-block; line-height: 44px; font-size: 1rem; font-weight: 700;
+  color: var(--ink); text-decoration: none; white-space: nowrap; border-radius: 6px;
+}
+.topbar .brand:hover { color: var(--accent-text); }
+.topbar .nav { display: flex; gap: .25rem; align-self: stretch; }
+.topbar .nav a {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: var(--topbar-h); min-width: 44px;
+  padding: 0 .8rem; color: var(--muted); text-decoration: none; font-weight: 600; font-size: .95rem;
+  border-bottom: 3px solid transparent; margin-bottom: -1px;
+}
+.topbar .nav a:hover { color: var(--ink); }
+/* where I am: an underline and the brighter text, not colour alone */
+.topbar .nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent-text); }
+.topbar a:focus-visible, .topbar summary:focus-visible, .topbar .menu button:focus-visible {
+  outline: 2px solid var(--accent-text); outline-offset: -4px; border-radius: 6px;
+}
+/* the label screen is focus mode: its bar's Home is the way out (saves still queued stay
+   with the screen); the agreement comes before anything else */
+body.screen-label .topbar .nav, body.screen-agreement .topbar .nav { display: none; }
+.topbar .book { color: var(--muted); font-size: .9rem; }
+.badge {
+  display: inline-block; min-width: 1.5em; padding: 0 .45em; border-radius: 999px; font-size: .75rem;
+  line-height: 1.5em; text-align: center; background: var(--warn); color: #1e1f24; font-weight: 700;
+}
+.topbar .account { margin-left: auto; position: relative; }
+.topbar .account > summary {
+  list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .35rem;
+  min-height: 44px; padding: 0 .6rem; border-radius: 8px; color: var(--ink);
+}
+.topbar .account > summary::-webkit-details-marker { display: none; }
+.topbar .account > summary::after { content: "▾"; color: var(--muted); font-size: .8rem; }
+.topbar .account[open] > summary { background: var(--panel); }
+.topbar .account .name { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .menu {
+  position: absolute; right: 0; top: calc(100% + 4px); min-width: 14rem; padding: .4rem;
+  background: var(--panel); border: 1px solid var(--border-strong); border-radius: 10px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .45); display: flex; flex-direction: column; z-index: 40;
+}
+.topbar .menu .who {
+  color: var(--muted); font-size: .8rem; padding: .3rem .6rem .5rem; margin: 0 0 .3rem;
+  border-bottom: 1px solid var(--border);
+}
+.topbar .menu button, .topbar .menu a {
+  display: flex; align-items: center; min-height: 44px; padding: .5rem .6rem; text-align: left;
+  background: none; border: 0; border-radius: 6px; color: var(--ink); font-size: .95rem;
+  text-decoration: none; font-family: inherit;
+}
+.topbar .menu button:hover, .topbar .menu a:hover { background: var(--bg); }
+@media (max-width: 520px) {
+  header.topbar { gap: 0 .25rem; padding: 0 .5rem; }
+  .topbar .brand .long { display: none; }
+  .topbar .nav a { padding: 0 .55rem; font-size: .9rem; }
+  .topbar .account .name { max-width: 5.5rem; }
+}
+
+/* ---- sections that fold (<details>), their state remembered (chrome.js, remember) ------- */
+details.fold {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  margin: 0 0 1rem; text-align: left;
+}
+details.fold > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; flex-wrap: wrap;
+  gap: .3rem .8rem; min-height: 44px; padding: .8rem 1.2rem; border-radius: 14px;
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::before {
+  content: ""; flex: none; width: .55rem; height: .55rem; margin-right: .2rem;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .15s;
+}
+details.fold[open] > summary::before { transform: rotate(45deg); }
+details.fold > summary:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+details.fold > summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+details.fold > summary h2 { font-size: 1.05rem; margin: 0; }
+/* the key number, so a closed section still says something */
+details.fold > summary .sum { color: var(--muted); font-size: .9rem; }
+details.fold > summary .sum strong { color: var(--ink); }
+details.fold > .fold-body { padding: 0 1.2rem 1.2rem; }
+
+/* ---- the pager (chrome.js, Pager) and a list's tools ------------------------------------ */
+.pager {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem;
+  margin: .8rem 0 0; color: var(--muted); font-size: .9rem;
+}
+.pager .btns { display: flex; gap: .4rem; }
+.pager button { min-height: 44px; min-width: 44px; }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0 0 .7rem; }
+.list-tools input[type="search"] { flex: 1 1 12rem; min-height: 44px; background: var(--bg); }
+.seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.seg button {
+  min-height: 44px; padding: .3rem .8rem; border: 0; border-radius: 0; background: transparent;
+  color: var(--muted);
+}
+.seg button[aria-pressed="true"] { background: var(--raised, #32353d); color: var(--ink); font-weight: 600; }
+.seg button[aria-pressed="true"]::before { content: "✓ "; }
+
+/* ---- tables: sideways on any screen (D9), as cards on a phone (D10) --------------------- */
+.scroll-x { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+.scroll-x th:first-child, .scroll-x td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+/* inside a sideways scroller a header can't stick under the bars: it would be drawn down
+   over the rows; the name column still sticks to the left */
+.scroll-x th { top: auto; }
+.scroll-x th { position: static; }
+@media (max-width: 640px) {
+  table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+  table.stack, table.stack tbody, table.stack tr, table.stack td { display: block; width: 100%; }
+  table.stack tr { border: 1px solid var(--border); border-radius: 10px; padding: .5rem .7rem; margin: 0 0 .5rem; }
+  table.stack td { border: 0; padding: .1rem 0; white-space: normal; }
+  table.stack td[data-h]::before { content: attr(data-h) ": "; color: var(--muted); font-size: .8rem; }
+  table.stack td.num { text-align: left; }
+}
+
+/* ---- the admin page's sections: a sticky nav under the top bar, one view at a time ------ */
+.subnav {
+  position: sticky; top: var(--topbar-h); z-index: 20; display: flex; gap: .2rem;
+  min-height: var(--subnav-h); padding: 0 .8rem; overflow-x: auto; scrollbar-width: none;
+  background: var(--bg); border-bottom: 1px solid var(--border);
+}
+.subnav a {
+  display: inline-flex; align-items: center; gap: .4rem; min-height: 44px; padding: .6rem .8rem;
+  white-space: nowrap; color: var(--muted); text-decoration: none; font-size: .92rem;
+  border-bottom: 2px solid transparent;
+}
+.subnav a:hover { color: var(--ink); }
+.subnav a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--accent-text); font-weight: 600; }
+.subnav a:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -3px; border-radius: 6px; }
+.subnav .n { color: var(--muted); font-size: .8rem; font-weight: 400; }
+
+/* ---- the accuracy panels: the admins' on the admin page's Overview, the contributors' on
+   home (moved here from app.css, as both pages show one now). The admins' (maintainer,
+   2026-12-08): a pie of the kinds of line, in the
+   dark categorical palette's fixed order (validated on --panel: dataviz validator, all
+   checks pass), with a table that names every slice, so identity is never colour alone. */
+.accuracy h3 { margin-top: 1.6rem; }
+.acc-tiles { margin: 1rem 0; }
+.accuracy .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem; }
+.accuracy .tile { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.1rem; margin: 0; text-align: left; }
+.accuracy .tile-value { font-size: 1.8rem; font-weight: 700; line-height: 1.15; }
+.accuracy .tile-label { color: var(--muted); font-size: .85rem; margin-top: .2rem; }
+.accuracy .tile-note { color: var(--muted); font-size: .85rem; margin-top: .4rem; }
+.acc-split { display: flex; flex-wrap: wrap; gap: 1.6rem; align-items: center; }
+.acc-pie { width: 200px; height: 200px; flex: none; }
+.acc-pie path { stroke: var(--panel); stroke-width: .02; }
+.acc-pie path:hover { opacity: .8; }
+.acc-table { border-collapse: collapse; font-size: .9rem; }
+.acc-table.wide { width: 100%; }
+.acc-table th { text-align: left; color: var(--muted); font-weight: 500; padding: .3rem .6rem; }
+.acc-table td { padding: .3rem .6rem; border-top: 1px solid var(--border); }
+.acc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.acc-swatch { display: inline-block; width: .8em; height: .8em; border-radius: 3px; }
+.acc-k0 { background: #338ced; fill: #338ced; }
+.acc-k1 { background: #e76624; fill: #e76624; }
+.acc-k2 { background: #00a888; fill: #00a888; }
+.acc-k3 { background: #d28e05; fill: #d28e05; }
+.acc-k4 { background: #e24d8b; fill: #e24d8b; }
+.acc-k5 { background: #0aac23; fill: #0aac23; }
+.acc-k6 { background: #9887ef; fill: #9887ef; }
+.acc-missing { margin: .4rem 0 0; padding-left: 1.2rem; }
+.acc-missing li { margin: .2rem 0; }

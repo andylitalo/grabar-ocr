@@ -1067,8 +1067,9 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
     done, out of its pages that have a package (only those are ever served; never a practice
     page), and every page of it loaded (``total``), so the tile shows how far through the book
     the work reaches (maintainer, 2026-12-06); ``finished``: my done claims in every book,
-    the latest first, as ``{id, book, page, page_number, editable}``, so home's Results can show a
-    finished page's reveal again: every one I can still correct (``editable``, as
+    the latest first, as ``{id, book, page, page_number, ended_at, editable}`` (``ended_at``
+    when I finished it, ISO 8601, for home's "finished today, 12:15 PM"), so home's list can
+    show a finished page's reveal again: every one I can still correct (``editable``, as
     ``editable()`` has it: a pass-A page before pass B and any release), so it stays reachable,
     and my latest ``FINISHED_SHOWN`` of the others, read-only (maintainer, 2026-12-07;
     orchestrator, 2026-12-10). ``mine.pages_done`` counts them all, so the screen says how
@@ -1112,10 +1113,12 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
             "book": r["book"],
             "page": r["page"],
             "page_number": r["page_number"],
+            "ended_at": r["ended_at"].isoformat() if r["ended_at"] else None,
             "editable": r["id"] in open_,
         }
         for r in conn.execute(
-            """SELECT c.id, c.book, c.page, p.page_number FROM claim c JOIN page p USING (book, page)
+            """SELECT c.id, c.book, c.page, p.page_number, c.ended_at
+               FROM claim c JOIN page p USING (book, page)
                WHERE c.contributor = %(me)s AND c.state = 'done'
                  AND (c.id = ANY(%(open)s::bigint[]) OR c.id IN (
                       SELECT id FROM claim WHERE contributor = %(me)s AND state = 'done'

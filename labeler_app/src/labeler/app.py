@@ -445,9 +445,10 @@ def create_app(
 
     @app.get("/api/admin/accuracy")
     def get_accuracy(c: Conn, who: SignedIn, book: str | None = None) -> dict:
-        """The accuracy panel on home (``labeler.accuracy``; maintainer, 2026-12-08): the
-        book's estimate as the export computes it, the kinds of line, and the team's lines
-        to each release bar; aggregates only. The book named, else my chosen one."""
+        """The accuracy panel on the admin page's Overview (``labeler.accuracy``;
+        maintainer, 2026-12-08): the book's estimate as the export computes it, the kinds
+        of line, and the team's lines to each release bar; aggregates only. The book
+        named, else my chosen one."""
         admin(who)
         return accuracy_view(claims.book_named(c, who, book))
 

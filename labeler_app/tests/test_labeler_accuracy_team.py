@@ -274,18 +274,21 @@ def test_with_no_plan_there_is_no_estimate(pool, seeded: Path, tmp_path, monkeyp
 def test_home_shows_the_slim_panel_to_contributors_and_the_full_one_to_admins() -> None:
     web = Path(__file__).resolve().parents[1] / "web"
     js = (web / "app.js").read_text()
-    assert ('if (me.role === "admin") {\n    attention();\n    accuracyPanel();\n'
+    assert ('if (me.role === "admin") {\n    attention();\n'
             '  } else {\n    teamAccuracy();\n  }') in js
     assert js.count("teamAccuracy()") == 2  # its definition and that one call
     assert '"team-card",' in js  # hidden on every visit home until its numbers are in
     html = (web / "index.html").read_text()
-    assert 'id="team-card" class="card accuracy" hidden' in html
-    assert html.index('id="team-card"') < html.index('id="accuracy-card"')
+    # folded, its key numbers in the summary (maintainer, 2026-12-23: D4)
+    assert '<details id="team-card" class="fold accuracy" hidden>' in html
+    assert '<span id="team-sum" class="sum"></span>' in html
+    # the admins' panel is on the admin page (D3)
+    assert 'id="accuracy-card"' in (web / "admin.html").read_text()
 
 
 def test_the_rough_estimate_is_marked_rough_and_has_no_bound() -> None:
     js = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text()
-    panel = js[js.index("async function teamAccuracy()"):js.index("function lineList(")]
+    panel = js[js.index("async function teamAccuracy()"):js.index("async function goHome(")]
     rough = panel[panel.index('} else if (est && est.basis === "rough") {'):]
     rough = rough[:rough.index("} else {")]
     assert "`≈${pct(1 - est.point / d.lines)}`" in rough
