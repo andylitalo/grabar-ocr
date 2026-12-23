@@ -64,12 +64,14 @@ def transcriptions_dir() -> Path:
     return TRANSCRIPTIONS_DIR
 TESTSET = "testset"
 PRACTICE = "practice"
-PRACTICE_PAGES = books.rules().PRACTICE_PAGES  # the book's, typed blank (books/<id>.py)
+_RULES = books.rules()  # the chosen book's (books/<id>.py)
+PRACTICE_PAGES = _RULES.PRACTICE_PAGES  # the book's, typed blank
 
 STATUSES = ("done", "illegible", "bad-crop")
-VOL1 = range(453, 552)      # PDF pages; Vol II is 553-643 (corpus/STRUCTURE.md)
-EXCLUDED_PAGES = books.rules().EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
+EXCLUDED_PAGES = _RULES.EXCLUDED_PAGES  # the Տօնացոյց's Paschal table: cells, not lines
 DISPLAY_RATIO = 1.4         # line height / page median height for display type
+# The test set's quotas (Phase 10, the Տօնացոյց's ``testset`` task): its body strata are
+# named by its volumes (``volume`` in books/tonatsoyts.py).
 QUOTAS = {"vol1-body": 110, "vol2-body": 110, "display": 50, "drop-cap": 30}
 # Max picks per stratum per page, so each stratum spreads through the book as pages are
 # verified instead of filling from the first pages (or one stratum crowding out another).
@@ -135,7 +137,7 @@ def stratum(line: dict, page: int, median_height: float) -> str:
         return "drop-cap"
     if line["bbox"][3] - line["bbox"][1] >= DISPLAY_RATIO * median_height:
         return "display"
-    return "vol1-body" if page in VOL1 else "vol2-body"
+    return f"{_RULES.volume(page)}-body"
 
 
 def candidates(verified_pages: list[dict]) -> list[dict]:

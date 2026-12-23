@@ -30,6 +30,13 @@ EXCLUDED_PAGES: frozenset[int] = frozenset({641})
 # (``labeler.cli promote-practice``), so they aren't listed here.
 PRACTICE_PAGES: tuple[int, ...] = (497, 610)
 
+
+def volume(pdf: int) -> str:
+    """The volume PDF page ``pdf`` is in, as the transcribe page's strata name it
+    (``vol1-body``): Vol I is PDF 453-551, Vol II 553-643 (corpus/STRUCTURE.md); any other
+    page counts as Vol II, as the test set's strata always have."""
+    return "vol1" if 453 <= pdf <= 551 else "vol2"
+
 # The drop-cap sweep's hand-sorted lines (day headings, heading capitals); every other line
 # it finds is a drop cap.
 # Hand-made line ids in the code repo for now; with the Տօնացոյց's data (multi_book_repo.md,
