@@ -280,6 +280,7 @@ def test_load_gold_leaves_out_published_lines_and_picks(pool, seeded, tmp_path: 
             "added": 1,
             "published": 1,
             "not_blank_typed": 0,
+            "practice": 0,
             "not_loaded": 1,
             "removed": 0,
         }
@@ -293,6 +294,7 @@ def test_load_gold_leaves_out_published_lines_and_picks(pool, seeded, tmp_path: 
             "added": 0,
             "published": 1,
             "not_blank_typed": 1,
+            "practice": 0,
             "not_loaded": 0,
             "removed": 0,
         }
@@ -301,6 +303,7 @@ def test_load_gold_leaves_out_published_lines_and_picks(pool, seeded, tmp_path: 
             "added": 1,
             "published": 0,
             "not_blank_typed": 0,
+            "practice": 0,
             "not_loaded": 0,
             "removed": 0,
         }

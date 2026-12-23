@@ -73,8 +73,9 @@ rewritten: every read folds them again from their raw text.
 step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
 book a command works on, the Տօնացոյց by default: its pages, its layout
 (``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
-its own files (``grabar_shared.ids.in_book``). Another book's audit plan is named with
-``--plan``.
+its own files (``grabar_shared.ids.in_book``). A book's audit plan is in its data root,
+where the checkout's registry puts it (``plan_default``), unless ``--plan`` names another.
+Each book has its own round's ``audit_share`` (``claims.audit_share``).
 
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
@@ -90,6 +91,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -137,7 +139,7 @@ PUBLISHED = (
 # task (say ``gold``) and loaded with ``--tasks``.
 GOLD_TASKS = ("ceiling", "testset")
 # The audit plan (Phase 11, "Fixed at the book-wide run"), copied into config at load:
-# the Տօնացոյց's. Another book's lives in its data repo: name it with --plan.
+# the Տօնացոյց's, and the default where there is no registry (``plan_default``).
 PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
 # Where a book's own answers were published with its ids unprefixed, as its own files
 # write them (``published_line_ids``). The Տօնացոյց's: ``PUBLISHED``, ``docs/`` and the
@@ -338,6 +340,8 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
             _priority(header, lines),
         ),
     )
+    if book != DEFAULT_BOOK:  # loaded without its plan (a dev load): the Տօնացոյց's round
+        _share_once(conn, book, ex.audit_share(conn))
     for ln in lines:
         raw = ln["prefill"]
         consensus = group(ln) == "consensus"
@@ -370,21 +374,34 @@ def load_page(conn: psycopg.Connection, header: dict, lines: list[dict], seed: S
 def record_plan(conn: psycopg.Connection, path: Path, book: str = DEFAULT_BOOK) -> dict:
     """Copy ``book``'s audit plan's fixed inputs into ``config`` (``labeler.export.pin_plan``),
     once: a later load or export with other round shares, alphas or strata is refused.
-    The plan is for the book's layout, and round 1's share must be the database's
-    ``audit_share``."""
+    The plan is for the book's layout, and round 1's share must be the book's
+    ``audit_share``: the Տօնացոյց's is the schema's, another book's is written here from
+    its plan's round 1 at its first load (``claims.audit_share``)."""
     try:
         plan = ex.read_plan(path, REPO)
         fixed = plan["fixed"]
-        share = ex.audit_share(conn)
-        if fixed["groups"]["consensus"]["rounds"][0] != share:
+        first = fixed["groups"]["consensus"]["rounds"][0]
+        if book != DEFAULT_BOOK:
+            _share_once(conn, book, first)
+        share = ex.audit_share(conn, book)
+        if first != share:
             raise SeedError(
-                f"{path}: round 1's share {fixed['groups']['consensus']['rounds'][0]} is not "
-                f"the database's audit_share {share}"
+                f"{path}: round 1's share {first} is not the database's audit_share {share}"
+                + ("" if book == DEFAULT_BOOK else f" for {book}")
             )
         ex.pin_plan(conn, plan, book)
     except ex.ExportError as e:
         raise SeedError(str(e)) from None
     return plan
+
+
+def _share_once(conn: psycopg.Connection, book: str, share: float) -> None:
+    """Write ``book``'s audit share (``claims.audit_share``) unless it has one: its
+    round moves on from there, apart from the other books'."""
+    conn.execute(
+        "INSERT INTO config (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+        (ex.config_key(book, "audit_share"), json.dumps(share)),
+    )
 
 
 def load(
@@ -645,6 +662,14 @@ def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT
     }
 
 
+def _keyed_regions(transcriptions: Path, book: str) -> set[str]:
+    """The regions ``book``'s practice keys name, with its prefix."""
+    out: set[str] = set()
+    for path in sorted((transcriptions / PRACTICE_TASK).glob("page_*.json")):
+        out |= {_in_book(r, book, path) for r in json.loads(path.read_text(encoding="utf-8"))}
+    return out
+
+
 def load_gold(
     conn: psycopg.Connection,
     transcriptions: Path,
@@ -660,9 +685,15 @@ def load_gold(
     folded, but lines whose ids were published (``published_line_ids``); the book's gold
     rows the exclusion now leaves out are removed. A pick between machine
     readings (a record with a ``choice``, as the GPT check's) or a line typed over a
-    prefill isn't independent of the OCR, so it isn't gold. Counts added, kept out as
-    published, kept out as not typed blank, not loaded (their region isn't in the
-    database), and removed."""
+    prefill isn't independent of the OCR, so it isn't gold.
+
+    **Gold and practice keys.** The Տօնացոյց's gold wins, as it always has: a gold line on
+    a practice page stays gold, and ``load_practice`` leaves it out of the key. Another
+    book's key wins: a line its page's key (``practice/page_<N>.json``) names isn't gold,
+    since the typed lines start that page's key (the Ճաշոց's p.101 and p.520; maintainer,
+    2026-12-22). Counts added, kept out as published, kept out as not typed blank, kept
+    out as in a practice key (``practice``: another book's only), not loaded (their region
+    isn't in the database), and removed."""
     missing = [t for t in tasks if not (transcriptions / t).is_dir()]
     if missing:
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
@@ -670,8 +701,12 @@ def load_gold(
         raise SeedError("load-gold runs from a checkout (it reads reports/ for published ids)")
     refuse_public_transcriptions(transcriptions, repo)
     published = published_line_ids(repo, docs=exclude_docs, book=book)
-    counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0, "removed": 0}
+    counts = {
+        "added": 0, "published": 0, "not_blank_typed": 0, "practice": 0, "not_loaded": 0,
+        "removed": 0,
+    }
     excluded: set[str] = set()
+    keyed = set() if book == DEFAULT_BOOK else _keyed_regions(transcriptions, book)
     paths = [p for t in tasks for p in sorted((transcriptions / t).glob("page_*.json"))]
     for path in paths:
         for own_region, rec in json.loads(path.read_text(encoding="utf-8")).items():
@@ -682,6 +717,10 @@ def load_gold(
                 continue
             region = _in_book(own_region, book, path)
             typed_as = _in_book(rec.get("typed_as"), book, path)
+            if path.parent.name != PRACTICE_TASK and region in keyed:
+                counts["practice"] += 1
+                excluded.add(region)
+                continue
             r = conn.execute(
                 "SELECT line_id FROM region WHERE region = %s AND book = %s AND state = 'live'",
                 (region, book),
@@ -1142,14 +1181,30 @@ def _book_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
+def plan_default(book: str, repo: Path | None = None) -> Path | None:
+    """Where ``book``'s audit plan is by default: ``<its data root>/data/audit/<its
+    layout>-cycle1.json``, its root and layout read from the checkout's registry
+    (``books/books.toml``, read as a file: the container has neither ``books/`` nor a data
+    root, so there it is the Տօնացոյց's ``PLAN``). ``GRABAR_BOOK_ROOT`` doesn't move it:
+    name a plan elsewhere with ``--plan``. None for a book the registry doesn't name."""
+    repo = REPO if repo is None else repo
+    registry = repo / "books" / "books.toml"
+    if not registry.is_file():
+        return PLAN if book == DEFAULT_BOOK else None
+    entry = tomllib.loads(registry.read_text(encoding="utf-8")).get(book)
+    if entry is None:
+        return None
+    return (repo / entry["root"]).resolve() / "data" / "audit" / f"{entry['layout']}-cycle1.json"
+
+
 def _plan_of(book: str, given: Path | None) -> Path:
-    """The audit plan a command reads: ``--plan``, else the Տօնացոյց's ``PLAN``; another
-    book's lives in its data repo, so it must be named."""
+    """The audit plan a command reads: ``--plan``, else the book's (``plan_default``)."""
     if given is not None:
         return given
-    if book != DEFAULT_BOOK:
+    plan = plan_default(book)
+    if plan is None:
         raise SeedError(f"name {book}'s audit plan with --plan")
-    return PLAN
+    return plan
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1168,8 +1223,8 @@ def main(argv: list[str] | None = None) -> None:
     lo.add_argument(
         "--plan",
         type=Path,
-        help=f"the audit plan to copy into config (default: the Տօնացոյց's, {PLAN}; skipped "
-        "on a dev load when absent)",
+        help="the audit plan to copy into config (default: the book's, <its data root>/data/"
+        "audit/<its layout>-cycle1.json; skipped on a dev load when absent)",
     )
     _book_arg(lo)
     lg = sub.add_parser("load-gold", help="load gold lines from the private transcriptions")
@@ -1288,7 +1343,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     ex_.add_argument("--credits", type=Path, help="write the credits list here (not committed)")
     ex_.add_argument(
-        "--plan", type=Path, help=f"the book's audit plan (default: the Տօնացոյց's, {PLAN})"
+        "--plan", type=Path,
+        help="the book's audit plan (default: <its data root>/data/audit/<its layout>-cycle1.json)",
     )
     _book_arg(ex_)
     args = ap.parse_args(argv)
@@ -1311,7 +1367,7 @@ def main(argv: list[str] | None = None) -> None:
         elif args.cmd == "load":
             layout = LAYOUTS[args.book]
             seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed, layout)
-            plan = args.plan or (PLAN if args.book == DEFAULT_BOOK else None)
+            plan = args.plan or plan_default(args.book)
             if plan is None or not plan.exists():
                 if os.environ.get("LABELER_AUTH") != DEV:
                     _plan_of(args.book, plan)  # names the plan to give
