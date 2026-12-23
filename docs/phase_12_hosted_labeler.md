@@ -707,7 +707,14 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       `init-db` after a backup before `load-grown` runs. Then the orchestrator runs
       `grow-checks --check` and `--transcriptions` on the live database, the Claude
       check and the maintainer's look follow, the master commits the files to
-      `grabar-ocr-private`, and `load-grown` runs.
+      `grabar-ocr-private`, and `load-grown` runs. **Built** (#PR_G1): `labeler.grown`
+      (`candidates`, `write`, `load`; its rules and fields in `labeler_app/README.md`),
+      `known.wrong_readings` (the *n* nearest, which `known.wrong_reading` now takes the
+      first of), and `dev/line_review/practice --task grown`. `grown_answer` carries its
+      `book` and `page`, a foreign key to `page`, as the other page tables do
+      (orchestrator, 2026-12-23). A line shown with a plant is compared with its options
+      with the plant undone. Its `init-db` rides with the book key's migration (#176,
+      #178), after the maintainer's dry run.
    2. **G2, serving and the tile** (stacked on G1, or after it lands): `grown_item`,
       `grown_share`, the mix, the scoring, the exclusions in the readers listed above,
       the alert, `promote-practice`'s refusal, released pages skipped for both kinds of

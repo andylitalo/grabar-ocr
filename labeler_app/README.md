@@ -41,9 +41,11 @@ src/labeler/
   typos.py     typo marks: made from a save, anchored by word, carried to the final
                text; the public and private typo lists
   typo_review.py  the maintainer's typo queue and verdicts
+  grown.py     grown checks, G1: the lines whose admin's save matched no reading shown,
+               written to the private transcriptions and loaded once verified
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
-               promote-practice, practice-dispute, remove-practice, add-contributor,
-               trust, export
+               promote-practice, grow-checks, load-grown, practice-dispute,
+               remove-practice, add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
@@ -360,8 +362,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   in the prefill, `letters` the typed letter (`typed`), or else Tesseract's and Paddle's
   letters, each beside the prefill's own (`draft`). The header names the file and its
   sha256 (`capitals`).
-- **`--book BOOK`** (`load`, `load-gold`, `load-practice`, `promote-practice`, `refold`,
-  `export`; `docs/backlog/second_book.md`, step 2) names the book a command works on, the
+- **`--book BOOK`** (`load`, `load-gold`, `load-practice`, `promote-practice`,
+  `grow-checks`, `load-grown`, `refold`, `export`; `docs/backlog/second_book.md`, step 2) names the book a command works on, the
   Տօնացոյց (`tonatsoyts`) by default; the app serves one book until step 3. Each book has
   its layout (`export.LAYOUTS`, a copy of `books/books.toml`'s), its own audit seed,
   groups and plan in `config` (the Տօնացոյց's keys as they were, another's as
@@ -469,6 +471,32 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   loaded with `load-practice --pages N --add --rechecked "NOTE"`. A line typed with a
   typo in the print keeps the printed letters in its final text, so in its key; the typo
   is recorded as the maintainer's `typo` verdict (Typos marked), which changes no text.
+- **`grow-checks --check`** (or **`--transcriptions TRANSCRIPTIONS`**) finds the grown
+  checks (`grown.py`; Phase 12, "R1 design", Part 3; maintainer, 2026-12-23): every live
+  line whose latest done pass-A save (a missed plant reverted, read with today's rules)
+  matches none of the options it was shown, each with its plant undone (a line shown
+  blank: none of its readings). It prints one JSON line per such line, `{page, line_id,
+  problems}`, never its text, then `{candidates, qualify, written}`. A line qualifies when
+  none of these holds: the save isn't an admin's; the line's final text isn't that save
+  (`single`); a report, an open adjudication item or an unanswered known-answer item on
+  the line; a character outside the allowlist; gold; a practice page; a typo mark on the
+  save; fewer than two distinct wrong readings to show (`known.wrong_readings`). With
+  `--transcriptions` it also writes `grown/page_<N>.json` for each page with a qualifying
+  line (those lines only, in the `/transcribe` records' shape with `grown: {submission,
+  final_status}`, ids unprefixed, through `grabar_shared.jsonfmt`), and an empty one for
+  a page whose file is there but whose lines no longer qualify. It writes nothing to the
+  database. Each line is then checked on its crop (`uv run python -m
+  dev.line_review.practice check --task grown`, `verdict … --task grown`, `worn … --task
+  grown`, `validate --task grown`) and by the maintainer.
+- **`load-grown TRANSCRIPTIONS`** loads the verified answers into `grown_answer` (`{region,
+  book, page, answer, raw, submission, source, verified, loaded_at, withdrawn,
+  withdrawn_at}`; `answer` folded). It refuses the whole set unless every record is marked
+  `agree` at its current text, every poorly printed letter fits, every line still
+  qualifies with its save and its final text the record's, and no line was withdrawn as
+  `wrong`; and it refuses a folder inside this repo. Loading again replaces the set: a
+  loaded line no longer in the files is withdrawn (`practice` when its page is a practice
+  page now, else `changed`) and kept, for G2's checks answered on it. Prints `{pages,
+  answers, withdrawn}`. Needs the schema's `grown_answer` (`init-db`).
 - **`practice-dispute list [--all]`** prints the practice keys flagged as wrong and not
   yet ruled on (`--all`: every one), with `key_changed` once the key has been reloaded;
   **`practice-dispute rule ID key-right|key-fixed [--note …]`** rules on one
