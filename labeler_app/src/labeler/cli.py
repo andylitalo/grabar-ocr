@@ -11,6 +11,9 @@
     python -m labeler.cli promote-practice PAGES --transcriptions ../grabar-ocr-private/transcriptions
     python -m labeler.cli promote-practice [PAGES] --check
     python -m labeler.cli load-practice ../grabar-ocr-private/transcriptions --pages N --add --rechecked "NOTE"
+    python -m labeler.cli grow-checks --check
+    python -m labeler.cli grow-checks --transcriptions ../grabar-ocr-private/transcriptions
+    python -m labeler.cli load-grown ../grabar-ocr-private/transcriptions
     python -m labeler.cli practice-dispute list [--all] [--book chashots]
     python -m labeler.cli practice-dispute rule ID key-right|key-fixed [--note …] [--book chashots]
     python -m labeler.cli remove-practice PAGE [--book chashots]
@@ -40,6 +43,15 @@ ones loaded), with their answer keys from ``practice/`` in the private transcrip
 the private transcriptions, for the maintainer to recheck line by line and load
 (``promote_practice``); ``--check`` says which pages qualify and writes nothing.
 
+``grow-checks`` lists the lines that qualify as grown checks (``labeler.grown``; Phase 12,
+"R1 design", Part 3): every line whose admin's pass-A save matched none of the readings
+shown, by line id with why it doesn't qualify, never with text (``--check``); with
+``--transcriptions`` it also writes the qualifying lines into ``grown/`` in the private
+transcriptions, to be checked on their crops (``dev/line_review/practice --task grown``).
+``load-grown`` loads the verified answers into ``grown_answer``, refused whole unless
+every line is verified and still qualifies; a loaded line no longer in the files is
+withdrawn.
+
 ``practice-dispute`` lists the practice keys contributors flagged as wrong, and rules on
 one (``labeler.practice.rule``): ``key-right``, or ``key-fixed`` once the fixed key is
 loaded.
@@ -56,11 +68,11 @@ dry run unless ``--apply``, which checks the log ``--log`` names first, writes i
 the commit and marks it committed after (``write_refold_log``). Saves are never
 rewritten: every read folds them again from their raw text.
 
-``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``, ``refold``,
-``export``; docs/backlog/second_book.md, step 2; and ``practice-dispute``,
-``remove-practice`` and ``trust``, step 3) names the book a command works on, the
-Տօնացոյց by default: its pages, its layout (``export.LAYOUTS``), its own seed, groups
-and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
+``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``,
+``grow-checks``, ``load-grown``, ``refold``, ``export``; docs/backlog/second_book.md,
+step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
+book a command works on, the Տօնացոյց by default: its pages, its layout
+(``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
 its own files (``grabar_shared.ids.in_book``). Another book's audit plan is named with
 ``--plan``.
 
@@ -94,8 +106,15 @@ from psycopg.rows import dict_row
 
 from . import db
 from . import export as ex
-from . import practice
-from .bundle import SeedError, groups_made_by, parse_pages, read_page, refuse_public_answers
+from . import grown, practice
+from .bundle import (
+    SeedError,
+    groups_made_by,
+    parse_pages,
+    read_page,
+    refuse_public_answers,
+    refuse_public_transcriptions,
+)
 from .bundle import book as book_of_header
 from .readings import capital_flagged, put_typed
 
@@ -649,10 +668,7 @@ def load_gold(
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
     if not (repo / "labeler_app").is_dir():
         raise SeedError("load-gold runs from a checkout (it reads reports/ for published ids)")
-    if transcriptions.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(
-            f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
-        )
+    refuse_public_transcriptions(transcriptions, repo)
     published = published_line_ids(repo, docs=exclude_docs, book=book)
     counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0, "removed": 0}
     excluded: set[str] = set()
@@ -759,10 +775,7 @@ def load_practice(
     ``add``: the pages go after the practice pages already loaded (a page already loaded
     keeps its place); without it, the pages given are the order, from the first. Loading
     again updates the keys. Counts: pages, keys, left out."""
-    if transcriptions.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(
-            f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
-        )
+    refuse_public_transcriptions(transcriptions, repo)
     folder = transcriptions / PRACTICE_TASK
     if not folder.is_dir():
         raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
@@ -986,11 +999,7 @@ def promote_practice(
     from . import adjudicate
 
     if transcriptions is not None:
-        if transcriptions.resolve().is_relative_to(repo.resolve()):
-            raise SeedError(
-                f"{transcriptions} is inside this public repo: answers live in "
-                "grabar-ocr-private"
-            )
+        refuse_public_transcriptions(transcriptions, repo)
         if not (transcriptions / PRACTICE_TASK).is_dir():
             raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
     practice_pages = set(practice.pages(conn, book))
@@ -1208,6 +1217,16 @@ def main(argv: list[str] | None = None) -> None:
     pp_out.add_argument("--transcriptions", type=Path, help="the private transcriptions")
     pp_out.add_argument("--check", action="store_true", help="say what qualifies; write nothing")
     _book_arg(pp)
+    gc = sub.add_parser(
+        "grow-checks", help="the lines that qualify as grown checks, written to be verified"
+    )
+    gc_out = gc.add_mutually_exclusive_group(required=True)
+    gc_out.add_argument("--transcriptions", type=Path, help="the private transcriptions")
+    gc_out.add_argument("--check", action="store_true", help="say what qualifies; write nothing")
+    _book_arg(gc)
+    lgr = sub.add_parser("load-grown", help="load the verified answers of the grown checks")
+    lgr.add_argument("transcriptions", type=Path, help="the private transcriptions")
+    _book_arg(lgr)
     pd = sub.add_parser("practice-dispute", help="the practice keys flagged as wrong")
     pd_sub = pd.add_subparsers(dest="action", required=True)
     pdl = pd_sub.add_parser("list", help="the flagged keys not yet ruled on")
@@ -1340,6 +1359,17 @@ def main(argv: list[str] | None = None) -> None:
                 print(json.dumps(entry, ensure_ascii=False))
             if not args.check and any(e["problems"] for e in got):
                 raise SeedError("not written: see each page's problems")
+        elif args.cmd == "grow-checks":
+            if args.check:
+                entries, written = grown.candidates(conn, args.book), []
+            else:
+                entries, written = grown.write(conn, args.transcriptions, REPO, args.book)
+            for entry in grown.report(entries):
+                print(json.dumps(entry, ensure_ascii=False))
+            qualify = sum(not e["problems"] for e in entries)
+            print(json.dumps({"candidates": len(entries), "qualify": qualify, "written": written}))
+        elif args.cmd == "load-grown":
+            print(json.dumps(grown.load(conn, args.transcriptions, REPO, args.book)))
         elif args.cmd == "practice-dispute":
             if args.action == "list":
                 for d in practice.disputes(conn, open_only=not args.all, book=args.book):

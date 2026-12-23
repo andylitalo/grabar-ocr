@@ -506,3 +506,87 @@ def test_check_hires_adds_each_lines_hires_crop_to_the_sheet(wworld, tmp_path, c
     with pytest.raises(SystemExit):
         pr.main(["check", str(W_PAGE), "--out", str(out), "--pdfs", str(pdfs)])
     assert "--pdfs is for --hires" in capsys.readouterr().err
+
+
+# --- the grown checks' answers (--task grown) --------------------------------------------
+
+
+def _grown(world: dict, lids: tuple[str, ...]) -> None:
+    """A grown checks' page file holding ``lids`` of p530, as ``labeler.cli grow-checks``
+    writes it: the lines that qualify, not the page."""
+    recs = {world[lid]: {"text": KEY_W[lid], "status": "done", "prefill": None,
+                         "typed_as": lid, "grown": {"submission": 1, "final_status": "single"}}
+            for lid in lids}
+    folder = tr.transcriptions_dir() / pr.GROWN
+    folder.mkdir(parents=True)
+    (folder / f"page_{W_PAGE}.json").write_text(json.dumps(recs, ensure_ascii=False))
+
+
+def test_a_grown_sheet_covers_only_the_files_lines(wworld, tmp_path, capsys):
+    _grown(wworld, ("p530.002", "p530.004"))
+    out = tmp_path / "out"
+    assert pr.main(["check", "--task", "grown", "--bundle", str(wworld["bundle"]),
+                    "--out", str(out)]) == 0
+    assert capsys.readouterr().out.strip() == str(out / "grown_530.md")  # every grown page
+    md = (out / "grown_530.md").read_text()
+    assert md.startswith("# Grown checks, page 530: review sheet")
+    assert "### p530.002" in md and "### p530.004" in md and "p530.001" not in md
+    assert "- lines: 2; typed: 2; not typed: 0" in md
+    assert (f"verdict p530.004 agree --key {short(KEY_W['p530.004'])} --task grown`") in md
+    assert not (out / "review_530.md").exists()
+
+
+def test_grown_verdicts_worn_letters_and_validate_use_the_grown_files(wworld, capsys):
+    _grown(wworld, ("p530.002", "p530.004"))
+    assert pr.main(["validate", "--task", "grown"]) == 1
+    assert capsys.readouterr().out == (
+        "p530: not ready: 0 of 2 lines not typed, 2 typed lines not verified\n"
+        "  p530.002: no verdict\n  p530.004: no verdict\n")
+    with pytest.raises(pr.PracticeError, match="has no typed key"):  # not a grown line
+        pr.record_verdict("p530.001", "agree", "0" * 12, task=pr.GROWN)
+    for lid in ("p530.002", "p530.004"):
+        assert pr.main(["verdict", lid, "agree", "--key", short(KEY_W[lid]),
+                        "--task", "grown"]) == 0
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "1", "--looks", "ր",
+                    "--task", "grown"]) == 2  # ր is the key's own letter there
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--looks", "ա",
+                    "--task", "grown"]) == 0
+    capsys.readouterr()
+    assert pr.main(["validate", "--task", "grown"]) == 0
+    assert "p530: ready: all 2 lines typed and marked agree; 1 poorly printed letter" \
+        in capsys.readouterr().out
+    grown = tr.transcriptions_dir() / pr.GROWN
+    assert pr.verify_path(W_PAGE, pr.GROWN) == grown / "verify_530.jsonl"
+    assert len(pr.read_verify(W_PAGE, pr.GROWN)[0]) == 2
+    assert len(pr.read_worn(W_PAGE, pr.GROWN)[0]) == 1
+    assert not pr.verify_path(W_PAGE).exists() and not pr.worn_path(W_PAGE).exists()
+
+
+def test_a_worn_letter_on_a_dropped_grown_line_is_passed_over_and_dropped_without_a_key(
+    wworld, capsys
+):
+    _grown(wworld, ("p530.002", "p530.004"))
+    for lid in ("p530.002", "p530.004"):
+        pr.record_verdict(lid, "agree", short(KEY_W[lid]), task=pr.GROWN)
+    pr.record_worn("p530.004", 1, 2, "ա", task=pr.GROWN)
+    path = tr.transcriptions_dir() / pr.GROWN / f"page_{W_PAGE}.json"
+    recs = json.loads(path.read_text())
+    del recs[wworld["p530.004"]]  # a rerun of grow-checks dropped the line
+    path.write_text(json.dumps(recs, ensure_ascii=False))
+    assert pr.main(["validate", "--task", "grown"]) == 0
+    assert "p530: ready: all 1 lines typed and marked agree" in capsys.readouterr().out
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--drop",
+                    "--task", "grown"]) == 0
+    assert "(no key: 1 removed): removed" in capsys.readouterr().out
+    assert pr.read_worn(W_PAGE, pr.GROWN)[0] == []
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--drop",
+                    "--task", "grown"]) == 2  # nothing left to drop
+    assert "no poorly printed letter recorded on it" in capsys.readouterr().err
+
+
+def test_check_and_validate_say_when_there_is_no_grown_folder(wworld, tmp_path, capsys):
+    assert pr.main(["validate", "--task", "grown"]) == 2
+    assert "no grown/ folder" in capsys.readouterr().err
+    assert pr.main(["check", "530", "--task", "grown", "--bundle", str(wworld["bundle"]),
+                    "--out", str(tmp_path / "out")]) == 2
+    assert "no grown/ folder" in capsys.readouterr().err

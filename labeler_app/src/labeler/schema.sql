@@ -757,3 +757,31 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+-- ------------------------------------------------------------------ grown checks
+-- (docs/phase_12_hosted_labeler.md, "R1 design", Part 3; maintainer, 2026-12-23.)
+-- Additive: a new table only. G1 loads it (labeler.grown, `labeler.cli load-grown`); G2
+-- serves it on the pick screen.
+
+-- A grown check's answer: an admin's pass-A save that matched none of the readings
+-- shown, verified on its crop (grabar-ocr-private/transcriptions/grown/). `answer`
+-- folded, as gold; `raw` the text as verified; `submission` the save it was grown from;
+-- `verified` the verification record it was loaded with. Withdrawn, and kept for the
+-- checks answered on it: `practice` (its page became a practice page), `changed` (its
+-- final text changed, or it left the files), `wrong` (the maintainer found it wrong).
+-- Private: never shown to a contributor.
+CREATE TABLE IF NOT EXISTS grown_answer (
+    region        text PRIMARY KEY REFERENCES region,
+    book          text NOT NULL,
+    page          integer NOT NULL,
+    answer        text NOT NULL,
+    raw           text NOT NULL,
+    submission    bigint NOT NULL REFERENCES submission,
+    source        text NOT NULL,
+    verified      jsonb NOT NULL,
+    loaded_at     timestamptz NOT NULL DEFAULT now(),
+    withdrawn     text CHECK (withdrawn IN ('practice', 'changed', 'wrong')),
+    withdrawn_at  timestamptz,
+    FOREIGN KEY (book, page) REFERENCES page (book, page),
+    CHECK ((withdrawn IS NULL) = (withdrawn_at IS NULL))
+);
