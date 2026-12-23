@@ -27,6 +27,14 @@ EXCLUDED_PAGES: frozenset[int] = frozenset()
 # the pilot's pages (part 1 p.101, printed 95; part 2 p.520, printed 94). Their pilot
 # lines, already typed blank, count toward the keys (maintainer, 2026-12-22).
 PRACTICE_PAGES: tuple[int, ...] = (101, 520)
+
+
+def volume(pdf: int) -> str:
+    """The part PDF page ``pdf`` is in (``part1``, ``part2``): before part 2's first page
+    it is part 1."""
+    return "part1" if pdf < PARTS[1][0] else "part2"
+
+
 DROP_CAP_KINDS: Path | None = None  # no hand-sorted lines: every line the sweep finds is a drop cap
 
 # The corrector's prompts for this book (the pilot, 2026-12-21; the book-wide run used jv4).

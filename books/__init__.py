@@ -30,9 +30,10 @@ DEFAULT = "tonatsoyts"
 # What the shared pipeline asks a book (books/<id>.py defines each; tonatsoyts.py documents
 # them): the printed number of a PDF page, the pages the OCR leaves out, the drop-cap
 # sweep's hand-sorted kinds file (None: every line it finds is a drop cap), the
-# corrector's own prompts, and the practice pages whose keys are typed blank.
+# corrector's own prompts, the practice pages whose keys are typed blank, and which volume
+# (or part) a page is in.
 RULES = ("printed_page", "EXCLUDED_PAGES", "DROP_CAP_KINDS", "corrector_prompts",
-         "PRACTICE_PAGES")
+         "PRACTICE_PAGES", "volume")
 
 
 @dataclass(frozen=True)
