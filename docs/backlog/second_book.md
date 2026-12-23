@@ -57,8 +57,11 @@ Both books have a PDF page 101.
     page, geometry)` and `(book, page, n)`; `region_id` and `line_id` write one. They
     read only what the writers write (a page from 1 with no leading zero, a line number
     of three digits or more), so parse then write gives the id back;
-  - `find_line_ids` finds line ids in prose (the published ids gold leaves out), and
-    skips one after an unknown prefix (`zz:p101.036` is not the Տօնացոյց's `p101.036`);
+  - `find_line_ids` finds line ids in prose (the published ids gold leaves out). After a
+    word and a colon that is no book's prefix (a label, a source: `J1915:p458.003`) it
+    reads the id bare, as the Տօնացոյց's: its caller keeps published answers out of the
+    hidden gold, so one id too many costs a gold line at most, one too few would hide a
+    published answer;
   - its table maps a prefix to its book, `""` to `tonatsoyts` and `ch` to `chashots`;
     `REGION_SQL` (a known prefix or none) and `REGION_BOOK_SQL` (the prefix's book is the
     row's) are built from it and are the schema's checks;
@@ -105,7 +108,8 @@ Both books have a PDF page 101.
 - **Unchanged for the Տօնացոյց:** its ids, its bundles, the export's files and the
   accuracy figures. The existing export, accuracy, snapshot and practice tests pass with
   their assertions as they were; their fixtures only name the book in the rows they
-  insert. The ids gold leaves out are the same set on the Տօնացոյց's pages.
+  insert. The ids gold leaves out are the same set on the Տօնացոյց's pages as on `main`
+  (165), checked with each tree's own `published_line_ids`.
 - **The defaults.** `init-db` runs before the new revision is deployed, so for a while
   the revision before the book key runs on the migrated database, and its inserts (a
   claim, an alert, a practice set and attempt, a release) name no book. Each `book`

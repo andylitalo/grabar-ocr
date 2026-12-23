@@ -91,12 +91,14 @@ def test_an_unknown_prefix_or_book_is_refused() -> None:
 
 def test_line_ids_are_found_in_prose() -> None:
     text = (
-        "p520.013 and ch:p101.035, (p453.001); zz:p101.036, note:p521.002, Ch:p521.003 and "
+        "p520.013 and ch:p101.035, (p453.001); zz:p101.036, note:p102.002, Ch:p103.003 and "
         "xp522.003, p523.0044, p524.05, p0526.001 and p525/0123; "
-        '{"line_id":"p527.004"}'
+        '{"line_id":"p127.004"}'
     )
-    # an id after an unknown prefix is not read as the Տօնացոյց's
-    assert ids.find_line_ids(text) == ["p520.013", "ch:p101.035", "p453.001", "p527.004"]
+    # after a word that is no book's prefix, the id is read bare: never dropped (pages off
+    # the Տօնացոյց here, so this file publishes none of its lines)
+    assert ids.find_line_ids(text) == ["p520.013", "ch:p101.035", "p453.001", "p101.036",
+                                       "p102.002", "p103.003", "p127.004"]
 
 
 def test_the_sql_check_matches_the_parser() -> None:

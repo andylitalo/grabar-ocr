@@ -31,7 +31,8 @@ _PAGE = r"p([1-9][0-9]*)"
 _REGION = re.compile(_PREFIX + _PAGE + r"/([0-9a-f]{16})")
 _LINE = re.compile(_PREFIX + _PAGE + r"\.([0-9]{3,})")
 # A line id inside prose (a report, a doc): what precedes a colon before it is read as its
-# prefix, so an unknown one (``zz:p101.036``) is skipped, never read as the Տօնացոյց's
+# prefix when it is a book's; after any other word and colon (``J1915:p458.003``, a label)
+# the id is read bare, as the Տօնացոյց's
 _LINE_IN_TEXT = re.compile(r"(?:\b(\w+):)?\bp[1-9][0-9]*\.[0-9]{3}\b")
 _KNOWN = "|".join(re.escape(p) for p in BOOKS if p)
 # The schema's checks on ``region`` (labeler_app/src/labeler/schema.sql, which holds
@@ -127,10 +128,14 @@ def line_id(book: str, page: int, n: int) -> str:
 
 
 def find_line_ids(text: str) -> list[str]:
-    """The line ids written in ``text``, with their prefixes, in order. One after an
-    unknown prefix (any word and a colon) is skipped."""
+    """The line ids written in ``text``, with their prefixes, in order. One after a word
+    and a colon that is no book's prefix (a label, a source: ``J1915:p458.003``) is read
+    bare. Its caller (``labeler.cli.published_line_ids``) keeps published lines out of the
+    hidden gold, so an id is never dropped: reading one too many costs a gold line at most,
+    one too few would hide a published answer."""
     out = []
     for m in _LINE_IN_TEXT.finditer(text):
-        if m.group(1) is None or m.group(1) in BOOKS:
-            out.append(m.group(0))
+        prefix = m.group(1)
+        out.append(m.group(0) if prefix is None or prefix in BOOKS
+                   else m.group(0)[len(prefix) + 1:])
     return out
