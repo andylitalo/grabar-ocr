@@ -31,10 +31,11 @@ from .claims import (
     PRACTICE_PLANTS,
     plant_view,
     saved_text,
+    served_books,
     typo_on_plant,
 )
 from .errors import Conflict, Invalid, NotFound
-from .export import plan_alpha
+from .export import TITLES, plan_alpha
 
 log = logging.getLogger("labeler")
 
@@ -63,6 +64,8 @@ def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> di
     alerts_ = alerts(conn, book)
     return {
         "book": book,
+        "title": TITLES[book],
+        "books": served_books(conn),  # the admin page names the book when there are two
         "alpha": alpha,
         "alpha_from": source,
         "catch_rate": catch_rate(conn, alpha, book),

@@ -125,24 +125,23 @@ Both books have a PDF page 101.
 read the whole database, with no book named. Each refuses rather than guess when two books
 could be meant; steps 2 and 3 add the book:
 
-- `claims.book_of`, the one lookup of a page by number alone, refuses a number two books
-  hold (409). It serves `POST /api/claims` with a `page` (which also compares the number
-  with my active claim's) and `GET /api/admin/pages/{page}/image`. Step 3 has the request
-  name the book. (`load-practice --pages` takes `--book` since step 2.)
-- `GET /api/pages?q=` (`claims.search_pages`) searches every book, and answers page
-  numbers without their book. Step 3.
+- Built in step 3 (section 4, "What step 3 built"): `claims.book_of`, the lookup of a page
+  by number alone, is gone. `POST /api/claims` with a `page` and
+  `GET /api/admin/pages/{page}/image` take the page's book, and a claim is compared with
+  mine by book and page. `GET /api/pages?q=` searches one book and its results carry it.
+  (`load-practice --pages` takes `--book` since step 2.)
 - Practice (`labeler.practice`) is served from the one book that has practice pages
   (`practice.practice_book`), and refuses practice pages of two books: `pages`,
   `practised`, the status and a set's start, and `remove-practice PAGE`. Step 3 serves it
   by the chosen book, with trust per book (section 4).
-- What reads as the export does in the app (the accuracy panels, the snapshot, the typo
-  queue) reads a database holding one book (`export.one_book`) and refuses one holding
-  two (`export.TwoBooks`, a 409). Step 3's panels choose one. On the command line, the
-  export and `promote-practice` take `--book` since step 2, and `refold` and `load-gold`
-  keep to the book named.
-- Serving by book is step 3: the next free page (`claims._next_free`) is drawn from every
-  book, home's book tile counts every book, a contributor has one open practice set and
-  one trust across books, and the API's pages carry no book.
+- Built in step 3: what reads as the export does in the app (the accuracy panels, the
+  snapshot, the typo queue) reads one book, named or chosen; `export.one_book` and
+  `export.TwoBooks` remain for a reader that names none. On the command line, the export
+  and `promote-practice` take `--book` since step 2, and `refold` and `load-gold` keep to
+  the book named.
+- Built in step 3: the next free page (`claims._next_free`) is drawn from the chosen book,
+  home's book tile counts it, and the API's pages carry their book. Trust and practice per
+  book are the stacked PR's (section 4).
 
 - **Config and plan per book.** Each book has its own:
   - audit plan (`data/audit/<layout>-cycle1.json`) and `config` keys;
@@ -244,6 +243,33 @@ bundle writer, plan, gold and practice pages are step 4.
 - **Panels:** the admin page and the contributors' accuracy panel filter by book. The
   export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's goes
   to `grabar-ocr-private` until the licensing gate passes.
+- **What step 3 built (2026-12-23), serving by book:**
+  - **The chosen book** is server-side, `contributor.book`, set with `POST /api/me/book`
+    (`claims.choose`). It is NULL until a contributor chooses, which serves the Տօնացոյց
+    while it is loaded (`claims.chosen_book`), so every contributor today is on it with
+    no row changed. A request names a book only where it names a page; everything else is
+    the chosen book's. A screen that names none, such as one cached from before the
+    deploy, works as it did. Choosing another book is refused while the contributor holds a
+    page: one page at a time, across books.
+  - **The books offered** are those with a page loaded (`claims.served_books`), the
+    Տօնացոյց first: the Ճաշոց is never offered before step 4 loads it, and isn't loaded
+    live before the licensing gate. Home shows the picker only for two or more, so the
+    Տօնացոյց-only screen is unchanged. `/api/me` gives `book` and `books`, each
+    `{id, title}`; the titles are `export.TITLES`, the registry's (a test checks).
+  - **Within the chosen book:** the next free page, home's book tile, the page search,
+    the pick screen's items (`adjudicate._mine`) and known-answer draws (`known.draw`).
+    A contributor's own counts (pages finished, lines saved, finished pages, checks
+    answered) are theirs across books; each finished page carries its book. The
+    plant-miss alert's window stays per person across books, as it is about the person.
+  - **The panels:** the admin page (`admin.stats`: catch rate, both readings wrong, each
+    contributor's numbers on the book, its alerts and plants), the line queue, the typo
+    queue, the snapshot and the admin accuracy panel read the book named (`?book=`), else
+    the admin's chosen one, and name it on the admin page once two books are served. Each
+    book's accuracy view and snapshot is cached apart. The contributors' accuracy panel is
+    the chosen book's, its held figures under the book's own `config` key
+    (`export.config_key`). A Ճաշոց snapshot's file name carries the book; the Տօնացոյց's
+    is as it was.
+  - **Schema:** one nullable column, so the running revision works on it unchanged.
 - **The agreement** already covers "corrections" without naming a book. A new version
   that names both books asks everyone again (Phase 12, "Accounts and licence"). Only if
   the gate settles on a licence other than CC BY-NC 4.0 does it need more than that.

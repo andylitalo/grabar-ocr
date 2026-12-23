@@ -651,6 +651,8 @@ async function load(alpha) {
   if (r.status !== 200) return say(detail(r));
   say("");
   DATA = r.data;
+  // the book shown (the admin's chosen one, picked on home), named once there are two
+  $("book").textContent = DATA.books.length > 1 ? DATA.title : "";
   catchRate(DATA);
   bothWrong(DATA);
   people(DATA);

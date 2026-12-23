@@ -45,8 +45,10 @@ def test_the_prefixes_name_the_registry_books() -> None:
 
 
 def test_the_labelers_layouts_are_the_registrys() -> None:
-    """The labeler holds its own copy (its container has no books/)."""
+    """The labeler holds its own copy of each book's layout and title (its container has
+    no books/)."""
     assert export.LAYOUTS == {b.id: b.layout for b in books.registry().values()}
+    assert export.TITLES == {b.id: b.title for b in books.registry().values()}
 
 
 def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:
