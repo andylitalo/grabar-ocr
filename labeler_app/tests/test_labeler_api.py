@@ -62,6 +62,7 @@ def test_sign_in(client: TestClient, pool) -> None:
         "books": [{"id": "tonatsoyts", "title": "Տօնացոյց"}],
         "trust": "trained",
         "practice": None,
+        "verification": None,  # not provisional (labeler.practice.verification)
         "claim": None,
         "notice": None,
         "agreement": me["agreement"],

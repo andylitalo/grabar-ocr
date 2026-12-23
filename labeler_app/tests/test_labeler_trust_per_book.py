@@ -1,0 +1,697 @@
+"""Trust and practice per book (docs/backlog/second_book.md, section 4; maintainer,
+2026-12-23): trust on one book doesn't carry over to another, but someone trained on one
+book practises the next on a one-page set, is ``provisional`` there, and their first
+``VERIFY_PLANTS`` checked plants in real work on it decide; practice pages served by the
+chosen book; the command line's ``--book``; and the schema, which the running revision
+(89c0cac) keeps writing to.
+
+Every key here is made up for the tests (``test_labeler_practice.LINES``)."""
+
+from __future__ import annotations
+
+import json
+import random
+import uuid
+from datetime import timedelta
+from pathlib import Path
+
+import psycopg
+import pytest
+from grabar_shared import ids
+from grabar_shared.text import fold
+from labeler_fixtures import agree, as_, region
+from test_labeler_practice import LINES, key_files
+
+from labeler import admin, claims, cli, db, known, practice
+from labeler.errors import Conflict, Forbidden, Invalid
+
+CH, TON = "chashots", "tonatsoyts"
+PRACTICE = (530, 531, 532, 533)  # the Ճաշոց's practice pages here, in order
+REAL = {540: 2, 541: 2, 542: 1, 543: 1}  # the Ճաշոց's real pages: their lines
+AGREED = "Չորս տէր։"  # every real line's one reading: a plant on each (plant_rate_single 1)
+OLD = Path(__file__).parent / "data" / "schema_8efeac8.sql"  # main before the book key
+
+
+def ch(page: int, n: int) -> str:
+    return ids.in_book(region(page, n), CH)
+
+
+KEYS = {ch(p, n): k for p in PRACTICE for n, (_, _, k) in enumerate(LINES, 1)}
+
+
+def _ch_page(c, page: int, lines: list[tuple[str, tuple | None]]) -> None:
+    """A Ճաշոց page with ``lines`` (``(prefill, the trio's readings or None)``)."""
+    c.execute(
+        "INSERT INTO page (book, page, page_number, layout, width, height, image) "
+        "VALUES (%s, %s, %s, 'chashots-2026', 100, 100, %s)",
+        (CH, page, str(page - 6), f"chashots/page_{page}/render.png"),
+    )
+    for n, (pre, trio) in enumerate(lines, 1):
+        box = [[0, 10 * n], [100, 10 * n], [100, 10 * n + 9], [0, 10 * n + 9]]
+        readings = (
+            {} if trio is None
+            else {"trio": {r: fold(t) for r, t in zip(("argon", "opus", "gpt"), trio)}}
+        )
+        c.execute(
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, "
+            "prefill_engine, prefill_raw, prefill, readings) VALUES "
+            "(%s, %s, %s, %s, %s, %s, %s, 'gemini', %s, %s, %s)",
+            (
+                ch(page, n), CH, page, ids.line_id(CH, page, n), n, json.dumps(box),
+                json.dumps([0, 10 * n, 100, 10 * n + 9]), pre, fold(pre), json.dumps(readings),
+            ),
+        )
+
+
+@pytest.fixture
+def books(pool, seeded: Path) -> Path:
+    """The Տօնացոյց's three pages (``seeded``) and a Ճաշոց with four practice pages and
+    four real pages, every real line planted. ``dora`` is trained on the Տօնացոյց only,
+    ``erin`` new, ``andy`` an admin; alice, bob and carol are trained on both books."""
+    with pool.connection() as c:
+        c.execute("UPDATE config SET value = '0' WHERE key = 'blank_rate'")
+        c.execute("UPDATE config SET value = '1.0' WHERE key = 'plant_rate_single'")
+        for i, page in enumerate(PRACTICE):
+            _ch_page(c, page, [(pre, trio) for pre, trio, _ in LINES])
+            root = key_files(seeded / f"k{page}", page=page)
+            cli.load_practice(c, root, [page], add=i > 0, book=CH)
+        for page, n in REAL.items():
+            _ch_page(c, page, [(AGREED, None)] * n)
+        cli.add_contributor(c, "dora", "Dora")
+        cli.add_contributor(c, "erin", "Erin")
+        cli.add_contributor(c, "andy", "Andy", role="admin")
+        c.execute("UPDATE contributor SET trust = 'trained' WHERE uid = 'dora'")
+        for uid in ("dora", "erin", "andy"):
+            agree(c, uid)
+    return seeded
+
+
+def _id(pool, uid: str) -> int:
+    with pool.connection() as c:
+        return c.execute("SELECT id FROM contributor WHERE uid = %s", (uid,)).fetchone()["id"]
+
+
+def me(client, who: str) -> dict:
+    return client.get("/api/me", headers=as_(who)).json()
+
+
+def choose(client, who: str, book: str) -> None:
+    r = client.post("/api/me/book", json={"book": book}, headers=as_(who))
+    assert r.status_code == 200, r.text
+
+
+def start(client, who: str) -> dict:
+    r = client.post("/api/practice", headers=as_(who))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def put(client, aid: int, reg: str, who: str, **body):
+    body = {"client_id": str(uuid.uuid4()), **body}
+    return client.put(f"/api/practice/{aid}/lines/{reg}", headers=as_(who), json=body)
+
+
+def all_right(client, pkg: dict, who: str) -> None:
+    for x in pkg["lines"]:
+        if x["in_package"]:
+            assert put(client, pkg["attempt"]["id"], x["region"], who, text=KEYS[x["region"]])
+
+
+def with_new_error(client, pool, pkg: dict, who: str) -> None:
+    """Every line right but a clean one (no plant, its one reading its key) missing its
+    final ։: a new error."""
+    aid = pkg["attempt"]["id"]
+    with pool.connection() as c:
+        planted = {r["region"] for r in c.execute(
+            "SELECT region FROM practice_plant WHERE attempt = %s", (aid,))}
+    bad = next(x["region"] for x in pkg["lines"][:3] if x["region"] not in planted)
+    put(client, aid, bad, who, text=KEYS[bad][:-1])
+    for x in pkg["lines"]:
+        if x["region"] != bad:
+            put(client, aid, x["region"], who, text=KEYS[x["region"]])
+
+
+def provisional(client, who: str = "dora") -> None:
+    """``who`` (trained on the Տօնացոյց) chooses the Ճաշոց and passes its one-page set."""
+    choose(client, who, CH)
+    pkg = start(client, who)
+    assert pkg["set"]["pages"] == [PRACTICE[0]]
+    all_right(client, pkg, who)
+    assert me(client, who)["trust"] == "provisional"
+
+
+def work(client, who: str, page: int, caught: int) -> None:
+    """``who`` claims ``page`` of my chosen book and saves every line, the first
+    ``caught`` typed right (the plant undone), the rest picked as shown (the plant kept)."""
+    r = client.post("/api/claims", json={"page": page}, headers=as_(who))
+    assert r.status_code == 200, r.text
+    cid = r.json()["claim"]["id"]
+    for i, ln in enumerate(r.json()["lines"]):
+        body = {"text": AGREED} if i < caught else {"key": ln["options"][0]["key"]}
+        body["client_id"] = str(uuid.uuid4())
+        r = client.put(f"/api/claims/{cid}/lines/{ln['region']}", json=body, headers=as_(who))
+        assert r.status_code == 200, r.text
+
+
+def changes(pool, uid: str) -> list[tuple]:
+    with pool.connection() as c:
+        return [
+            (r["book"], r["trust"], r["source"])
+            for r in c.execute(
+                "SELECT t.* FROM trust_change t JOIN contributor k ON k.id = t.contributor "
+                "WHERE k.uid = %s ORDER BY t.id",
+                (uid,),
+            )
+        ]
+
+
+def alerts(pool, kind: str) -> list[dict]:
+    with pool.connection() as c:
+        return c.execute("SELECT * FROM alert WHERE kind = %s ORDER BY id", (kind,)).fetchall()
+
+
+# ------------------------------------------------------------------ trust per book
+
+
+def test_trust_is_per_book_and_gates_the_chosen_book(client, pool, books) -> None:
+    """Dora is trained on the Տօնացոյց only: real work there, practice on the Ճաշոց,
+    whichever book a request names. With no row of hers for the Ճաշոց, she is in
+    practice there since she joined."""
+    got = me(client, "dora")
+    assert (got["book"], got["trust"], got["practice"], got["verification"]) == (
+        TON, "trained", None, None,
+    )
+    r = client.post("/api/claims", json={"page": 540, "book": CH}, headers=as_("dora"))
+    assert r.status_code == 403 and "practice pages come first" in r.json()["detail"]
+    choose(client, "dora", CH)
+    got = me(client, "dora")
+    assert (got["book"], got["trust"]) == (CH, "practice")
+    assert got["practice"]["book"] == CH and got["practice"]["state"] == "todo"
+    for r in (
+        client.post("/api/claims", json={}, headers=as_("dora")),
+        client.get("/api/pick/next", headers=as_("dora")),
+    ):
+        assert r.status_code == 403 and "practice" in r.json()["detail"]
+    # the book named is the one that gates: her Տօնացոյց page, from the Ճաշոց
+    r = client.post("/api/claims", json={"page": 520, "book": TON}, headers=as_("dora"))
+    assert r.status_code == 200, r.text
+    with pool.connection() as c:
+        dora = c.execute("SELECT * FROM contributor WHERE uid = 'dora'").fetchone()
+        assert practice.trust_of(c, dora["id"], CH) == {
+            "trust": "practice", "trust_at": dora["created_at"],
+        }
+        assert practice.trust_of(c, dora["id"], TON) == {
+            "trust": "trained", "trust_at": dora["trust_at"],
+        }
+        assert c.execute("SELECT count(*) AS n FROM book_trust WHERE contributor = %s",
+                         (dora["id"],)).fetchone()["n"] == 0
+    with pool.connection() as c:  # the admin page's contributors, on each book
+        trust = {
+            b: next((p["trust"], p["trust_at"]) for p in admin.contributors(c, [], b)
+                    if p["id"] == dora["id"])
+            for b in (TON, CH)
+        }
+    assert trust == {
+        TON: ("trained", dora["trust_at"].isoformat()),
+        CH: ("practice", dora["created_at"].isoformat()),
+    }
+
+
+def test_the_book_trust_table_holds_no_tonatsoyts_row(pool, books) -> None:
+    with pool.connection() as c, pytest.raises(psycopg.errors.CheckViolation):
+        c.execute("INSERT INTO book_trust (contributor, book, trust) "
+                  "SELECT id, 'tonatsoyts', 'trained' FROM contributor WHERE uid = 'dora'")
+
+
+def test_a_trust_change_on_one_book_leaves_the_other(client, pool, books) -> None:
+    """The admin's change names its book (``?book=``, else the admin's chosen one): it
+    releases a page of that book only, and the report reads that book."""
+    dora = _id(pool, "dora")
+    pkg = client.post("/api/claims", json={"page": 520}, headers=as_("dora")).json()
+    r = client.post(
+        f"/api/admin/contributors/{dora}/trust?book={CH}", headers=as_("andy"),
+        json={"trust": "paused", "note": "not this book yet"},
+    )
+    assert r.status_code == 200 and (r.json()["book"], r.json()["trust"]) == (CH, "paused")
+    with pool.connection() as c:
+        held = c.execute("SELECT state FROM claim WHERE id = %s", (pkg["claim"]["id"],))
+        assert held.fetchone()["state"] == "active"  # her Տօնացոյց page stays hers
+    rep = client.get(f"/api/admin/contributors/{dora}/practice?book={CH}",
+                     headers=as_("andy")).json()
+    assert (rep["book"], rep["book_title"], rep["trust"]) == (CH, "Ճաշոց Գիրք (Jerusalem, 1967)",
+                                                             "paused")
+    assert [c["note"] for c in rep["changes"]] == ["not this book yet"] and rep["claim"] is None
+    rep = client.get(f"/api/admin/contributors/{dora}/practice", headers=as_("andy")).json()
+    assert (rep["book"], rep["trust"], rep["changes"]) == (TON, "trained", [])
+    assert rep["claim"]["id"] == pkg["claim"]["id"]
+    r = client.post(f"/api/admin/contributors/{dora}/trust", headers=as_("andy"),
+                    json={"trust": "provisional"})
+    assert r.status_code == 422  # only a one-page set makes it
+    # the Տօնացոյց's change releases her Տօնացոյց page, as it always has
+    r = client.post(f"/api/admin/contributors/{dora}/trust", headers=as_("andy"),
+                    json={"trust": "paused"})
+    assert r.status_code == 200 and r.json()["book"] == TON
+    with pool.connection() as c:
+        held = c.execute("SELECT state FROM claim WHERE id = %s", (pkg["claim"]["id"],))
+        assert held.fetchone()["state"] == "released"
+    assert changes(pool, "dora") == [(CH, "paused", "admin"), (TON, "paused", "admin")]
+
+
+def test_choosing_a_book_waits_for_the_practice_page_open_on_another(client, books) -> None:
+    choose(client, "erin", CH)
+    start(client, "erin")
+    r = client.post("/api/me/book", json={"book": TON}, headers=as_("erin"))
+    assert r.status_code == 409 and "practice page you have open" in r.json()["detail"]
+
+
+# ------------------------------------------------------------------ the short set
+
+
+def test_trained_on_another_book_practises_one_page_and_is_provisional(
+    client, pool, books
+) -> None:
+    dora = _id(pool, "dora")
+    with pool.connection() as c:
+        before = c.execute("SELECT trust, trust_at FROM contributor WHERE id = %s",
+                           (dora,)).fetchone()
+    choose(client, "dora", CH)
+    st = me(client, "dora")["practice"]
+    assert (st["state"], st["set_pages"], st["short"]) == ("todo", 1, True)
+    assert [p["page"] for p in st["pages"]] == [PRACTICE[0]]
+    pkg = start(client, "dora")
+    assert pkg["set"]["pages"] == [PRACTICE[0]]
+    all_right(client, pkg, "dora")
+    result = client.get(f"/api/practice/{pkg['attempt']['id']}/result", headers=as_("dora"))
+    assert result.json()["set"]["state"] == "passed" and result.json()["trust"] == "provisional"
+    assert result.json()["practice"] is None
+    got = me(client, "dora")
+    assert (got["trust"], got["practice"]) == ("provisional", None)
+    assert got["verification"] == {"book": CH, "checked": 0, "caught": 0, "of": 4, "needed": 2}
+    assert changes(pool, "dora") == [(CH, "provisional", "practice")]
+    with pool.connection() as c:  # her Տօնացոյց trust is as it was
+        assert c.execute("SELECT trust, trust_at FROM contributor WHERE id = %s",
+                         (dora,)).fetchone() == before
+        assert c.execute("SELECT short FROM practice_set").fetchone()["short"] is True
+    # provisional does real work
+    assert client.post("/api/claims", json={"page": 540}, headers=as_("dora")).status_code == 200
+
+
+def test_a_new_contributor_does_the_full_set(client, books) -> None:
+    choose(client, "erin", CH)
+    st = me(client, "erin")["practice"]
+    assert (st["set_pages"], st["short"]) == (2, False)
+    assert [p["page"] for p in st["pages"]] == list(PRACTICE[:2])
+
+
+def test_a_failed_short_set_is_followed_by_the_full_set(client, pool, books) -> None:
+    choose(client, "dora", CH)
+    pkg = start(client, "dora")
+    with_new_error(client, pool, pkg, "dora")
+    st = me(client, "dora")["practice"]
+    assert (st["state"], st["failed_sets"], st["set_pages"], st["short"]) == ("todo", 1, 2, False)
+    assert [p["page"] for p in st["pages"]] == list(PRACTICE[1:3])
+    second = start(client, "dora")
+    assert second["set"]["pages"] == list(PRACTICE[1:3])
+    all_right(client, second, "dora")
+    all_right(client, start(client, "dora"), "dora")
+    assert me(client, "dora")["trust"] == "trained"  # a full set: trained, no check
+    assert changes(pool, "dora") == [(CH, "trained", "practice")]
+
+
+def test_the_maintainer_setting_practice_again_means_the_full_set(
+    client, pool, books, pg_url: str, monkeypatch, capsys
+) -> None:
+    provisional(client)
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    cli.main(["trust", "dora", "practice", "--book", CH, "--note", "again"])
+    assert "is now practice on chashots" in capsys.readouterr().out
+    st = me(client, "dora")["practice"]
+    assert (st["set_pages"], st["short"], st["failed_sets"]) == (2, False, 0)
+    with pool.connection() as c:  # the Տօնացոյց's trust, with no --book, is hers alone
+        assert c.execute("SELECT trust FROM contributor WHERE uid = 'dora'").fetchone() == {
+            "trust": "trained"
+        }
+    cli.main(["trust", "dora", "paused"])
+    assert "is now paused on tonatsoyts" in capsys.readouterr().out
+    assert me(client, "dora")["trust"] == "practice"  # her chosen book's: the Ճաշոց
+    assert changes(pool, "dora")[-2:] == [(CH, "practice", "cli"), (TON, "paused", "cli")]
+    with pytest.raises(SystemExit):  # provisional isn't the maintainer's to set
+        cli.main(["trust", "dora", "provisional", "--book", CH])
+
+
+# ------------------------------------------------------------------ the check
+
+
+def test_the_check_passes_at_four_plants_with_half_caught(client, pool, books) -> None:
+    provisional(client)
+    work(client, "dora", 540, caught=0)  # 2 of the 4 missed: still reachable
+    got = me(client, "dora")
+    assert got["trust"] == "provisional"
+    assert (got["verification"]["checked"], got["verification"]["caught"]) == (2, 0)
+    work(client, "dora", 541, caught=2)  # 2 of 4: the set's bar (caught × 2 ≥ checked)
+    got = me(client, "dora")
+    assert (got["trust"], got["verification"]) == ("trained", None)
+    assert changes(pool, "dora") == [(CH, "provisional", "practice"), (CH, "trained", "verification")]
+    assert alerts(pool, "provisional check failed") == []
+
+
+def test_one_of_four_fails_the_check_and_the_next_set_is_full(client, pool, books) -> None:
+    provisional(client)
+    work(client, "dora", 540, caught=0)
+    work(client, "dora", 541, caught=1)  # 1 of 4
+    got = me(client, "dora")
+    assert got["trust"] == "practice" and got["verification"] is None
+    st = got["practice"]
+    assert (st["set_pages"], st["short"], st["failed_sets"]) == (2, False, 0)
+    assert [p["page"] for p in st["pages"]] == list(PRACTICE[1:3])  # PRACTICE[0] was hers
+    assert changes(pool, "dora")[-1] == (CH, "practice", "verification")
+    (a,) = alerts(pool, "provisional check failed")
+    assert (a["book"], a["page"], a["detail"]) == (
+        CH, None, {"book": CH, "checked": 4, "caught": 1, "of": 4},
+    )
+    assert client.post("/api/claims", json={}, headers=as_("dora")).status_code == 403
+    with pool.connection() as c:
+        assert c.execute("SELECT trust FROM contributor WHERE uid = 'dora'").fetchone() == {
+            "trust": "trained"
+        }
+
+
+def test_three_misses_fail_the_check_early(client, pool, books) -> None:
+    """2 missed on p540, then a third on p542 (one line): with 3 of 4 missed the bar can't
+    be met, so the check fails at 3, with an alert."""
+    provisional(client)
+    work(client, "dora", 540, caught=0)
+    work(client, "dora", 542, caught=0)
+    got = me(client, "dora")
+    assert got["trust"] == "practice"
+    (a,) = alerts(pool, "provisional check failed")
+    assert a["detail"] == {"book": CH, "checked": 3, "caught": 0, "of": 4}
+    assert claims.alert_summary("provisional check failed", 7, "Dora", None, None, a["detail"]) == (
+        "Dora (contributor 7) didn't pass the check after a one-page practice set on chashots "
+        "(0 of 3 planted mistakes found); a full practice set comes next"
+    )
+
+
+def test_a_known_answer_item_counts_in_the_check(client, pool, books) -> None:
+    """Known-answer items are plants in real work too (``claims.PERSON_PLANTS``): one
+    missed on the pick screen, after p540's two, fails the check early, as it is
+    answered, and releases the page of the book she holds, as any change away from real
+    work does."""
+    provisional(client)
+    work(client, "dora", 540, caught=0)
+    held = client.post("/api/claims", json={"page": 541}, headers=as_("dora")).json()
+    reg = ch(543, 1)
+    answer = fold(AGREED)
+    with pool.connection() as c:
+        c.execute(
+            "UPDATE region SET readings = %s WHERE region = %s",
+            (json.dumps({"trio": {"a": answer, "b": fold("Չորս տէր")}}), reg),
+        )
+        c.execute("INSERT INTO gold (region, answer, source) VALUES (%s, %s, 'made-up')",
+                  (reg, answer))
+        c.execute(
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+            "SELECT %s, 543, 'A', id, 'done', now() FROM contributor WHERE uid = 'alice'",
+            (CH,),
+        )
+    with pool.connection() as c:
+        dora = practice.on_book(
+            c, c.execute("SELECT * FROM contributor WHERE uid = 'dora'").fetchone()
+        )
+        claims.lock_person(c, dora)  # as a decision takes it (adjudicate.decide)
+        lease = known.draw(c, dora, random.Random(4))
+        assert lease is not None
+        lease = known.lease(c, lease["id"], dora, timedelta(minutes=5))
+        o = lease["options"][0]  # picked as shown: the plant kept
+        row = known.answer(c, dora, lease, client_id=str(uuid.uuid4()), key=o["key"],
+                           raw=o["text"], seconds=1.0)
+        assert row["caught"] is False
+        assert practice.trust_of(c, dora["id"], CH)["trust"] == "practice"
+    (a,) = alerts(pool, "provisional check failed")
+    assert a["detail"]["checked"] == 3
+    with pool.connection() as c:
+        state = c.execute("SELECT state FROM claim WHERE id = %s", (held["claim"]["id"],))
+        assert state.fetchone()["state"] == "released"
+
+
+def test_the_check_counts_only_its_books_plants_since_its_trust(client, pool, books) -> None:
+    """Plants on the Տօնացոյց, and plants before the book's trust was set, are no part of
+    the Ճաշոց's check."""
+    with pool.connection() as c:
+        c.execute("UPDATE region SET prefill = %s WHERE book = %s", (fold(AGREED), TON))
+    work(client, "dora", 522, caught=0)  # a Տօնացոյց page, before her Ճաշոց practice
+    with pool.connection() as c:
+        assert claims.recent_plants(c, _id(pool, "dora")) == [False]
+    provisional(client)
+    assert me(client, "dora")["verification"]["checked"] == 0
+    choose(client, "dora", TON)
+    work(client, "dora", 521, caught=0)  # on the Տօնացոյց since: still none of the Ճաշոց's
+    choose(client, "dora", CH)
+    assert me(client, "dora")["verification"]["checked"] == 0
+
+
+# ------------------------------------------------------------------ practice served by book
+
+
+def test_practice_pages_of_two_books_are_each_their_books(
+    client, pool, books, tmp_path: Path
+) -> None:
+    """The Տօնացոյց has its own practice page (p.522 here) beside the Ճաշոց's: a new
+    contributor is served the chosen book's, each book's set counted on its own."""
+    with pool.connection() as c:
+        folder = tmp_path / "priv" / "transcriptions" / "practice"
+        folder.mkdir(parents=True)
+        recs = {region(522, 1): {"text": "Գ", "status": "done", "prefill": None,
+                                 "typed_as": "p522.001"}}
+        (folder / "page_522.json").write_text(json.dumps(recs, ensure_ascii=False))
+        from test_labeler_practice import write_verify
+
+        write_verify(folder, 522, recs)
+        assert cli.load_practice(c, folder.parent, [522])["pages"] == 1
+        assert practice.pages(c, TON) == [522] and practice.pages(c, CH) == list(PRACTICE)
+    st = me(client, "erin")["practice"]
+    assert (st["book"], [p["page"] for p in st["pages"]]) == (TON, [522])
+    choose(client, "erin", CH)
+    pkg = start(client, "erin")
+    assert (pkg["attempt"]["page"], pkg["set"]["pages"]) == (530, [530, 531])
+    with_new_error(client, pool, pkg, "erin")  # fails her Ճաշոց set 1 at its first page
+    st = me(client, "erin")["practice"]
+    assert (st["failed_sets"], [p["page"] for p in st["pages"]]) == (1, [531, 532])
+    choose(client, "erin", TON)
+    st = me(client, "erin")["practice"]
+    assert (st["book"], st["failed_sets"], st["set"]) == (TON, 0, None)
+    with pool.connection() as c:
+        assert practice.practised(c, _id(pool, "erin"), CH) == {530}
+        assert practice.practised(c, _id(pool, "erin"), TON) == set()
+
+
+def test_an_open_set_on_each_book(client, pool, books, tmp_path: Path) -> None:
+    """A set waiting for its second page on the Ճաշոց doesn't stop one on the Տօնացոյց."""
+    with pool.connection() as c:
+        folder = tmp_path / "priv" / "transcriptions" / "practice"
+        folder.mkdir(parents=True)
+        recs = {region(522, 1): {"text": "Գ", "status": "done", "prefill": None,
+                                 "typed_as": "p522.001"}}
+        (folder / "page_522.json").write_text(json.dumps(recs, ensure_ascii=False))
+        from test_labeler_practice import write_verify
+
+        write_verify(folder, 522, recs)
+        cli.load_practice(c, folder.parent, [522])
+    choose(client, "erin", CH)
+    all_right(client, start(client, "erin"), "erin")  # page 1 of 2: the set stays open
+    choose(client, "erin", TON)
+    pkg = start(client, "erin")
+    assert pkg["attempt"]["page"] == 522
+    with pool.connection() as c:
+        sets = c.execute("SELECT book, state FROM practice_set ORDER BY id").fetchall()
+    assert [tuple(s.values()) for s in sets] == [(CH, "active"), (TON, "active")]
+
+
+# ------------------------------------------------------------------ the command line
+
+
+def test_remove_practice_and_practice_dispute_take_the_book(
+    client, pool, books, pg_url: str, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    with pytest.raises(Exception, match="533 is not a practice page"):
+        cli.main(["remove-practice", "533"])  # the Տօնացոյց has none
+    cli.main(["remove-practice", "533", "--book", CH])
+    assert json.loads(capsys.readouterr().out) == {"page": 533, "keys": len(LINES)}
+    with pool.connection() as c:
+        assert practice.pages(c, CH) == list(PRACTICE[:3])
+    choose(client, "erin", CH)
+    pkg = start(client, "erin")
+    aid = pkg["attempt"]["id"]
+    reg = pkg["lines"][0]["region"]
+    put(client, aid, reg, "erin", text=KEYS[reg][:-1])
+    r = client.post(f"/api/practice/{aid}/lines/{reg}/dispute", headers=as_("erin"))
+    assert r.status_code == 200, r.text
+    cli.main(["practice-dispute", "list"])
+    assert capsys.readouterr().out == ""  # none on the Տօնացոյց
+    cli.main(["practice-dispute", "list", "--book", CH])
+    (d,) = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    assert (d["book"], d["page"]) == (CH, 530)
+    with pytest.raises(Conflict, match="on a chashots practice page, not tonatsoyts"):
+        cli.main(["practice-dispute", "rule", str(d["id"]), "key-right"])
+    cli.main(["practice-dispute", "rule", str(d["id"]), "key-right", "--book", CH])
+    assert json.loads(capsys.readouterr().out)["ruling"] == "key-right"
+
+
+# ------------------------------------------------------------------ the schema
+
+
+def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
+    """89c0cac's writes to the tables this changes, verbatim (practice.py:150, :156, :161,
+    :166, :467 and :484, cli.py:1113), on this schema: each row is the Տօնացոյց's, its
+    set full, its trust one the CHECKs still take."""
+    with pool.connection() as c:
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)")
+        row = c.execute(
+            "INSERT INTO contributor (uid, first_name, last_name, role, credit) "
+            "VALUES (%s, %s, %s, coalesce(%s, 'contributor'), coalesce(%s, false)) "
+            "ON CONFLICT (uid) DO UPDATE SET first_name = EXCLUDED.first_name, "
+            "last_name = EXCLUDED.last_name, role = coalesce(%s, contributor.role), "
+            "credit = coalesce(%s, contributor.credit) RETURNING *",
+            ("dora", "Dora", None, None, None, None, None),
+        ).fetchone()
+        assert row["trust"] == "practice"
+        for trust, source in (("trained", "cli"), ("paused", "admin"), ("practice", "practice")):
+            row = c.execute(
+                "UPDATE contributor SET trust = %s, trust_at = now() WHERE id = %s RETURNING *",
+                (trust, row["id"]),
+            ).fetchone()
+            c.execute(
+                "INSERT INTO trust_change (contributor, trust, source, admin, note) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (row["id"], trust, source, None, None),
+            )
+            c.execute(
+                "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
+                "WHERE contributor = %s AND state = 'active'",
+                (row["id"],),
+            )
+            c.execute(
+                "UPDATE practice_set SET state = 'stopped', ended_at = now() "
+                "WHERE contributor = %s AND state IN ('active', 'pending')",
+                (row["id"],),
+            )
+        set_id = c.execute(
+            "INSERT INTO practice_set (contributor, n, book, pages) VALUES (%s, %s, %s, %s) "
+            "RETURNING id",
+            (row["id"], 1, "tonatsoyts", [521]),
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO practice_attempt (contributor, book, page, n, set_id) "
+            "VALUES (%s, %s, %s, %s, %s) RETURNING *",
+            (row["id"], "tonatsoyts", 521, 1, set_id),
+        ).fetchone()
+        assert {r["book"] for r in c.execute("SELECT book FROM trust_change")} == {TON}
+        assert c.execute("SELECT short FROM practice_set").fetchone()["short"] is False
+        st = practice.status(c, row, TON)
+        assert (st["state"], st["set"]["id"], st["set_pages"]) == ("active", set_id, 1)
+
+
+def _catalog(c: psycopg.Connection) -> tuple[list, list, list]:
+    cons = c.execute(
+        "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2"
+    ).fetchall()
+    idx = c.execute(
+        "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' "
+        "ORDER BY 1, 2"
+    ).fetchall()
+    defaults = c.execute(
+        "SELECT table_name, column_name, column_default, is_nullable FROM "
+        "information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"
+    ).fetchall()
+    return cons, idx, defaults
+
+
+def test_every_tonatsoyts_contributors_trust_and_practice_come_through(pg_url: str) -> None:
+    """Main's schema before the book key (8efeac8) holding contributors in each trust,
+    their changes and a practice set each; then today's, twice: every contributor's trust
+    and ``trust_at`` are as they were and are their Տօնացոյց trust, their changes the
+    Տօնացոյց's, their sets full, and where each stands in practice as before. The second
+    application changes no row or catalog entry, and drops and makes again no check."""
+    at = {"trained": "2026-12-01", "paused": "2026-12-02", "practice": "2026-12-03"}
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        c.execute(OLD.read_text(encoding="utf-8"))
+        for i, (trust, when) in enumerate(at.items(), 1):
+            c.execute(
+                "INSERT INTO contributor (uid, first_name, trust, trust_at) "
+                "VALUES (%s, %s, %s, %s)",
+                (trust, trust.title(), trust, when),
+            )
+            c.execute("INSERT INTO trust_change (contributor, trust, source, at) "
+                      "VALUES (%s, %s, 'cli', %s)", (i, trust, when))
+        c.execute("INSERT INTO page (page, layout, width, height, image) "
+                  "VALUES (497, 'review-2026', 1, 1, 'p.png'), (498, 'review-2026', 1, 1, 'q.png')")
+        c.execute("INSERT INTO practice_page (page, ord) VALUES (497, 0), (498, 1)")
+        # the one in practice: a set failed since their trust was set, and one before it
+        c.execute("INSERT INTO practice_set (contributor, n, pages, state, started_at) VALUES "
+                  "(3, 1, '{497}', 'failed', '2026-12-02'), (3, 1, '{497}', 'failed', "
+                  "'2026-12-04')")
+        people = "SELECT id, uid, trust, trust_at FROM contributor ORDER BY id"
+        before = c.execute(people).fetchall()
+        history = c.execute("SELECT * FROM trust_change ORDER BY id").fetchall()
+        db.apply_schema(c)
+        after = c.execute(people).fetchall()
+        rows = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall()
+                for t in ("contributor", "trust_change", "practice_set", "book_trust")}
+        catalog = _catalog(c)
+        checks = {
+            name: oid for name, oid in c.execute(
+                "SELECT conname, oid::int FROM pg_constraint WHERE conname IN "
+                "('contributor_trust_check', 'trust_change_trust_check', "
+                "'trust_change_source_check')"
+            )
+        }
+        db.apply_schema(c)
+        assert {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in rows} == rows
+        assert _catalog(c) == catalog
+        assert dict(c.execute(
+            "SELECT conname, oid::int FROM pg_constraint WHERE conname IN "
+            "('contributor_trust_check', 'trust_change_trust_check', "
+            "'trust_change_source_check')"
+        ).fetchall()) == checks and len(checks) == 3
+        assert after == before
+        assert rows["book_trust"] == []
+        cols = [d.name for d in c.execute("SELECT * FROM trust_change LIMIT 0").description]
+        assert [r[: len(h)] for r, h in zip(rows["trust_change"], history)] == history
+        assert {dict(zip(cols, r))["book"] for r in rows["trust_change"]} == {TON}
+        c.row_factory = psycopg.rows.dict_row
+        assert {r["short"] for r in c.execute("SELECT short FROM practice_set")} == {False}
+        for p in c.execute("SELECT * FROM contributor ORDER BY id").fetchall():
+            assert practice.trust_of(c, p["id"], TON) == {
+                "trust": p["trust"], "trust_at": p["trust_at"],
+            }
+            st = practice.status(c, p, TON)
+            if p["trust"] != "practice":
+                assert st is None
+            else:  # the set before trust_at doesn't count; the one since does
+                assert (st["state"], st["failed_sets"], st["set_pages"], st["short"]) == (
+                    "todo", 1, 2, False,
+                )
+        defaults = {(t, col): d for t, col, d, _ in catalog[2]}
+        assert defaults["trust_change", "book"] == "'tonatsoyts'::text"
+        assert defaults["practice_set", "short"] == "false"
+        idx = {name for _, name, _ in catalog[1]}
+        assert "practice_set_one_open_per_book" in idx and "practice_set_one_open" not in idx
+
+
+def test_trust_values_and_sources_are_checked(pool, seeded) -> None:
+    with pool.connection() as c:
+        uid = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute("UPDATE contributor SET trust = 'provisional' WHERE id = %s", (uid,))
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute("UPDATE contributor SET trust = 'boss' WHERE id = %s", (uid,))
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            c.execute("INSERT INTO trust_change (contributor, trust, source) "
+                      "VALUES (%s, 'trained', 'guess')", (uid,))
+        with pytest.raises(Invalid, match="one-page practice set"):
+            practice.set_trust(c, uid, "provisional", "cli", book=CH)
+        with pytest.raises(Forbidden, match="practice pages come first"):
+            practice.gate({"role": "contributor", "trust": "practice"})
+        practice.gate({"role": "contributor", "trust": "provisional"})

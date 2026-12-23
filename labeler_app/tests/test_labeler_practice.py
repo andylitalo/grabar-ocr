@@ -26,6 +26,7 @@ from labeler.bundle import SeedError
 from labeler.errors import Conflict, NotFound
 
 PAGE = 530
+TON = "tonatsoyts"
 # (prefill, the trio's readings or None for the prefill alone, the key)
 LINES = [
     ("Չորս տէր։", None, "Չորս տէր։"),
@@ -358,10 +359,10 @@ def test_loading_again_updates_the_keys_and_the_order(pool, practice_page, seede
 def test_load_practice_add_puts_pages_after_those_loaded(pool, practice_page, seeded) -> None:
     more_pages(pool, seeded, 532, 531)
     with pool.connection() as c:
-        assert practice.pages(c) == [PAGE, 532, 531]
+        assert practice.pages(c, TON) == [PAGE, 532, 531]
         # adding a page already loaded keeps its place
         cli.load_practice(c, key_files(seeded / "re532", page=532), [532], add=True)
-        assert practice.pages(c) == [PAGE, 532, 531]
+        assert practice.pages(c, TON) == [PAGE, 532, 531]
 
 
 def test_load_practice_checks_and_loads_the_poorly_printed_letters(
@@ -914,15 +915,16 @@ def test_three_failed_sets_block_and_alert(client, pool, practice_page, seeded) 
     # the maintainer sends them back to practice: the sets start afresh, but every page
     # has been practised, so they wait for new pages
     with pool.connection() as c:
-        practice.set_trust(c, contributor(pool, "dora")["id"], "practice", "cli", note="talked")
+        dora = contributor(pool, "dora")["id"]
+        practice.set_trust(c, dora, "practice", "cli", book=TON, note="talked")
     assert me(client)["state"] == "waiting"
 
 
 def test_a_page_opened_but_never_saved_is_not_practised(client, pool, practice_page) -> None:
     aid = start(client)["attempt"]["id"]
     with pool.connection() as c:
-        practice.set_trust(c, contributor(pool, "dora")["id"], "practice", "cli")
-        assert practice.practised(c, contributor(pool, "dora")["id"]) == set()
+        practice.set_trust(c, contributor(pool, "dora")["id"], "practice", "cli", book=TON)
+        assert practice.practised(c, contributor(pool, "dora")["id"], TON) == set()
         state = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid,)).fetchone()
     assert state["state"] == "stopped" and set_state(pool, aid) == "stopped"
     assert me(client)["state"] == "todo" and start(client)["set"]["n"] == 1
@@ -1345,7 +1347,7 @@ def test_the_admin_report_has_the_sets_the_new_errors_and_the_flags(
 def test_a_trust_change_stops_an_open_practice_page(client, pool, practice_page) -> None:
     aid = start(client)["attempt"]["id"]
     with pool.connection() as c:
-        practice.set_trust(c, contributor(pool, "dora")["id"], "trained", "cli")
+        practice.set_trust(c, contributor(pool, "dora")["id"], "trained", "cli", book=TON)
         state = c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid,)).fetchone()
     assert state["state"] == "stopped" and set_state(pool, aid) == "stopped"
 
@@ -1435,12 +1437,12 @@ def test_removing_an_untried_practice_page_returns_it_to_the_review(
     assert json.loads(capsys.readouterr().out) == {"page": PAGE, "keys": len(LINES)}
     assert states()[PAGE] == "free"
     with pool.connection() as c:
-        assert practice.pages(c) == []
+        assert practice.pages(c, TON) == []
         assert c.execute("SELECT count(*) AS n FROM practice_key").fetchone()["n"] == 0
     # no practice pages left: dora waits, as before any were loaded
     assert me(client)["state"] == "none"
     with pool.connection() as c, pytest.raises(NotFound):
-        practice.remove(c, PAGE)  # not a practice page any more
+        practice.remove(c, PAGE, TON)  # not a practice page any more
 
 
 def test_a_practice_page_tried_or_in_an_open_set_is_not_removed(
@@ -1449,11 +1451,11 @@ def test_a_practice_page_tried_or_in_an_open_set_is_not_removed(
     more_pages(pool, seeded, 531)
     start(client)
     with pool.connection() as c, pytest.raises(Conflict, match="1 attempt.*history"):
-        practice.remove(c, PAGE)
+        practice.remove(c, PAGE, TON)
     with pool.connection() as c, pytest.raises(Conflict, match="open practice set"):
-        practice.remove(c, 531)  # untried, but the second page of dora's set
+        practice.remove(c, 531, TON)  # untried, but the second page of dora's set
     with pool.connection() as c:
-        assert practice.pages(c) == [PAGE, 531]
+        assert practice.pages(c, TON) == [PAGE, 531]
 
 
 # ------------------------------------------------------------------ promoted pages

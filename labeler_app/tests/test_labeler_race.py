@@ -189,7 +189,7 @@ def test_a_practice_start_waits_for_a_removal_and_is_refused(pool, seeded) -> No
             out["error"] = e
 
     with pool.connection() as c:  # the removal holds the page's lock ...
-        practice.remove(c, 522)
+        practice.remove(c, 522, "tonatsoyts")
         t = threading.Thread(target=run)
         t.start()
         assert _blocked(t)  # ... so the start waits on it

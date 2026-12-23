@@ -35,6 +35,7 @@ from .claims import (
 )
 from .errors import Conflict, Invalid, NotFound
 from .export import plan_alpha
+from .practice import TRUST_AT_SQL, TRUST_SQL
 
 log = logging.getLogger("labeler")
 
@@ -89,7 +90,8 @@ def catch_rate(conn: psycopg.Connection, alpha: float, book: str) -> dict:
 
 def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> list[dict]:
     """Each contributor, with their numbers on ``book`` (the plant-miss window is the
-    alert's own, across books): their role, trust and when it was set, done claims (``pages_done``),
+    alert's own, across books): their role, trust on the book and when it was set
+    (``labeler.practice.trust_of``), done claims (``pages_done``),
     Can't Finish count, the lines saved (distinct lines per claim), the time of every save, their
     plants of every source (claims', known-answer items' and practice pages') scored, caught,
     missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window
@@ -102,13 +104,16 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> li
     their alerts, the latest version of the contributor agreement they accepted and when
     (``agreement``, null before any; ``labeler.agreement``), and their credit choice."""
     people = conn.execute(
-        """SELECT id, first_name, last_name, role, disabled, trust, trust_at, credit,
+        f"""SELECT id, first_name, last_name, role, disabled, credit,
+                  {TRUST_SQL.format(k="contributor")} AS trust,
+                  {TRUST_AT_SQL.format(k="contributor")} AS trust_at,
                   a.version AS agreement_version, a.agreed_at
            FROM contributor LEFT JOIN LATERAL (
                SELECT version, agreed_at FROM agreement_acceptance
                WHERE contributor = contributor.id ORDER BY version DESC LIMIT 1
            ) a ON true
-           ORDER BY id"""
+           ORDER BY id""",
+        {"book": book},
     ).fetchall()
     claims_ = {
         r["contributor"]: r

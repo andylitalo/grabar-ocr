@@ -178,7 +178,8 @@ def create_app(
 
     def signed_in(request: Request, c: Conn) -> dict:
         """The contributor asking, with ``agreement_version``: the latest version of the
-        agreement they accepted, or None."""
+        agreement they accepted, or None; and their trust on the book they work on
+        (``practice.on_book``), so every route reads the chosen book's trust."""
         uid = auth.uid(request)
         row = c.execute(
             "SELECT contributor.*, (SELECT max(version) FROM agreement_acceptance a "
@@ -188,7 +189,7 @@ def create_app(
         ).fetchone()
         if row is None or row["disabled"]:
             raise Forbidden("this account has no access")
-        return row
+        return practice.on_book(c, row)
 
     # Signed in, agreement or not: /api/me, the agreement's routes and the admin routes
     # (an admin is never locked out of the admin page).
@@ -202,7 +203,8 @@ def create_app(
     Me = Annotated[dict, Depends(me)]
 
     def worker(who: Me) -> dict:
-        """Real work is for trained contributors and admins (``practice.gate``)."""
+        """Real work is for admins and contributors trained, or provisional, on the book
+        they work on (``practice.gate``)."""
         practice.gate(who)
         return who
 
@@ -235,7 +237,8 @@ def create_app(
             "role": who["role"],
             **books(c, who),
             "trust": who["trust"],
-            "practice": practice.status(c, who),
+            "practice": practice.status(c, who, who["trust_book"]),
+            "verification": practice.verification(c, who["id"], who["trust_book"]),
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
             "agreement": agreement.status(c, who, texts),
@@ -279,7 +282,10 @@ def create_app(
         return claims.search_pages(c, claims.book_named(c, who, book), q)
 
     @app.post("/api/claims")
-    def post_claim(req: ClaimRequest, c: Conn, who: Worker) -> dict:
+    def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
+        """Claim a page (``claims.claim``) of the book named, else my chosen one: that
+        book's trust gates it (``practice.gate``)."""
+        practice.gate(practice.on_book(c, who, claims.book_named(c, who, req.book)))
         if settings.rate_limits:
             limiter.take("claim", who["id"], CLAIMS)
         new = claims.claim(c, who, req.page, settings.lease, book=req.book)
@@ -535,15 +541,22 @@ def create_app(
         )
 
     @app.post("/api/admin/contributors/{contributor}/trust")
-    def post_trust(contributor: int, req: TrustRequest, c: Conn, who: SignedIn) -> dict:
-        """Admins: set a contributor's trust (``practice.set_trust``): practice, trained
-        or paused, with an optional note; recorded in ``trust_change``."""
+    def post_trust(
+        contributor: int, req: TrustRequest, c: Conn, who: SignedIn, book: str | None = None
+    ) -> dict:
+        """Admins: set a contributor's trust on ``book`` (default: my chosen book;
+        ``practice.set_trust``): practice, trained or paused, with an optional note;
+        recorded in ``trust_change``."""
         admin(who)
+        if req.trust not in practice.SETTABLE:
+            raise Invalid(f"trust is set to one of {practice.SETTABLE}")
         row = practice.set_trust(
-            c, contributor, req.trust, "admin", admin=who["id"], note=req.note
+            c, contributor, req.trust, "admin", book=claims.book_named(c, who, book),
+            admin=who["id"], note=req.note,
         )
         return {
             "contributor": row["id"],
+            "book": row["book"],
             "trust": row["trust"],
             "trust_at": row["trust_at"].isoformat(),
         }
@@ -557,12 +570,20 @@ def create_app(
         return admin_stats.set_role(c, contributor, req.role, admin=who["id"], note=req.note)
 
     @app.get("/api/admin/contributors/{contributor}/practice")
-    def get_practice_report(contributor: int, c: Conn, who: SignedIn) -> dict:
-        """Admins: a contributor's trust, its changes and every practice attempt, each
-        line's first save against the key and its plant (``practice.report``), and their
-        role with its changes (``admin.role_report``)."""
+    def get_practice_report(
+        contributor: int, c: Conn, who: SignedIn, book: str | None = None
+    ) -> dict:
+        """Admins: a contributor's trust on ``book`` (default: my chosen book), its changes
+        and every practice attempt there, each line's first save against the key and its
+        plant (``practice.report``), with the book's title, and their role with its
+        changes (``admin.role_report``)."""
         admin(who)
-        return {**practice.report(c, contributor), **admin_stats.role_report(c, contributor)}
+        book = claims.book_named(c, who, book)
+        return {
+            **practice.report(c, contributor, book),
+            "book_title": ex.TITLES[book],
+            **admin_stats.role_report(c, contributor),
+        }
 
     @app.post("/api/practice")
     def post_practice(c: Conn, who: Me) -> dict:

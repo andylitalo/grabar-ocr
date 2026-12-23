@@ -411,6 +411,7 @@ function home(me) {
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
+  verifyNote(me.verification);
   $("decide-card").hidden = true;
   $("checks-wrap").hidden = true;
   $("attention-card").hidden = true;
@@ -467,6 +468,16 @@ const BLOCKED = "Thank you for your work on the practice pages. The maintainer w
 
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
+function verifyNote(v) {
+  // Provisional on this book (GET /api/me's `verification`; maintainer, 2026-12-23): a
+  // one-page practice set passed, and the first planted mistakes in real work decide.
+  $("verify-note").hidden = !v;
+  if (!v) return;
+  $("verify-note").textContent = `You passed a one-page practice set for this book. Your `
+    + `first ${v.of} planted mistakes in real work confirm it: find at least ${v.needed}. `
+    + `${v.checked} of ${v.of} so far.`;
+}
+
 function practiceHome(me) {
   // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
   // on: start or continue a practice page of a set. Blocked after 3 failed sets, waiting
@@ -501,6 +512,13 @@ function practiceHome(me) {
       title = `Practice set ${st.last.n + 1}`;
       text = `Your last practice set wasn't passed. Here are ${count(st.pages.length, "new "
         + "practice page")}, with the same rules. ${PRACTICE_RULE}`;
+      go.textContent = `Start practice page ${at}`;
+    } else if (st.short) {
+      title = "Practice first";
+      text = "You're trained on another book, so this book's practice is one page. After "
+        + "each line you save, you'll see whether it matches the answer key, with the "
+        + `differences marked, and any planted mistake on it. ${PRACTICE_RULE} Then your first `
+        + "planted mistakes in real work confirm it. " + CONVENTION;
       go.textContent = `Start practice page ${at}`;
     } else {
       title = "Practice first";

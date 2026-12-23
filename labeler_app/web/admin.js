@@ -241,7 +241,9 @@ async function person() {
     + `${entry.plants.caught} of ${entry.plants.caught + entry.plants.missed}, gold agreement `
     + `${entry.gold.agree} of ${entry.gold.lines}, ${entry.decisions} decisions, checks found `
     + `${entry.checks.found} of ${entry.checks.of}` : "";
-  let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
+  let state = `Trust (${d.book_title}): ${d.trust} since ${when(d.trust_at)}.`;
+  const v = d.verification; // provisional: the check after a one-page practice set
+  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} (needs ${v.needed}).`;
   const st = d.practice;
   if (st) {
     const where = { todo: "to do", active: "a page open",
@@ -264,7 +266,8 @@ async function person() {
   tc.replaceChildren();
   for (const c of d.changes) {
     const by = c.source === "admin" ? `${nameOf(c.admin)} (admin page)`
-      : c.source === "practice" ? "passing a practice set" : "the CLI";
+      : c.source === "practice" ? "passing a practice set"
+      : c.source === "verification" ? "the check after a one-page set" : "the CLI";
     tc.append(row(when(c.at), c.trust, by, c.note || "–"));
   }
   if (!d.changes.length) tc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
