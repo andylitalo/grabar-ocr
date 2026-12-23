@@ -95,6 +95,18 @@ def test_a_summary_stays_well_under_the_subject_limit() -> None:
     )
     assert len(("labeler: " + s).encode()) < 200
     assert "\n" not in s
+    # a provisional contributor's check (second_book.md, section 4): failed, with many
+    # pages done, and open past the bound
+    for kind, detail in (
+        ("provisional check failed", {"book": "chashots", "checked": 4, "caught": 1, "of": 4,
+                                      "pages": [{"page": 600 + i} for i in range(120)]}),
+        ("provisional check open", {"book": "chashots", "pages": 120, "checked": 3,
+                                    "caught": 0, "of": 4, "bound": 6}),
+    ):
+        s = claims.alert_summary(kind, 123456, name, None, None, detail)
+        assert s.startswith("Աստուածատուր") and "chashots" in s, s
+        assert len(("labeler: " + s).encode()) < 200, (kind, len(("labeler: " + s).encode()))
+        assert "\n" not in s
 
 
 def test_the_log_line_carries_the_summary_and_no_email(pool, seeded, caplog) -> None:

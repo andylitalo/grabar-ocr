@@ -92,18 +92,20 @@ def wrong_reading(readings: dict, answer: str) -> str | None:
 
 
 def pending(conn: psycopg.Connection, me: dict) -> dict | None:
-    """My unanswered known-answer item's lease (at most one: ``adjudicate.next_item``
-    draws a new one only when there is none), served before anything new. One whose line
-    a bad-crop fix has retired, or whose page I have claimed since it was drawn (a pass-B
-    claim, once built), is never served: it stays unanswered, counted nowhere, and a new
-    one may be drawn."""
+    """My unanswered known-answer item of my chosen book (``claims.chosen_book``), as
+    ``draw`` draws them: its lease (at most one per book: ``adjudicate.next_item`` draws a
+    new one only when there is none), served before anything new. One of another book
+    waits until I choose that book again, where I may decide it (``practice.gate_decide``
+    by its book). One whose line a bad-crop fix has retired, or whose page I have claimed
+    since it was drawn (a pass-B claim, once built), is never served: it stays unanswered,
+    counted nowhere, and a new one may be drawn."""
     return conn.execute(
         """SELECT l.* FROM known_item k JOIN pick_lease l ON l.id = k.lease
            JOIN region r ON r.region = k.region AND r.state = 'live'
-           WHERE k.contributor = %(me)s AND k.answered_at IS NULL
+           WHERE k.contributor = %(me)s AND k.answered_at IS NULL AND r.book = %(book)s
              AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
            ORDER BY k.id LIMIT 1""",
-        {"me": me["id"]},
+        {"me": me["id"], "book": chosen_book(conn, me)},
     ).fetchone()
 
 

@@ -57,7 +57,7 @@ import psycopg
 from grabar_shared import text as tx
 from grabar_shared.stats import clopper_pearson_lower
 
-from . import known, plants
+from . import known, plants, practice
 from . import readings as rd
 from . import typos as ty
 from .claims import (
@@ -229,8 +229,9 @@ def waiting(conn: psycopg.Connection, me: dict) -> dict | None:
     taken, and no line is named (orchestrator, 2026-12-11: a line on home that never came
     up on the pick screen would mark the one that did as a check). Real items only:
     known-answer items are never counted, and ``checks`` (``{found, of}``, "R1 design")
-    says how many of mine I have answered and undone (``known.counts``)."""
-    if me["role"] not in DECIDERS:
+    says how many of mine I have answered and undone (``known.counts``). None too while
+    I may not decide my chosen book's items (``practice.may_decide``: provisional there)."""
+    if me["role"] not in DECIDERS or not practice.may_decide(practice.on_book(conn, me)):
         return None
     open_ = _mine(conn, me)
     held = {
@@ -262,8 +263,10 @@ def next_item(
     a real item is open to me: my unanswered one first, else a new one with probability
     ``known_rate``, else the real item. After my live lease, an admin's own correction
     reports come first (``_own_report``; orchestrator, 2026-12-21), so a key being fixed
-    at its source isn't kept waiting behind the queue."""
+    at its source isn't kept waiting behind the queue. Only for admins and deciders
+    ``trained`` on my chosen book, whose items these are (``practice.gate_decide``)."""
     _decider(me)
+    practice.gate_decide(practice.on_book(conn, me))
     if queue not in QUEUES:
         raise Invalid(f"unknown queue {queue!r}; expected one of {QUEUES}")
     rng = rng or _RNG
@@ -396,7 +399,7 @@ def decide(
     My contributor row is locked first (``claims.lock_person``), then the lease, the order
     ``next_item`` takes them in: a retry that waited for the first request finds its
     decision or answer, and returns it. A decision or an answer is gated by my trust on
-    the item's book (``claims.gate_on``)."""
+    the item's book: ``trained`` there (``practice.gate_decide``)."""
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
     try:
@@ -415,7 +418,8 @@ def decide(
     book = conn.execute(
         "SELECT book FROM region WHERE region = %s", (lease["region"],)
     ).fetchone()["book"]
-    gate_on(conn, me, book)  # the item's book's trust, whichever book I have chosen since
+    # trained on the item's book, whichever book I have chosen since (``practice.gate_decide``)
+    practice.gate_decide(practice.on_book(conn, me, book))
     if lease["item"].startswith(known.PREFIX):
         raw, _, _ = _chosen(lease, key, text)
         row = known.answer(conn, me, lease, client_id=client_id, key=key, raw=raw,

@@ -205,7 +205,10 @@ function grouped(alerts) {
 
 function alertRow(a) {
   const { claim, region, ...rest } = a.detail;
-  const detail = Object.entries(rest).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ");
+  // a failed check's pages finished while provisional: as the page column shows a page
+  const shown = (k, v) => k === "pages" && Array.isArray(v)
+    ? v.map((x) => page(x.page, x.page_number)).join(" ") || "none" : JSON.stringify(v);
+  const detail = Object.entries(rest).map(([k, v]) => `${k} ${shown(k, v)}`).join(", ");
   const n = a.all ? a.all.length : 1;
   const kind = el("td", { class: "kind" }, a.kind, n > 1 ? el("span", { class: "times" }, ` ×${n}`) : null,
     n > 1 ? el("span", { class: "role" }, `since ${when(a.all[n - 1].at)}`) : null);
@@ -394,7 +397,8 @@ async function person() {
     + `${entry.checks.found} of ${entry.checks.of}` : "";
   let state = `Trust (${d.book_title}): ${d.trust} since ${when(d.trust_at)}.`;
   const v = d.verification; // provisional: the check after a one-page practice set
-  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} (needs ${v.needed}).`;
+  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} `
+    + `(needs ${v.needed}), over ${v.pages} ${v.pages === 1 ? "page" : "pages"} finished since.`;
   const st = d.practice;
   if (st) {
     const where = { todo: "to do", active: "a page open",

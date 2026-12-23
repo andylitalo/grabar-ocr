@@ -85,7 +85,7 @@ book (the Տօնացոյց alone) works as it did.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title}]`, the books with pages loaded; home shows the book picker for two or more), `trust` (on my chosen book), `practice` (for a contributor in practice there: `{book, state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, short, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `short` a one-page set; `last` the latest set judged; else null), `verification` (provisional there: `{book, checked, caught, of, needed}`, the check after a one-page set; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title}]`, the books with pages loaded; home shows the book picker for two or more), `trust` (on my chosen book), `practice` (for a contributor in practice there: `{book, state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, short, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `short` a one-page set; `last` the latest set judged; else null), `verification` (provisional there: `{book}`, a check under way after a one-page set, without its counts, which the admin report has; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
 | `POST /api/me/book` `{book}` | choose the book I work on (`claims.choose`): 404 for a book not loaded, 409 while I hold a page of another, or have a practice page of another open; returns `{book, books}` |
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
@@ -97,7 +97,7 @@ book (the Տօնացոյց alone) works as it did.
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
 | `POST /api/claims/{id}/reports` `{region, text}` | report a correction on a line of the page outside the package: it goes to adjudication. Not offered by the screen (maintainer, 2026-12-06) |
 | `GET /api/claims/{id}/reveal` | once the page is done (any done claim of mine, a closed page too): lines, time, and each plant found or slipped by, with the change and a note, where its line is (`place {n, of}` among the page's live lines, `bbox`, `boundary`), and `typo_marked` (it slipped by on a word I marked as a typo in the print); 409 before |
-| `GET /api/pick/next?queue=adjudication` | trusted and admins: the next item, leased to me for 5 minutes (`{item: null}` if none); its `id` is the lease's random token (32 hex digits), so neither it nor its order tells a known-answer item from a real one; each option `{key, text, marks, typos}`, `typos` the change's typo marks that hold on its text `[{at, end, printed, intended}]` (code points of `text`; `adjudicate._typos`) |
+| `GET /api/pick/next?queue=adjudication` | trusted labelers `trained` on my chosen book, and admins (`practice.gate_decide`; a provisional one is refused): the next item, leased to me for 5 minutes (`{item: null}` if none); its `id` is the lease's random token (32 hex digits), so neither it nor its order tells a known-answer item from a real one; each option `{key, text, marks, typos}`, `typos` the change's typo marks that hold on its text `[{at, end, printed, intended}]` (code points of `text`; `adjudicate._typos`) |
 | `GET /api/pick/checks` | my answered known-answer items, newest first (`known.checks`; R1 design), each as the reveal shows a plant (`claims.plant_view` without `line_id`: `found`, `status` `done`, `shown`, `original`, `pos`, `planted`, `was`, `note`) with `at`; no line image. No line is named, since that would mark it as gold. `shown` is the reading picked, or the one a typed line is closest to, and `original` is it with the plant undone, which may be the gold answer: nothing says whether it is, and the decider saw both readings |
 | `GET /api/pick/{id}/image` | the item's page image, to its lease holder (as the claim's image route); `id` the item's token |
 | `POST /api/pick/{id}` `{client_id, key\|text, seconds}` | decide the item: 409 once the lease ran out or it is decided |
@@ -292,20 +292,33 @@ book), `provisional`, `trained` or `paused`. The Տօնացոյց's is on the co
 another book's is a `book_trust` row (none: `practice`). Trust doesn't carry over between
 books. Only contributors `trained` or `provisional` on a book, and admins, do real work on
 it (403 otherwise; `practice.gate` on `practice.on_book`): a claim is gated by the book it
-names (else my chosen one), taking the next pick item by my chosen book, and a save, a
-report, a decision or a known-answer item's answer by the book of its claim or item,
-whichever book I have chosen since (`claims.gate_on`); admins never practise. A contributor in practice on the chosen book
+names (else my chosen one), and a save or a report by the book of its claim, whichever
+book I have chosen since (`claims.gate_on`); admins never practise. Deciding is for
+admins and trusted labelers `trained` on the book (maintainer, 2026-12-23;
+`practice.gate_decide`): the next pick item by my chosen book, a decision or a
+known-answer item's answer by the item's book. A provisional labeler does real pages but
+decides nothing, and home offers them no items (`decide` null). A contributor in practice on the chosen book
 takes its practice pages (`practice_page`, loaded by `load-practice --book`) in **sets**
 of `SET_PAGES` (2): the first pages in the book's order they have never practised (an
 attempt with a save, ever), fewer when fewer are left. **The short set**: someone
 `trained` on another book, whose trust on this one was never set, takes a first set of
 one page (`SHORT_SET_PAGES`); passing it makes them `provisional`, which does real work,
-and their first `VERIFY_PLANTS` (4) checked plants in real work on the book (claims' and
-known-answer items') decide at the set's bar: 2 of 4 caught makes them `trained`
-(source `verification`); fewer, or 3 misses before the fourth, sends them back to
-`practice` on the book, releases their page of it, alerts the maintainer (`provisional
-check failed`), and their next set is the full one, as is every later set on the book.
-Home shows where the check stands (`/api/me`'s `verification`). A book can't be chosen
+and their first `VERIFY_PLANTS` (4) checked plants in real work on the book (claims'
+plants: they get no known-answer items) decide at the set's bar: 2 of 4 caught makes them
+`trained` (source `verification`); fewer, or 3 misses before the fourth, sends them back
+to `practice` on the book, releases their page of it, alerts the maintainer
+(`provisional check failed`, its detail listing the pages they finished while
+provisional, `practice.provisional_pages`), and their next set is the full one, as is
+every later set on the book. Those pages are not requeued: the maintainer decides, and
+there is no requeue command yet (docs/backlog/second_book.md, "Order of work", step 5);
+until there is, the remedy is correcting their lines through the admin's reports. Pass-B
+pages, once pass B is built, would count toward the bound below and be listed: to be
+decided then. While the check
+is open, once they have finished `PROVISIONAL_PAGES` (6) pages of the book, the
+maintainer is alerted once per person and book (`provisional check open`, with the
+pages, checked and caught counts); nothing else changes. Home says only that a check is
+under way (`/api/me`'s `verification`), never its counts; the admin report has them, and
+the pages finished since. A book can't be chosen
 while a practice page of another is open; each book has its own open set. An attempt is
 one page: every keyed line, as pass A shows a package line (its options; an empty box at
 the blank rate), with `PLANTS` (2) plants, on distinct types where the page allows, each

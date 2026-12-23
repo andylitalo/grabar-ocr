@@ -365,9 +365,10 @@ CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region
 
 
 def gate_on(conn: psycopg.Connection, me: dict, book: str) -> None:
-    """Work on a page of ``book`` (a save on a claim, a report, a decision or a known-answer
-    item) is gated by my trust on that book (``labeler.practice.gate``), not by my chosen
-    book's: a claim keeps to its book whichever book I have chosen since."""
+    """Work on a page of ``book`` (a save on a claim, a report) is gated by my trust on that
+    book (``labeler.practice.gate``), not by my chosen book's: a claim keeps to its book
+    whichever book I have chosen since. A decision or a known-answer item goes through
+    ``labeler.practice.gate_decide`` instead (``trained`` on the item's book)."""
     from . import practice  # it imports this module
 
     practice.gate(practice.on_book(conn, me, book))
@@ -674,10 +675,17 @@ def alert_summary(
             f"{detail['caught']} of {_count(detail['plants'], 'planted mistake')} found){then}"
         )
     if kind == "provisional check failed":
+        done = len(detail.get("pages", []))
         return (
-            f"{who} didn't pass the check after a one-page practice set on {detail['book']} "
-            f"({detail['caught']} of {_count(detail['checked'], 'planted mistake')} found); "
-            "a full practice set comes next"
+            f"{who} failed the check on {detail['book']} ({detail['caught']} of "
+            f"{_count(detail['checked'], 'plant')} found); full set next; "
+            f"{_count(done, 'page')} done while provisional, none requeued"
+        )
+    if kind == "provisional check open":
+        return (
+            f"{who} has done {_count(detail['pages'], 'page')} on {detail['book']} while "
+            f"provisional, check open ({detail['checked']} of {detail['of']} plants checked, "
+            f"{detail['caught']} found)"
         )
     if kind == "practice key disputed":
         line = f", line {line_id}" if line_id else ""
@@ -832,7 +840,8 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
     (``_plant_misses``). The save is scored as the contributor gave it, folded but
     before the ``՚ի`` rule, so the rule never undoes a plant for them (a dropped-apostrophe
     plant placed before the rule moved to saves keeps scoring as it did). Then a
-    provisional contributor's check is judged (``labeler.practice.verify``)."""
+    provisional contributor's check is judged (``labeler.practice.verify``), plants or
+    none: the page is one more finished while provisional."""
     from . import practice  # it imports this module
 
     rows = conn.execute(
@@ -860,8 +869,7 @@ def score_plants(conn: psycopg.Connection, claim_id: int) -> None:
         )
         if got is False:
             missed = r["contributor"]
-    if not rows:
-        return
+    # judged with no plant too: a finished page counts toward the open-check alert
     c = conn.execute(
         "SELECT book, page, contributor FROM claim WHERE id = %s", (claim_id,)
     ).fetchone()
