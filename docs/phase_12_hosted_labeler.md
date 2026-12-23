@@ -738,7 +738,7 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       withdrawn or practice-page line never drawn; and the schema applied over a
       database holding work. It needs `init-db` after a backup, before its deploy, and
       it should be live before R2's invites so the first R2 decider is measured.
-      **Built** (#PR): `grown.pending`, `draw`, `make` and `answer`, mixed in by
+      **Built** (#190): `grown.pending`, `draw`, `make` and `answer`, mixed in by
       `adjudicate.next_item` (`_draw_check`), with `admin.grown` and the admin
       Overview's "Real errors on the pick screen" (`labeler_app/README.md`). The
       planted checks of the same weeks are the known-answer items answered since the
