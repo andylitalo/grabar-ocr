@@ -239,22 +239,28 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
 **What step 4 built** (2026-12-23, #192), checked on a dev database, nothing live:
 
 - **The groups** (`dev/ocr_eval/gemini_engine.py`): a line is consensus when Gemini's
-  reading equals a raw engine's, with the `՚ի` rule, as the pilot routed it. Gemini is
-  read with the rule applied (`+rules`, `dev.ocr_eval.rules`), as the Տօնացոյց's
-  correctors are, since that text is the prefill. Flagged as well:
+  reading equals a raw engine's, with the `՚ի` rule, as the pilot routed it. Gemini's
+  reading is the book-wide run's raw file, with the rule applied as it is read
+  (`apply_rules`), as the Տօնացոյց's correctors' `+rules` readings are, since that text
+  is the prefill. Flagged as well:
   - the 8 lines no engine read (their box moved after the run), shown as an empty box;
   - the 47 lines whose answer fell back to the OCR, which would agree by construction.
-    The Տօնացոյց's trio sends those to the human pass too (`bookwide`, B5). The draft
-    (`make_draft.py`, now sharing the rule) was written before this and doesn't flag them.
+    The Տօնացոյց's trio sends those to the human pass too (`bookwide`, B5).
 
   The file that pins them before any *u* is drawn is
   `data/freezes/chashots-2026-cycle1.jsonl` in `grabar-chashots`: 60,436 consensus and
-  12,384 flagged, of 72,820 lines on 815 pages. `check` derives it again.
+  12,384 flagged, of 72,820 lines on 815 pages. Its header names the raw files' sha256s
+  (the corrector's is tracked in the book's outputs manifest) and the rule, so no
+  derived, time-stamped file is pinned. `check` derives it again. The draft
+  (`make_draft.py`) marks the same lines ⚑ and shows the prefill's text.
 - **The bundle** (`labeler_app/seed/build.py` with `GRABAR_BOOK=chashots`, `--groups`,
   `--seed` or `--dev-seed`, `--no-capitals`): v4, the ids prefixed `ch:`, images under
-  `chashots/`. It is refused inside this checkout, so it goes to
-  `grabar-chashots/runs/labeler_seed/`. The 3 pages with no lines are skipped. A test pins
-  the Տօնացոյց's bundle, byte for byte, to what it was before.
+  `chashots/`. Its `--readings` and each `--raw` must be the very file the groups name
+  for it. It is refused anywhere but under the book's data root, so it goes to
+  `grabar-chashots/runs/labeler_seed/`. The 3 pages with no lines are skipped. Tests pin
+  the Տօնացոյց's bundles, byte for byte, to what main writes: the ceiling pages', and
+  the live one of 183 pages from the frozen groups (when the run's local copies are
+  there).
 - **What the Ճաշոց has instead of the Տօնացոյց's cases:**
   - *Decorations:* the 38 deleted before the run aren't in the layout, so they aren't
     lines; their readings in the predictions are never read.
@@ -269,8 +275,8 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
 - **The plan's default** is the book's own, `<data root>/data/audit/<layout>-cycle1.json`.
   It is read from the checkout's `books/books.toml` as a file (`cli.plan_default`): the
   container imports nothing new and keeps the Տօնացոյց's `PLAN`. `audit_plan.py` reads
-  the chosen book's plan and a v4 bundle's ids, and counts an unread flagged line as
-  single.
+  the chosen book's plan and a v4 bundle's ids. An unread flagged line is in its group's
+  size but in no stratum, since an empty box takes no plant.
 - **The plan** (`data/audit/chashots-2026-cycle1.json` in `grabar-chashots`) is a draft
   for the maintainer's decisions. Its counts are:
   - n and the freeze, from the groups file;
@@ -281,18 +287,19 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   Its round shares, alphas and plant rates are the Տօնացոյց's, as recommended. It has no
   release bar yet (`release_bar: null`).
 - **Gold:** `load-gold --book chashots --tasks ceiling` (the book has no test set) loads
-  120 lines on the 8 pages. A page with a practice key file keeps its typed lines out of
-  gold (`practice` in the counts): they start its key, and a key leaves gold lines out.
-  That is the 28 lines on p.101 and p.520. The Տօնացոյց has no gold on its practice pages,
-  so nothing changes for it.
+  120 lines on the 8 pages. A line the book's practice key names isn't gold (`practice`
+  in the counts): the typed lines start the key. That is the 28 lines on p.101 and
+  p.520. The Տօնացոյց keeps main's order, gold first: a gold line on its practice page
+  stays gold and its key leaves the line out (p.560's 2 typed lines, once it is keyed).
 - **Practice:** the keys are still being typed (p.101: 38 of 90 lines; p.520: 14 of 89).
   On the dev database, a scratch copy with synthetic `agree` verdicts loads 52 keys and
   leaves out 127 lines; the real keys load once every line is typed and checked.
 - **Checked page by page** (`labeler_app/seed/check_loaded.py`): every page with its
-  number, size and image (a PNG of the render's size), and every live line with its ids,
-  order, box, group, prefill and readings, against the layout, the groups file and the
-  predictions. On a dev database holding the Տօնացոյց's seed beside it: 815 pages and
-  72,820 lines, no mismatch.
+  number, size, section titles, priority and image (its render's bytes), and every live
+  line with its ids, order, box, group, prefill and its engine, readings and *u* (from
+  the audit seed, `--seed`, unless a dev seed), against the layout, the groups file and
+  the predictions. On a dev database holding the Տօնացոյց's seed beside it: 815 pages
+  and 72,820 lines, no mismatch.
 - **A dev walk:**
   - the picker offers both books;
   - a claim of p.236 gave 35 package lines (23 flagged, 12 audit, one plant), all saved

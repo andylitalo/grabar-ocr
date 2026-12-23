@@ -662,6 +662,14 @@ def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT
     }
 
 
+def _keyed_regions(transcriptions: Path, book: str) -> set[str]:
+    """The regions ``book``'s practice keys name, with its prefix."""
+    out: set[str] = set()
+    for path in sorted((transcriptions / PRACTICE_TASK).glob("page_*.json")):
+        out |= {_in_book(r, book, path) for r in json.loads(path.read_text(encoding="utf-8"))}
+    return out
+
+
 def load_gold(
     conn: psycopg.Connection,
     transcriptions: Path,
@@ -677,12 +685,15 @@ def load_gold(
     folded, but lines whose ids were published (``published_line_ids``); the book's gold
     rows the exclusion now leaves out are removed. A pick between machine
     readings (a record with a ``choice``, as the GPT check's) or a line typed over a
-    prefill isn't independent of the OCR, so it isn't gold. Nor is a line on a practice
-    page (one with a key file, ``practice/page_<N>.json``): its typed lines start the
-    page's key (the Ճաշոց's p.101 and p.520; maintainer, 2026-12-22), and a key leaves a
-    gold line out. Counts added, kept out as published, kept out as not typed blank, kept
-    out as on a practice page, not loaded (their region isn't in the database), and
-    removed."""
+    prefill isn't independent of the OCR, so it isn't gold.
+
+    **Gold and practice keys.** The Տօնացոյց's gold wins, as it always has: a gold line on
+    a practice page stays gold, and ``load_practice`` leaves it out of the key. Another
+    book's key wins: a line its page's key (``practice/page_<N>.json``) names isn't gold,
+    since the typed lines start that page's key (the Ճաշոց's p.101 and p.520; maintainer,
+    2026-12-22). Counts added, kept out as published, kept out as not typed blank, kept
+    out as in a practice key (``practice``: another book's only), not loaded (their region
+    isn't in the database), and removed."""
     missing = [t for t in tasks if not (transcriptions / t).is_dir()]
     if missing:
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
@@ -695,7 +706,7 @@ def load_gold(
         "removed": 0,
     }
     excluded: set[str] = set()
-    practice_pages = {p.name for p in (transcriptions / PRACTICE_TASK).glob("page_*.json")}
+    keyed = set() if book == DEFAULT_BOOK else _keyed_regions(transcriptions, book)
     paths = [p for t in tasks for p in sorted((transcriptions / t).glob("page_*.json"))]
     for path in paths:
         for own_region, rec in json.loads(path.read_text(encoding="utf-8")).items():
@@ -706,7 +717,7 @@ def load_gold(
                 continue
             region = _in_book(own_region, book, path)
             typed_as = _in_book(rec.get("typed_as"), book, path)
-            if path.parent.name != PRACTICE_TASK and path.name in practice_pages:
+            if path.parent.name != PRACTICE_TASK and region in keyed:
                 counts["practice"] += 1
                 excluded.add(region)
                 continue

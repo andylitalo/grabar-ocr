@@ -441,6 +441,14 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   default; maintainer, 2026-12-04): of the 218 typed lines, 46 are named there, leaving
   172. Gold rows the exclusion leaves out (say, from an earlier `--no-exclude-docs` run)
   are removed, and counted.
+
+  **Gold and practice keys.** The Տօնացոյց's gold wins: a gold line on one of its
+  practice pages stays gold, and `load-practice` leaves it out of the key (the key's
+  `left_out`). Another book's key wins: a line its page's key (`practice/page_N.json`)
+  names is never gold, since the lines typed there start the key (the Ճաշոց's p.101 and
+  p.520; maintainer, 2026-12-22). Those lines are counted as `practice` (always 0 for the
+  Տօնացոյց), and a gold row a key now names is removed. So for another book, write its
+  keys before `load-gold`, or run it again after.
 - **`refold`** folds a loaded database again after a change to the fold (chapter
   numerals, 2026-12-06): each seeded region's `prefill` and `readings` become what `load`
   stores from the bundle today, a bad-crop fix's successor's are folded again from what

@@ -16,7 +16,10 @@ It is labeled in the bundle, and needs ``LABELER_AUTH=dev`` here and in ``load``
 Another book's groups may come from a rule's pinned file (``--groups``, bundle v4's
 ``groups.from``): the Ճաշոց's are one Gemini reading's agreement with a raw engine
 (``dev.ocr_eval.gemini_engine``), and its seed is named with ``--seed`` (or
-``--dev-seed`` for local runs), since that rule draws no *u*.
+``--dev-seed`` for local runs), since that rule draws no *u*. Its ``--readings`` and each
+``--raw`` must be the very files the groups were made from (the raw corrector file, to
+which the groups' ``՚ի`` rule is applied here), and the bundle goes under the book's data
+root.
 
 **Another book** (``GRABAR_BOOK``; docs/backlog/second_book.md, step 4): its bundle is
 v4, its ids take the book's prefix and its images sit under its name
@@ -70,12 +73,12 @@ Usage::
         [--raw tess-calfa-n=FILE --raw paddle-calfa-tiny=FILE] [--capitals FILE] \\
         [--pages 520-530] [--all-pages] [--dev-groups]
 
-    GRABAR_BOOK=chashots uv run python -m labeler_app.seed.build \
-        ../grabar-chashots/runs/labeler_seed/cycle1 --all-pages --no-capitals \
-        --groups ../grabar-chashots/data/freezes/chashots-2026-cycle1.jsonl \
-        --seed ../grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json \
-        --readings carbon=../grabar-chashots/runs/bookwide/predictions/corr-gemini-4-carbon-jv4-lowres.json \
-        --raw tess-calfa-n=../grabar-chashots/runs/bookwide/predictions/tess-calfa-n.json \
+    GRABAR_BOOK=chashots uv run python -m labeler_app.seed.build \\
+        ../grabar-chashots/runs/labeler_seed/cycle1 --all-pages --no-capitals \\
+        --groups ../grabar-chashots/data/freezes/chashots-2026-cycle1.jsonl \\
+        --seed ../grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json \\
+        --readings carbon=../grabar-chashots/runs/bookwide/predictions/corr-gemini-4-carbon-jv4-lowres.json \\
+        --raw tess-calfa-n=../grabar-chashots/runs/bookwide/predictions/tess-calfa-n.json \\
         --raw paddle-calfa-tiny=../grabar-chashots/runs/bookwide/predictions/paddle-calfa-tiny.json
 """
 
@@ -237,18 +240,28 @@ def frozen_groups(out: outputs.Outputs | None = None) -> Groups:
     )
 
 
-def gemini_groups(path: Path, seed_sha256: str, inputs: dict[str, str]) -> Groups:
-    """The groups of one Gemini reading and the raw engines (``dev.ocr_eval.gemini_engine``,
-    the Ճաշոց's: docs/backlog/second_book.md, section 3), read from the file that pins
-    them, ``seed_sha256`` the audit seed's commitment (``"dev"`` for a dev seed). Refused
-    unless ``inputs`` (each readings file given: its sha256 by engine) are the files the
-    groups were made from."""
+def gemini_inputs(
+    path: Path, seed_sha256: str, readings: dict[str, Path], raw: dict[str, Path]
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]], Groups]:
+    """The readings and groups of one Gemini reading and the raw engines
+    (``dev.ocr_eval.gemini_engine``, the Ճաշոց's: docs/backlog/second_book.md, section 3),
+    from the file that pins the groups; ``seed_sha256`` is the audit seed's commitment
+    (``"dev"`` for a dev seed). ``readings`` must be the one corrector, under
+    ``gemini_engine.NAME``, and its file the raw one the groups were made from; ``raw``
+    each engine the groups name, each its own file. The corrector's lines get the groups'
+    rules (``gemini_engine.ruled``), as they did when the groups were made."""
     header, of = gemini_engine.read(path)
-    made_from = sorted(header["inputs"].values())
-    if sorted(inputs.values()) != made_from:
+    made = header["inputs"]
+    if list(readings) != [gemini_engine.NAME]:
+        raise SystemExit(f"--readings: name the one corrector {gemini_engine.NAME}, its file "
+                         f"{header['corrector']}.json")
+    if set(raw) != set(header["engines"]):
+        raise SystemExit(f"--raw: the groups name {', '.join(header['engines'])}")
+    files = {header["corrector"]: readings[gemini_engine.NAME]} | raw
+    wrong = [n for n, f in files.items() if hashlib.sha256(f.read_bytes()).hexdigest() != made[n]]
+    if wrong:
         raise SystemExit(
-            f"{path}: its groups were made from other predictions files than the readings "
-            "given (--readings, --raw)"
+            f"{path}: its groups weren't made from the files given for {', '.join(wrong)}"
         )
     data = path.read_bytes()
     rel = (
@@ -262,7 +275,7 @@ def gemini_groups(path: Path, seed_sha256: str, inputs: dict[str, str]) -> Group
             raise SystemExit(f"page {page} is not in the groups file {path}")
         return of[page]
 
-    return Groups(
+    groups = Groups(
         {
             "from": gemini_engine.RULE,
             "file": str(rel),
@@ -271,6 +284,8 @@ def gemini_groups(path: Path, seed_sha256: str, inputs: dict[str, str]) -> Group
         },
         page_of,
     )
+    ruled = {gemini_engine.NAME: gemini_engine.ruled(load_readings(readings[gemini_engine.NAME]))}
+    return ruled, {e: load_readings(f) for e, f in raw.items()}, groups
 
 
 def seed_commitment(path: Path) -> str:
@@ -366,9 +381,9 @@ def write_bundle(
     lines with a capital and flagged capitals. Another book's bundle is refused inside
     this public checkout: its data stays in its own data root."""
     refuse_public_answers(layout.REPO_ROOT)
-    if book != DEFAULT_BOOK and out_dir.resolve().is_relative_to(books.CODE_ROOT):
-        raise SystemExit(f"{out_dir} is inside the public grabar-ocr checkout: write "
-                         f"{book}'s bundle under its data root ({layout.REPO_ROOT})")
+    if book != DEFAULT_BOOK and not out_dir.resolve().is_relative_to(layout.REPO_ROOT.resolve()):
+        raise SystemExit(f"{out_dir} is not under {book}'s data root ({layout.REPO_ROOT}): its "
+                         "data stays there, never in a public checkout")
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = Counter()
     failing: list[dict] = []
@@ -463,17 +478,18 @@ def main(argv: list[str] | None = None) -> None:
         ap.error("--groups or --dev-groups, not both")
     if args.groups and not (args.seed or args.dev_seed):
         ap.error("--groups needs --seed or --dev-seed")
-    readings, shas = {}, {}
-    for spec in args.readings:
-        engine, _, path = spec.partition("=")
-        readings[engine] = load_readings(Path(path))
-        shas[engine] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    reading_files = {e: Path(f) for e, _, f in (x.partition("=") for x in args.readings)}
     raw_specs = args.raw or [f"{e}={p}" for e, p in RAW.items()]
-    raw = {}
-    for spec in raw_specs:
-        engine, _, path = spec.partition("=")
-        raw[engine] = load_readings(Path(path))
-        shas[engine] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    raw_files = {e: Path(f) for e, _, f in (x.partition("=") for x in raw_specs)}
+    if args.groups:
+        if args.dev_seed and os.environ.get("LABELER_AUTH") != "dev":
+            raise SystemExit("--dev-seed is for local runs only: set LABELER_AUTH=dev")
+        commitment = "dev" if args.dev_seed else seed_commitment(args.seed)
+        readings, raw, groups = gemini_inputs(args.groups, commitment, reading_files, raw_files)
+    else:
+        readings = {e: load_readings(f) for e, f in reading_files.items()}
+        raw = {e: load_readings(f) for e, f in raw_files.items()}
+        groups = dev_groups(readings) if args.dev_groups else frozen_groups()
     if args.pages:
         pages = parse_pages(args.pages)
     elif args.all_pages:
@@ -482,13 +498,6 @@ def main(argv: list[str] | None = None) -> None:
         pages = sorted(
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
-    if args.groups:
-        if args.dev_seed and os.environ.get("LABELER_AUTH") != "dev":
-            raise SystemExit("--dev-seed is for local runs only: set LABELER_AUTH=dev")
-        commitment = "dev" if args.dev_seed else seed_commitment(args.seed)
-        groups = gemini_groups(args.groups, commitment, shas)
-    else:
-        groups = dev_groups(readings) if args.dev_groups else frozen_groups()
     if not args.no_capitals and not args.capitals.is_file():
         raise SystemExit(f"no capital check at {args.capitals}: name one with --capitals, "
                          "or --no-capitals for a book without one")

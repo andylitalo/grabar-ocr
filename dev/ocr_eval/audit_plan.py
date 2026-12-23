@@ -296,8 +296,9 @@ def count_strata(bundle: Path) -> dict[str, dict[str, int]]:
     """Lines per group (after ``load``'s capital move) and stratum, from a seed bundle:
     each line's options as the pick screen composes them (``labeler.readings.compose``
     over ``load``'s stored readings). A line with no options counts as ``none``, which
-    has no plant rate: ``main`` refuses a consensus line with none, and counts a flagged
-    one (a line no engine read, shown as an empty box) as ``single``."""
+    has no plant rate: ``bundle_strata`` refuses a consensus line with none, and leaves a
+    flagged one (a line no engine read, shown as an empty box) out of the strata: an
+    empty box takes no plant (``labeler.plants.draw`` finds no place in no text)."""
     from labeler.cli import group, stored_readings, stored_text
     from labeler.readings import compose
 
@@ -339,6 +340,23 @@ class Stage0:
     @property
     def upper(self) -> float:
         return clopper_pearson_upper(self.wrong, self.typed, 0.05)
+
+
+def bundle_strata(bundle: Path) -> tuple[dict[str, dict[str, int]], dict[str, int], int]:
+    """A bundle's strata per group (``count_strata``), each group's size, and its flagged
+    lines no engine read. Those are in the flagged group's size but in no stratum: an
+    empty box takes no plant, so they aren't in pass A's plant base. Pass B's and the
+    flagged audit's base is the plan's n, which counts them (``projection.audit_shown``;
+    for the Ճաշոց, 8 of 12,384 lines). SystemExit for a consensus line with no options,
+    which fits no stratum."""
+    counted = count_strata(bundle)
+    if counted["consensus"].get(bound.NONE):
+        raise SystemExit(
+            f"{counted['consensus'][bound.NONE]} consensus lines with no options to show "
+            "(no reading at all), which fit no stratum of the projections")
+    unread = counted["flagged"].pop(bound.NONE, 0)
+    sizes = {g: sum(c.values()) + (unread if g == "flagged" else 0) for g, c in counted.items()}
+    return counted, sizes, unread
 
 
 def stage0(bundle: Path, refs: Mapping[str, str] | None = None
@@ -539,16 +557,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(str(e)) from None
     shown = SHOWN
     if args.bundle:
-        counted = count_strata(args.bundle)
-        if counted["consensus"].get(bound.NONE):
-            raise SystemExit(
-                f"{counted['consensus'][bound.NONE]} consensus lines with no options to show "
-                "(no reading at all), which fit no stratum of the projections")
-        unread = counted["flagged"].pop(bound.NONE, 0)
-        if unread:  # an empty box, as a typed-blank line: one text, never a plant
-            counted["flagged"]["single"] += unread
-            print(f"{unread} flagged lines no engine read, counted as single\n")
-        sizes = {g: sum(c.values()) for g, c in counted.items()}
+        counted, sizes, unread = bundle_strata(args.bundle)
+        if unread:
+            print(f"{unread} flagged lines no engine read: in the group's size, in no stratum\n")
         wrong = [g for g in GROUPS if sizes[g] != plan["groups"][g]["n"]]
         if wrong:
             raise SystemExit("the bundle's group sizes differ from the plan's: "

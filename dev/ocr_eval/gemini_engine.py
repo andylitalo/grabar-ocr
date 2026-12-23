@@ -3,15 +3,18 @@ section 3, "group"): the Ճաշոց's, where one Gemini reading takes the trio's
 
 **The rule** (the pilot's routing, ``experiments/chashots_pilot/README.md``, "The
 book-wide run"): a line is ``consensus`` when Gemini's reading equals a raw engine's
-(``typed.same`` on texts with the ``՚ի`` rule applied, ``grabar_shared.text.apostrophe_i``)
-and the corrector didn't ask for review (``needs_review``); every other line is
-``flagged``. So is a line no engine read (``unread``: its box changed after the run), and
-a line where the corrector's answer fell back to the OCR (``fallback``: its "reading" is
-an engine's, so it would agree by construction), as a fallback line of the Տօնացոյց's
-trio goes to the human pass (``bookwide``, B5, 2026-12-03). The first pass skips the
-consensus lines but for their audit share. Gemini's reading is read with the ``՚ի`` rule
-applied (``RULED``, written by ``dev.ocr_eval.rules``), as the Տօնացոյց's correctors'
-``+rules`` readings are: it is the labeler's prefill.
+(``typed.same`` on texts with the ``՚ի`` rule applied, ``grabar_shared.text.apostrophe_i``);
+every other line is ``flagged``. So is a line no engine read (``unread``: its box changed
+after the run), and a line where the corrector's answer fell back to the OCR
+(``fallback``: its "reading" is an engine's, so it would agree by construction), as a
+fallback line of the Տօնացոյց's trio goes to the human pass (``bookwide``, B5,
+2026-12-03). The first pass skips the consensus lines but for their audit share.
+
+**Gemini's reading** is the book-wide run's file (``CORRECTOR``, tracked in the book's
+outputs manifest) with the ``՚ի`` rule applied here (``ruled``, ``dev.ocr_eval.rules``'s
+``apply_rules``), as the Տօնացոյց's correctors' ``+rules`` readings are: that text is the
+labeler's prefill, as ``NAME``. Applied in memory, so nothing pinned depends on a
+derived file or its time stamp.
 
 **The file** pins the groups before any *u* is drawn, as the Տօնացոյց's freeze pins its
 trio's (``bookwide.freeze``): ``data/freezes/<layout>-cycle1.jsonl`` under the book's
@@ -20,18 +23,17 @@ header names (``groups``: ``{"from": "gemini-engine", "file", "sha256", "seed_sh
 ``labeler_app/seed/build.py``). A header, then one record per page with lines::
 
     {"format": FORMAT, "version": 1, "layout", "cycle", "rule": "gemini-engine",
-     "corrector", "engines", "inputs": {name: sha256}, "pages", "lines",
+     "corrector", "rules": ["apostrophe-i"], "engines", "inputs": {name: sha256}, "pages",
+     "lines",
      "groups": {"consensus": n, "flagged": n}, "unread": n, "fallback": n}
     {"page": 101, "consensus": [region, …], "flagged": [region, …], "unread": [region, …],
      "fallback": [region, …]}
 
 ``unread`` and ``fallback`` list the flagged lines no engine read and those whose answer
-fell back to the OCR. Regions are the book's own
-(unprefixed), as its layout writes them. ``check`` derives the groups again from the
-layout and the local predictions and compares.
+fell back to the OCR. ``inputs`` are the sha256s of the raw files read. Regions are the
+book's own (unprefixed), as its layout writes them. ``check`` derives the groups again
+from the layout and the local predictions and compares.
 
-    GRABAR_BOOK=chashots uv run python -m dev.ocr_eval.rules --set book \
-        corr-gemini-4-carbon-jv4-lowres                         # RULED, once
     GRABAR_BOOK=chashots uv run python -m dev.ocr_eval.gemini_engine write
     GRABAR_BOOK=chashots uv run python -m dev.ocr_eval.gemini_engine check
 
@@ -51,6 +53,7 @@ from grabar_shared.text import apostrophe_i
 from dev.line_review import layout
 
 from . import common
+from .rules import apply_rules
 from .typed import same
 
 FORMAT, VERSION = "grabar-ocr gemini-engine groups", 1
@@ -58,7 +61,8 @@ RULE = "gemini-engine"
 CYCLE = "cycle1"
 # the Ճաշոց's book-wide run (the pilot README, "The book-wide run")
 CORRECTOR = "corr-gemini-4-carbon-jv4-lowres"
-RULED = CORRECTOR + "+rules"  # its reading with the ՚ի rule: the prefill
+RULES = ("apostrophe-i",)  # applied to its reading (``ruled``)
+NAME = "carbon"  # its reading's name in the labeler's bundle (``readings``, ``engines``)
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 CONSENSUS, FLAGGED = "consensus", "flagged"
 PATH = common.REPO_ROOT / "data" / "freezes" / f"{layout.LAYOUT_ID}-{CYCLE}.jsonl"
@@ -69,24 +73,44 @@ def agrees(gemini: str, engines: Iterable[str]) -> bool:
     return any(same(apostrophe_i(gemini), apostrophe_i(r)) for r in engines)
 
 
+def ruled(lines: Mapping[str, str]) -> dict[str, str]:
+    """The corrector's lines with ``RULES`` applied: the prefill's text."""
+    return {r: apply_rules(t) for r, t in lines.items()}
+
+
+def load_inputs(
+    predictions: Path, corrector: str = CORRECTOR, engines: Sequence[str] = ENGINES
+) -> tuple[dict[str, Path], dict[str, dict[str, str]], set[str]]:
+    """The predictions files read, their lines by name (the corrector's ``ruled``), and the
+    corrector's fallback lines."""
+    files = {n: predictions / f"{n}.json" for n in (corrector, *engines)}
+    absent = [str(p) for p in files.values() if not p.is_file()]
+    if absent:
+        raise SystemExit(f"no predictions at {', '.join(absent)}")
+    raw = {n: json.loads(p.read_text(encoding="utf-8")) for n, p in files.items()}
+    preds = {n: f["lines"] for n, f in raw.items()}
+    preds[corrector] = ruled(preds[corrector])
+    return files, preds, set(raw[corrector].get("fallback", {}))
+
+
 def group_of(
-    region: str, preds: Mapping[str, Mapping[str, str]], held: set[str],
-    corrector: str = RULED, engines: Sequence[str] = ENGINES,
+    region: str, preds: Mapping[str, Mapping[str, str]], fallback: set[str],
+    corrector: str = CORRECTOR, engines: Sequence[str] = ENGINES,
 ) -> tuple[str, str | None]:
     """A line's group, and why a line is flagged when no comparison was made: ``unread``
-    (no engine read it), else None. ``held``: the lines the corrector asked review for or
-    fell back on, which are flagged."""
+    (no engine read it), else None. ``fallback``: the lines whose answer fell back to the
+    OCR, which are flagged."""
     if not any(region in preds[n] for n in (corrector, *engines)):
         return FLAGGED, "unread"
     g = preds[corrector].get(region) or ""
-    if region not in held and agrees(g, [preds[e].get(region) or "" for e in engines]):
+    if region not in fallback and agrees(g, [preds[e].get(region) or "" for e in engines]):
         return CONSENSUS, None
     return FLAGGED, None
 
 
 def page_groups(
-    page: int, preds: Mapping[str, Mapping[str, str]], needs_review: set[str],
-    fallback: set[str], corrector: str = RULED, engines: Sequence[str] = ENGINES,
+    page: int, preds: Mapping[str, Mapping[str, str]], fallback: set[str],
+    corrector: str = CORRECTOR, engines: Sequence[str] = ENGINES,
     layout_dir: Path | None = None,
 ) -> dict[str, list[str]]:
     """One page's record: its lines' regions by group, in reading order."""
@@ -94,7 +118,7 @@ def page_groups(
     rec = layout.page_record(page, layout_dir)
     for ln in sorted(rec["lines"], key=lambda ln: ln["order"]):
         r = ln["region"]
-        g, why = group_of(r, preds, needs_review | fallback, corrector, engines)
+        g, why = group_of(r, preds, fallback, corrector, engines)
         out[g].append(r)
         if why == "unread":
             out["unread"].append(r)
@@ -109,23 +133,17 @@ def _sha256(path: Path) -> str:
 
 def derive(
     pages: Sequence[int], predictions: Path | None = None,
-    corrector: str = RULED, engines: Sequence[str] = ENGINES,
+    corrector: str = CORRECTOR, engines: Sequence[str] = ENGINES,
     layout_dir: Path | None = None,
 ) -> tuple[dict, list[dict]]:
     """The file's header and page records, from the layout and the predictions files in
     ``predictions`` (default the book-wide run's)."""
-    predictions = predictions or common.BOOK_PREDICTIONS_DIR
-    files = {n: predictions / f"{n}.json" for n in (corrector, *engines)}
-    absent = [str(p) for p in files.values() if not p.is_file()]
-    if absent:
-        raise SystemExit(f"no predictions at {', '.join(absent)}")
-    raw = {n: json.loads(p.read_text(encoding="utf-8")) for n, p in files.items()}
-    preds = {n: f["lines"] for n, f in raw.items()}
-    needs_review = set(raw[corrector].get("needs_review", []))
-    fallback = set(raw[corrector].get("fallback", {}))
+    files, preds, fallback = load_inputs(
+        predictions or common.BOOK_PREDICTIONS_DIR, corrector, engines
+    )
     records = []
     for page in pages:
-        rec = page_groups(page, preds, needs_review, fallback, corrector, engines, layout_dir)
+        rec = page_groups(page, preds, fallback, corrector, engines, layout_dir)
         if rec[CONSENSUS] or rec[FLAGGED]:
             records.append({"page": page, **rec})
     header = {
@@ -135,6 +153,7 @@ def derive(
         "cycle": CYCLE,
         "rule": RULE,
         "corrector": corrector,
+        "rules": list(RULES),
         "engines": list(engines),
         "inputs": {n: _sha256(p) for n, p in files.items()},
         "pages": len(records),
@@ -158,6 +177,8 @@ def read(path: Path = PATH) -> tuple[dict, dict[int, dict[str, str]]]:
         raise SystemExit(f"{path}: not a {FORMAT} v{VERSION}")
     if header.get("layout") != layout.LAYOUT_ID:
         raise SystemExit(f"{path}: groups of layout {header.get('layout')}, not {layout.LAYOUT_ID}")
+    if header.get("rules") != list(RULES):
+        raise SystemExit(f"{path}: made with rules {header.get('rules')}, not {list(RULES)}")
     return header, {
         r["page"]: {reg: g for g in (CONSENSUS, FLAGGED) for reg in r[g]} for r in records
     }
@@ -198,7 +219,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(f"{a.out} exists: the groups are pinned (check them with `check`)")
     header, records = derive(layout.pages(), a.predictions)
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(dumps(header, records), encoding="utf-8")
+    tmp = a.out.with_name(a.out.name + ".tmp")  # written whole, then moved into place
+    tmp.write_text(dumps(header, records), encoding="utf-8")
+    tmp.replace(a.out)
     print(json.dumps({k: header[k] for k in ("pages", "lines", "groups", "unread", "fallback")}))
 
 
