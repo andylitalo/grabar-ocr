@@ -260,6 +260,8 @@ CREATE TABLE IF NOT EXISTS release (
 -- (real pages), `paused` (no work). Rows that exist when the column arrives are
 -- `trained` (the maintainer, 2026-12-07); new rows start in `practice`. Admins are never
 -- gated by it. `trust_at`: when it was last set; practice attempts count from it.
+-- The check below is the first one: the DO block in "trust per book" widens it to take
+-- `provisional`, as it widens `trust_change`'s trust and source checks.
 ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust text NOT NULL DEFAULT 'trained'
     CHECK (trust IN ('practice', 'trained', 'paused'));
 ALTER TABLE contributor ALTER COLUMN trust SET DEFAULT 'practice';
@@ -267,7 +269,7 @@ ALTER TABLE contributor ADD COLUMN IF NOT EXISTS trust_at timestamptz NOT NULL D
 
 -- Every change of trust: by the maintainer (`cli`, `admin`), or by
 -- the practice pages passed (`practice`). `admin`: the admin who made it, from the admin
--- route.
+-- route. Its trust and source checks are widened in "trust per book" (the DO block).
 CREATE TABLE IF NOT EXISTS trust_change (
     id           bigserial PRIMARY KEY,
     contributor  bigint NOT NULL REFERENCES contributor,

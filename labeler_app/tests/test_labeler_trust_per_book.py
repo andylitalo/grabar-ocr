@@ -20,7 +20,9 @@ import pytest
 from grabar_shared import ids
 from grabar_shared.text import fold
 from labeler_fixtures import agree, as_, region
+from test_labeler_known import G1, _decide, _gold, _next, _rate
 from test_labeler_practice import LINES, key_files
+from test_labeler_trusted import _audit_change, _sql
 
 from labeler import admin, claims, cli, db, known, practice
 from labeler.errors import Conflict, Forbidden, Invalid
@@ -434,9 +436,8 @@ def test_a_known_answer_item_counts_in_the_check(client, pool, books) -> None:
         assert state.fetchone()["state"] == "released"
 
 
-def test_the_check_counts_only_its_books_plants_since_its_trust(client, pool, books) -> None:
-    """Plants on the Տօնացոյց, and plants before the book's trust was set, are no part of
-    the Ճաշոց's check."""
+def test_the_check_counts_only_its_books_plants(client, pool, books) -> None:
+    """Plants on the Տօնացոյց, before and since, are no part of the Ճաշոց's check."""
     with pool.connection() as c:
         c.execute("UPDATE region SET prefill = %s WHERE book = %s", (fold(AGREED), TON))
     work(client, "dora", 522, caught=0)  # a Տօնացոյց page, before her Ճաշոց practice
@@ -448,6 +449,166 @@ def test_the_check_counts_only_its_books_plants_since_its_trust(client, pool, bo
     work(client, "dora", 521, caught=0)  # on the Տօնացոյց since: still none of the Ճաշոց's
     choose(client, "dora", CH)
     assert me(client, "dora")["verification"]["checked"] == 0
+
+
+def test_plants_from_before_the_provisional_trust_are_no_part_of_the_check(
+    client, pool, books
+) -> None:
+    """The check counts from the book's ``trust_at`` (``practice.verification``): Andy,
+    an admin, labels a Ճաշոց page (both its plants missed), is made a contributor
+    (``cli add-contributor --role contributor``) trained on the Տօնացոյց, and passes the
+    Ճաշոց's short set, his trust there never set before. His admin plants, scored before
+    he was provisional, are not his check's."""
+    andy = _id(pool, "andy")
+    choose(client, "andy", CH)
+    work(client, "andy", 540, caught=0)
+    with pool.connection() as c:
+        assert claims.recent_plants(c, andy) == [False, False]
+        cli.add_contributor(c, "andy", "Andy", role="contributor")
+        c.execute("UPDATE contributor SET trust = 'trained' WHERE id = %s", (andy,))
+    provisional(client, "andy")
+    assert me(client, "andy")["verification"]["checked"] == 0
+    work(client, "andy", 541, caught=2)
+    got = me(client, "andy")["verification"]
+    assert (got["checked"], got["caught"]) == (2, 2)
+
+
+def test_a_trust_change_on_another_book_waits_for_a_save_under_way(pool, books) -> None:
+    """``set_trust`` on the Ճաշոց locks the contributor's row, as the Տօնացոյց's UPDATE
+    does: while a save or a decision of theirs holds it (``claims.lock_person``), the
+    change waits, so it never interleaves with that save's check
+    (``practice.verify``)."""
+    dora = _id(pool, "dora")
+    with pool.connection() as a, pool.connection() as b:
+        claims.lock_person(a, {"id": dora})
+        b.execute("SET LOCAL lock_timeout = '200ms'")
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            practice.set_trust(b, dora, "paused", "cli", book=CH)
+        b.rollback()
+        a.rollback()
+    with pool.connection() as c:
+        assert practice.trust_of(c, dora, CH)["trust"] == "practice"
+
+
+# ------------------------------------------------------------------ the claim's book gates
+
+
+def _outside(pool, reg: str) -> None:
+    """``reg`` out of its page's package (consensus, nothing to audit): a line to report."""
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE region = %s",
+                  (reg,))
+
+
+def _claim(client, pool, who: str, page: int, book: str | None = None) -> tuple[int, list]:
+    """``who`` claims ``page`` (of ``book``, else their chosen one): the claim's id and
+    its package's lines."""
+    body = {"page": page} | ({"book": book} if book else {})
+    r = client.post("/api/claims", json=body, headers=as_(who))
+    assert r.status_code == 200, r.text
+    cid = r.json()["claim"]["id"]
+    with pool.connection() as c:
+        return cid, [x["region"] for x in c.execute(
+            "SELECT region FROM claim_line WHERE claim = %s ORDER BY region", (cid,))]
+
+
+def _save(client, who: str, cid: int, reg: str):
+    body = {"client_id": str(uuid.uuid4()), "text": AGREED}
+    return client.put(f"/api/claims/{cid}/lines/{reg}", json=body, headers=as_(who))
+
+
+def _report(client, who: str, cid: int, reg: str):
+    return client.post(f"/api/claims/{cid}/reports", json={"region": reg, "text": AGREED},
+                       headers=as_(who))
+
+
+def test_a_claims_book_gates_its_edits_and_reports_whichever_book_is_chosen(
+    client, pool, books
+) -> None:
+    """Alice, paused on the Ճաշոց after a page of it, and Dora, in practice there again
+    after a failed check, choose the Տօնացոյց, where both are trained: an edit of their
+    done Ճաշոց page and a report on it are refused, by the Ճաշոց's trust."""
+    alice = _id(pool, "alice")
+    _outside(pool, ch(540, 2))
+    choose(client, "alice", CH)
+    cid, lines = _claim(client, pool, "alice", 540)
+    assert lines == [ch(540, 1)]
+    r = _save(client, "alice", cid, ch(540, 1))
+    assert r.status_code == 200 and r.json()["claim_state"] == "done"
+    with pool.connection() as c:
+        practice.set_trust(c, alice, "paused", "cli", book=CH)
+    choose(client, "alice", TON)
+    assert me(client, "alice")["trust"] == "trained"
+    for r in (_save(client, "alice", cid, ch(540, 1)), _report(client, "alice", cid, ch(540, 2))):
+        assert r.status_code == 403 and "paused" in r.json()["detail"], r.text
+
+    provisional(client)
+    work(client, "dora", 541, caught=0)
+    work(client, "dora", 542, caught=0)  # a third miss: the check failed
+    with pool.connection() as c:
+        assert practice.trust_of(c, _id(pool, "dora"), CH)["trust"] == "practice"
+        (cid,) = [r["id"] for r in c.execute(
+            "SELECT c.id FROM claim c JOIN contributor k ON k.id = c.contributor "
+            "WHERE k.uid = 'dora' AND c.page = 541 AND c.state = 'done'")]
+    choose(client, "dora", TON)
+    for r in (_save(client, "dora", cid, ch(541, 1)), _report(client, "dora", cid, ch(541, 2))):
+        assert r.status_code == 403 and "practice pages come first" in r.json()["detail"], r.text
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM submission s JOIN claim k ON k.id = "
+                         "s.claim WHERE k.book = %s", (CH,)).fetchone()["n"] == 1 + 2 + 1
+        assert c.execute("SELECT count(*) AS n FROM report").fetchone()["n"] == 0
+
+
+def test_a_claim_on_a_book_im_trained_on_works_from_one_i_practise(client, pool, books) -> None:
+    """Dora, trained on the Տօնացոյց only, has chosen the Ճաշոց, where she practises: her
+    Տօնացոյց page saves, finishes, takes an edit once done and a report, by the
+    Տօնացոյց's trust."""
+    _outside(pool, region(520, 2))
+    choose(client, "dora", CH)
+    cid, lines = _claim(client, pool, "dora", 520, TON)
+    assert region(520, 2) not in lines
+    for reg in lines:
+        r = _save(client, "dora", cid, reg)
+        assert r.status_code == 200, r.text
+    assert r.json()["claim_state"] == "done"
+    assert _save(client, "dora", cid, lines[0]).status_code == 200  # an edit of the done page
+    r = _report(client, "dora", cid, region(520, 2))
+    assert r.status_code == 200, r.text
+
+
+def test_a_pick_item_and_a_check_are_gated_by_their_books(client, pool, books) -> None:
+    """Bob, trusted and trained on the Տօնացոյց only, takes a check (a known-answer item)
+    and then an item of it, choosing the Ճաշոց, where he practises, before he answers
+    each: both are answered, by the Տօնացոյց's trust, and refused while he is paused
+    there. The next item, of his chosen book, is refused."""
+    bob = _id(pool, "bob")
+    with pool.connection() as c:
+        practice.set_trust(c, bob, "practice", "cli", book=CH)
+    _audit_change(client, pool)
+    _sql(pool, "UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    _gold(pool, G1)
+    _rate(pool, 1)
+    check = _next(client)
+    assert check["line_id"] == "p522.001"
+    choose(client, "bob", CH)
+    assert client.get("/api/pick/next", headers=as_("bob")).status_code == 403
+    r = _decide(client, check, key=check["options"][0]["key"])
+    assert r.status_code == 200, r.text
+    choose(client, "bob", TON)
+    _rate(pool, 0)
+    item = _next(client)
+    assert item["line_id"] == "p520.001"
+    choose(client, "bob", CH)
+    # paused on the Տօնացոյց with the item held (in SQL, so it isn't let go): refused
+    _sql(pool, "UPDATE contributor SET trust = 'paused' WHERE id = %s", bob)
+    r = _decide(client, item, key=item["options"][0]["key"])
+    assert r.status_code == 403 and "paused" in r.json()["detail"], r.text
+    _sql(pool, "UPDATE contributor SET trust = 'trained' WHERE id = %s", bob)
+    r = _decide(client, item, key=item["options"][0]["key"])
+    assert r.status_code == 200, r.text
+    assert _sql(pool, "SELECT count(*) AS n FROM decision")[0]["n"] == 1
+    assert _sql(pool, "SELECT count(*) AS n FROM known_item WHERE answered_at IS NOT NULL"
+                )[0]["n"] == 1
 
 
 # ------------------------------------------------------------------ practice served by book
@@ -698,9 +859,10 @@ def test_trust_values_and_sources_are_checked(pool, seeded) -> None:
 
 
 def test_the_admin_trust_control_names_its_book_and_shows_provisional() -> None:
-    """The trust control acts on the admin's chosen book and says which; ``provisional``
-    shows a person's trust as it is, but is no choice (only the practice result sets it,
-    and ``set_trust`` refuses it)."""
+    """The trust control acts on the book the page shows and says which, naming it in its
+    requests (not the admin's chosen book at the click, which another tab may have
+    changed); ``provisional`` shows a person's trust as it is, but is no choice (only the
+    practice result sets it, and ``set_trust`` refuses it)."""
     web = Path(__file__).resolve().parents[1] / "web"
     html = (web / "admin.html").read_text()
     assert 'Set trust on <span id="trust-book"></span>' in html
@@ -708,3 +870,7 @@ def test_the_admin_trust_control_names_its_book_and_shows_provisional() -> None:
     js = (web / "admin.js").read_text()
     assert '$("trust-book").textContent = d.book_title;' in js
     assert 'if (to === "provisional")' in js
+    assert "/practice?book=${encodeURIComponent(DATA.book)}`" in js
+    assert "PERSON_BOOK = d.book;" in js
+    assert "/practice?book=${book}`" in js and "/trust?book=${book}`" in js
+    assert "contributors/${id}/practice`" not in js and "contributors/${id}/trust`" not in js

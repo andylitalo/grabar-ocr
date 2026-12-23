@@ -288,10 +288,11 @@ privacy note beside it and their credit choice. What an admin does:
 2026-12-23; `practice.py`). A contributor's `trust` is per book: `practice` (new on the
 book), `provisional`, `trained` or `paused`. The Տօնացոյց's is on the contributor's row;
 another book's is a `book_trust` row (none: `practice`). Trust doesn't carry over between
-books. Requests read the trust of the book I work on (`practice.on_book`), and a claim
-naming another book is gated by that book's. Only contributors `trained` or
-`provisional` on the book, and admins, claim its pages, save on claims, report and decide
-(403 otherwise); admins never practise. A contributor in practice on the chosen book
+books. Only contributors `trained` or `provisional` on a book, and admins, do real work on
+it (403 otherwise; `practice.gate` on `practice.on_book`): a claim is gated by the book it
+names (else my chosen one), taking the next pick item by my chosen book, and a save, a
+report, a decision or a known-answer item's answer by the book of its claim or item,
+whichever book I have chosen since (`claims.gate_on`); admins never practise. A contributor in practice on the chosen book
 takes its practice pages (`practice_page`, loaded by `load-practice --book`) in **sets**
 of `SET_PAGES` (2): the first pages in the book's order they have never practised (an
 attempt with a save, ever), fewer when fewer are left. **The short set**: someone

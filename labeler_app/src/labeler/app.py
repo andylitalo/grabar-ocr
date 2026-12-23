@@ -302,8 +302,9 @@ def create_app(
 
     @app.put("/api/claims/{claim_id}/lines/{page_key}/{geom}")
     def put_line(
-        claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Worker
+        claim_id: int, page_key: str, geom: str, req: SaveRequest, c: Conn, who: Me
     ) -> dict:
+        """Save a line (``claims.save``), gated by my trust on the claim's book."""
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return claims.save(
@@ -321,7 +322,8 @@ def create_app(
         )
 
     @app.post("/api/claims/{claim_id}/reports")
-    def post_report(claim_id: int, req: ReportRequest, c: Conn, who: Worker) -> dict:
+    def post_report(claim_id: int, req: ReportRequest, c: Conn, who: Me) -> dict:
+        """A report (``adjudicate.report``), gated by my trust on the claim's book."""
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return adjudicate.report(c, who, claim_id, req.region, req.text)
@@ -345,7 +347,9 @@ def create_app(
         return _image(c, r["book"], r["page"])
 
     @app.post("/api/pick/{token}")
-    def post_pick(token: str, req: PickRequest, c: Conn, who: Worker) -> dict:
+    def post_pick(token: str, req: PickRequest, c: Conn, who: Me) -> dict:
+        """A decision or a known-answer item's answer (``adjudicate.decide``), gated by my
+        trust on the item's book."""
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
         return adjudicate.decide(

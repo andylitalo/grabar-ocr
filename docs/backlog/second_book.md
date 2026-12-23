@@ -256,10 +256,12 @@ bundle writer, plan, gold and practice pages are step 4.
   - **Storage.** The Տօնացոյց's trust stays on the contributor's row (`trust`,
     `trust_at`), so the running revision and every Տօնացոյց contributor's state are
     untouched. Another book's is a `book_trust` row (none: `practice`, counted from when
-    the contributor joined). `trust_change` names its book. Each request reads the trust
-    of the chosen book (`practice.on_book`); a claim naming another book is gated by that
-    book's. A change on one book releases only that book's claim and stops only its
-    practice.
+    the contributor joined). `trust_change` names its book. Real work on a book is gated
+    by the trust on it: a claim by the book it names (else the chosen one), the next pick
+    item by the chosen book, and a save, a report, a decision or a known-answer item's
+    answer by the book of its claim or item, whichever book is chosen since
+    (`claims.gate_on`). A change on one book releases only that book's claim and pick
+    items and stops only its practice.
   - **Practice by the chosen book:** its pages, sets and failed sets, counted from that
     book's `trust_at`. A contributor has one open set per book and one open practice page
     in all: choosing another book waits for the open page.
@@ -274,8 +276,8 @@ bundle writer, plan, gold and practice pages are step 4.
     caught or more they are `trained` (source `verification`). With fewer, or as soon as 3
     misses put the bar out of reach, they are back to `practice` on the book: their page
     of it is released, the maintainer is alerted (`provisional check failed`, naming the
-    book), and their next set is the full one. The check is judged as each plant is
-    scored. Home says where it stands (`/api/me`'s `verification`), and so does the
+    book), and their next set is the full one. The check is judged when a claim is done
+    or a known-answer item is answered. Home says where it stands (`/api/me`'s `verification`), and so does the
     admin page's report.
   - **Schema:** `book_trust`; `trust_change.book` and `practice_set.short`, both with
     defaults (`tonatsoyts`, `false`) so the running revision's inserts stay valid; the

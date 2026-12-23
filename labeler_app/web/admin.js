@@ -20,6 +20,7 @@ let AUTH = null;
 let DATA = null;
 let ONLY = null; // a contributor id: show only their alerts and plants
 let ALPHA = null; // the α typed in, or null for the plan's
+let PERSON_BOOK = null; // the book person() shows the trust on, which the trust control sets
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = await AUTH.headers();
@@ -215,20 +216,22 @@ const nameOf = (id) => {
 async function person() {
   // The person shown: their trust and role with their controls and changes, and their
   // practice attempts (GET /api/admin/contributors/{id}/practice; keys shown, to admins
-  // only).
+  // only), on the book the page shows (DATA.book), named in the request: never the book
+  // chosen since, in another tab.
   $("person").hidden = ONLY === null;
   if (ONLY === null) return;
   const id = ONLY;
   $("person-name").textContent = nameOf(id);
   $("trust-msg").textContent = "";
   $("role-msg").textContent = "";
-  const r = await api(`/api/admin/contributors/${id}/practice`);
+  const r = await api(`/api/admin/contributors/${id}/practice?book=${encodeURIComponent(DATA.book)}`);
   if (ONLY !== id) return;
   if (r.status !== 200) {
     $("person-state").textContent = `Their trust didn't load (${detail(r)}).`;
     return;
   }
   const d = r.data;
+  PERSON_BOOK = d.book;
   // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake;
   // nor a role control: admins are set by labeler.cli add-contributor (409 here)
   const entry = DATA.contributors.find((x) => x.id === id);
@@ -330,9 +333,11 @@ async function person() {
 
 async function setTrust(e) {
   // POST …/trust with a required note; asks first when the change releases a page they
-  // hold (any change away from trained does: practice.set_trust).
+  // hold (any change away from trained does: practice.set_trust). On the book shown
+  // (PERSON_BOOK), named in both requests.
   e.preventDefault();
   const id = ONLY;
+  const book = encodeURIComponent(PERSON_BOOK);
   const to = $("trust-to").value;
   const note = $("trust-note").value.trim();
   if (to === "provisional") { // shown, not settable: pick practice, trained or paused
@@ -345,7 +350,7 @@ async function setTrust(e) {
     $("trust-note").focus();
     return;
   }
-  const now = await api(`/api/admin/contributors/${id}/practice`); // the claim held now
+  const now = await api(`/api/admin/contributors/${id}/practice?book=${book}`); // the claim held now
   if (now.status !== 200) {
     $("trust-msg").textContent = detail(now);
     return;
@@ -354,7 +359,8 @@ async function setTrust(e) {
   if (held && to !== "trained" && !confirm(`${nameOf(id)} holds ${page(held.page, held.page_number)}. `
       + `Setting their trust to ${to} releases it back to the queue (not counted as a Can't `
       + "finish). Go ahead?")) return;
-  const r = await api(`/api/admin/contributors/${id}/trust`, { method: "POST", body: { trust: to, note } });
+  const r = await api(`/api/admin/contributors/${id}/trust?book=${book}`,
+    { method: "POST", body: { trust: to, note } });
   if (r.status !== 200) {
     $("trust-msg").textContent = detail(r);
     return;

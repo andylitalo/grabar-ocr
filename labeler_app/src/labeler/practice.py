@@ -32,7 +32,8 @@ null: ``claims.PERSON_PLANTS``) decide, at the set's bar: at least half caught. 
 (3 of 4), they are ``practice`` again there, the maintainer is alerted (``provisional
 check failed``), and their next set is the full one, as is every later set on the book:
 after a failed short set, a failed check, or the maintainer setting ``practice`` again.
-The check is judged as each plant is scored (``claims.score_plants``, ``known.answer``).
+The check is judged when a claim is done (``claims.score_plants``) or a known-answer item
+is answered (``known.answer``).
 
 **Sets.** A book's practice pages (``practice_page``, loaded with their keys by
 ``labeler.cli load-practice --book``) are served to the contributors who chose the book,
@@ -209,6 +210,8 @@ def set_trust(
     their active claim and let go any pick item they hold when they leave real work
     (``WORKING``: ``gate`` refuses them both), and stop an active practice attempt and an
     open set. ``provisional`` comes only from passing a short set (source ``practice``).
+    Their contributor row is locked either way (``FOR NO KEY UPDATE``, as
+    ``claims.lock_person`` takes it).
     Returns the contributor's row with the book's ``trust``, ``trust_at`` and ``book``."""
     if trust not in TRUSTS:
         raise Invalid(f"unknown trust {trust!r}; expected one of {TRUSTS}")
@@ -224,7 +227,11 @@ def set_trust(
         if row is None:
             raise NotFound(f"no contributor {contributor}")
     else:
-        row = conn.execute("SELECT * FROM contributor WHERE id = %s", (contributor,)).fetchone()
+        # their row locked as the Տօնացոյց's UPDATE locks it, so a change here waits for a
+        # save or a decision of theirs under way (``claims.lock_person``), and its check
+        row = conn.execute(
+            "SELECT * FROM contributor WHERE id = %s FOR NO KEY UPDATE", (contributor,)
+        ).fetchone()
         if row is None:
             raise NotFound(f"no contributor {contributor}")
         row = {
@@ -1601,9 +1608,10 @@ def verification(conn: psycopg.Connection, contributor: int, book: str) -> dict 
 
 def verify(conn: psycopg.Connection, contributor: int, book: str) -> dict | None:
     """Judge a provisional contributor's check on ``book`` (module docstring, "Trust"),
-    after a plant of theirs is scored (``claims.score_plants``, ``known.answer``; their
-    row locked by then, ``claims.lock_person``). At ``VERIFY_PLANTS`` checked, the set's
-    bar (``passes``: caught × 2 ≥ checked) makes them ``trained``; failing it, or once
+    when a claim of theirs is done (``claims.score_plants``) or a known-answer item is
+    answered (``known.answer``; their row locked by then, ``claims.lock_person``). At
+    ``VERIFY_PLANTS`` checked, the set's bar (``passes``: caught × 2 ≥ checked) makes
+    them ``trained``; failing it, or once
     too many misses make it unreachable, sends them back to ``practice`` on the book
     (their active claim there released, as any change away from real work), with an alert
     (``provisional check failed``), and their next set is the full one (``set_size``).

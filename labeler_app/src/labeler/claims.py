@@ -364,6 +364,15 @@ CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region
                            AND k.contributor = %(me)s)"""
 
 
+def gate_on(conn: psycopg.Connection, me: dict, book: str) -> None:
+    """Work on a page of ``book`` (a save on a claim, a report, a decision or a known-answer
+    item) is gated by my trust on that book (``labeler.practice.gate``), not by my chosen
+    book's: a claim keeps to its book whichever book I have chosen since."""
+    from . import practice  # it imports this module
+
+    practice.gate(practice.on_book(conn, me, book))
+
+
 def lock_person(conn: psycopg.Connection, me: dict) -> None:
     """Lock my contributor row for the transaction (``FOR NO KEY UPDATE``, which a save's
     foreign key doesn't wait for): a claim, the pick screen's next item and a decision
@@ -705,7 +714,8 @@ def save(
     from its answer alerts the maintainer (the answer is never shown). My contributor row
     is locked first (``lock_person``), as a claim and a decision lock it, since the save
     that finishes a page scores its plants, which can change my trust
-    (``labeler.practice.verify``)."""
+    (``labeler.practice.verify``). The save is gated by my trust on the claim's book
+    (``gate_on``)."""
     if status not in STATUSES:
         raise Invalid(f"unknown status {status!r}; expected one of {STATUSES}")
     if (key is None) == (text is None):
@@ -727,6 +737,7 @@ def save(
     if r["state"] != "live":
         raise Conflict("this line changed shape since it was shown: reload the page")
     c = own(conn, me, claim_id, for_update=True)
+    gate_on(conn, me, c["book"])
     if c["state"] == "active" and c["lease_until"] < _now(conn):
         raise Conflict("this page's claim ran out: reload")
     if c["state"] not in ("active", "done"):
