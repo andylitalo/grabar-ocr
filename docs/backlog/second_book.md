@@ -1,6 +1,6 @@
 # A second book in the hosted labeler: the Ճաշոց
 
-**Status: steps 1–3 built and live, step 3's provisional rules being built**
+**Status: steps 1–3 built and live, step 3's provisional rules built (#187)**
 (2026-12-23; step 3 live as labeler-00038-84z at cc53582). Built during R0
 rather than after it (maintainer, 2026-12-22: "continue through the plan"). No Ճաշոց
 page reaches a contributor before the licensing gate passes ("Licensing gate", below).
@@ -278,8 +278,8 @@ bundle writer, plan, gold and practice pages are step 4.
     (`provisional check failed`, naming the book), and their next set is the full one.
     The check is judged when a claim is done. The admin page's report shows where it
     stands.
-  - **Provisional rules** (maintainer, 2026-12-23, all four as recommended; being built,
-    branch `feat/provisional-rules`):
+  - **Provisional rules** (maintainer, 2026-12-23, all four as recommended;
+    built in #187):
     - *Deciding.* Pick items and known-answer items are decided only by admins and
       trusted labelers `trained` on the item's book (`practice.gate_decide`): the next
       item by the chosen book, a decision or an answer by the item's. A provisional

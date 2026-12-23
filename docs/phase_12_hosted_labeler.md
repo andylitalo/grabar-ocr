@@ -2061,7 +2061,7 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     alert (`provisional check failed`), and every later set there is the full two pages.
   - A first-time contributor's sets are the full two pages, as above. Only the practice
     result sets `provisional`; the maintainer sets practice, trained or paused, as before.
-  - **Provisional rules** (maintainer, 2026-12-23; being built, `feat/provisional-rules`):
+  - **Provisional rules** (maintainer, 2026-12-23; built in #187):
     only those trained on an item's book decide it, known-answer checks included; 6
     pages finished with the check still open alert the maintainer once; a failed check's
     alert lists the pages finished while provisional, and none is requeued (the
