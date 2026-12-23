@@ -7,6 +7,7 @@ from pathlib import Path
 
 import books
 from grabar_shared import ids
+from labeler import export
 
 REPO = Path(__file__).resolve().parents[1]
 # Where ids carry a book's prefix: the labeler, what it shares, and the export's reader
@@ -40,7 +41,12 @@ BY_HAND = re.compile(
 
 def test_the_prefixes_name_the_registry_books() -> None:
     assert sorted(ids.BOOKS.values()) == sorted(books.registry())
-    assert ids.BOOKS[""] == books.DEFAULT  # the Տօնացոյց keeps its ids unprefixed
+    assert ids.BOOKS[""] == ids.DEFAULT_BOOK == books.DEFAULT  # its ids carry no prefix
+
+
+def test_the_labelers_layouts_are_the_registrys() -> None:
+    """The labeler holds its own copy (its container has no books/)."""
+    assert export.LAYOUTS == {b.id: b.layout for b in books.registry().values()}
 
 
 def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:

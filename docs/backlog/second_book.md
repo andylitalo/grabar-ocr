@@ -192,27 +192,36 @@ bundle writer, plan, gold and practice pages are step 4.
   layout than `--book`'s, and a line whose ids name another book or page.
 - **`--book`** on `load`, `load-gold`, `load-practice`, `promote-practice`, `refold` and
   `export`, the Տօնացոյց by default:
-  - each book's layout is `cli.LAYOUTS`; its audit seed, groups and plan are its own in
-    `config` (`export.config_key`: the Տօնացոյց's keys as they were, another's after its
-    name, `chashots:seed`); another book's plan, in its data repo, is named with `--plan`;
+  - each book's layout is its `layout` in `books/books.toml`, which the dev tools read
+    (`layout.LAYOUT_ID`) and the labeler copies (`export.LAYOUTS`, which its container
+    needs; `tests/test_book_ids.py` checks they agree);
+  - its audit seed, groups and plan are its own in `config` (`export.config_key`: the
+    Տօնացոյց's keys as they were, another's after its name, `chashots:seed`); a plan for
+    another layout is refused at `load` and at `export` (`export.pin_plan`); another
+    book's plan, in its data repo, is named with `--plan`;
   - the export reads the book alone: its pages, lines, saves, decisions, plants and
-    catch rate, gold, alerts (an alert naming no book goes in each) and practice;
-    contributors and their agreement acceptances are the database's;
+    catch rate, gold, alerts (an alert naming no book goes in each), practice, and the
+    work done before accepting the agreement; contributors (`contributors.json`) and
+    their agreement acceptances are the database's;
   - the private transcriptions write a book's ids unprefixed, as its own files do:
     `load-gold` and `load-practice` give them its prefix (`grabar_shared.ids.in_book`),
-    a practice file with a prefixed region is refused, and `promote-practice` writes the
-    key unprefixed (`ids.own`). A Ճաշոց line is published where its `ch:` id is written,
-    or its bare id in its own write-ups (`cli.OWN_PUBLISHED`: the pilot's folder);
-    elsewhere a bare id is the Տօնացոյց's;
+    and refuse a gold, key, verify or worn file holding an id with a prefix already (or
+    one no book has); `promote-practice` writes the key unprefixed (`ids.own`). A
+    Ճաշոց line is published where its `ch:` id is written, or its bare id in its own
+    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder); elsewhere a bare id is the
+    Տօնացոյց's;
   - the edition reads an export's ids in its layout's form (`ids.own`), so a Ճաշոց
     export joins its unprefixed layout, and refuses an export of two books.
-- **Unchanged for the Տօնացոյց:** its bundle, export files and accuracy figures. The
-  export of a database holding the Տօնացոյց is the same files, byte for byte, with a
-  Ճաշոց page loaded, worked on, given gold and an alert beside it
+- **Unchanged for the Տօնացոյց:** its bundle, layout, export files and accuracy
+  figures. The export of a database holding the Տօնացոյց is the same files, byte for
+  byte, with Ճաշոց pages loaded beside it: worked on, given gold and an alert, with
+  plants, a skipped plant and work by a contributor who hasn't accepted the agreement
   (`labeler_app/tests/test_labeler_book_cli.py`).
 - **Left as they were:** the app's routes, which serve one book until step 3; the rates
-  in `config` (plants, blanks, known answers), one per database until each book has its
-  own (section 1, "Config and plan per book").
+  in `config` (plants, blanks, known answers) and `audit_share`, one per database until
+  each book has its own (section 1, "Config and plan per book"). `audit_share` joins
+  the per-book keys (`export.BOOK_KEYS`) when the Ճաշոց's plan is written (step 4): the
+  plan's round-1 share must equal it.
 
 ### 3. Per-book rules
 
@@ -296,7 +305,11 @@ their permission or the reason none is needed. This isn't legal advice. To get t
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels.
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
-   images uploaded; loaded on a dev database and checked page by page.
+   images uploaded; loaded on a dev database and checked page by page. Its data repo
+   was written before the registry named each book's layout, so its drop-cap list is
+   still `data/drop_caps/review-2026.jsonl` (with `"layout": "review-2026"` in its
+   header), where the dev tools now look for `chashots-2026.jsonl`; its rename is the
+   maintainer's call.
 5. **Live, after the licensing gate.**
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run

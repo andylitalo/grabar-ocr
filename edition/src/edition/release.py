@@ -118,6 +118,8 @@ def from_export(export: Path) -> Release:
             if region_book != book:
                 raise ReleaseError(f"line {r['line_id']} is on region {r['region']}, another book's")
             books.add(book)
+            if len(books) > 1:  # before the twice check: two books' lines share own ids
+                raise ReleaseError(f"the export's lines are of {len(books)} books: {sorted(books)}")
             if lid in lines:
                 raise ReleaseError(f"line {r['line_id']} is in the export twice")
             status = _status(r["line_id"], final["status"])
@@ -127,8 +129,6 @@ def from_export(export: Path) -> Release:
             )
     if len(layouts) != 1:
         raise ReleaseError(f"the export's pages name {len(layouts)} layouts: {sorted(layouts)}")
-    if len(books) > 1:
-        raise ReleaseError(f"the export's lines are of {len(books)} books: {sorted(books)}")
     return Release(
         release["name"], release["kind"], release["at"], layouts.pop(), lines, certainty,
         digest.hexdigest(),

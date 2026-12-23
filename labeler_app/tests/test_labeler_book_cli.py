@@ -139,7 +139,8 @@ def test_a_v4_bundle_names_its_book_and_the_rule_that_made_its_groups(tmp_path: 
         ({"layout": ""}, "no layout"),
         ({"groups": {"from": "trio"}}, "groups.from is not one of freeze, gemini-engine, dev"),
         ({"groups": {"from": "freeze", "file": "f"}}, "name no file, sha256, seed_sha256"),
-        ({"raw": ["gemini"]}, "none is both"),
+        ({"raw": ["gemini"]}, "each once and none in both"),
+        ({"raw": ["tess-calfa-n", "tess-calfa-n"]}, "each once and none in both"),
         ({"engines": "gemini"}, "lists of engine names"),
     ],
 )
@@ -184,6 +185,8 @@ def test_load_takes_one_books_pages_with_its_own_seed_and_groups(
 
 
 def test_each_book_pins_its_own_plan(pool, seeded, tmp_path: Path) -> None:
+    """Each book's plan under its own key, for its own layout: ``record_plan`` and the
+    export (``export.pin_plan``) refuse a plan for another book's."""
     with pool.connection() as c:
         cli.record_plan(c, plan_file(tmp_path / "t.json"))
         cli.record_plan(c, plan_file(tmp_path / "c.json", "chashots-2026"), CH)
@@ -193,6 +196,11 @@ def test_each_book_pins_its_own_plan(pool, seeded, tmp_path: Path) -> None:
         with pytest.raises(SeedError, match="not tonatsoyts's review-2026"):
             cli.record_plan(c, tmp_path / "c.json")
         assert ex.plan_alpha(c, CH) == ex.plan_alpha(c) == 0.01 / 11
+    out, private = tmp_path / "out", tmp_path / "private"
+    for plan, book, match in (("t.json", CH, "layout review-2026, not chashots's"),
+                              ("c.json", ex.DEFAULT_BOOK, "layout chashots-2026, not tonatsoyts's")):
+        with pool.connection() as c, pytest.raises(ex.ExportError, match=match):
+            ex.export(c, out, private, tmp_path / plan, repo=REPO, book=book)
 
 
 def test_refold_folds_one_book_and_leaves_the_others_pages(
@@ -227,13 +235,21 @@ def test_the_tonatsoyts_export_is_the_same_byte_for_byte_beside_another_book(
     pool, seeded, client: TestClient, tmp_path: Path
 ) -> None:
     """The Տօնացոյց's public and private export, and so its accuracy figures
-    (``certainty.json``), are the same files with a Ճաշոց page loaded, worked on, given
-    gold and an alert beside it; ``--book chashots`` exports that page alone."""
+    (``certainty.json``), are the same files with Ճաշոց pages loaded beside it: worked
+    on, given gold, an alert, plants scored at the rate and a skipped one, package lines
+    (the catch rate's inputs), and work by a contributor who hasn't accepted the
+    agreement (``agreements.jsonl``); ``--book chashots`` exports its pages alone."""
     plan, ch_plan = plan_file(tmp_path / "t.json"), plan_file(tmp_path / "c.json", "chashots-2026")
     with pool.connection() as c:
         cli.record_plan(c, plan)
         c.execute("INSERT INTO gold (region, answer, source) VALUES (%s, 'Բ', 'ceiling')",
                   (region(520, 3),))
+        # no agreement accepted; contributors are the database's (contributors.json), so
+        # she is on record before the Ճաշոց work that must stay out of the Տօնացոյց's
+        dora = c.execute(
+            "INSERT INTO contributor (uid, first_name, trust) VALUES ('dora', 'Dora', "
+            "'trained') RETURNING id"
+        ).fetchone()["id"]
     save_page(client, "alice", 520, [region(520, n) for n in (1, 2, 3)])
 
     def export(name: str, book: str = ex.DEFAULT_BOOK, p: Path = plan) -> tuple[Path, Path]:
@@ -254,21 +270,53 @@ def test_the_tonatsoyts_export_is_the_same_byte_for_byte_beside_another_book(
             "INSERT INTO alert (kind, contributor, book, page) VALUES ('gold disagreement', 2, "
             "'chashots', 101)"
         )
+        load_ch(c, 102, 2)
+        cid = c.execute(
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+            "VALUES ('chashots', 102, 'A', %s, 'done', now(), now()) RETURNING id",
+            (dora,),
+        ).fetchone()["id"]
+        for n in (1, 2):
+            c.execute(
+                "INSERT INTO claim_line (claim, region, ord, kind, options) VALUES "
+                "(%s, %s, %s, 'flagged', '[{\"key\": \"a\", \"text\": \"Ա\"}]')",
+                (cid, ch_region(102, n), n),
+            )
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'single', 'swap', '{}', 'Ա', 'Բ', "
+            "true, now())",
+            (cid, ch_region(102, 1)),
+        )
+        c.execute(
+            "INSERT INTO plant_skip (claim, region, stratum) VALUES (%s, %s, 'single')",
+            (cid, ch_region(102, 2)),
+        )
+        c.execute(
+            "INSERT INTO submission (client_id, claim, region, contributor, pass, text, "
+            "raw_text, status) VALUES (gen_random_uuid(), %s, %s, %s, 'A', 'Բ', 'Բ', 'done')",
+            (cid, ch_region(102, 2), dora),
+        )
     after = _files(*export("after"))
     assert after.keys() == before.keys() and "public/certainty.json" in after
     assert [k for k in after if after[k] != before[k]] == []
 
     out, private = export("ch", CH, ch_plan)
-    assert sorted(f.name for f in out.glob("page_*.jsonl")) == ["page_101.jsonl"]
+    assert sorted(f.name for f in out.glob("page_*.jsonl")) == ["page_101.jsonl", "page_102.jsonl"]
     rows = [json.loads(r) for r in (out / "page_101.jsonl").read_text().splitlines()[1:]]
     assert [r["line_id"] for r in rows] == [f"ch:p101.{n:03d}" for n in range(1, 6)]
     assert {r["final"]["status"] for r in rows} == {"single"}
     cert = json.loads((out / "certainty.json").read_text())
-    assert cert["book"]["lines"] == 5 and cert["counts"]["single"] == 5
+    assert cert["book"]["lines"] == 7 and cert["counts"]["single"] == 6
+    assert cert["catch_rate"]["single"]["plants"] == 1  # the Ճաշոց's plant, its own
+    agreements = (private / "agreements.jsonl").read_text().splitlines()[0]
+    assert [w["saves"] for w in json.loads(agreements)["work_before_acceptance"]] == [1]
     gold = [json.loads(r) for r in (private / "gold.jsonl").read_text().splitlines()[1:]]
     assert [g["region"] for g in gold] == [ch_region(101, 5)]
     alerts = [json.loads(r) for r in (private / "alerts.jsonl").read_text().splitlines()[1:]]
     assert alerts and {a["page"] for a in alerts} == {101}  # bob's gold miss, and ours
+    before_cert = json.loads(before["public/certainty.json"])
+    assert before_cert["catch_rate"]["single"]["plants"] == 0
 
 
 def test_the_export_command_names_another_books_plan(pool, seeded, pg_url: str, monkeypatch) -> None:
@@ -306,6 +354,16 @@ def test_load_gold_gives_the_private_ids_the_books_prefix(pool, seeded, tmp_path
         gold = [r["region"] for r in c.execute("SELECT region FROM gold ORDER BY region")]
         assert gold == sorted(ch_region(101, n) for n in (1, 2, 5))
         assert cli.load_gold(c, task.parent, repo, tasks=("ceiling",))["not_loaded"] == 5
+        # a book's own files write no prefix: one that does is refused, not left out
+        for key, bad in (("region", ch_region(101, 1)), ("typed_as", "ch:p101.001"),
+                         ("typed_as", "zz:p101.001")):
+            rec = {**recs[region(101, 1)], "typed_as": "p101.001"}
+            reg = bad if key == "region" else region(101, 1)
+            if key == "typed_as":
+                rec["typed_as"] = bad
+            (task / "page_101.json").write_text(json.dumps({reg: rec}, ensure_ascii=False))
+            with pytest.raises(SeedError, match="carries a prefix|no book has the id prefix"):
+                cli.load_gold(c, task.parent, repo, tasks=("ceiling",), book=CH)
 
 
 def _practice_files(root: Path, page: int, regions: list[str]) -> Path:
