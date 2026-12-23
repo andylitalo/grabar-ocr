@@ -306,10 +306,14 @@ one page (`SHORT_SET_PAGES`); passing it makes them `provisional`, which does re
 and their first `VERIFY_PLANTS` (4) checked plants in real work on the book (claims'
 plants: they get no known-answer items) decide at the set's bar: 2 of 4 caught makes them
 `trained` (source `verification`); fewer, or 3 misses before the fourth, sends them back
-to `practice` on the book, alerts the maintainer (`provisional check failed`, its detail
-listing the pages they finished while provisional, `practice.provisional_pages`), and
-their next set is the full one, as is every later set on the book. Those pages are not
-requeued: the maintainer decides, and there is no requeue command yet. While the check
+to `practice` on the book, releases their page of it, alerts the maintainer
+(`provisional check failed`, its detail listing the pages they finished while
+provisional, `practice.provisional_pages`), and their next set is the full one, as is
+every later set on the book. Those pages are not requeued: the maintainer decides, and
+there is no requeue command yet (docs/backlog/second_book.md, "Order of work", step 5);
+until there is, the remedy is correcting their lines through the admin's reports. Pass-B
+pages, once pass B is built, would count toward the bound below and be listed: to be
+decided then. While the check
 is open, once they have finished `PROVISIONAL_PAGES` (6) pages of the book, the
 maintainer is alerted once per person and book (`provisional check open`, with the
 pages, checked and caught counts); nothing else changes. Home says only that a check is

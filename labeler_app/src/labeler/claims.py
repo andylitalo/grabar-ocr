@@ -365,9 +365,10 @@ CHECKED_PAGE = """EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region
 
 
 def gate_on(conn: psycopg.Connection, me: dict, book: str) -> None:
-    """Work on a page of ``book`` (a save on a claim, a report, a decision or a known-answer
-    item) is gated by my trust on that book (``labeler.practice.gate``), not by my chosen
-    book's: a claim keeps to its book whichever book I have chosen since."""
+    """Work on a page of ``book`` (a save on a claim, a report) is gated by my trust on that
+    book (``labeler.practice.gate``), not by my chosen book's: a claim keeps to its book
+    whichever book I have chosen since. A decision or a known-answer item goes through
+    ``labeler.practice.gate_decide`` instead (``trained`` on the item's book)."""
     from . import practice  # it imports this module
 
     practice.gate(practice.on_book(conn, me, book))
@@ -676,16 +677,15 @@ def alert_summary(
     if kind == "provisional check failed":
         done = len(detail.get("pages", []))
         return (
-            f"{who} didn't pass the check after a one-page practice set on {detail['book']} "
-            f"({detail['caught']} of {_count(detail['checked'], 'planted mistake')} found); "
-            f"a full practice set comes next; {_count(done, 'page')} finished while "
-            "provisional, not requeued (listed on the admin page)"
+            f"{who} failed the check on {detail['book']} ({detail['caught']} of "
+            f"{_count(detail['checked'], 'plant')} found); full set next; "
+            f"{_count(done, 'page')} done while provisional, none requeued"
         )
     if kind == "provisional check open":
         return (
-            f"{who} has finished {_count(detail['pages'], 'page')} on {detail['book']} while "
-            f"provisional, the check still open ({detail['checked']} of "
-            f"{detail['of']} planted mistakes checked, {detail['caught']} found)"
+            f"{who} has done {_count(detail['pages'], 'page')} on {detail['book']} while "
+            f"provisional, check open ({detail['checked']} of {detail['of']} plants checked, "
+            f"{detail['caught']} found)"
         )
     if kind == "practice key disputed":
         line = f", line {line_id}" if line_id else ""

@@ -407,9 +407,8 @@ def test_three_misses_fail_the_check_early(client, pool, books) -> None:
         {"page": 542, "page_number": "536", "pass": "A"},
     ]}
     assert claims.alert_summary("provisional check failed", 7, "Dora", None, None, a["detail"]) == (
-        "Dora (contributor 7) didn't pass the check after a one-page practice set on chashots "
-        "(0 of 3 planted mistakes found); a full practice set comes next; 2 pages finished "
-        "while provisional, not requeued (listed on the admin page)"
+        "Dora (contributor 7) failed the check on chashots (0 of 3 plants found); full set "
+        "next; 2 pages done while provisional, none requeued"
     )
 
 
@@ -436,8 +435,8 @@ def test_six_pages_with_the_check_open_alert_the_maintainer_once(client, pool, b
         "book": CH, "pages": 6, "checked": 2, "caught": 2, "of": 4, "bound": 6,
     }
     assert claims.alert_summary("provisional check open", 7, "Dora", None, None, a["detail"]) == (
-        "Dora (contributor 7) has finished 6 pages on chashots while provisional, the check "
-        "still open (2 of 4 planted mistakes checked, 2 found)"
+        "Dora (contributor 7) has done 6 pages on chashots while provisional, check open "
+        "(2 of 4 plants checked, 2 found)"
     )
     with pool.connection() as c:
         c.execute("UPDATE config SET value = '1.0' WHERE key = 'plant_rate_single'")
@@ -461,6 +460,34 @@ def test_the_open_check_alert_is_once_per_person_and_book(client, pool, books) -
     assert me(client, "dora")["trust"] == "provisional"
     assert check(pool, "dora")["pages"] == 7
     assert changes(pool, "dora") == [(CH, "provisional", "practice")]
+
+
+def test_a_page_released_or_lapsed_is_not_one_finished_while_provisional(
+    client, pool, books
+) -> None:
+    """Only done claims count toward ``PROVISIONAL_PAGES`` and are listed by a failed
+    check (``practice.provisional_pages``): Dora releases p540 and lets p541 lapse, then
+    finishes three one-line pages, each plant missed, and fails at the third miss."""
+    with pool.connection() as c:
+        for page in (544, 545):
+            _ch_page(c, page, [(AGREED, None)])
+    provisional(client)
+    cid, _ = _claim(client, pool, "dora", 540)
+    r = client.post(f"/api/claims/{cid}/release", headers=as_("dora"))
+    assert r.status_code == 200, r.text
+    cid, _ = _claim(client, pool, "dora", 541)
+    with pool.connection() as c:
+        c.execute("UPDATE claim SET state = 'lapsed', ended_at = now() WHERE id = %s", (cid,))
+        states = {r["page"]: r["state"] for r in c.execute(
+            "SELECT page, state FROM claim WHERE contributor = %s", (_id(pool, "dora"),))}
+    assert states == {540: "released", 541: "lapsed"}
+    assert check(pool, "dora")["pages"] == 0
+    work(client, "dora", 542, caught=0)
+    work(client, "dora", 544, caught=0)
+    assert check(pool, "dora")["pages"] == 2
+    work(client, "dora", 545, caught=0)  # a third miss: the check fails
+    (a,) = alerts(pool, "provisional check failed")
+    assert [x["page"] for x in a["detail"]["pages"]] == [542, 544, 545]
 
 
 def _ch_check(pool, page: int) -> None:
@@ -788,9 +815,9 @@ def test_remove_practice_and_practice_dispute_take_the_book(
 
 
 def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
-    """cc53582's writes to the tables these changes touch, verbatim (practice.py:224, :233,
-    :240, :247, :252, :257, :263, :268, :273, :573 and :589, cli.py:1110; 9ace5d3, on it,
-    leaves them as they were), on this schema: every trust change names its book, on the
+    """ae56e9d's writes (labeler-00040-fmm, live) to the tables these changes touch,
+    verbatim (practice.py:224, :233, :240, :247, :252, :257, :263, :268, :273, :573 and
+    :589, cli.py:1119), on this schema: every trust change names its book, on the
     Տօնացոյց and on another book."""
     with pool.connection() as c:
         c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)")
@@ -877,7 +904,7 @@ def test_the_running_revisions_trust_writes_still_work(pool, seeded) -> None:
         assert practice.trust_of(c, contributor, CH)["trust"] == "practice"
 
 
-def test_the_revision_before_cc53582_can_no_longer_change_trust(pool, seeded) -> None:
+def test_the_revision_before_trust_per_book_can_no_longer_change_trust(pool, seeded) -> None:
     """3ae3dc3's trust change, verbatim (practice.py:156), named no book: refused now that
     the default is gone, as this schema is applied only once no such revision runs (the
     book key's defaults went the same way: test_labeler_book_key)."""

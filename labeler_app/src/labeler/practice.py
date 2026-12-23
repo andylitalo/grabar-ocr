@@ -1606,8 +1606,10 @@ def report(conn: psycopg.Connection, contributor: int, book: str) -> dict:
 def provisional_pages(conn: psycopg.Connection, contributor: int, book: str) -> list[dict]:
     """The pages of ``book`` a contributor provisional there has finished since: their
     claims of it taken since its ``trust_at`` and done, in the order finished, each
-    ``{page, page_number, pass}``. None are requeued on a failed check; the maintainer
-    decides (maintainer, 2026-12-23)."""
+    ``{page, page_number, pass}``: a page released or lapsed is not finished. Either pass:
+    pass-B pages, once pass B is built, would count toward ``PROVISIONAL_PAGES`` and be
+    listed, to be decided then. None are requeued on a failed check; the maintainer
+    decides (maintainer, 2026-12-23), and there is no requeue command yet."""
     return [
         dict(r)
         for r in conn.execute(

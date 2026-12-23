@@ -1,7 +1,7 @@
 # A second book in the hosted labeler: the Ճաշոց
 
 **Status: steps 1–3 built and live, step 3's provisional rules built (#187)**
-(2026-12-23; step 3 live as labeler-00038-84z at cc53582). Built during R0
+(2026-12-23; step 3 live, labeler-00040-fmm at ae56e9d). Built during R0
 rather than after it (maintainer, 2026-12-22: "continue through the plan"). No Ճաշոց
 page reaches a contributor before the licensing gate passes ("Licensing gate", below).
 Decided: **one database with a book key** (maintainer, 2026-12-15).
@@ -274,8 +274,9 @@ bundle writer, plan, gold and practice pages are step 4.
     book (claims' plants, `caught` not null, since its `trust_at`) decide, at the
     practice set's bar: at least half caught. At 4 with 2 caught or more they are
     `trained` (source `verification`). With fewer, or as soon as 3 misses put the bar out
-    of reach, they are back to `practice` on the book: the maintainer is alerted
-    (`provisional check failed`, naming the book), and their next set is the full one.
+    of reach, they are back to `practice` on the book: their page of it is released, the
+    maintainer is alerted (`provisional check failed`, naming the book), and their next
+    set is the full one.
     The check is judged when a claim is done. The admin page's report shows where it
     stands.
   - **Provisional rules** (maintainer, 2026-12-23, all four as recommended;
@@ -292,7 +293,12 @@ bundle writer, plan, gold and practice pages are step 4.
       checked and caught counts). Nothing changes automatically.
     - *Pages finished while provisional.* A failed check's alert lists them
       (`practice.provisional_pages`: page, printed number and pass). None is requeued:
-      the maintainer decides. No requeue command exists yet.
+      the maintainer decides. No requeue command exists yet: until one is built
+      (Order of work, step 5), the remedy is correcting lines one by one through the
+      admin's reports (#164).
+    - *Pass B,* once built: its pages would count toward the 6 and be listed with a failed
+      check, as `provisional_pages` takes every done claim of the book, either pass.
+      Whether they should is to be decided when pass B is built.
     - *Home* says only that a check is under way on the book, without counts (`/api/me`'s
       `verification` is `{book}`). The admin report keeps the counts and adds the pages
       finished since.
@@ -300,8 +306,9 @@ bundle writer, plan, gold and practice pages are step 4.
     defaults (`tonatsoyts`, `false`) so the revision before them kept working; the
     trust checks widened in place to take `provisional` and the source `verification`;
     one open set per contributor and book. The provisional rules drop
-    `trust_change.book`'s default, as step 2's change dropped the book key's: cc53582,
-    and #183 on it, name the book in every trust change.
+    `trust_change.book`'s default, as step 2's change dropped the book key's: every
+    revision since cc53582, ae56e9d (live) among them, names the book in every trust
+    change.
 - **Panels:** the admin page and the contributors' accuracy panel filter by book. The
   export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's goes
   to `grabar-ocr-private` until the licensing gate passes.
@@ -392,8 +399,8 @@ their permission or the reason none is needed. This isn't legal advice. To get t
    (#178), deployed once the book key's revision was the one running. All live
    (2026-12-23).
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels: built and
-   live (2026-12-23; #182 and #184, labeler-00038-84z at cc53582). Its provisional rules
-   (section 4) follow in their own PR.
+   live (2026-12-23; #182 and #184; labeler-00040-fmm at ae56e9d). Its provisional rules
+   (section 4) are built in #187.
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
    images uploaded; loaded on a dev database and checked page by page. Its data repo
@@ -401,7 +408,10 @@ their permission or the reason none is needed. This isn't legal advice. To get t
    still `data/drop_caps/review-2026.jsonl` (with `"layout": "review-2026"` in its
    header), where the dev tools now look for `chashots-2026.jsonl`; its rename is the
    maintainer's call.
-5. **Live, after the licensing gate.**
+5. **Live, after the licensing gate.** Before the Ճաշոց opens to contributors trained on
+   the Տօնացոյց, a **requeue command** for the pages a failed check lists (section 4,
+   "Provisional rules"): until then, the only remedy is correcting their lines one by
+   one through the admin's reports (#164).
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run
 don't change.

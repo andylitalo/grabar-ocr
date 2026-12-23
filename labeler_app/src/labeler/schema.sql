@@ -788,7 +788,7 @@ CREATE TABLE IF NOT EXISTS grown_answer (
 
 -- ------------------------------------------------------------------ provisional rules
 -- (docs/backlog/second_book.md, section 4, "Provisional"; maintainer, 2026-12-23.) Every
--- trust change names its book: the revisions before this one (cc53582, and 9ace5d3 on it)
--- do, so the default kept for the one before them (3ae3dc3) goes, as the book key's did
--- (a no-op once dropped).
+-- trust change names its book: the revision running before this one (ae56e9d) does, as
+-- every revision since trust per book (cc53582) has, so the default kept for the one
+-- before them (3ae3dc3) goes, as the book key's did (a no-op once dropped).
 ALTER TABLE trust_change ALTER COLUMN book DROP DEFAULT;
