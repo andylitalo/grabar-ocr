@@ -485,7 +485,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line (those lines only, in the `/transcribe` records' shape with `grown: {submission,
   final_status}`, ids unprefixed, through `grabar_shared.jsonfmt`), and an empty one for
   a page whose file is there but whose lines no longer qualify. It writes nothing to the
-  database. Each line is then checked on its crop (`uv run python -m
+  database, but reads `grown_answer`, so even `--check` needs the table (`init-db`, after
+  a backup). Each line is then checked on its crop (`uv run python -m
   dev.line_review.practice check --task grown`, `verdict … --task grown`, `worn … --task
   grown`, `validate --task grown`) and by the maintainer.
 - **`load-grown TRANSCRIPTIONS`** loads the verified answers into `grown_answer` (`{region,
