@@ -29,7 +29,8 @@ v4 (docs/backlog/second_book.md, step 2), another book's: v3's fields, and
   the raw engines, each a list of names; a line's ``readings`` are keyed by them, as in
   v3, and stored under the same keys (``labeler.cli.stored_readings``).
 
-Its writer is step 4's, in the book's data repo."""
+Its writer is ``labeler_app/seed/build.py``'s too (step 4), with ``GRABAR_BOOK`` naming
+the book; the bundle goes under the book's data root."""
 
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ from grabar_shared.ids import DEFAULT_BOOK  # the book of a header that names no
 # v3 (2026-12-04): raw engine readings, capitals; the Տօնացոյց's writer's (seed/build.py)
 FORMAT, VERSION = "labeler-seed", 3
 VERSIONS = (3, 4)  # what the reader reads: v4 names its book
+BOOK_VERSION = 4  # another book's bundle (the Ճաշոց's; its writer is seed/build.py's too)
 GROUP_RULES = ("freeze", "gemini-engine")  # v4's ``groups.from``, beside ``dev``
 GROUP_KEYS = ("file", "sha256", "seed_sha256")  # v4's groups, beside ``from``
 DEV = "dev"

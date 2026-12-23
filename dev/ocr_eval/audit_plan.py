@@ -1,8 +1,9 @@
 """The audit plan's check and projections (docs/phase_11_ocr_comparison.md, "Fixed at the
 book-wide run", "What the rounds buy" and "Projected bounds through the whole review").
 
-**The check.** ``data/audit/review-2026-cycle1.json`` (hand-written) holds the inputs fixed
-before any *u* is drawn. ``problems`` checks them: the format; the freeze it pins (path
+**The check.** ``data/audit/<layout>-cycle1.json`` under the book's data root
+(hand-written; the Տօնացոյց's ``review-2026-cycle1.json``, the Ճաշոց's with
+``GRABAR_BOOK=chashots``) holds the inputs fixed before any *u* is drawn. ``problems`` checks them: the format; the freeze it pins (path
 and sha256); each group's size, round shares (rising, ending at 100%) and α; the catch
 rate's α, its looks (one per round of every group) and its strata
 (``grabar_shared.bound.STRATA``); ``bound_uses`` exactly ``"lowest over all strata"``, the
@@ -61,7 +62,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from grabar_shared import bound
+from grabar_shared import bound, ids
 from grabar_shared.projection import (  # the projections live in the shared package
     BARS,
     BLANK_RATE,
@@ -84,9 +85,11 @@ from grabar_shared.projection import (  # the projections live in the shared pac
 )
 from grabar_shared.stats import clopper_pearson_upper
 
+from dev.line_review import layout
+
 from . import common
 
-PLAN = common.REPO_ROOT / "data" / "audit" / "review-2026-cycle1.json"
+PLAN = common.REPO_ROOT / "data" / "audit" / f"{layout.LAYOUT_ID}-cycle1.json"
 FORMAT, VERSION = "grabar-ocr audit plan", 1
 # The catch-rate rule the labeler's export implements (labeler.export.BOUND_USES).
 BOUND_USES = "lowest over all strata"
@@ -293,7 +296,9 @@ def count_strata(bundle: Path) -> dict[str, dict[str, int]]:
     """Lines per group (after ``load``'s capital move) and stratum, from a seed bundle:
     each line's options as the pick screen composes them (``labeler.readings.compose``
     over ``load``'s stored readings). A line with no options counts as ``none``, which
-    has no plant rate: ``main`` refuses a bundle with any."""
+    has no plant rate: ``bundle_strata`` refuses a consensus line with none, and leaves a
+    flagged one (a line no engine read, shown as an empty box) out of the strata: an
+    empty box takes no plant (``labeler.plants.draw`` finds no place in no text)."""
     from labeler.cli import group, stored_readings, stored_text
     from labeler.readings import compose
 
@@ -337,6 +342,23 @@ class Stage0:
         return clopper_pearson_upper(self.wrong, self.typed, 0.05)
 
 
+def bundle_strata(bundle: Path) -> tuple[dict[str, dict[str, int]], dict[str, int], int]:
+    """A bundle's strata per group (``count_strata``), each group's size, and its flagged
+    lines no engine read. Those are in the flagged group's size but in no stratum: an
+    empty box takes no plant, so they aren't in pass A's plant base. Pass B's and the
+    flagged audit's base is the plan's n, which counts them (``projection.audit_shown``;
+    for the Ճաշոց, 8 of 12,384 lines). SystemExit for a consensus line with no options,
+    which fits no stratum."""
+    counted = count_strata(bundle)
+    if counted["consensus"].get(bound.NONE):
+        raise SystemExit(
+            f"{counted['consensus'][bound.NONE]} consensus lines with no options to show "
+            "(no reading at all), which fit no stratum of the projections")
+    unread = counted["flagged"].pop(bound.NONE, 0)
+    sizes = {g: sum(c.values()) + (unread if g == "flagged" else 0) for g, c in counted.items()}
+    return counted, sizes, unread
+
+
 def stage0(bundle: Path, refs: Mapping[str, str] | None = None
            ) -> tuple[dict[str, Stage0], int]:
     """Each group's stage-0 estimate (module docstring) from a seed bundle, and the number
@@ -352,11 +374,12 @@ def stage0(bundle: Path, refs: Mapping[str, str] | None = None
     seen = set()
     for path in sorted(bundle.glob("page_*.jsonl")):
         for ln in (json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]):
-            if ln["line_id"] not in refs:
+            own = ids.own(ln["line_id"])[1]  # a v4 bundle's ids carry the book's prefix
+            if own not in refs:
                 continue
-            seen.add(ln["line_id"])
+            seen.add(own)
             c = counts[group(ln)]
-            c[0] += typed.wrong(ln["line_id"], stored_text(ln["prefill"], ln))
+            c[0] += typed.wrong(own, stored_text(ln["prefill"], ln))
             c[1] += 1
     return {g: Stage0(*c) for g, c in counts.items()}, len(set(refs) - seen)
 
@@ -534,14 +557,9 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(str(e)) from None
     shown = SHOWN
     if args.bundle:
-        counted = count_strata(args.bundle)
-        blank = {g: c[bound.NONE] for g, c in counted.items() if c.get(bound.NONE)}
-        if blank:
-            raise SystemExit(
-                "lines with no options to show (no reading at all), which carry no plant "
-                "and fit no stratum of the projections: "
-                + ", ".join(f"{g} {n}" for g, n in blank.items()))
-        sizes = {g: sum(c.values()) for g, c in counted.items()}
+        counted, sizes, unread = bundle_strata(args.bundle)
+        if unread:
+            print(f"{unread} flagged lines no engine read: in the group's size, in no stratum\n")
         wrong = [g for g in GROUPS if sizes[g] != plan["groups"][g]["n"]]
         if wrong:
             raise SystemExit("the bundle's group sizes differ from the plan's: "
