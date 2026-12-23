@@ -697,9 +697,11 @@ def _consensus(
         "plants": {s: {"plants": n, "caught": c} for s, (c, n) in strata.items()},
         "c_lower": c_low,
     }
-    point = bound.audit_point(k, f_eff, c_hat, found)
+    # every due line planted (f_eff 0): finds can't be scaled up, and there is no bound,
+    # as with a c_L of 0
+    point = bound.audit_point(k, f_eff, c_hat, found) if f_eff or not k else None
     out["point"] = None if point is None else round(point, 1)
-    if c_low:
+    if c_low and f_eff:
         out["bound"] = bound.wrong_left_upper(
             sum(k.values()), f_eff, c_low, alpha["consensus"], found
         )

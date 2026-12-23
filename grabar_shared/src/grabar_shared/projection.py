@@ -254,7 +254,9 @@ def project_from(plan: Mapping, live: Live, shown: Mapping[str, Mapping[str, flo
     lines still to check in it (its lines less ``live.done``), the plants they add at the plan's rates (caught at ``live.catch``) on top
     of those scored, and at each look still to come the group's bound for
     ``live.wrong`` (``left``, at the catch rate of the strata its audit lines are shown
-    in). A look already complete keeps its bound (``live.held``). From the start (nothing
+    in); a look at which a stratum has no plants, or none caught (*c*<sub>L</sub> None or
+    0), has no bound, as the labeler's export takes none there. A look already complete keeps
+    its bound (``live.held``). From the start (nothing
     done, no plants, ``wrong`` a scenario, ``catch`` ``CATCH``) it gives ``project``'s
     bounds for that scenario."""
     rates = rates or plan["plants"]["rates"]
@@ -278,7 +280,7 @@ def project_from(plan: Mapping, live: Live, shown: Mapping[str, Mapping[str, flo
                 for s in bound.STRATA
             }
             low = bound.c_lower_min(counts, alpha["c"])
-            if low is None:
+            if not low:  # a stratum with no plants, or none caught: no bound at this look
                 held[g] = None
             else:
                 per = audit_shown(g, shown, plan)
