@@ -217,3 +217,8 @@ def test_ceiling_gemini_3_1_pro() -> None:
         "p598/136469c4a1707cf3": ["-"],   # մինչե- ՚ի
         "p629/4fb3de2c804404a9": ["-"],   # Ե- զայլսն
     }
+
+
+def test_letters_keeps_letters_and_digits_only() -> None:
+    assert text.letters("՚ի Սուրբ Գրոց՛՛, ԺԲ. 3։") == "իՍուրբԳրոցԺԲ3"
+    assert text.letters("ասէ") != text.letters("ասե")  # a letter still counts

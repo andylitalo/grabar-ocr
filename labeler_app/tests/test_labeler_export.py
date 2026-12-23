@@ -887,6 +887,73 @@ def test_a_look_waits_for_its_audit_changes_to_be_decided(client, pool, planned:
     assert g["bound"] == bound.wrong_left_upper(1, 0.10, C_LOW, 0.025 / 6, 1)
 
 
+LETTERS_PLAN = {
+    "release_bar": {"bar": 0.005, "counted_on": "letters"},
+    "stage0": {
+        "consensus": {"wrong_rate": 0.012, "upper95": 0.037, "source": "test",
+                      "letters": {"wrong_rate": 0.002, "upper95": 0.02}},
+        "flagged": None,
+    },
+}
+# certainty.json's keys for a plan whose bar isn't counted on letters (the Տօնացոյց's)
+EXACT_KEYS = {"format", "version", "counts", "groups", "practice", "book", "catch_rate", "config",
+              "release"}
+
+
+def _decided_change(client, pool, text: str) -> None:
+    """R1, a consensus audit line at 10%, saved as ``text`` and the change confirmed."""
+    _look_page(client, pool, texts=(text, P2, "Ա"))
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'bob'")
+    item = client.get("/api/pick/next", headers=as_("bob")).json()["item"]
+    change = next(o for o in item["options"] if o["text"] == fold(text))
+    body = {"client_id": str(uuid.uuid4()), "key": change["key"]}
+    assert client.post(f"/api/pick/{item['id']}", json=body, headers=as_("bob")).status_code == 200
+
+
+def test_the_tonatsoyts_certainty_has_no_letters_estimate(client, pool, planned: Path) -> None:
+    _decided_change(client, pool, "Սկիզբն աւետա")
+    cert = _certainty(pool, planned)
+    assert set(cert) == EXACT_KEYS and "release_bar" not in ex.read_plan(planned / "plan.json")
+
+
+def test_a_bar_counted_on_letters_adds_the_letters_only_estimate(
+    client, pool, seeded: Path, tmp_path: Path
+) -> None:
+    """The Ճաշոց's release bar (maintainer, 2026-12-23): a change of marks alone (the
+    word break dropped) is an error of the exact text, not of its letters."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+    with pool.connection() as c:  # before any look: each estimate at its own stage-0 rate
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.05")
+    before = _certainty(pool, tmp_path)
+    assert before["groups"]["consensus"]["point"] == round(0.012 * 6, 1)
+    assert before["letters"]["groups"]["consensus"]["point"] == round(0.002 * 6, 1)
+    assert before["release_bar"] == {"bar": 0.005, "counted_on": "letters", "passes": None}
+    _decided_change(client, pool, "Սկիզբն աւետա")
+    cert = _certainty(pool, tmp_path)
+    exact, lett = cert["groups"]["consensus"], cert["letters"]["groups"]["consensus"]
+    assert (exact["found"], exact["look"]["k"]) == (1, {"single": 1})
+    assert (lett["found"], lett["look"]["k"]) == (0, {})
+    assert exact["bound"] == bound.wrong_left_upper(1, 0.10, C_LOW, 0.025 / 6, 1)
+    assert lett["bound"] == bound.wrong_left_upper(0, 0.10, C_LOW, 0.025 / 6, 0)
+    book = cert["letters"]["book"]
+    assert book["bound"] == lett["bound"] and book["lines"] == 6
+    assert cert["release_bar"]["passes"] == (book["bound"] <= 0.005 * 6)
+    assert set(cert) == EXACT_KEYS | {"letters", "release_bar"}
+
+
+def test_a_change_of_letters_counts_in_both_estimates(
+    client, pool, seeded: Path, tmp_path: Path
+) -> None:
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+    _decided_change(client, pool, "Սկիզբն աւետայ")
+    cert = _certainty(pool, tmp_path)
+    assert cert["groups"]["consensus"]["found"] == 1
+    assert cert["letters"]["groups"]["consensus"]["found"] == 1
+
+
 def test_an_audit_line_marked_illegible_isnt_audited_until_resolved(
     client, pool, planned: Path
 ) -> None:

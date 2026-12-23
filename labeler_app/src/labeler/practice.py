@@ -795,6 +795,7 @@ def package(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
         "attempt": summary(a),
         "set": None if s is None else dict(s),
         "page": {
+            "book": p["book"],
             "page": p["page"],
             "page_number": p["page_number"],
             "width": p["width"],

@@ -248,8 +248,8 @@ def gemini_inputs(
     from the file that pins the groups; ``seed_sha256`` is the audit seed's commitment
     (``"dev"`` for a dev seed). ``readings`` must be the one corrector, under
     ``gemini_engine.NAME``, and its file the raw one the groups were made from; ``raw``
-    each engine the groups name, each its own file. The corrector's lines get the groups'
-    rules (``gemini_engine.ruled``), as they did when the groups were made."""
+    each engine the groups name, each its own file. The lines get the groups' rules
+    (``gemini_engine.ruled``, ``engines_ruled``), as they did when the groups were made."""
     header, of = gemini_engine.read(path)
     made = header["inputs"]
     if list(readings) != [gemini_engine.NAME]:
@@ -285,7 +285,8 @@ def gemini_inputs(
         page_of,
     )
     ruled = {gemini_engine.NAME: gemini_engine.ruled(load_readings(readings[gemini_engine.NAME]))}
-    return ruled, {e: load_readings(f) for e, f in raw.items()}, groups
+    engines = {e: gemini_engine.engines_ruled(load_readings(f)) for e, f in raw.items()}
+    return ruled, engines, groups
 
 
 def seed_commitment(path: Path) -> str:

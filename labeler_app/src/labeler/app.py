@@ -226,7 +226,8 @@ def create_app(
         ``{id, title}``: home shows the book picker only when there are two or more."""
         return {
             "book": claims.chosen_book(c, who),
-            "books": [{"id": b, "title": ex.TITLES[b]} for b in claims.served_books(c)],
+            "books": [{"id": b, "title": ex.TITLES[b], **ex.parts_of(b)}
+                      for b in claims.served_books(c)],
         }
 
     @app.get("/api/me")

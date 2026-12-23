@@ -312,3 +312,71 @@ def test_stage0_needs_a_bundle() -> None:
 def test_main_refuses_a_bundle_whose_groups_differ(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="group sizes differ"):
         ap.main(["--bundle", str(_bundle(tmp_path))])
+
+
+def _letters_plan(plan: dict) -> dict:
+    """The Տօնացոյց's plan as another book's whose release bar counts letters (the
+    Ճաշոց's form, maintainer 2026-12-23)."""
+    p = copy.deepcopy(plan) | {"layout": "chashots-2026"}
+    p["release_bar"] = {"bar": 0.005, "counted_on": "letters"}
+    p["stage0"]["consensus"]["letters"] = {"wrong_rate": 0.01, "upper95": 0.04}
+    p["stage0"]["flagged"]["letters"] = {"wrong_rate": 0.02, "upper95": 0.1}
+    return p
+
+
+def test_the_tonatsoyts_plan_has_no_release_bar_and_phase_11s_scenarios(plan: dict) -> None:
+    assert "release_bar" not in plan and not ap.counts_letters(plan)
+    assert ap.scenarios(plan) == ap.SCENARIOS
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda p: p["release_bar"].update(counted_on="words"), "release_bar"),
+        (lambda p: p["release_bar"].update(bar=0), "release_bar"),
+        (lambda p: p["stage0"]["flagged"].pop("letters"), "stage0.flagged.letters"),
+        (lambda p: p["stage0"]["consensus"]["letters"].update(upper95=0.001),
+         "stage0.consensus.letters"),
+    ],
+)
+def test_a_release_bar_counted_on_letters_needs_letters_rates(plan: dict, change,
+                                                               problem: str) -> None:
+    good = _letters_plan(plan)
+    assert ap.problems(good) == [] and ap.counts_letters(good)
+    change(good)
+    assert any(problem in p for p in ap.problems(good))
+
+
+def test_another_books_scenarios_come_from_its_stage0(plan: dict) -> None:
+    p = _letters_plan(plan)
+    n_c, n_f = p["groups"]["consensus"]["n"], p["groups"]["flagged"]["n"]
+    miss = (1 - ap.CATCH) ** 2  # a flagged line reviewed twice
+    s0 = p["stage0"]
+    assert ap.scenarios(p) == {
+        "exact point": (round(n_c * s0["consensus"]["wrong_rate"]),
+                        round(n_f * s0["flagged"]["wrong_rate"] * miss)),
+        "exact upper": (round(n_c * s0["consensus"]["upper95"]),
+                        round(n_f * s0["flagged"]["upper95"] * miss)),
+        "letters point": (round(n_c * 0.01), round(n_f * 0.02 * miss)),
+        "letters upper": (round(n_c * 0.04), round(n_f * 0.1 * miss)),
+    }
+    exact = copy.deepcopy(p)
+    exact["release_bar"]["counted_on"] = "exact"
+    assert list(ap.scenarios(exact)) == ["exact point", "exact upper"]
+    text = ap.report(p)
+    assert "scenarios exact point" in text and "scenario exact point ends at" in text
+    assert "scenarios A" not in text
+
+
+def test_stage0_counts_letters_apart(plan: dict, tmp_path: Path) -> None:
+    """A wrong mark is wrong text but right letters; a wrong letter is wrong both ways."""
+    refs = {"p520.001": "Եւ ասէ", "p520.002": "Եւ ասէ։", "p520.003": "Եւ ասեմ"}
+    est, _ = ap.stage0(_bundle(tmp_path), refs)
+    # p520.002 (consensus) lacks the ։; p520.003 (flagged) has ասէ for ասեմ
+    assert (est["consensus"].wrong, est["consensus"].letters) == (1, 0)
+    assert (est["flagged"].wrong, est["flagged"].letters, est["flagged"].typed) == (1, 1, 1)
+    assert est["flagged"].letters_rate == 1.0
+    text = ap.stage0_markdown(_letters_plan(plan), est)
+    assert "stage 0, consensus, letters only: 0 of 2 wrong, 0.0000" in text
+    assert "stage 0, flagged, letters only: 1 of 1 wrong, 1.0000" in text
+    assert "letters only" not in ap.stage0_markdown(plan, est)

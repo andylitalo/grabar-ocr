@@ -21,11 +21,10 @@ were taken on its root as it stood then (README, "Ճաշոց Գիրք pilot").
 from __future__ import annotations
 
 import json
-import unicodedata
 from collections import Counter
 
 from grabar_shared.stats import clopper_pearson_upper
-from grabar_shared.text import apostrophe_i
+from grabar_shared.text import apostrophe_i, letters
 
 from dev.line_review import transcribe as tr
 from dev.ocr_eval import common
@@ -38,7 +37,7 @@ TRIO = ("corr-gemini-4-jv4", "corr-opus-5.5-jv4-all", "corr-gpt-6.2-jv4")
 
 def bare(text: str) -> str:
     """Letters and digits only: what is left of a reading without its marks."""
-    return "".join(ch for ch in unicodedata.normalize("NFC", text) if ch.isalnum())
+    return letters(text)
 
 
 def bare_same(a: str, b: str) -> bool:
