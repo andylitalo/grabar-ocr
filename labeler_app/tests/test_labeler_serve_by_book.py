@@ -150,10 +150,10 @@ def test_home_shows_the_picker_only_for_two_books() -> None:
 
 
 def test_the_running_revisions_contributor_writes_still_work(pool, seeded) -> None:
-    """``init-db`` runs before the deploy, so the revision before serving by book (89c0cac)
-    runs on this schema for a while: its writes to ``contributor``, verbatim (cli.py:1113,
-    admin.py:363, agreement.py:167, practice.py:150 at 89c0cac), still work, and the new
-    contributor has no chosen book (the Տօնացոյց is served)."""
+    """``init-db`` runs before the deploy, so the revision before serving by book (3ae3dc3,
+    live) runs on this schema for a while: its writes to ``contributor``, verbatim
+    (cli.py:1113, admin.py:363, agreement.py:167, practice.py:150 at 3ae3dc3), still
+    work, and the new contributor has no chosen book (the Տօնացոյց is served)."""
     with pool.connection() as c:
         dora = c.execute(
             "INSERT INTO contributor (uid, first_name, last_name, role, credit) "
