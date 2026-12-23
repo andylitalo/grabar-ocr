@@ -2305,8 +2305,11 @@ else the Cloud Run revision (`K_REVISION`), whose `commit` label names the commi
   keys, 2026-12-08; the poorly printed letters added 2026-12-09), and p517 and p616,
   promoted from R0 and loaded 2026-12-22, their keys checked line by line. Each practice
   set pairs one Volume I page with one Volume II page (pp.553–643; maintainer,
-  2026-12-18). The live revision is `labeler-00035-4bn`, at `6a6e614` (#166), deployed
-  2026-12-21; earlier this round `labeler-00033-wh2` at `4ed87f4` (#154) and
+  2026-12-18). The live revision is `labeler-00037-99v`, at `3ae3dc3` (#178), deployed
+  2026-12-23, after `labeler-00036-4sf` at `89c0cac` (the book key #176, and #177) the
+  same day, the book key's `init-db` after a backup and a dry run on a copy (second_book.md,
+  step 1); earlier,
+  `labeler-00035-4bn` at `6a6e614` (#166, 2026-12-21), `labeler-00033-wh2` at `4ed87f4` (#154) and
   `labeler-00034-wjl` at `3acdc6e` (#164, #165). Cloud SQL `init-db` runs, each after a backup,
   added the practice schema (2026-12-07), the practice keys' poorly printed letters and the
   typo tables (2026-12-09), `role_change`, and `known_item` with the lease tokens

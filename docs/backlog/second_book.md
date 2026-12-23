@@ -1,8 +1,9 @@
 # A second book in the hosted labeler: the Ճաշոց
 
-**Status: designed, not scheduled** (maintainer, 2026-12-21). Blocked on R0/R1 settling
-(Phase 12) and on the Ճաշոց's licensing ("Licensing gate", below). Decided already: **one
-database with a book key**, built after R0/R1 settle (maintainer, 2026-12-15).
+**Status: steps 1–2 built and live, step 3 being built** (2026-12-23). Built during R0
+rather than after it (maintainer, 2026-12-22: "continue through the plan"). No Ճաշոց
+page reaches a contributor before the licensing gate passes ("Licensing gate", below).
+Decided: **one database with a book key** (maintainer, 2026-12-15).
 
 The book: *Ճաշոց Գիրք*, St. James press, Jerusalem, 1967. It has 828 PDF pages in slanted
 type, and the text runs on PDF pp.7–824. Its pilot and the book-wide run are in
@@ -22,7 +23,8 @@ audit. It is a second R-cycle of contributor time, not a side queue.
 
 ### 1. A book key in the database
 
-**Built** (2026-12-22), but for the dry run on a snapshot of the live database (below).
+**Built** (2026-12-22, #176) and **live** (2026-12-23): its `init-db` ran on Cloud SQL
+after a backup and a dry run on a copy of the live database (below).
 Before it, one book was assumed everywhere:
 
 - `page.page` was the integer PDF page and the primary key;
@@ -122,8 +124,12 @@ Both books have a PDF page 101.
   refused (`test_the_revision_before_the_book_key_can_no_longer_insert`), its page-less
   alert too: the same change makes `alert.book` `NOT NULL`
   (`test_every_alert_names_its_book`).
-- **Left for the maintainer:** the dry run of the migration on a snapshot of the live
-  database (Phase 12, "Download a snapshot"), before `init-db` runs on Cloud SQL.
+- **The dry run** (2026-12-23), on a read-only dump of the live database restored
+  locally: no row changed in any of its 29 tables, every row was tagged `tonatsoyts`, every
+  constraint validated, a second `init-db` changed nothing, and the export's 196 files
+  from the live code before and `main`'s after were identical but for the commit
+  `certainty.json` records. A Cloud SQL dump carries a Cloud SQL-only column setting,
+  `pg_attver`, that plain Postgres refuses: leave it out to restore a copy locally.
 
 **By its number alone, for now.** These take a page number from a request or the CLI, or
 read the whole database, with no book named. Each refuses rather than guess when two books
@@ -296,7 +302,7 @@ their permission or the reason none is needed. This isn't legal advice. To get t
 
 ## Order of work (after R0/R1 settle)
 
-1. **Schema:** built (2026-12-22; section 1, "What was built"), but for the dry run.
+1. **Schema:** built (2026-12-22; section 1, "What was built") and live (2026-12-23).
    - the book key, the composite keys and the region-id helper;
    - the migration: the schema file's last section, run by `init-db`, after a snapshot
      of the live database and a dry run on a copy of it;
@@ -305,7 +311,8 @@ their permission or the reason none is needed. This isn't legal advice. To get t
    `--book` on `load`, `load-gold`, `load-practice`, `promote-practice`, `export` and
    `refold`. The Տօնացոյց's bundle is unchanged, read as v3 with `book = tonatsoyts`.
    Its schema change drops the `book` defaults (section 1, "The defaults"), in its own PR
-   deployed only once the book key's revision is the one running.
+   (#178), deployed once the book key's revision was the one running. All live
+   (2026-12-23).
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels.
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
