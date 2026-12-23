@@ -406,6 +406,7 @@ function home(me) {
   S.mode = "label";
   const name = (me.first_name || "").trim();
   $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
+  bookPicker(me);
   $("finished-pages").innerHTML = "";
   $("finished-wrap").hidden = true; // the dashboard lists them (finishedPages)
   $("home-error").textContent = "";
@@ -444,6 +445,33 @@ function home(me) {
     accuracyPanel();
   } else {
     teamAccuracy();
+  }
+}
+
+function bookPicker(me) {
+  // The book I work on (GET /api/me's `book` and `books`; POST /api/me/book): shown only
+  // once two or more books have pages loaded, so a screen with one book is as it was. The
+  // queue, the search and my claims are the chosen book's; choosing another is refused
+  // while I hold a page (the server's reason shows on home).
+  const el = $("book-picker");
+  const books = me.books || [];
+  el.innerHTML = "";
+  el.hidden = books.length < 2;
+  for (const b of books) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = b.title;
+    button.setAttribute("aria-pressed", String(b.id === me.book));
+    button.onclick = async () => {
+      if (b.id === me.book) return;
+      const r = await api("/api/me/book", { method: "POST", body: { book: b.id } });
+      if (r.status !== 200) {
+        $("home-error").textContent = detail(r);
+        return;
+      }
+      goHome();
+    };
+    el.appendChild(button);
   }
 }
 
@@ -1034,10 +1062,12 @@ function toHome() {
   goHome();
 }
 
-async function claim(page, error = "home-error") {
-  // No page: my page in progress, else the next free one (POST /api/claims); a refusal's
-  // reason goes in `error`.
-  const r = await api("/api/claims", { method: "POST", body: page ? { page } : {} });
+async function claim(page, error = "home-error", book = null) {
+  // No page: my page in progress, else the next free one of my chosen book (POST
+  // /api/claims); a page names its book (default: my chosen one). A refusal's reason goes
+  // in `error`.
+  const body = page ? (book ? { page, book } : { page }) : {};
+  const r = await api("/api/claims", { method: "POST", body });
   if (r.status !== 200) {
     $(error).textContent = detail(r);
     return;
@@ -1088,7 +1118,7 @@ async function findPages(e) {
       state = document.createElement("button");
       state.className = "link state";
       state.textContent = "Open";
-      state.onclick = () => claim(p.page, "open-msg");
+      state.onclick = () => claim(p.page, "open-msg", p.book);
     } else {
       state = document.createElement("span");
       state.className = "state";
