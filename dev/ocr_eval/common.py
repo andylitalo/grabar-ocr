@@ -36,10 +36,12 @@ import sys
 import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from types import FrameType
+from typing import Any
 
 import books
 from dev.line_review import jsonfmt, layout
@@ -262,52 +264,57 @@ class _NotSent(Exception):
     """Raised in place of a call a worker took from the queue after Ctrl-C: never made."""
 
 
-def drain(pool, fn, items, handle, poll: float = 0.1) -> bool:
+DRAIN_POLL = 0.1  # seconds: how soon drain's main thread acts on a Ctrl-C it has counted
+
+
+def drain(pool, fn, items, handle) -> bool:
     """Submit ``fn(item)`` to ``pool`` for each of ``items`` and call ``handle(item,
     future)`` as each completes; True if interrupted.
 
     On Ctrl-C (even while submitting) the calls not started yet are never sent (a paid API
     bills every call), and the ones already in flight are still collected, so what they cost
     isn't thrown away; a second Ctrl-C abandons those (``KeyboardInterrupt``). The caller
-    saves, then exits.
+    saves, then exits. An ignored SIGINT (``SIG_IGN``) stays ignored.
 
     Ctrl-C only counts a press here; nothing is raised into the main thread. A
     ``KeyboardInterrupt`` lands at whatever bytecode the main thread is on: inside
     ``pool.submit`` it can leave a call queued that no one cancels, sent and its result
     lost, or break the pool's own lock, and then every queued call is sent (#181). Instead
     each worker checks for a press under ``gate`` before it calls ``fn``, so no call starts
-    after the press, and the main thread acts on it within ``poll`` seconds."""
+    once the handler has run (it runs when the main thread next executes bytecode), and the
+    main thread acts on the press within ``DRAIN_POLL`` seconds."""
     items = list(items)
     gate, started, handled = threading.Lock(), set(), set()  # indexes into items
     presses, closed = 0, False
 
-    def on_sigint(signum, frame) -> None:
+    def on_sigint(signum: int, frame: FrameType | None) -> None:
         nonlocal presses
         presses += 1
 
-    def call(k: int):
+    def call(k: int) -> Any:
         with gate:
             if presses or closed:
                 raise _NotSent
             started.add(k)
         return fn(items[k])
 
-    def collect(fut) -> None:
+    def collect(fut: Future) -> None:
         k = futures[fut]
         if k in started:  # a call that was made, not one refused or cancelled
             handle(items[k], fut)
             handled.add(k)
 
-    try:
-        previous = signal.signal(signal.SIGINT, on_sigint)
-        if previous is None:  # set outside Python: restore Python's own
-            previous = signal.default_int_handler
-    except ValueError:  # not the main thread, which alone gets Ctrl-C
-        previous = None
     # queue.Queue, not SimpleQueue: on 3.12 a signal near the end of SimpleQueue.get's
     # timeout leaves it waiting with no timeout, and a second Ctrl-C goes unseen
-    futures, done = {}, queue.Queue()
+    futures, done, previous = {}, queue.Queue(), None
     try:
+        try:
+            if signal.getsignal(signal.SIGINT) != signal.SIG_IGN:
+                previous = signal.signal(signal.SIGINT, on_sigint)
+                if previous is None:  # set outside Python: restore Python's own
+                    previous = signal.default_int_handler
+        except ValueError:  # not the main thread, which alone gets Ctrl-C
+            pass
         for k in range(len(items)):
             if presses:
                 break
@@ -317,7 +324,7 @@ def drain(pool, fn, items, handle, poll: float = 0.1) -> bool:
         left, noticed = len(futures), False
         while left:
             try:
-                collect(done.get(timeout=poll))
+                collect(done.get(timeout=DRAIN_POLL))
                 left -= 1
             except queue.Empty:
                 pass
