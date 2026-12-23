@@ -225,8 +225,8 @@ def test_never_to_whoever_did_the_page_nor_on_a_page_i_claimed(client, pool, ser
 @pytest.mark.parametrize("why", ["withdrawn", "practice", "released", "saved again", "decided"])
 def test_never_drawn_and_never_served_on_a_line_that_left(client, pool, served, why) -> None:
     """A withdrawn answer, a practice page, a page a release published, a line saved again
-    since its answer grew, or one decided: never drawn; and an unanswered one drawn before
-    is never served afterwards (the first three; the other two leave by ``load-grown``)."""
+    since its answer grew, or one decided: never drawn, and an unanswered one drawn before
+    is never served afterwards."""
     item = _next(client)
     assert item["line_id"] == "p521.001"
     changes = {
@@ -244,8 +244,7 @@ def test_never_drawn_and_never_served_on_a_line_that_left(client, pool, served, 
     }
     _sql(pool, changes[why])
     _free(pool)
-    served_again = _next(client)["id"] == item["id"]
-    assert served_again is (why in ("saved again", "decided"))
+    assert _next(client)["line_id"] == "p520.001"  # the real item, not the check
     _sql(pool, "DELETE FROM grown_item")
     _sql(pool, "DELETE FROM pick_lease WHERE left(item, 6) = 'grown:'")
     _free(pool)
@@ -449,7 +448,7 @@ def test_the_admin_page_shows_the_tile_beside_both_readings_wrong() -> None:
 def test_the_running_revisions_check_writes_still_work(pool, seeded) -> None:
     """``init-db`` runs before the deploy, so the revision before G2 (115fcc4) runs on
     this schema for a while: its writes to the tables the pick screen's checks use,
-    verbatim (known.py:139, :144, :147 and :240, adjudicate.py:286 at 115fcc4), still
+    verbatim (known.py:144, :149, :152 and :236, adjudicate.py:283 at 115fcc4), still
     work, and its next item reads ``config`` as before."""
     with pool.connection() as c:
         reg, bob = region(522, 1), c.execute(

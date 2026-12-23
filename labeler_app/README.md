@@ -262,7 +262,9 @@ made. It is drawn as a known-answer item is (the chosen book's, a page whose pas
 someone else did, never a page the decider claimed, a practice page or a released page,
 never a line among their open real items, each line once per decider), on an answer not
 withdrawn whose line's latest save is still the one it grew from, with no decision on
-the line. It shows the line's two distinct wrong readings nearest the answer
+the line; an unanswered one is never served once its answer is withdrawn, its line
+changes that way, or its page is claimed by the decider, made a practice page or
+released. It shows the line's two distinct wrong readings nearest the answer
 (`known.wrong_readings`), shuffled, with no plant; its lease (`pick_lease`, item
 `grown:<id>`), payload and response are a real item's. Afterwards the line never comes to
 the decider as a real item and its page is never served to them for review

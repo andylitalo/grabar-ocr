@@ -60,6 +60,7 @@ tr.pooled td { font-weight: 600; border-top: 2px solid var(--border); }
 /* real errors on the pick screen: the rule's reading */
 #grown .easier { color: var(--danger-text, var(--danger)); }
 #grown .collect { color: var(--warn); }
+#grown td.texts .answer { color: var(--muted); }
 td.id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; white-space: nowrap; }
 td.kind { white-space: nowrap; }
 td.ok { color: var(--ok); white-space: nowrap; }

@@ -61,8 +61,9 @@ on a page they have claimed (any pass, released or lapsed too), a practice page,
 page a release has published (``claims.RELEASED``: its final texts are public); never a
 line among the real items open to them (``skip``), and each line at most once per
 decider (``UNIQUE (region, contributor)``). The line's latest save must still be the one
-the answer grew from, with no decision on the line: a line whose final text changed is
-left until ``load-grown`` withdraws it as ``changed``. Afterwards the line never comes to
+the answer grew from, with no decision on the line (``UNCHANGED``): a line whose final
+text changed is neither drawn nor served, and is left until ``load-grown`` withdraws it as
+``changed``. Afterwards the line never comes to
 them as a real item (``adjudicate._mine``) and its page is never served to them for
 review (``claims.CHECKED_PAGE``).
 
@@ -135,8 +136,9 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
     line_id, region, submission, text, prefill, final_status, problems}``; it qualifies
     when ``problems`` is empty. ``text`` is the save as read: it never leaves the private
     files."""
-    # adjudicate imports this module (the pick screen serves grown checks), and the
-    # export imports adjudicate
+    # imported here, not at the top: adjudicate imports this module (the pick screen
+    # serves grown checks), so a top-level import would make a cycle, grown → adjudicate
+    # → grown, and grown → export → adjudicate → grown
     from . import adjudicate
     from . import export as ex
 
@@ -404,6 +406,14 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
 # ------------------------------------------------------------------ serving (G2)
 
 
+# The line's final text is still its answer's save: its latest save is the one the answer
+# grew from, and no decision is on the line. A condition on ``grown_answer g``. A line
+# that fails it is left until ``load-grown`` withdraws it as ``changed``.
+UNCHANGED = """NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region)
+              AND g.submission = (SELECT s.id FROM submission s WHERE s.region = g.region
+                                  ORDER BY s.id DESC LIMIT 1)"""
+
+
 def share(conn: psycopg.Connection) -> float:
     """``grown_share`` from ``config`` (0 if the key is missing)."""
     return float(config(conn).get("grown_share", 0))
@@ -412,9 +422,10 @@ def share(conn: psycopg.Connection) -> float:
 def pending(conn: psycopg.Connection, me: dict) -> dict | None:
     """My unanswered grown check of my chosen book: its lease, served before anything
     new, as ``known.pending`` serves a planted one. One whose answer is withdrawn, whose
-    line a bad-crop fix has retired, or whose page I have claimed since, or which is a
-    practice page or published by a release now, is never served: it stays unanswered,
-    counted nowhere, and a new check may be drawn."""
+    line a bad-crop fix has retired or whose final text has changed since (``UNCHANGED``),
+    whose page I have claimed since, or which is a practice page or published by a
+    release now, is never served: it stays unanswered, counted nowhere, and a new check
+    may be drawn."""
     return conn.execute(
         f"""SELECT l.* FROM grown_item k JOIN pick_lease l ON l.id = k.lease
             JOIN grown_answer g ON g.region = k.region AND g.withdrawn IS NULL
@@ -424,6 +435,7 @@ def pending(conn: psycopg.Connection, me: dict) -> dict | None:
                                            WHERE contributor = %(me)s)
               AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
               AND NOT {RELEASED}
+              AND {UNCHANGED}
             ORDER BY k.id LIMIT 1""",
         {"me": me["id"], "book": chosen_book(conn, me)},
     ).fetchone()
@@ -448,9 +460,7 @@ def draw(
                           AND c.pass = 'A' AND c.state = 'done' AND c.contributor <> %(me)s)
               AND NOT EXISTS (SELECT 1 FROM grown_item k WHERE k.region = g.region
                               AND k.contributor = %(me)s)
-              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region)
-              AND g.submission = (SELECT s.id FROM submission s WHERE s.region = g.region
-                                  ORDER BY s.id DESC LIMIT 1)
+              AND {UNCHANGED}
             ORDER BY g.region""",
         {"me": me["id"], "book": chosen_book(conn, me)},
     ).fetchall()

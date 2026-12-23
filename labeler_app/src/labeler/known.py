@@ -189,7 +189,8 @@ def make(
 
 
 def lease(conn: psycopg.Connection, lease_id: int, me: dict, length: timedelta) -> dict:
-    """Lease a known-answer item's ``pick_lease`` row to me for ``length``."""
+    """Lease a check's ``pick_lease`` row to me for ``length``: a known-answer item's
+    (``draw``) or a grown check's (``grown.draw``); ``adjudicate.next_item`` leases both."""
     return conn.execute(
         "UPDATE pick_lease SET contributor = %s, until = now() + %s WHERE id = %s RETURNING *",
         (me["id"], length, lease_id),

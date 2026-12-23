@@ -145,8 +145,9 @@ function grownChecks(d) {
   const tb = $("grown-items").tBodies[0];
   tb.replaceChildren(...g.items.map((i) => row(
     when(i.at), i.line_id, personLink(i.contributor, i.first_name),
-    el("td", { class: "texts" }, el("div", { class: "armenian" }, i.save),
-      el("div", { class: "armenian" }, i.answer)),
+    el("td", { class: "texts" }, el("span", { class: "role" }, "save"),
+      el("div", { class: "armenian" }, i.save), el("span", { class: "role" }, "answer"),
+      el("div", { class: "armenian answer" }, i.answer)),
     el("td", { class: i.matched ? "ok" : "bad" }, (i.matched ? "matched" : "missed")
       + (i.picked ? ", picked" : ", typed") + (i.withdrawn ? ` (withdrawn: ${i.withdrawn})` : "")),
     num(i.distance), num(i.nearest), num(i.seconds === null ? null : i.seconds.toFixed(1)))));

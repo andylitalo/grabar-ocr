@@ -740,10 +740,12 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       it should be live before R2's invites so the first R2 decider is measured.
       **Built** (#190): `grown.pending`, `draw`, `make` and `answer`, mixed in by
       `adjudicate.next_item` (`_draw_check`), with `admin.grown` and the admin
-      Overview's "Real errors on the pick screen" (`labeler_app/README.md`). The
-      planted checks of the same weeks are the known-answer items answered since the
-      first grown check was drawn on the book. Not deployed: it needs `init-db` after a
-      backup, before its deploy.
+      Overview's "Real errors on the pick screen" (`labeler_app/README.md`). Open, until
+      the maintainer rules (the choices the PR made where this design is silent, listed
+      in #190): which planted checks the tile counts as "the same weeks"; when a
+      line counts as changed; which unanswered checks `promote-practice` refuses on; and
+      which pages `pending` skips. Not deployed: it needs `init-db` after a backup, before
+      its deploy.
 
 **Decided** (maintainer, 2026-12-23, #179; every item as recommended): the confirm stays
 as built (Part 2(a)); the answers in `grown/page_<N>.json` with `verify_<N>.jsonl` and
