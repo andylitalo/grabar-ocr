@@ -490,13 +490,24 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   grown`, `validate --task grown`) and by the maintainer.
 - **`load-grown TRANSCRIPTIONS`** loads the verified answers into `grown_answer` (`{region,
   book, page, answer, raw, submission, source, verified, loaded_at, withdrawn,
-  withdrawn_at}`; `answer` folded). It refuses the whole set unless every record is marked
-  `agree` at its current text, every poorly printed letter fits, every line still
-  qualifies with its save and its final text the record's, and no line was withdrawn as
-  `wrong`; and it refuses a folder inside this repo. Loading again replaces the set: a
-  loaded line no longer in the files is withdrawn (`practice` when its page is a practice
-  page now, else `changed`) and kept, for G2's checks answered on it. Prints `{pages,
-  answers, withdrawn}`. Needs the schema's `grown_answer` (`init-db`).
+  withdrawn_at}`; `answer` folded, `raw` the text as verified). It refuses the whole set
+  unless every record is marked `agree` at its current text, every poorly printed letter
+  fits (a letter on a line with no record is passed over, as its verdicts are), every line
+  still qualifies with its save and its final text the record's, no line's loaded answer
+  grew from another save, and no line was withdrawn as `wrong`; and it refuses a folder
+  inside this repo. Loading again replaces the set: a loaded line no longer in the files
+  is withdrawn (`practice` when its page is a practice page now, else `changed`) and
+  kept, for G2's checks answered on it. Prints `{pages, answers, withdrawn}`. Needs the
+  schema's `grown_answer` (`init-db`, after a backup).
+
+  The order: load a practice set before `grow-checks`, so its pages' lines never enter
+  the files. A line that stops qualifying later (its page promoted, its save changed) is
+  refused by `load-grown`, which says so; run `grow-checks --transcriptions` again to drop
+  it from the files, then `load-grown`, which withdraws it. `grow-checks` keeps a record's
+  `at` while its text and save are unchanged, and refuses a `grown/` file that holds a
+  line of another book. The practice tool's `check` and `validate --task grown` exit 2
+  when there is no `grown/` folder, and `worn --drop --task grown` on a line a rerun
+  dropped removes its records.
 - **`practice-dispute list [--all]`** prints the practice keys flagged as wrong and not
   yet ruled on (`--all`: every one), with `key_changed` once the key has been reloaded;
   **`practice-dispute rule ID key-right|key-fixed [--note …]`** rules on one

@@ -106,7 +106,14 @@ from psycopg.rows import dict_row
 from . import db
 from . import export as ex
 from . import grown, practice
-from .bundle import SeedError, groups_made_by, parse_pages, read_page, refuse_public_answers
+from .bundle import (
+    SeedError,
+    groups_made_by,
+    parse_pages,
+    read_page,
+    refuse_public_answers,
+    refuse_public_transcriptions,
+)
 from .bundle import book as book_of_header
 from .readings import capital_flagged, put_typed
 
@@ -660,10 +667,7 @@ def load_gold(
         raise SeedError(f"no task {missing[0]!r} in {transcriptions}")
     if not (repo / "labeler_app").is_dir():
         raise SeedError("load-gold runs from a checkout (it reads reports/ for published ids)")
-    if transcriptions.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(
-            f"{transcriptions} is inside this public repo: answers live in " "grabar-ocr-private"
-        )
+    refuse_public_transcriptions(transcriptions, repo)
     published = published_line_ids(repo, docs=exclude_docs, book=book)
     counts = {"added": 0, "published": 0, "not_blank_typed": 0, "not_loaded": 0, "removed": 0}
     excluded: set[str] = set()
@@ -770,10 +774,7 @@ def load_practice(
     ``add``: the pages go after the practice pages already loaded (a page already loaded
     keeps its place); without it, the pages given are the order, from the first. Loading
     again updates the keys. Counts: pages, keys, left out."""
-    if transcriptions.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(
-            f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
-        )
+    refuse_public_transcriptions(transcriptions, repo)
     folder = transcriptions / PRACTICE_TASK
     if not folder.is_dir():
         raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
@@ -1001,11 +1002,7 @@ def promote_practice(
     from . import adjudicate
 
     if transcriptions is not None:
-        if transcriptions.resolve().is_relative_to(repo.resolve()):
-            raise SeedError(
-                f"{transcriptions} is inside this public repo: answers live in "
-                "grabar-ocr-private"
-            )
+        refuse_public_transcriptions(transcriptions, repo)
         if not (transcriptions / PRACTICE_TASK).is_dir():
             raise SeedError(f"no task {PRACTICE_TASK!r} in {transcriptions}")
     practice_pages = set(practice.pages(conn)) if practice.practice_book(conn) == book else set()

@@ -536,7 +536,8 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
    - its final text (`export.finals_of`) is the latest done save of a done pass-A claim
      by an admin (R0's are the maintainer's). There is no decision or report on the line
      and no open adjudication item, and no known-answer item or grown check on it is
-     unanswered;
+     unanswered. A line two passes agree on (`verified`) is left out too (orchestrator,
+     2026-12-23);
    - that text, read with today's rules, matches none of the options the line was shown
      in pass A, and has no character outside the allowlist. A line shown blank (stratum
      `none`) is compared with all of its readings;
@@ -630,14 +631,18 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
      -- verified on its crop (grabar-ocr-private/transcriptions/grown/). Private.
      CREATE TABLE IF NOT EXISTS grown_answer (
          region       text PRIMARY KEY REFERENCES region,
+         book         text NOT NULL,                          -- as built (G1, #183)
+         page         integer NOT NULL,
          answer       text NOT NULL,                          -- folded, as gold
-         raw          text NOT NULL,                          -- as saved
+         raw          text NOT NULL,                          -- the text as verified
          submission   bigint NOT NULL REFERENCES submission,  -- the save it grew from
          source       text NOT NULL,                          -- grown/page_<N>.json
          verified     jsonb NOT NULL,                         -- the verdict it was loaded with
          loaded_at    timestamptz NOT NULL DEFAULT now(),
          withdrawn    text CHECK (withdrawn IN ('practice', 'changed', 'wrong')),
-         withdrawn_at timestamptz
+         withdrawn_at timestamptz,
+         FOREIGN KEY (book, page) REFERENCES page (book, page),
+         CHECK ((withdrawn IS NULL) = (withdrawn_at IS NULL))
      );
      -- A grown check drawn for a decider: no plant; never a decision.
      CREATE TABLE IF NOT EXISTS grown_item (
@@ -713,8 +718,12 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
       first of), and `dev/line_review/practice --task grown`. `grown_answer` carries its
       `book` and `page`, a foreign key to `page`, as the other page tables do
       (orchestrator, 2026-12-23). A line shown with a plant is compared with its options
-      with the plant undone. Its `init-db` rides with the book key's migration (#176,
-      #178), after the maintainer's dry run.
+      with the plant undone. `raw` holds the text as verified, and `withdrawn` and
+      `withdrawn_at` are set together (a `CHECK`; orchestrator, 2026-12-23). A line
+      that stops qualifying, its page promoted or its save changed, leaves by running
+      `grow-checks --transcriptions` again, then `load-grown`. It needs its own
+      `init-db` after a backup, which only adds the table: the book key's migration
+      (#176, #178) ran live with #180.
    2. **G2, serving and the tile** (stacked on G1, or after it lands): `grown_item`,
       `grown_share`, the mix, the scoring, the exclusions in the readers listed above,
       the alert, `promote-practice`'s refusal, released pages skipped for both kinds of

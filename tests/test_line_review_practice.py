@@ -560,3 +560,33 @@ def test_grown_verdicts_worn_letters_and_validate_use_the_grown_files(wworld, ca
     assert len(pr.read_verify(W_PAGE, pr.GROWN)[0]) == 2
     assert len(pr.read_worn(W_PAGE, pr.GROWN)[0]) == 1
     assert not pr.verify_path(W_PAGE).exists() and not pr.worn_path(W_PAGE).exists()
+
+
+def test_a_worn_letter_on_a_dropped_grown_line_is_passed_over_and_dropped_without_a_key(
+    wworld, capsys
+):
+    _grown(wworld, ("p530.002", "p530.004"))
+    for lid in ("p530.002", "p530.004"):
+        pr.record_verdict(lid, "agree", short(KEY_W[lid]), task=pr.GROWN)
+    pr.record_worn("p530.004", 1, 2, "ա", task=pr.GROWN)
+    path = tr.transcriptions_dir() / pr.GROWN / f"page_{W_PAGE}.json"
+    recs = json.loads(path.read_text())
+    del recs[wworld["p530.004"]]  # a rerun of grow-checks dropped the line
+    path.write_text(json.dumps(recs, ensure_ascii=False))
+    assert pr.main(["validate", "--task", "grown"]) == 0
+    assert "p530: ready: all 1 lines typed and marked agree" in capsys.readouterr().out
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--drop",
+                    "--task", "grown"]) == 0
+    assert "(no key: 1 removed): removed" in capsys.readouterr().out
+    assert pr.read_worn(W_PAGE, pr.GROWN)[0] == []
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--drop",
+                    "--task", "grown"]) == 2  # nothing left to drop
+    assert "no poorly printed letter recorded on it" in capsys.readouterr().err
+
+
+def test_check_and_validate_say_when_there_is_no_grown_folder(wworld, tmp_path, capsys):
+    assert pr.main(["validate", "--task", "grown"]) == 2
+    assert "no grown/ folder" in capsys.readouterr().err
+    assert pr.main(["check", "530", "--task", "grown", "--bundle", str(wworld["bundle"]),
+                    "--out", str(tmp_path / "out")]) == 2
+    assert "no grown/ folder" in capsys.readouterr().err

@@ -151,6 +151,9 @@ def task_pages(task: str) -> list[int]:
     if task == tr.PRACTICE:
         return list(tr.PRACTICE_PAGES)
     folder = tr.transcriptions_dir() / task
+    if not folder.is_dir():
+        raise PracticeError(f"no {task}/ folder in {folder.parent}: write it first with "
+                            "`python -m labeler.cli grow-checks --transcriptions …`")
     return sorted(int(f.stem.removeprefix("page_")) for f in folder.glob("page_*.json"))
 
 
@@ -507,6 +510,8 @@ def readiness(page: int, task: str = tr.PRACTICE) -> dict:
         return {"page": page, "lines": len(lines), "errors": errors, "unverified": {},
                 "n_worn": 0, "misfit": []}
     ids = {ln["region"]: ln["id"] for ln in lines}
+    if task == GROWN:  # a letter on a line a rerun dropped, as its verdicts, is passed over
+        worn = [w for w in worn if w["region"] in ids]
     left = pv.unverified(list(ids), key, records)
     return {"page": page, "lines": len(lines), "errors": [],
             "unverified": {ids[r]: why for r, why in left.items()}, "n_worn": len(worn),
@@ -538,7 +543,9 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
     absent), sorted, under the practice task's lock. Refuses a line not typed, a place
     that isn't a letter, ``looks`` the key's own letter, and a worn file with format
     errors. Returns the record (the removed one with ``drop``) and the word with the
-    letter bracketed."""
+    letter bracketed. ``drop`` on a line with no key (a grown line a rerun of
+    ``grow-checks`` dropped) removes every record on the line, whose places no key can
+    name any more, and returns the first, marked ``(no key)``."""
     region = layout.region_of(line)
     if region is None or layout.id_of(region) is None:
         raise PracticeError(f"{line} is not a line of layout {layout.LAYOUT_ID}")
@@ -546,6 +553,8 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
     with tr.locked(task):
         key = tr.load_page(page, task).get(region)
         if key is None or key["status"] != "done":
+            if drop:
+                return _drop_keyless(line, region, page, task)
             raise PracticeError(f"{line} has no typed key (status "
                                 f"{key['status'] if key else 'none'})")
         shown = tx.normalize(key["text"])
@@ -571,6 +580,20 @@ def record_worn(line: str, word: int, letter: int, looks: str | None = None, not
         records.sort(key=lambda r: (r["region"], r["at"]))
         storage.write_atomic(path, jsonfmt.jsonl([pv.worn_header(page), *records]))
     return rec, marked
+
+
+def _drop_keyless(line: str, region: str, page: int, task: str) -> tuple[dict, str]:
+    """``record_worn``'s ``drop`` on a line with no key, under the task's lock."""
+    path = worn_path(page, task)
+    records, errors = read_worn(page, task)
+    if errors:
+        raise PracticeError(f"{path} has format errors, fix them first: {'; '.join(errors)}")
+    gone = [r for r in records if r["region"] == region]
+    if not gone:
+        raise PracticeError(f"{line}: no key, and no poorly printed letter recorded on it")
+    kept = [r for r in records if r["region"] != region]
+    storage.write_atomic(path, jsonfmt.jsonl([pv.worn_header(page), *kept]))
+    return gone[0], f"(no key: {len(gone)} removed)"
 
 
 # --- command line ---------------------------------------------------------------------
@@ -626,7 +649,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise PracticeError(f"--out {args.out} is inside this repo: the sheet holds "
                                     "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
-            for page in args.pages or task_pages(args.task):
+            default = task_pages(args.task)  # refuses a missing grown/ folder
+            for page in args.pages or default:
                 print(sheet(page, args.bundle, out,
                             (args.pdfs or PDF_DIR) if args.hires else None, args.task))
             return 0
@@ -643,7 +667,8 @@ def main(argv: list[str] | None = None) -> int:
                   f"-> {worn_path(layout.page_of(rec['region']), args.task)}")
             return 0
         status = 0
-        for page in args.pages or task_pages(args.task):
+        default = task_pages(args.task)  # refuses a missing grown/ folder
+        for page in args.pages or default:
             r = readiness(page, args.task)
             if r["errors"]:
                 status = 2

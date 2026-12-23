@@ -15,13 +15,15 @@ qualifies when nothing in ``problems`` holds:
 
 - the save is an admin's;
 - the line's final text (``export.finals_of``) is that save, ``single``: no decision, no
-  pass B, not an audit change waiting for its decision;
+  pass B (a line two passes agree on, ``verified``, is dropped too: orchestrator,
+  2026-12-23), not an audit change waiting for its decision;
 - no report on the line, no open adjudication item, no unanswered known-answer item;
 - the text has no character outside the allowlist;
 - it isn't gold, and its page isn't a practice page;
 - the save has no typo mark: a decider who typed the intended form would be scored wrong
   on a convention, not a reading;
-- it has two distinct wrong readings to show (``known.wrong_readings``).
+- it has two distinct wrong readings to show (``known.wrong_readings``);
+- no answer is loaded for it from another save (``grown_answer.submission``).
 
 **The answers** (``write``, ``labeler.cli grow-checks --transcriptions``) go in
 ``<transcriptions>/grown/page_<N>.json``, one file per page with a qualifying line,
@@ -29,7 +31,9 @@ holding those lines only, in the ``/transcribe`` records' shape with ``grown:
 {submission, final_status}``, written through ``grabar_shared.jsonfmt`` as
 ``promote-practice`` writes a promoted key; region ids and ``typed_as`` unprefixed, in
 the book's own form (``ids.own``). A page whose file is there but whose lines no longer
-qualify gets an empty file, so loading again withdraws them. Each line is then checked on
+qualify gets an empty file, so loading again withdraws them; a record whose text and save
+are unchanged keeps its ``at``, and a file holding a line of another book is refused.
+Each line is then checked on
 its crop (``dev/line_review/practice --task grown``: the sheet, the verdicts in
 ``verify_<N>.jsonl``, poorly printed letters in ``worn_<N>.jsonl``, and the maintainer's
 look).
@@ -37,9 +41,13 @@ look).
 **Loaded** (``load``, ``labeler.cli load-grown``) into ``grown_answer``, refused whole
 unless every record is marked ``agree`` at its current text (``grabar_shared.practice``),
 every poorly printed letter fits, and every line still qualifies with its final text and
-its save the record's. Loading again replaces the set: a loaded line no longer in the
+its save the record's; a poorly printed letter on a line with no record is passed over,
+as its verdicts are. A record is refused when its line's loaded answer grew from another
+save, or was withdrawn as ``wrong``. Loading again replaces the set: a loaded line no longer in the
 files is withdrawn, as ``practice`` when its page is a practice page now, else as
-``changed``, and kept for the checks answered on it. ``wrong`` (an answer the maintainer
+``changed``, and kept for the checks answered on it. So a line whose page is promoted,
+or whose save changed, leaves by running ``grow-checks --transcriptions`` again, then
+``load-grown``. ``wrong`` (an answer the maintainer
 found wrong) is G2's.
 """
 
@@ -55,13 +63,12 @@ from grabar_shared import ids, jsonfmt
 from grabar_shared import practice as shared_practice
 from grabar_shared import text as tx
 
-from . import adjudicate, known
+from . import adjudicate, known, plants
 from . import export as ex
-from .bundle import SeedError
+from .bundle import SeedError, refuse_public_transcriptions
 
 TASK = "grown"  # the task in the private transcriptions
 BY = "grow-checks"
-WITHDRAWN = ("practice", "changed", "wrong")
 
 
 def _shown(save: dict, readings: dict) -> list[str]:
@@ -77,12 +84,13 @@ def _shown(save: dict, readings: dict) -> list[str]:
             if t
         ]
     at = save["plant_at"] or {}
+    planted = save["planted"]
     out = []
     for o in opts:
         text, pos = o["text"], at.get(o["key"])
-        planted = save["planted"]
         if pos is not None and planted is not None and text[pos : pos + len(planted)] == planted:
-            text = text[:pos] + save["original"] + text[pos + len(planted) :]
+            plant = plants.Plant(save["plant_type"], pos, save["original"], planted)
+            text = plants._unplanted(text, plant)
         out.append(tx.normalize(text))
     return out
 
@@ -110,6 +118,12 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
         for r in conn.execute("SELECT region FROM known_item WHERE answered_at IS NULL")
     }
     marked = {r["submission"] for r in conn.execute("SELECT DISTINCT submission FROM typo_mark")}
+    loaded = {
+        r["region"]: r["submission"]
+        for r in conn.execute(
+            "SELECT region, submission FROM grown_answer WHERE book = %s", (book,)
+        )
+    }
     out = []
     for r in st.regions:
         reg = r["region"]
@@ -144,6 +158,8 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
             problems.append("a typo mark")
         if len(known.wrong_readings(readings.get(reg, {}), a["text"], 2)) < 2:
             problems.append("fewer than two distinct wrong readings")
+        if loaded.get(reg, a["id"]) != a["id"]:
+            problems.append("its loaded answer grew from another save")
         out.append(
             {
                 "page": r["page"],
@@ -167,20 +183,16 @@ def report(entries: list[dict]) -> list[dict]:
     ]
 
 
-def _refuse_public(transcriptions: Path, repo: Path) -> None:
-    if transcriptions.resolve().is_relative_to(repo.resolve()):
-        raise SeedError(
-            f"{transcriptions} is inside this public repo: answers live in grabar-ocr-private"
-        )
-
-
 def write(
     conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str
 ) -> tuple[list[dict], list[str]]:
     """Write ``<transcriptions>/grown/page_<N>.json`` for every page of ``book`` with a
     qualifying line, and an empty one for a page whose file is there but whose lines no
-    longer qualify (module docstring). Returns the candidates and the paths written."""
-    _refuse_public(transcriptions, repo)
+    longer qualify (module docstring). A record whose text and save are unchanged keeps
+    its ``at``. A file that holds a line not of ``book`` is refused, before anything is
+    written: the files of two books' same page number share a name. Returns the
+    candidates and the paths written."""
+    refuse_public_transcriptions(transcriptions, repo)
     if not transcriptions.is_dir():
         raise SeedError(f"no private transcriptions at {transcriptions}")
     folder = transcriptions / TASK
@@ -200,11 +212,26 @@ def write(
             "typed_as": ids.own(e["line_id"])[1],
             TASK: {"submission": e["submission"], "final_status": e["final_status"]},
         }
-    existing = {int(p.stem.removeprefix("page_")) for p in folder.glob("page_*.json")}
+    regions = {
+        r["region"] for r in conn.execute("SELECT region FROM region WHERE book = %s", (book,))
+    }
+    existing: dict[int, dict] = {}
+    for path in sorted(folder.glob("page_*.json")):
+        had = json.loads(path.read_text(encoding="utf-8"))
+        other = [reg for reg in had if ids.in_book(reg, book) not in regions]
+        if other:
+            raise SeedError(
+                f"{path} holds {len(other)} line(s) that aren't {book}'s: nothing written"
+            )
+        existing[int(path.stem.removeprefix("page_"))] = had
     written = []
-    for page in sorted(set(by_page) | existing):
+    for page in sorted(set(by_page) | set(existing)):
         path = folder / f"page_{page}.json"
         records = dict(sorted(by_page.get(page, {}).items()))
+        for reg, rec in records.items():
+            old = existing.get(page, {}).get(reg) or {}
+            if (old.get("text"), old.get(TASK)) == (rec["text"], rec[TASK]) and old.get("at"):
+                rec["at"] = old["at"]
         path.write_text(jsonfmt.dumps(records), encoding="utf-8")
         written.append(str(path))
     return entries, written
@@ -212,8 +239,10 @@ def write(
 
 def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) -> dict:
     """Load ``book``'s verified grown answers from ``<transcriptions>/grown/`` into
-    ``grown_answer`` (module docstring). Counts: pages, answers, withdrawn."""
-    _refuse_public(transcriptions, repo)
+    ``grown_answer`` (module docstring). A poorly printed letter recorded on a line with
+    no record (one a rerun of ``grow-checks`` dropped) is passed over, as its verdicts
+    are. Counts: pages, answers, withdrawn."""
+    refuse_public_transcriptions(transcriptions, repo)
     folder = transcriptions / TASK
     if not folder.is_dir():
         raise SeedError(f"no task {TASK!r} in {transcriptions}")
@@ -222,10 +251,10 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
         r["region"]: r["line_id"]
         for r in conn.execute("SELECT region, line_id FROM region WHERE book = %s", (book,))
     }
-    wrong = {
-        r["region"]
+    loaded = {
+        r["region"]: r
         for r in conn.execute(
-            "SELECT region FROM grown_answer WHERE book = %s AND withdrawn = 'wrong'", (book,)
+            "SELECT region, submission, withdrawn FROM grown_answer WHERE book = %s", (book,)
         )
     }
     problems: list[str] = []
@@ -256,7 +285,11 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
         if errors:
             problems.append(f"p{page}: {worn_file.name}: {'; '.join(errors[:3])}")
             continue
-        worn = [{**w, "region": ids.in_book(w["region"], book)} for w in worn]
+        worn = [
+            {**w, "region": ids.in_book(w["region"], book)}
+            for w in worn
+            if ids.in_book(w["region"], book) in records
+        ]
         typed = {reg: rec.get("text") for reg, rec in records.items()
                  if isinstance(rec.get("text"), str)}
         stale = shared_practice.unverified(list(records), typed, verdicts)
@@ -265,12 +298,23 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
             f"{line_ids.get(reg, reg)}: {why}"
             for reg, why in shared_practice.worn_problems(typed, worn)
         ]
+        again = "run grow-checks --transcriptions again to drop it"
         for reg, rec in records.items():
-            lid, e = line_ids.get(reg, reg), entries.get(reg)
-            if e is None or e["page"] != page:
-                why = "no longer a candidate: its save matches a reading shown, or is gone"
+            lid, e, row = line_ids.get(reg, reg), entries.get(reg), loaded.get(reg) or {}
+            if row.get("withdrawn") == "wrong":
+                why = "withdrawn as wrong"
+            elif row and row["submission"] != (rec.get(TASK) or {}).get("submission"):
+                why = (
+                    "its loaded answer grew from another save: drop the line from the file "
+                    "(grow-checks --transcriptions does), and it is withdrawn as changed"
+                )
+            elif e is None or e["page"] != page:
+                why = (
+                    "no longer a candidate: its save matches a reading shown, or is gone: "
+                    + again
+                )
             elif e["problems"]:
-                why = f"no longer qualifies ({'; '.join(e['problems'])})"
+                why = f"no longer qualifies ({'; '.join(e['problems'])}): {again}"
             elif rec.get("status") != "done" or not isinstance(rec.get("text"), str):
                 why = "not saved done"
             elif tx.normalize(rec["text"]) != e["text"]:
@@ -279,8 +323,6 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
                 why = "grown from another save: run grow-checks again"
             elif reg in stale:
                 why = f"not verified ({stale[reg]})"
-            elif reg in wrong:
-                why = "withdrawn as wrong"
             else:
                 why = None
             if why:

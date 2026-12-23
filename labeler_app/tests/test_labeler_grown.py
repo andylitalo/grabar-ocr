@@ -81,11 +81,13 @@ def test_the_n_nearest_wrong_readings_distinct_and_the_first_on_a_tie() -> None:
 
 def test_what_was_shown_is_the_options_with_their_plant_undone_or_every_reading() -> None:
     save = {"options": [{"key": "k1", "text": "Աբգ"}, {"key": "k2", "text": "Աբդ"}],
-            "plant_at": {"k1": 1, "k2": 1}, "original": "բ", "planted": "պ"}
+            "plant_at": {"k1": 1, "k2": 1}, "plant_type": "confusable", "original": "բ",
+            "planted": "պ"}
     planted = {**save, "options": [{"key": "k1", "text": "Ապգ"}, {"key": "k2", "text": "Ապդ"}]}
     assert grown._shown(planted, {}) == ["Աբգ", "Աբդ"]
     assert grown._shown({**save, "plant_at": None, "planted": None}, {}) == ["Աբգ", "Աբդ"]
-    blank = {"options": [], "plant_at": None, "original": None, "planted": None}
+    blank = {"options": [], "plant_at": None, "plant_type": None, "original": None,
+             "planted": None}
     assert grown._shown(blank, {"trio": {"a": "Ա"}, "engines": {"t": "Բ", "u": None}}) == [
         "Ա", "Բ"]
 
@@ -232,3 +234,123 @@ def test_the_schema_applies_again_over_grown_answers(client, pool, reviewed, tmp
     with pool.connection() as c:
         db.apply_schema(c)
     assert len(_sql(pool, "SELECT * FROM grown_answer")) == 1
+
+
+def _written(pool, tmp_path) -> tuple[Path, dict]:
+    """p520's grown file written and verified; the transcriptions and its records."""
+    root = tmp_path / "t"
+    root.mkdir(exist_ok=True)
+    _write(pool, root)
+    folder = root / "grown"
+    recs = json.loads((folder / "page_520.json").read_text(encoding="utf-8"))
+    _verify(folder, 520, recs)
+    return root, recs
+
+
+def _worn(folder: Path, *rows: tuple[str, str, int, str, str]) -> None:
+    """``(region, key text, at, intended, looks like)`` records in worn_520.jsonl."""
+    recs = [
+        {"region": reg, "key_sha256": pv.key_version(text), "at": at, "intended": intended,
+         "looks_like": looks, "note": "", "at_time": "2026-12-23T10:00:00+00:00"}
+        for reg, text, at, intended, looks in rows
+    ]
+    (folder / "worn_520.jsonl").write_text(jsonfmt.jsonl([pv.worn_header(520), *recs]))
+
+
+def test_worn_letters_must_fit_and_those_on_a_dropped_line_are_passed_over(
+    client, pool, reviewed, tmp_path
+) -> None:
+    root, recs = _written(pool, tmp_path)
+    folder = root / "grown"
+    _worn(folder, (R1, ANSWER, 3, "ա", "ո"), (R2, ONE_ANSWER, 0, "Ո", "Ա"))  # R2: no record
+    assert _load(pool, root)["answers"] == 1
+    _worn(folder, (R1, ANSWER, 3, "ո", "ա"))  # the key has ա there
+    with pytest.raises(SeedError, match="p520.001: worn letter at 3: the key has ա there"):
+        _load(pool, root)
+
+
+def test_a_record_withdrawn_as_wrong_or_from_another_save_is_refused(
+    client, pool, reviewed, tmp_path
+) -> None:
+    root, recs = _written(pool, tmp_path)
+    folder = root / "grown"
+    other = {**recs, R1: {**recs[R1], "grown": {**recs[R1]["grown"], "submission": 999999}}}
+    (folder / "page_520.json").write_text(json.dumps(other, ensure_ascii=False))
+    with pytest.raises(SeedError, match="p520.001: grown from another save"):
+        _load(pool, root)
+    (folder / "page_520.json").write_text(json.dumps(recs, ensure_ascii=False))
+    _load(pool, root)
+    _sql(pool, "UPDATE grown_answer SET withdrawn = 'wrong', withdrawn_at = now()")
+    with pytest.raises(SeedError, match="p520.001: withdrawn as wrong"):
+        _load(pool, root)
+
+
+def test_a_line_saved_again_is_refused_then_withdrawn_as_changed(
+    client, pool, reviewed, tmp_path
+) -> None:
+    root, recs = _written(pool, tmp_path)
+    _load(pool, root)
+    (cid,) = _sql(pool, "SELECT claim FROM submission WHERE region = %s", R1)
+    _save(client, cid["claim"], R1, "alice", text=ANSWER)  # the same text, a new save
+    assert _candidates(pool)["p520.001"] == ["its loaded answer grew from another save"]
+    folder = root / "grown"
+    with pytest.raises(SeedError, match=r"p520.001: no longer qualifies \(its loaded answer "
+                       r"grew from another save\): run grow-checks --transcriptions again"):
+        _load(pool, root)  # the file as it was
+    (new,) = _sql(pool, "SELECT max(id) AS id FROM submission WHERE region = %s", R1)
+    recs[R1]["grown"]["submission"] = new["id"]  # a file naming the new save
+    (folder / "page_520.json").write_text(json.dumps(recs, ensure_ascii=False))
+    with pytest.raises(SeedError, match="p520.001: its loaded answer grew from another save: "
+                       "drop the line"):
+        _load(pool, root)
+    _write(pool, root)  # drops it
+    assert json.loads((folder / "page_520.json").read_text()) == {}
+    assert _load(pool, root)["withdrawn"] == 1
+    assert _sql(pool, "SELECT withdrawn FROM grown_answer") == [{"withdrawn": "changed"}]
+
+
+def test_a_rewrite_keeps_at_and_refuses_another_books_file(
+    client, pool, reviewed, tmp_path
+) -> None:
+    root, recs = _written(pool, tmp_path)
+    folder = root / "grown"
+    _write(pool, root)
+    again = json.loads((folder / "page_520.json").read_text(encoding="utf-8"))
+    assert again == recs  # `at` kept: the text and the save are unchanged
+    (folder / "page_101.json").write_text(json.dumps({"p101/0123456789abcdef": {}}))
+    (folder / "page_520.json").unlink()
+    with pytest.raises(SeedError, match="page_101.json holds 1 line.* that aren't tonatsoyts's"):
+        _write(pool, root)
+    assert not (folder / "page_520.json").exists()  # nothing written
+
+
+def test_a_plant_is_undone_before_the_save_is_compared(client, pool, tmp_path) -> None:
+    """A planted line saved as one of its readings, the plant undone: not a candidate,
+    though the save matches none of the options as shown."""
+    _sql(pool, "UPDATE contributor SET role = 'admin' WHERE uid = 'alice'")
+    _sql(pool, "UPDATE region SET prefill = %s, readings = %s WHERE region = %s", W1,
+         json.dumps({"trio": {"argon": W1, "opus": W2}, "engines": {"t": W3}}), R1)
+    _sql(pool, "UPDATE config SET value = '1' WHERE key = 'plant_rate'")
+    cid = _claim(client, 520, "alice")
+    (plant,) = _sql(pool, "SELECT * FROM plant WHERE region = %s", R1)
+    (line,) = _sql(pool, "SELECT options FROM claim_line WHERE region = %s", R1)
+    assert W1 not in {o["text"] for o in line["options"]}  # shown planted
+    _save(client, cid, R1, "alice", text=W1)
+    _save(client, cid, R2, "alice", text="Ա")
+    _save(client, cid, R3, "alice", text="Գ")
+    assert "p520.001" not in _candidates(pool)
+
+
+def test_the_commands_from_the_command_line(
+    client, pool, reviewed, tmp_path, pg_url, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    root = tmp_path / "t"
+    root.mkdir()
+    cli.main(["grow-checks", "--transcriptions", str(root)])
+    *_, total = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+    folder = root / "grown"
+    assert total["written"] == [str(folder / "page_520.json")]
+    _verify(folder, 520, json.loads((folder / "page_520.json").read_text(encoding="utf-8")))
+    cli.main(["load-grown", str(root)])
+    assert json.loads(capsys.readouterr().out) == {"pages": 1, "answers": 1, "withdrawn": 0}
