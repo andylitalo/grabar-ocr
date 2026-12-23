@@ -236,7 +236,7 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   the per-book keys (`export.BOOK_KEYS`) when the Ճաշոց's plan is written (step 4): the
   plan's round-1 share must equal it.
 
-**What step 4 built** (2026-12-23), checked on a dev database, nothing live:
+**What step 4 built** (2026-12-23, #192), checked on a dev database, nothing live:
 
 - **The groups** (`dev/ocr_eval/gemini_engine.py`): a line is consensus when Gemini's
   reading equals a raw engine's, with the `՚ի` rule, as the pilot routed it. Gemini is
@@ -475,7 +475,7 @@ their permission or the reason none is needed:
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
    images uploaded; loaded on a dev database and checked page by page. **Built and
-   checked on a dev database** (2026-12-23; section 2, "What step 4 built"). It waits on
+   checked on a dev database** (2026-12-23, #192; section 2, "What step 4 built"). It waits on
    the plan's decisions, then the audit seed, the image upload and the practice keys. Its data repo
    was written before the registry named each book's layout: its drop-cap list is now
    `data/drop_caps/chashots-2026.jsonl` (renamed 2026-12-23, bytes kept, so its header
