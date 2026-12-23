@@ -1,7 +1,8 @@
 """Write the Ճաշոց's machine draft: one Markdown file per PDF page, lines in reading order,
 into the private ``grabar-chashots``' ``draft/``: what other agents read while no labeler
 serves the book. A line where Gemini matches an engine is plain; any other is flagged ⚑
-with the engines' readings below it (the routing of the book-wide run).
+with the engines' readings below it (the routing of the book-wide run, whose rule is
+``dev.ocr_eval.gemini_engine``'s, the labeler's groups).
 
     GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python \
         experiments/chashots_pilot/make_draft.py ../grabar-chashots/draft
@@ -12,15 +13,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from grabar_shared.text import apostrophe_i
-
 import books
 from dev.line_review import layout
 from dev.ocr_eval import common
-from dev.ocr_eval.typed import same
+from dev.ocr_eval.gemini_engine import CORRECTOR, ENGINES, agrees
 
-CORRECTOR = "corr-gemini-4-carbon-jv4-lowres"
-ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 INDENT = "&nbsp;" * 4
 
 
@@ -30,11 +27,6 @@ def heading(page: int) -> str:
     part = next((n for n, (a, b, _) in enumerate(rules.PARTS, 1) if a <= page <= b), None)
     where = f" · printed p.{printed}, part {part}" if printed else " · unnumbered (blank)"
     return f"# Ճաշոց Գիրք — PDF page {page}{where}"
-
-
-def skipped(gemini: str, readings: list[str]) -> bool:
-    """Gemini's reading matches an engine's: the line the first pass skips."""
-    return any(same(apostrophe_i(gemini), apostrophe_i(r)) for r in readings)
 
 
 def page_text(page: int, preds: dict[str, dict], needs_review: set[str],
@@ -52,7 +44,7 @@ def page_text(page: int, preds: dict[str, dict], needs_review: set[str],
             continue
         g = preds[CORRECTOR].get(region) or ""
         engines = [preds[e].get(region) or "" for e in ENGINES]
-        if region not in needs_review and skipped(g, engines):
+        if region not in needs_review and agrees(g, engines):
             body.append(f"`{lid}` {g}  ")
             continue
         counts["flagged"] += 1

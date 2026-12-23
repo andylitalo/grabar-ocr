@@ -320,8 +320,13 @@ def test_the_tonatsoyts_export_is_the_same_byte_for_byte_beside_another_book(
     assert before_cert["catch_rate"]["single"]["plants"] == 0
 
 
-def test_the_export_command_names_another_books_plan(pool, seeded, pg_url: str, monkeypatch) -> None:
+def test_the_export_command_names_another_books_plan(
+    pool, seeded, pg_url: str, monkeypatch, tmp_path: Path
+) -> None:
+    """Where there is no registry (the container), another book's plan must be named; a
+    checkout's default is the book's own (``cli.plan_default``)."""
     monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    monkeypatch.setattr(cli, "REPO", tmp_path)
     with pytest.raises(SeedError, match="name chashots's audit plan with --plan"):
         cli.main(["export", "out", "--private", "priv", "--book", CH])
 

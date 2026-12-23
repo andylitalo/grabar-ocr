@@ -42,12 +42,15 @@ KEYS = {ch(p, n): k for p in PRACTICE for n, (_, _, k) in enumerate(LINES, 1)}
 
 
 def _ch_page(c, page: int, lines: list[tuple[str, tuple | None]]) -> None:
-    """A Ճաշոց page with ``lines`` (``(prefill, the trio's readings or None)``)."""
+    """A Ճաշոց page with ``lines`` (``(prefill, the trio's readings or None)``), and the
+    book's audit share, which a load writes (``claims.audit_share``)."""
     c.execute(
         "INSERT INTO page (book, page, page_number, layout, width, height, image) "
         "VALUES (%s, %s, %s, 'chashots-2026', 100, 100, %s)",
         (CH, page, str(page - 6), f"chashots/page_{page}/render.png"),
     )
+    c.execute("INSERT INTO config (key, value) VALUES ('chashots:audit_share', '0.10') "
+              "ON CONFLICT (key) DO NOTHING")
     for n, (pre, trio) in enumerate(lines, 1):
         box = [[0, 10 * n], [100, 10 * n], [100, 10 * n + 9], [0, 10 * n + 9]]
         readings = (

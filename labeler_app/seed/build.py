@@ -13,6 +13,16 @@ signals file of each page, checked against the manifest). Until the run is froze
 ``--dev-groups`` stands in for local runs: a line is ``consensus`` when every reading
 given agrees (``consensus.agreed``, the ``՚ի`` rule's comparison), with no routing rules.
 It is labeled in the bundle, and needs ``LABELER_AUTH=dev`` here and in ``load``.
+Another book's groups may come from a rule's pinned file (``--groups``, bundle v4's
+``groups.from``): the Ճաշոց's are one Gemini reading's agreement with a raw engine
+(``dev.ocr_eval.gemini_engine``), and its seed is named with ``--seed`` (or
+``--dev-seed`` for local runs), since that rule draws no *u*.
+
+**Another book** (``GRABAR_BOOK``; docs/backlog/second_book.md, step 4): its bundle is
+v4, its ids take the book's prefix and its images sit under its name
+(``chashots/page_<N>/render.png``); it is written under the book's data root, never in
+this checkout. A line no engine read (its box changed after the run) has no reading: it
+is typed blank, in whatever group the rule gave it (the Ճաշոց's: flagged).
 
 The prefill is the majority reading of the correctors given (compared folded), else the
 first corrector's (argon's; maintainer, 2026-12-03), else none (the line is typed
@@ -21,8 +31,10 @@ the ceiling's ``tess-calfa-n`` and ``paddle-calfa-tiny``), for the pick screen; 
 and prefills come from the correctors only.
 
 **Capitals** (Phase 11 drop-cap step 4; Phase 12, "Flagged capitals go with the body
-text"): each line of the capital check's file (``--capitals``, by default
-``data/drop_caps/capitals/review-2026.jsonl``, ``dev/ocr_eval/capitals.py``) gets
+text"): each line of the capital check's file (``--capitals``, by default the book's
+``data/drop_caps/capitals/<layout>.jsonl``, ``dev/ocr_eval/capitals.py``; a book with no
+capital check, as the Ճաշոց, whose drop capitals are in the line crop, takes
+``--no-capitals``) gets
 ``capital: {pos, letters}``: ``pos`` is where the capital sits in the prefill
 (``grabar_shared.capitals.position``), ``letters`` the typed letter and the prefill's own
 (``{"typed": "Ա", "draft": "Ա"}``: when they match it wins, and ``load`` puts it into
@@ -57,6 +69,14 @@ Usage::
         --readings gpt=data/ocr_predictions/ceiling/corr-gpt-6.2-v4+rules.json \\
         [--raw tess-calfa-n=FILE --raw paddle-calfa-tiny=FILE] [--capitals FILE] \\
         [--pages 520-530] [--all-pages] [--dev-groups]
+
+    GRABAR_BOOK=chashots uv run python -m labeler_app.seed.build \
+        ../grabar-chashots/runs/labeler_seed/cycle1 --all-pages --no-capitals \
+        --groups ../grabar-chashots/data/freezes/chashots-2026-cycle1.jsonl \
+        --seed ../grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json \
+        --readings carbon=../grabar-chashots/runs/bookwide/predictions/corr-gemini-4-carbon-jv4-lowres.json \
+        --raw tess-calfa-n=../grabar-chashots/runs/bookwide/predictions/tess-calfa-n.json \
+        --raw paddle-calfa-tiny=../grabar-chashots/runs/bookwide/predictions/paddle-calfa-tiny.json
 """
 
 from __future__ import annotations
@@ -70,14 +90,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from grabar_shared import audit, ids
 from grabar_shared import capitals as caps
+from grabar_shared.ids import DEFAULT_BOOK
 from grabar_shared.text import fold, unlisted
-from labeler.bundle import FORMAT, VERSION, parse_pages, refuse_public_answers
+from labeler.bundle import BOOK_VERSION, FORMAT, VERSION, parse_pages, refuse_public_answers
 
+import books
 from dev.line_review import layout
-from dev.ocr_eval import bookwide, common, outputs
+from dev.ocr_eval import bookwide, common, gemini_engine, outputs
 from dev.ocr_eval import capitals as capital_check
 from dev.ocr_eval.consensus import agreed
+
+BOOK = books.current().id  # the chosen book (GRABAR_BOOK): the Տօնացոյց's bundle is v3
 
 RAW = {
     e: layout.REPO_ROOT / "data" / "ocr_predictions" / "ceiling" / f"{e}.json"
@@ -212,6 +237,52 @@ def frozen_groups(out: outputs.Outputs | None = None) -> Groups:
     )
 
 
+def gemini_groups(path: Path, seed_sha256: str, inputs: dict[str, str]) -> Groups:
+    """The groups of one Gemini reading and the raw engines (``dev.ocr_eval.gemini_engine``,
+    the Ճաշոց's: docs/backlog/second_book.md, section 3), read from the file that pins
+    them, ``seed_sha256`` the audit seed's commitment (``"dev"`` for a dev seed). Refused
+    unless ``inputs`` (each readings file given: its sha256 by engine) are the files the
+    groups were made from."""
+    header, of = gemini_engine.read(path)
+    made_from = sorted(header["inputs"].values())
+    if sorted(inputs.values()) != made_from:
+        raise SystemExit(
+            f"{path}: its groups were made from other predictions files than the readings "
+            "given (--readings, --raw)"
+        )
+    data = path.read_bytes()
+    rel = (
+        path.resolve().relative_to(layout.REPO_ROOT.resolve())
+        if path.resolve().is_relative_to(layout.REPO_ROOT.resolve())
+        else path
+    )
+
+    def page_of(page: int) -> dict[str, str]:
+        if page not in of:
+            raise SystemExit(f"page {page} is not in the groups file {path}")
+        return of[page]
+
+    return Groups(
+        {
+            "from": gemini_engine.RULE,
+            "file": str(rel),
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "seed_sha256": seed_sha256,
+        },
+        page_of,
+    )
+
+
+def seed_commitment(path: Path) -> str:
+    """The sha256 of the audit seed in ``path`` (``grabar-ocr-private``), checked to be a
+    seed of this layout: what a bundle's groups name (``seed_sha256``)."""
+    try:
+        seed = audit.check_seed(json.loads(path.read_text(encoding="utf-8")), layout.LAYOUT_ID)
+    except ValueError as e:
+        raise SystemExit(f"{path}: {e}") from None
+    return audit.seed_sha256(seed)
+
+
 def page_bundle(
     page: int,
     readings: dict[str, dict[str, str]],
@@ -219,30 +290,40 @@ def page_bundle(
     layout_dir: Path | None = None,
     raw: dict[str, dict[str, str]] | None = None,
     capitals: Capitals | None = None,
+    book: str = BOOK,
 ) -> list[dict]:
     """The header and line records of one page. ``raw``: the raw engines' readings;
-    ``capitals``: the capital check's rows."""
+    ``capitals``: the capital check's rows. The Տօնացոյց's page is v3, as it always was;
+    another ``book``'s is v4 (``labeler.bundle``): its header names the book, its ids take
+    the book's prefix (``grabar_shared.ids.in_book``), and its image sits under the
+    book's name in the images bucket (``chashots/page_<N>/render.png``)."""
     raw = raw or {}
     capitals = capitals or Capitals(None, {})
     rec = layout.page_record(page, layout_dir)
     if rec is None:
         raise KeyError(f"page {page} is not in layout {layout.LAYOUT_ID}")
     number = rec.get("page_number") or {}
+    v4 = book != DEFAULT_BOOK
+    head = {"format": FORMAT, "version": BOOK_VERSION, "book": book} if v4 else {
+        "format": FORMAT, "version": VERSION
+    }
     out = [
-        {
-            "format": FORMAT,
-            "version": VERSION,
+        head
+        | {
             "layout": layout.LAYOUT_ID,
             "page": page,
             "page_number": number.get("value"),
             "render": rec["render"],
             "section_titles": rec.get("section_titles", []),
-            "image": f"page_{page}/render.png",
+            "image": f"{book}/page_{page}/render.png" if v4 else f"page_{page}/render.png",
             "engines": list(readings),
             "raw": list(raw),
             "groups": groups.header,
         }
     ]
+
+    def shared(own_id: str) -> str:
+        return ids.in_book(own_id, book) if v4 else own_id
     if capitals.header is not None:
         out[0]["capitals"] = capitals.header
     group = groups.of(page) if rec["lines"] else {}
@@ -255,8 +336,8 @@ def page_bundle(
         cap = capitals.rows.get(line["region"])
         out.append(
             {
-                "region": line["region"],
-                "line_id": line["id"],
+                "region": shared(line["region"]),
+                "line_id": shared(line["id"]),
                 "order": line["order"],
                 "boundary": line["boundary"],
                 "bbox": line["bbox"],
@@ -278,16 +359,21 @@ def write_bundle(
     layout_dir: Path | None = None,
     raw: dict[str, dict[str, str]] | None = None,
     capitals: Capitals | None = None,
+    book: str = BOOK,
 ) -> dict:
     """Write one file per page that has lines, and the seeding report; counts of pages,
     empty pages skipped, lines, lines with a prefill, prefills that fail the check, and
-    lines with a capital and flagged capitals."""
+    lines with a capital and flagged capitals. Another book's bundle is refused inside
+    this public checkout: its data stays in its own data root."""
     refuse_public_answers(layout.REPO_ROOT)
+    if book != DEFAULT_BOOK and out_dir.resolve().is_relative_to(books.CODE_ROOT):
+        raise SystemExit(f"{out_dir} is inside the public grabar-ocr checkout: write "
+                         f"{book}'s bundle under its data root ({layout.REPO_ROOT})")
     out_dir.mkdir(parents=True, exist_ok=True)
     counts = Counter()
     failing: list[dict] = []
     for page in pages:
-        recs = page_bundle(page, readings, groups, layout_dir, raw, capitals)
+        recs = page_bundle(page, readings, groups, layout_dir, raw, capitals, book)
         if len(recs) == 1:  # a page with no lines (a blank or a plate): nothing to label
             counts["empty"] += 1
             continue
@@ -350,7 +436,7 @@ def main(argv: list[str] | None = None) -> None:
         "--capitals",
         type=Path,
         default=capital_check.OUT,
-        help="the capital check's file (default data/drop_caps/capitals/"
+        help="the capital check's file (default the book's, data/drop_caps/capitals/"
         f"{capital_check.OUT.name})",
     )
     ap.add_argument("--no-capitals", action="store_true", help="lines carry no capital")
@@ -361,16 +447,33 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="groups from the readings' agreement, for local runs (LABELER_AUTH=dev)",
     )
+    ap.add_argument(
+        "--groups",
+        type=Path,
+        help="a gemini-engine groups file (dev/ocr_eval/gemini_engine.py: the Ճաշոց's "
+        "data/freezes/chashots-2026-cycle1.jsonl), with --seed or --dev-seed",
+    )
+    seed = ap.add_mutually_exclusive_group()
+    seed.add_argument("--seed", type=Path, help="the audit seed file its groups name")
+    seed.add_argument(
+        "--dev-seed", action="store_true", help="a dev seed, for local runs (LABELER_AUTH=dev)"
+    )
     args = ap.parse_args(argv)
-    readings = {}
+    if args.groups and args.dev_groups:
+        ap.error("--groups or --dev-groups, not both")
+    if args.groups and not (args.seed or args.dev_seed):
+        ap.error("--groups needs --seed or --dev-seed")
+    readings, shas = {}, {}
     for spec in args.readings:
         engine, _, path = spec.partition("=")
         readings[engine] = load_readings(Path(path))
+        shas[engine] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     raw_specs = args.raw or [f"{e}={p}" for e, p in RAW.items()]
     raw = {}
     for spec in raw_specs:
         engine, _, path = spec.partition("=")
         raw[engine] = load_readings(Path(path))
+        shas[engine] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
     if args.pages:
         pages = parse_pages(args.pages)
     elif args.all_pages:
@@ -379,12 +482,23 @@ def main(argv: list[str] | None = None) -> None:
         pages = sorted(
             {layout.page_of(r) for rs in readings.values() for r in rs} & set(layout.pages())
         )
-    groups = dev_groups(readings) if args.dev_groups else frozen_groups()
+    if args.groups:
+        if args.dev_seed and os.environ.get("LABELER_AUTH") != "dev":
+            raise SystemExit("--dev-seed is for local runs only: set LABELER_AUTH=dev")
+        commitment = "dev" if args.dev_seed else seed_commitment(args.seed)
+        groups = gemini_groups(args.groups, commitment, shas)
+    else:
+        groups = dev_groups(readings) if args.dev_groups else frozen_groups()
+    if not args.no_capitals and not args.capitals.is_file():
+        raise SystemExit(f"no capital check at {args.capitals}: name one with --capitals, "
+                         "or --no-capitals for a book without one")
     capitals = load_capitals(None if args.no_capitals else args.capitals)
     counts = write_bundle(args.out, pages, readings, groups, raw=raw, capitals=capitals)
     print(json.dumps(counts))
     if args.dev_groups:
         print("DEV GROUPS: the readings' agreement, not the frozen run; local runs only")
+    if args.dev_seed:
+        print("DEV SEED: the groups name a dev seed; it loads only with LABELER_AUTH=dev")
     for r in map(json.loads, (args.out / "seeding_report.jsonl").read_text().splitlines()):
         print(f"fails the check: {r['line_id']} ({r['engine']}) {r['unlisted']}: {r['prefill']}")
 

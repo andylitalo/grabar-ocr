@@ -91,6 +91,7 @@ from grabar_shared.text import normalize
 from . import plants
 from . import typos
 from .adjudicate import catch_rate, items, plant_counts
+from .claims import audit_share, config_key  # noqa: F401  (each book's config keys)
 from .claims import machine as machine_text
 from .errors import Conflict
 
@@ -118,9 +119,10 @@ LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
 # Each book's title (books/books.toml's, which the same test checks), for the book picker.
 TITLES = {DEFAULT_BOOK: "Տօնացոյց", "chashots": "Ճաշոց Գիրք (Jerusalem, 1967)"}
 # config keys each book has its own of (``config_key``), fixed at its first load: its
-# audit seed, the file its groups came from, its audit plan. The rates stay the
-# database's until each book has its own (second_book.md, "Config and plan per book").
-BOOK_KEYS = ("seed", "groups_from", PLAN_KEY)
+# audit seed, the file its groups came from, its audit plan, and its round's audit share
+# (``claims.audit_share``, its plan's round 1 at first). The rates stay the database's
+# until each book has its own (second_book.md, "Config and plan per book").
+BOOK_KEYS = ("seed", "groups_from", PLAN_KEY, "audit_share")
 DEV = "dev"
 STATUSES = ("machine", "single", "verified", "resolved", "invalid")
 # The release bars, on the book's 95% bound (Phase 12, "Goal"; maintainer, 2026-11-26).
@@ -226,12 +228,6 @@ def _committed(repo: Path, rel: Path) -> str:
     return git("rev-parse", "HEAD")
 
 
-def config_key(book: str, key: str) -> str:
-    """``key``'s name in ``config`` for ``book``: the Տօնացոյց's as it always was, another
-    book's after its name (``chashots:seed``)."""
-    return key if book == DEFAULT_BOOK else f"{book}:{key}"
-
-
 def book_config(conn: psycopg.Connection, book: str) -> dict:
     """``config`` as ``book`` reads it: the database's keys, with ``BOOK_KEYS`` its own."""
     rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
@@ -240,10 +236,6 @@ def book_config(conn: psycopg.Connection, book: str) -> dict:
         if config_key(book, k) in rows:
             out[k] = rows[config_key(book, k)]
     return out
-
-
-def audit_share(conn: psycopg.Connection) -> float:
-    return conn.execute("SELECT value FROM config WHERE key = 'audit_share'").fetchone()["value"]
 
 
 def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> None:
@@ -949,7 +941,7 @@ def export(
         conn.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
     audit_plan = read_plan(plan, repo)
     pin_plan(conn, audit_plan, book)
-    share = audit_share(conn)
+    share = audit_share(conn, book)
     if share not in audit_plan["fixed"]["groups"]["consensus"]["rounds"]:
         raise ExportError(f"the database's audit_share {share} is not one of the plan's rounds")
     st = read_state(conn, book)

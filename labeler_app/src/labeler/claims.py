@@ -110,6 +110,28 @@ def config(conn: psycopg.Connection) -> dict:
     return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
 
 
+def config_key(book: str, key: str) -> str:
+    """``key``'s name in ``config`` for ``book``: the Տօնացոյց's as it always was, another
+    book's after its name (``chashots:seed``). ``labeler.export.BOOK_KEYS`` lists the keys
+    each book has its own of."""
+    return key if book == DEFAULT_BOOK else f"{book}:{key}"
+
+
+def audit_share(conn: psycopg.Connection, book: str = DEFAULT_BOOK) -> float:
+    """``book``'s audit share: a consensus line is an audit line of the round while its *u*
+    is below it. The Տօնացոյց's is the schema's ``audit_share``; another book's is its
+    own, written at its first load from its plan's round 1 (``labeler.cli.record_plan``),
+    or copied from the Տօնացոյց's when its first page loads without a plan (a dev load,
+    ``labeler.cli.load_page``), so the books' rounds move apart
+    (docs/backlog/second_book.md, "Config and plan per book")."""
+    row = conn.execute(
+        "SELECT value FROM config WHERE key = %s", (config_key(book, "audit_share"),)
+    ).fetchone()
+    if row is None:
+        raise NotFound(f"{book} has no audit share: load it with its audit plan")
+    return row["value"]
+
+
 def claim(
     conn: psycopg.Connection,
     me: dict,
@@ -236,6 +258,7 @@ def build_package(
     """A new pass-A claim's package (module docstring): the page's flagged lines and its
     audit lines, some blank, the rest with their options and plants."""
     cfg = config(conn)
+    share = audit_share(conn, book)
     rows = conn.execute(
         _LINE + " FROM region WHERE book = %s AND page = %s AND state = 'live' ORDER BY ord",
         (book, page),
@@ -243,7 +266,7 @@ def build_package(
     for r in rows:
         if r["grp"] == "flagged":
             kind = "flagged"
-        elif r["u_audit"] is not None and r["u_audit"] < cfg["audit_share"]:
+        elif r["u_audit"] is not None and r["u_audit"] < share:
             kind = "audit"
         else:
             continue
@@ -414,7 +437,7 @@ def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
                 "me": me["id"],
                 "skip_books": skip_books,
                 "skip_pages": skip_pages,
-                "share": config(conn)["audit_share"],
+                "share": audit_share(conn, book),
             },
         ).fetchone()
         if row is None:
@@ -431,7 +454,7 @@ def _has_package(conn: psycopg.Connection, book: str, page: int) -> bool:
         conn.execute(
             "SELECT 1 FROM region WHERE book = %s AND page = %s AND state = 'live' "
             "AND (grp = 'flagged' OR u_audit < %s)",
-            (book, page, config(conn)["audit_share"]),
+            (book, page, audit_share(conn, book)),
         ).fetchone()
         is not None
     )
@@ -1104,7 +1127,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                      AND state = 'live' AND (grp = 'flagged' OR u_audit < %(share)s)
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
-        {"book": chosen, "a": PASS_A, "share": config(conn)["audit_share"]},
+        {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen)},
     ).fetchone()
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
