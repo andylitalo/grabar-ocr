@@ -84,10 +84,16 @@ from . import plants
 from . import typos
 from .adjudicate import catch_rate, items, plant_counts
 from .claims import machine as machine_text
+from .errors import Conflict
 
 
 class ExportError(Exception):
     """The export can't run as asked; nothing is written and no release is recorded."""
+
+
+class TwoBooks(ExportError, Conflict):
+    """The database holds more than one book, and what was asked reads only one
+    (``one_book``): an ``ExportError`` to the command line, a 409 to the app."""
 
 
 FORMAT = "grabar-ocr corrections"
@@ -262,7 +268,7 @@ def one_book(conn: psycopg.Connection) -> str | None:
     steps 2 and 3)."""
     books = [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page ORDER BY book")]
     if len(books) > 1:
-        raise ExportError(
+        raise TwoBooks(
             f"this database holds {len(books)} books ({', '.join(books)}): reading one "
             "of them is not built yet (docs/backlog/second_book.md, step 2)"
         )

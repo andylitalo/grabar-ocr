@@ -24,16 +24,29 @@ from typing import NamedTuple
 BOOKS = {"": "tonatsoyts", "ch": "chashots"}
 PREFIXES = {book: prefix for prefix, book in BOOKS.items()}
 
+# What the writers produce, and nothing else: a page from 1 with no leading zero, a line
+# number of 3 digits or more (``line_id``), 16 lowercase hex digits
 _PREFIX = r"(?:([a-z]+):)?"
-_REGION = re.compile(_PREFIX + r"p([0-9]+)/([0-9a-f]{16})")
-_LINE = re.compile(_PREFIX + r"p([0-9]+)\.([0-9]+)")
-# A line id inside prose (a report, a doc): a known prefix or none, and a 3-digit line
-# number, as ids are minted
+_PAGE = r"p([1-9][0-9]*)"
+_REGION = re.compile(_PREFIX + _PAGE + r"/([0-9a-f]{16})")
+_LINE = re.compile(_PREFIX + _PAGE + r"\.([0-9]{3,})")
+# A line id inside prose (a report, a doc): what precedes a colon before it is read as its
+# prefix, so an unknown one (``zz:p101.036``) is skipped, never read as the Տօնացոյց's
+_LINE_IN_TEXT = re.compile(r"(?:\b(\w+):)?\bp[1-9][0-9]*\.[0-9]{3}\b")
 _KNOWN = "|".join(re.escape(p) for p in BOOKS if p)
-_LINE_IN_TEXT = re.compile(rf"(?:\b(?:{_KNOWN}):)?\bp[0-9]+\.[0-9]{{3}}\b")
-# The schema's check on ``region.region`` (labeler_app/src/labeler/schema.sql): any
-# lowercase prefix; which prefixes name a book is ``BOOKS``, checked at load.
-REGION_SQL = "^([a-z]+:)?p[0-9]+/[0-9a-f]{16}$"
+# The schema's checks on ``region`` (labeler_app/src/labeler/schema.sql, which holds
+# these texts; tests/test_book_ids.py checks it): an id with a known prefix or none, and
+# the row's ``book`` the one its prefix names
+REGION_SQL = f"^(({_KNOWN}):)?p[1-9][0-9]*/[0-9a-f]{{16}}$"
+REGION_BOOK_SQL = (
+    "book = CASE "
+    + " ".join(f"WHEN region LIKE '{p}:%' THEN '{b}'" for p, b in BOOKS.items() if p)
+    + f" ELSE '{BOOKS['']}' END"
+)
+
+
+class UnknownPrefix(ValueError):
+    """An id whose prefix names no book."""
 
 
 class Region(NamedTuple):
@@ -51,7 +64,7 @@ class Line(NamedTuple):
 def book_of_prefix(prefix: str) -> str:
     """The book a prefix names (``""``: the Տօնացոյց); ValueError for an unknown one."""
     if prefix not in BOOKS:
-        raise ValueError(f"no book has the id prefix {prefix!r}")
+        raise UnknownPrefix(f"no book has the id prefix {prefix!r}")
     return BOOKS[prefix]
 
 
@@ -63,6 +76,8 @@ def prefix_of(book: str) -> str:
 
 
 def _head(book: str, page: int) -> str:
+    if not isinstance(page, int) or page < 1:
+        raise ValueError(f"page {page!r} is not a PDF page (from 1)")
     prefix = prefix_of(book)
     return f"{prefix}:p{page}" if prefix else f"p{page}"
 
@@ -100,13 +115,22 @@ def is_line(line_id: str) -> bool:
 
 
 def region_id(book: str, page: int, geometry: str) -> str:
-    return f"{_head(book, page)}/{geometry}"
+    out = f"{_head(book, page)}/{geometry}"
+    parse_region(out)  # 16 lowercase hex digits
+    return out
 
 
 def line_id(book: str, page: int, n: int) -> str:
+    if not isinstance(n, int) or n < 0:
+        raise ValueError(f"line number {n!r} is not a count")
     return f"{_head(book, page)}.{n:03d}"
 
 
 def find_line_ids(text: str) -> list[str]:
-    """The line ids written in ``text``, with their prefixes, in order."""
-    return _LINE_IN_TEXT.findall(text)
+    """The line ids written in ``text``, with their prefixes, in order. One after an
+    unknown prefix (any word and a colon) is skipped."""
+    out = []
+    for m in _LINE_IN_TEXT.finditer(text):
+        if m.group(1) is None or m.group(1) in BOOKS:
+            out.append(m.group(0))
+    return out

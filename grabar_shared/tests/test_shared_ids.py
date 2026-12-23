@@ -26,7 +26,9 @@ def test_the_chashots_ids_carry_ch() -> None:
 
 
 @pytest.mark.parametrize(
-    "book, page, n", [("tonatsoyts", 453, 1), ("tonatsoyts", 643, 120), ("chashots", 7, 99)]
+    "book, page, n",
+    [("tonatsoyts", 453, 1), ("tonatsoyts", 643, 120), ("chashots", 7, 99),
+     ("chashots", 1, 0), ("chashots", 828, 1234)],
 )
 def test_formatting_and_parsing_round_trip(book: str, page: int, n: int) -> None:
     assert ids.parse_line(ids.line_id(book, page, n)) == (book, page, n)
@@ -34,10 +36,30 @@ def test_formatting_and_parsing_round_trip(book: str, page: int, n: int) -> None
 
 
 @pytest.mark.parametrize(
+    "written", ["p520.013", "ch:p7.001", "p1.000", "ch:p828.1234", f"p520/{HEX}", f"ch:p7/{HEX}"]
+)
+def test_what_parses_is_what_the_writers_write(written: str) -> None:
+    """Only the writers' own form parses, so parse then write gives the id back."""
+    if ids.is_line(written):
+        assert ids.line_id(*ids.parse_line(written)) == written
+    else:
+        assert ids.region_id(*ids.parse_region(written)) == written
+
+
+def test_the_writers_refuse_what_no_parser_reads() -> None:
+    for book, page, n in (("tonatsoyts", 0, 1), ("tonatsoyts", 1, -1), ("chashots", 1, 1.0)):
+        with pytest.raises(ValueError):
+            ids.line_id(book, page, n)
+    with pytest.raises(ValueError):
+        ids.region_id("tonatsoyts", 520, HEX.upper())
+
+
+@pytest.mark.parametrize(
     "bad",
     [
         f"520/{HEX}", f"p520/{HEX[:15]}", f"p520/{HEX.upper()}", f"P520/{HEX}",
         f"CH:p520/{HEX}", f"p520/{HEX}x", f" p520/{HEX}", "p520.013", None, 520,
+        f"p0520/{HEX}", f"p0/{HEX}", f"ch:p007/{HEX}",
     ],
 )
 def test_a_malformed_region_is_refused(bad) -> None:
@@ -46,7 +68,11 @@ def test_a_malformed_region_is_refused(bad) -> None:
     assert not ids.is_region(bad)
 
 
-@pytest.mark.parametrize("bad", ["p520", "520.013", "p520.", "p520.013 ", f"p520/{HEX}", None])
+@pytest.mark.parametrize(
+    "bad",
+    ["p520", "520.013", "p520.", "p520.013 ", f"p520/{HEX}", None,
+     "p0520.013", "p0.001", "p520.13", "p520.1", "ch:p07.001"],
+)
 def test_a_malformed_line_id_is_refused(bad) -> None:
     with pytest.raises(ValueError, match="is not"):
         ids.parse_line(bad)
@@ -65,15 +91,18 @@ def test_an_unknown_prefix_or_book_is_refused() -> None:
 
 def test_line_ids_are_found_in_prose() -> None:
     text = (
-        "p520.013 and ch:p101.035, (p453.001), note:p521.002, xp522.003, "
-        "p523.0044, p524.05 and p525/0123"
+        "p520.013 and ch:p101.035, (p453.001); zz:p101.036, note:p521.002, Ch:p521.003 and "
+        "xp522.003, p523.0044, p524.05, p0526.001 and p525/0123; "
+        '{"line_id":"p527.004"}'
     )
-    assert ids.find_line_ids(text) == ["p520.013", "ch:p101.035", "p453.001", "p521.002"]
+    # an id after an unknown prefix is not read as the Տօնացոյց's
+    assert ids.find_line_ids(text) == ["p520.013", "ch:p101.035", "p453.001", "p527.004"]
 
 
 def test_the_sql_check_matches_the_parser() -> None:
     sql = re.compile(ids.REGION_SQL)
     for good in (f"p520/{HEX}", f"ch:p101/{HEX}"):
         assert sql.search(good) and ids.is_region(good)
-    for bad in (f"520/{HEX}", f"CH:p520/{HEX}", f"p520/{HEX.upper()}"):
+    for bad in (f"520/{HEX}", f"CH:p520/{HEX}", f"p520/{HEX.upper()}", f"zz:p520/{HEX}",
+                f"p0520/{HEX}"):
         assert not sql.search(bad) and not ids.is_region(bad)

@@ -12,9 +12,10 @@ import pytest
 from fastapi.testclient import TestClient
 from labeler_fixtures import as_, region
 
-from labeler import cli, db
+from labeler import cli, db, practice
 from labeler.bundle import SeedError
-from labeler.export import ExportError, one_book
+from labeler.errors import Conflict
+from labeler.export import ExportError, TwoBooks, one_book
 
 OLD = Path(__file__).parent / "data" / "schema_8efeac8.sql"  # main before the book key
 # every table that names a page, and so gains a book
@@ -42,6 +43,23 @@ def _catalog(c: psycopg.Connection) -> tuple[list, list, list]:
         "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint "
         "WHERE connamespace = 'public'::regnamespace ORDER BY 1, 2"
     ).fetchall()
+    return cons, *_indexes_and_defaults(c)
+
+
+def _book_key_oids(c: psycopg.Connection) -> dict[str, int]:
+    """The book key's constraints, by name, with their oids: a constraint dropped and made
+    again gets a new one."""
+    return {
+        name: oid
+        for name, oid in c.execute(
+            "SELECT conname, oid::int FROM pg_constraint WHERE connamespace = "
+            "'public'::regnamespace AND (conname LIKE '%%book%%' OR conname = "
+            "'region_region_check' OR conname IN ('page_pkey', 'practice_page_pkey'))"
+        )
+    }
+
+
+def _indexes_and_defaults(c: psycopg.Connection) -> tuple[list, list]:
     idx = c.execute(
         "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' "
         "ORDER BY 1, 2"
@@ -50,7 +68,7 @@ def _catalog(c: psycopg.Connection) -> tuple[list, list, list]:
         "SELECT table_name, column_name, column_default, is_nullable FROM "
         "information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"
     ).fetchall()
-    return cons, idx, defaults
+    return idx, defaults
 
 
 def _work(c: psycopg.Connection) -> None:
@@ -94,8 +112,9 @@ def _work(c: psycopg.Connection) -> None:
 def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
     """Main's schema (8efeac8) holding work in every table that names a page, then
     today's: every row is kept as it was, with ``book`` ``tonatsoyts`` added; applying it
-    again changes no row, constraint, index or default; and no table that names a page
-    keeps a default for ``book``, so a new row must name its book."""
+    again changes no row, constraint, index or default, and drops and makes again none of
+    the book key's constraints (no table is scanned under its lock); every ``book`` keeps
+    its default for the revision before (``test_the_running_revisions_inserts_still_work``)."""
     with psycopg.connect(pg_url, autocommit=True) as c:
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         c.execute(OLD.read_text(encoding="utf-8"))
@@ -104,9 +123,11 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)
         after = _rows(c)
         catalog = _catalog(c)
+        oids = _book_key_oids(c)
         db.apply_schema(c)  # idempotent
         assert _rows(c) == after
         assert _catalog(c) == catalog
+        assert _book_key_oids(c) == oids and len(oids) == 13
     for t in TABLES:
         assert len(after[t]) == len(before[t]) and before[t], t
         for b, a in zip(before[t], after[t]):
@@ -124,13 +145,20 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
             f"FOREIGN KEY (book, page) REFERENCES {ref}(book, page)"
         )
         assert (t, f"{t}_page_fkey") not in cons
+    assert cons["practice_attempt", "practice_attempt_set_book_fkey"] == (
+        "FOREIGN KEY (set_id, book) REFERENCES practice_set(id, book)"
+    )
+    assert " ".join(cons["region", "region_book_check"].split()) == (
+        "CHECK ((book = CASE WHEN (region ~~ 'ch:%'::text) THEN 'chashots'::text "
+        "ELSE 'tonatsoyts'::text END))"
+    )
     indexes = {name: d for _, name, d in catalog[1]}
     assert "(book, page, pass)" in indexes["claim_one_per_book_page_pass"]
     assert "(book, page, ord)" in indexes["region_book_page"]
     assert "claim_one_per_page_pass" not in indexes and "region_page" not in indexes
     defaults = {(t, col): (d, nullable) for t, col, d, nullable in catalog[2]}
     for t in BOOKED:
-        assert defaults[t, "book"] == (None, "YES" if t == "alert" else "NO"), t
+        assert defaults[t, "book"] == ("'tonatsoyts'::text", "YES" if t == "alert" else "NO"), t
 
 
 def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
@@ -145,17 +173,63 @@ def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
         assert _catalog(c) == fresh
 
 
-def test_a_row_must_name_its_book(pool) -> None:
-    with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
+def test_the_book_defaults_stay_for_the_revision_before(pool) -> None:
+    """A row naming no book is the Տօնացոյց's: the revision before the book key keeps
+    running on the migrated database until the new one is deployed, and its inserts name
+    no book. The defaults go before the Ճաշոց is loaded (second_book.md, step 1, "The
+    defaults"); this test changes then to a row that must name its book."""
+    with pool.connection() as c:
         c.execute(
             "INSERT INTO page (page, layout, width, height, image) "
             "VALUES (1, 'x', 1, 1, 'i.png')"
         )
+        assert c.execute("SELECT book FROM page WHERE page = 1").fetchone()["book"] == (
+            "tonatsoyts"
+        )
+
+
+def test_the_running_revisions_inserts_still_work(pool, seeded) -> None:
+    """The inserts the app made before the book key (8efeac8: claims.claim and alert,
+    practice.start, export.release; the command line's naming no book but its practice
+    upsert, run only from the new code), verbatim, on the migrated schema: each row is the
+    Տօնացոյց's. Its reads name pages by number, which hold while one book is loaded."""
+    with pool.connection() as c:
+        uid = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        c.execute(
+            "INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)"
+        )
+        # claims.py:160, claims.py:503, practice.py:429 and :445, export.py:912 at 8efeac8
+        c.execute(
+            "INSERT INTO claim (page, pass, contributor, lease_until) "
+            "VALUES (%s, %s, %s, now() + %s) RETURNING *",
+            (520, "A", uid, "1 hour"),
+        ).fetchone()
+        c.execute(
+            "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
+            ("plant misses", uid, 520, "{}"),
+        )
+        set_id = c.execute(
+            "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
+            "RETURNING id",
+            (uid, 1, [521]),
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO practice_attempt (contributor, page, n, set_id) "
+            "VALUES (%s, %s, %s, %s) RETURNING *",
+            (uid, 521, 1, set_id),
+        ).fetchone()
+        c.execute(
+            "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
+            ("r1", "release", [520]),
+        ).fetchone()
+        for t in ("claim", "alert", "practice_set", "practice_attempt", "release"):
+            books = {r["book"] for r in c.execute(f"SELECT book FROM {t}")}
+            assert books == {"tonatsoyts"}, t
 
 
 def test_an_alert_on_a_page_names_its_book(pool, seeded) -> None:
     with pool.connection() as c, pytest.raises(psycopg.errors.CheckViolation):
-        c.execute("INSERT INTO alert (kind, page) VALUES ('x', 520)")
+        c.execute("INSERT INTO alert (kind, page, book) VALUES ('x', 520, NULL)")
 
 
 # ------------------------------------------------------------------ a second book
@@ -195,6 +269,7 @@ def _line(reg: str, line_id: str, n: int) -> dict:
 
 
 CH = "ch:p520/00000000000000aa"
+CH7 = "ch:p7/00000000000000aa"
 
 
 def test_two_books_hold_the_same_pdf_page(pool, seeded, client: TestClient) -> None:
@@ -239,7 +314,10 @@ def test_a_page_loads_only_with_its_books_ids(pool, seeded) -> None:
         assert c.execute("SELECT count(*) AS n FROM page WHERE page = 101").fetchone()["n"] == 0
 
 
-def test_the_region_check_takes_a_prefix(pool, seeded) -> None:
+def test_the_region_check_takes_a_known_prefix_of_its_book(pool, seeded) -> None:
+    """A region's id has a known book's prefix or none, and that book is its row's: a
+    ``ch:`` region of the Տօնացոյց, an unprefixed one of the Ճաշոց, or an unknown prefix
+    is refused by the database itself."""
     with pool.connection() as c:
         c.execute(
             "INSERT INTO page (book, page, layout, width, height, image) "
@@ -249,13 +327,42 @@ def test_the_region_check_takes_a_prefix(pool, seeded) -> None:
             "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
             "VALUES ('ch:p7/0123456789abcdef', 'chashots', 7, 'ch:p7.001', 1, '[]', '[]')"
         )
-        for bad in ("CH:p7/0123456789abcdef", "ch:p7/0123456789ABCDEF", "ch:7/0123456789abcdef"):
+        for book, page, bad in (
+            ("chashots", 7, "CH:p7/0123456789abcdef"),
+            ("chashots", 7, "ch:p7/0123456789ABCDEF"),
+            ("chashots", 7, "ch:7/0123456789abcdef"),
+            ("chashots", 7, "ch:p07/0123456789abcdef"),
+            ("chashots", 7, "zz:p7/0123456789abcdef"),
+            ("chashots", 7, "p7/0123456789abcdef"),
+            ("tonatsoyts", 520, "ch:p520/0123456789abcdef"),
+        ):
             with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
                 c.execute(
                     "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
-                    "VALUES (%s, 'chashots', 7, 'x', 2, '[]', '[]')",
-                    (bad,),
+                    "VALUES (%s, %s, %s, 'x', 2, '[]', '[]')",
+                    (bad, book, page),
                 )
+
+
+def test_an_attempt_is_of_its_sets_book(pool, seeded) -> None:
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO page (book, page, layout, width, height, image) "
+            "VALUES ('chashots', 7, 'chashots-2026', 1, 1, 'i.png')"
+        )
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('chashots', 7, 0)")
+        uid = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
+        set_id = c.execute(
+            "INSERT INTO practice_set (book, contributor, n, pages) "
+            "VALUES ('tonatsoyts', %s, 1, '{7}') RETURNING id",
+            (uid,),
+        ).fetchone()["id"]
+        with pytest.raises(psycopg.errors.ForeignKeyViolation):
+            c.execute(
+                "INSERT INTO practice_attempt (book, contributor, page, n, set_id) "
+                "VALUES ('chashots', %s, 7, 1, %s)",
+                (uid, set_id),
+            )
 
 
 def test_a_claim_and_its_package_keep_to_their_book(
@@ -293,6 +400,51 @@ def test_a_claim_and_its_package_keep_to_their_book(
     # no Ճաշոց image in the test's images dir: the Ճաշոց page's own image is looked for
     image = client.get(f"/api/claims/{pkg['claim']['id']}/image", headers=as_("alice"))
     assert image.status_code == 404
+
+
+def test_what_reads_one_book_refuses_two(pool, seeded, client: TestClient) -> None:
+    """With a second book loaded, the export's reader, and the app's routes that read as
+    it does (the accuracy panels, the snapshot, the typo queue), refuse with a 409 that
+    names the books, never a 500; with one, they read it."""
+    with pool.connection() as c:
+        assert one_book(c) == "tonatsoyts"
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+        cli.load_page(c, _header(520, "chashots"), [_line(CH, "ch:p520.001", 1)], cli.Seed.dev())
+        with pytest.raises(TwoBooks, match=r"2 books \(chashots, tonatsoyts\)") as e:
+            one_book(c)
+        assert isinstance(e.value, ExportError) and isinstance(e.value, Conflict)
+    for url, who in (
+        ("/api/admin/accuracy", "carol"),
+        ("/api/accuracy", "alice"),
+        ("/api/admin/snapshot", "carol"),
+        ("/api/admin/typos", "carol"),
+    ):
+        r = client.get(url, headers=as_(who))
+        assert r.status_code == 409 and "2 books" in r.json()["detail"], (url, r.text)
+
+
+def test_an_empty_database_holds_no_book(pg_url: str) -> None:
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
+        db.apply_schema(c)
+        c.row_factory = psycopg.rows.dict_row
+        assert one_book(c) is None
+
+
+def test_practice_keeps_to_one_book(pool, seeded, tmp_path: Path) -> None:
+    """Practice pages of two books are refused until practice by book (step 3), and
+    ``load-practice`` refuses a page of a book other than the practice pages'."""
+    with pool.connection() as c:
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)")
+        cli.load_page(c, _header(7, "chashots"), [_line(CH7, "ch:p7.001", 1)], cli.Seed.dev())
+        (tmp_path / "practice").mkdir()
+        with pytest.raises(SeedError, match="p7: a chashots page, and the practice pages are "
+                                            "tonatsoyts's"):
+            cli.load_practice(c, tmp_path, [7])
+        assert practice.practice_book(c) == "tonatsoyts"
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('chashots', 7, 1)")
+        with pytest.raises(Conflict, match=r"practice pages of 2 books \(chashots, tonatsoyts\)"):
+            practice.practice_book(c)
 
 
 def test_the_old_schema_fixture_has_no_book() -> None:

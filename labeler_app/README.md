@@ -801,10 +801,19 @@ $D db -- trust UID trained --note "…"
 ```
 
 - **A schema change** reaches the cloud database through `$D db -- init-db`, before
-  `$D app`: the schema is idempotent and, since practice and trust, only adds (new tables,
-  new columns with defaults), so the running revision keeps working on it
-  (`test_the_schema_applies_over_a_database_holding_work` applies the be9e295 schema with
-  work in it, then today's, twice). The order: `init-db`, then `app`, then `hosting`.
+  `$D app`, so the revision still running must work on the new schema until `app`
+  replaces it. The schema is idempotent and, since practice and trust, only adds (new
+  tables, new columns with defaults; `test_the_schema_applies_over_a_database_holding_work`
+  applies the be9e295 schema with work in it, then today's, twice). The book key
+  (`docs/backlog/second_book.md`, step 1) also changes keys: `page` and `practice_page`
+  become `(book, page)` and the foreign keys follow. The revision before it keeps working
+  because each new `book` column keeps its default `tonatsoyts`, so its inserts, which
+  name no book, still land (`test_the_running_revisions_inserts_still_work` runs them),
+  and while only the Տօնացոյց is loaded its reads by page number find one row. Only its
+  `load-practice` (`ON CONFLICT (page)`) fails on the new key: run the commands from the
+  new code. The schema takes its locks with `lock_timeout` 5 s, so an `init-db` behind
+  live claims fails and changes nothing rather than stalling the app; run it again. The
+  order: `init-db`, then `app`, then `hosting`.
 
 - Every command checks its logins first. `gcloud` and `firebase` sign-ins last about a
   day; an expired one stops the command before it changes anything, names the login to

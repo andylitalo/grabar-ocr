@@ -739,13 +739,13 @@ def load_practice(
         if not verify.exists():
             problems.append(f"p{page}: no {verify.name}")
             continue
-        verdicts, errors = shared_practice.parse(verify.read_text(encoding="utf-8"), page)
+        verdicts, errors = shared_practice.parse(verify.read_text(encoding="utf-8"), page, book)
         if errors:
             problems.append(f"p{page}: {verify.name}: {'; '.join(errors[:3])}")
             continue
         worn_file = folder / f"worn_{page}.jsonl"
         worn, errors = (
-            shared_practice.parse_worn(worn_file.read_text(encoding="utf-8"), page)
+            shared_practice.parse_worn(worn_file.read_text(encoding="utf-8"), page, book)
             if worn_file.exists()
             else ([], [])
         )

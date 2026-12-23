@@ -13,12 +13,28 @@ REPO = Path(__file__).resolve().parents[1]
 TREES = ("labeler_app/src", "grabar_shared/src", "edition/src")
 HELPER = REPO / "grabar_shared/src/grabar_shared/ids.py"
 SCHEMA = REPO / "labeler_app/src/labeler/schema.sql"
-# A hand-written region or line id pattern, or a parse by slicing: `p\d`, `p[0-9]`, the
-# 16 hex digits of a region's geometry, `[1:].split(...)`, `split("/", 1)[0]`, or a
-# test of an id's page by its text (`startswith(f"p{n}.")`)
+# Region and line id names: `region`, `line_id`, `lid`, `rid`, alone or in a longer
+# name (`region_id`, `old_lid`), or as a key (`r["region"]`)
+_NAME = r"\b(?:\w+_)?(?:region|line_id|lid|rid)(?:_\w+)?\b[\"']?\]?"
+# A hand-written id pattern or a parse of an id's text, the forms the helper replaced
+# and those like them:
 BY_HAND = re.compile(
-    r"p\\d|p\(\\d|p\[0-9\]|p\(\[0-9\]|\[0-9a-f\]\{16\}|\[1:\]\.split\(|"
-    r"\.split\(\"/\", 1\)\[0\]|startswith\(f\"p\{"
+    "|".join((
+        # a `p` and a digit in a regex: `p\d`, `p[0-9]`, `p([1-9]`, `p(?P<page>\d`
+        r"p(?:\((?:\?P<\w+>)?)?(?:\\d|\[[0-9]-9\])",
+        # a region's 16 hex digits
+        r"\[(?:0-9a-f|a-f0-9)\]\{16\}",
+        # a split or partition of an id on "/" or ".", or of any text after its `p`
+        _NAME + r"\.r?(?:split|partition)\(\s*[\"'][/.][\"']",
+        r"\[1:\]\.r?(?:split|partition)\(",
+        r"\.split\(\"/\", 1\)\[0\]",
+        # a slice up to its "/" or ".": `[1:region.index("/")]`
+        r"\[1:[^\]]*\.r?(?:index|find)\(\s*[\"'][/.][\"']",
+        # its `p` or a book's prefix taken off
+        r"removeprefix\(\s*[\"'](?:p|[a-z]+:)[\"']",
+        # its page tested by its text: `startswith(f"p{n}.")`
+        r"startswith\(f\"p\{",
+    ))
 )
 
 
@@ -27,9 +43,15 @@ def test_the_prefixes_name_the_registry_books() -> None:
     assert ids.BOOKS[""] == books.DEFAULT  # the Տօնացոյց keeps its ids unprefixed
 
 
-def test_the_schema_checks_regions_with_the_helpers_pattern() -> None:
-    checks = re.findall(r"region ~ '([^']*)'", SCHEMA.read_text(encoding="utf-8"))
-    assert checks and set(checks) == {ids.REGION_SQL}
+def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:
+    """The table's own check and the migration's (in a quoted string, its quotes doubled)
+    are the helper's pattern; the check of a region's book against its prefix is the
+    helper's expression."""
+    text = SCHEMA.read_text(encoding="utf-8")
+    plain = re.findall(r"region ~ '([^']+)'", text)
+    quoted = re.findall(r"region ~ ''([^']+)''", text)
+    assert len(plain) == 1 and len(quoted) == 1 and set(plain + quoted) == {ids.REGION_SQL}
+    assert re.sub(r"\s+", " ", text).count(ids.REGION_BOOK_SQL.replace("'", "''")) == 1
 
 
 def test_ids_are_parsed_only_by_the_helper() -> None:
@@ -52,5 +74,26 @@ def test_the_guard_catches_what_the_helper_replaced() -> None:
         'page = int(region_id.split("/", 1)[0][1:])',
         'if not lid.startswith(f"p{n}."):',
         "region ~ '^p[0-9]+/[0-9a-f]{16}$'",
+        # and forms like them
+        'page = int(region.split("/")[0][1:])',
+        'head, _, geometry = r["region"].partition("/")',
+        'page, n = line_id[1:].rsplit(".", 1)',
+        'page, _, n = lid.partition(".")',
+        'page = int(rid[1:rid.index("/")])',
+        'page = int(region[1:].removeprefix("ch:").split("/")[0])',
+        'n = int(line_id.removeprefix("p").split(".")[0])',
+        'm = re.match(r"p([1-9][0-9]*)", s)',
+        'm = re.match(r"p(?P<page>\\d+)", s)',
+        "_GEOMETRY = '[a-f0-9]{16}'",
     ):
         assert BY_HAND.search(old), old
+
+
+def test_the_guard_passes_what_is_no_id() -> None:
+    for fine in (
+        'lid, tab, text = row.partition("\\t")',
+        'name, _, ext = path.name.partition(".")',
+        'parts = grid.split(".")',
+        "page = ids.parse_region(region).page",
+    ):
+        assert not BY_HAND.search(fine), fine
