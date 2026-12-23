@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import projection as pj
 from labeler_fixtures import as_
-from test_labeler_export import _look_page, done_page_520, plan_file, run
+from test_labeler_export import R1, R2, R3, _look_page, done_page_520, plan_file, run
 
 from labeler import accuracy, cli
 from labeler.app import create_app
@@ -286,3 +286,112 @@ def test_the_rough_estimate_shows_only_while_the_live_point_is_missing() -> None
     bound_tile = js[js.index('$("acc-lower").textContent'):js.index("const cr = cert")]
     assert "rough" not in bound_tile and "machine" not in bound_tile
     assert 'id="acc-point-label"' in (web / "admin.html").read_text()
+
+
+
+def _every_plant_missed(client, pool) -> None:
+    """``_look_page``'s look (round C1 is p520 alone), with all its plants missed: single
+    0 of 2, multi 0 of 1, so the look's c_L is 0. The plant rates set to 0.5 (the
+    fixture has 0), so the rounds ahead add plants to the projection."""
+    _look_page(client, pool)
+    with pool.connection() as c:
+        c.execute("UPDATE plant SET caught = false")
+        c.execute("UPDATE config SET value = '0.5' WHERE key IN ('plant_rate', 'plant_rate_single')")
+
+
+def test_with_every_plant_missed_the_look_has_no_bound_and_the_panel_says_why(
+    client, panel, pool, plans: Path, monkeypatch
+) -> None:
+    """c_L = 0 at the look: no bound there (f·c_L = 0), the reason in ``missing`` per
+    stratum, and the rest of the payload as before. With fewer than ``MIN_PLANTS`` plants
+    the projection assumes the plan's catch rate, so later looks add plants caught and
+    have a bound: the bars come out as projected (none is reached on a 6-line book,
+    where a bar needs a bound of 0)."""
+    _every_plant_missed(client, pool)
+    projected = []
+    project_from = pj.project_from
+
+    def recorded(*args):
+        projected.append(project_from(*args))
+        return projected[-1]
+
+    monkeypatch.setattr(pj, "project_from", recorded)
+    with pool.connection() as snap:
+        direct = accuracy.admin_view(snap, plans)
+    ahead = projected[-1]
+    assert ahead[0].bounds["consensus"] is None  # round C1's look: c_L 0, no bound
+    assert any(a.bounds["consensus"] is not None for a in ahead[1:])  # later looks have one
+    for got in (_get(panel), direct):
+        cert, proj = got["certainty"], got["projection"]
+        assert cert["groups"]["consensus"]["look"]["c_lower"] == 0
+        assert cert["groups"]["consensus"]["bound"] is None and cert["book"]["bound"] is None
+        assert cert["book"]["point"] == 0.0  # no finds: the point needs no ĉ, and stays
+        assert proj["inputs"]["catch"] == {"single": pj.CATCH, "multi": pj.CATCH}
+        assert proj["checked"] == 3 and "missing" not in proj
+        assert proj["bars"] == [
+            {**b, "bar": f"{b['bar']:.1%}"} for b in pj.lines_to_bars(ahead, None, 6)
+        ]
+        assert (
+            "catch rate: no single plant has been caught yet (0 of 2), so the catch rate's "
+            "lower limit is 0 and a look has no bound until one is"
+        ) in got["missing"]
+        assert any(m.startswith("catch rate: no multi plant") for m in got["missing"])
+        assert (
+            "consensus bound: round 10% is complete, but no single or multi plant scored "
+            "by then was caught, so the catch rate's lower limit is 0"
+        ) in got["missing"]
+
+
+def test_with_every_plant_missed_and_counted_no_look_ahead_has_a_bound(
+    client, panel, pool, monkeypatch
+) -> None:
+    """With ``MIN_PLANTS`` lowered to the 3 plants, their ĉ of 0 is the catch rate assumed
+    ahead: c_L stays 0 at every look, so no bar is reached in this cycle."""
+    _every_plant_missed(client, pool)
+    monkeypatch.setattr(accuracy, "MIN_PLANTS", 1)
+    got = _get(panel)
+    proj = got["projection"]
+    assert proj["inputs"]["catch"] == {"single": 0.0, "multi": 0.0}
+    assert proj["inputs"]["catch_from"] == {"single": "plants", "multi": "plants"}
+    assert proj["bars"] == [
+        {"bar": b, "at_step": None, "lines": None} for b in ("1.0%", "0.5%", "0.1%")
+    ]
+
+
+def test_a_look_whose_due_lines_all_carry_a_plant_has_no_bound(
+    client, panel, pool, plans: Path
+) -> None:
+    """Every due line of round C1 planted: its effective share is 0, so it has no bound
+    and no point from its finds, as with a c_L of 0; the panel and the export answer."""
+    _look_page(client, pool)
+    with pool.connection() as c:
+        for reg in (R1, R2, R3):
+            c.execute(
+                "INSERT INTO plant (claim, region, source, stratum, type, at, original, "
+                "planted, caught, scored_at) SELECT id, %s, 'rate', 'single', 'confusable', "
+                "'{}', 'ա', 'բ', true, now() - interval '1 day' FROM claim",
+                (reg,),
+            )
+    got = _get(panel)
+    look = got["certainty"]["groups"]["consensus"]["look"]
+    assert (look["due"], look["planted"], look["f_effective"]) == (3, 3, 0)
+    assert look["c_lower"] > 0 and got["certainty"]["groups"]["consensus"]["bound"] is None
+    assert (
+        "consensus bound: round 10% is complete, but every one of its due audit lines "
+        "carries a plant, so its effective share is 0"
+    ) in got["missing"]
+    _, out, _ = run(pool, plans.parent)
+    cert = json.loads((out / "certainty.json").read_text())
+    assert cert["groups"]["consensus"]["bound"] is None
+
+
+def test_with_no_plants_at_all_the_projection_still_answers(client, panel, pool) -> None:
+    """No plant scored: no stratum has a c_L (None, not 0), so there is no bound to
+    project at a look, and the panel still answers."""
+    _look_page(client, pool)
+    with pool.connection() as c:
+        c.execute("DELETE FROM plant")
+    got = _get(panel)
+    assert got["certainty"]["book"]["bound"] is None
+    assert [b["bar"] for b in got["projection"]["bars"]] == ["1.0%", "0.5%", "0.1%"]
+    assert any("a stratum had no plants scored by then" in m for m in got["missing"])

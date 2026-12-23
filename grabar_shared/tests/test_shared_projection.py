@@ -89,3 +89,18 @@ def test_no_projection_while_a_stratum_has_no_plants() -> None:
     no_multi = {**PLAN, "plants": {"rates": {"single": 0.04, "multi": 0.0}, "changes": []}}
     ahead = pj.project_from(no_multi, _start("B"), rates=no_multi["plants"]["rates"])
     assert ahead[0].bounds["consensus"] is None and ahead[0].book is None
+
+
+def test_a_look_with_no_plant_caught_has_no_bound_and_later_looks_do() -> None:
+    """Round C1 checked, its plants all missed (single 0 of 2, multi 0 of 1): c_L is 0 at
+    C1's look, which has no bound; later looks add plants caught at ``CATCH``, so theirs
+    have a c_L above 0 and a bound."""
+    first = pj.STEPS[0][0]
+    done = {first: pj.stages(PLAN)[0].checked}
+    live = _start("B", done=done, plants={"single": (0, 2), "multi": (0, 1)})
+    ahead = pj.project_from(PLAN, live)
+    assert ahead[0].label == first and ahead[0].lines == 0
+    assert ahead[0].bounds["consensus"] is None and ahead[0].book is None
+    later = [a for a in ahead[1:] if a.bounds["consensus"] is not None]
+    assert later and later[0].bounds["consensus"] > 0
+    assert any(a.book is not None for a in ahead)
