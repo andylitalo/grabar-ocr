@@ -22,7 +22,9 @@ qualifies when nothing in ``problems`` holds:
 - it isn't gold, and its page isn't a practice page;
 - the save has no typo mark: a decider who typed the intended form would be scored wrong
   on a convention, not a reading;
-- it has two distinct wrong readings to show (``known.wrong_readings``);
+- it can make an item (``item_problems``, shared with ``make``): a machine text that is
+  there, inside the allowlist and not the answer, and another wrong reading to show
+  beside it (``known.wrong_readings``);
 - no answer is loaded for it from another save (``grown_answer.submission``).
 
 **The answers** (``write``, ``labeler.cli grow-checks --transcriptions``) go in
@@ -205,8 +207,7 @@ def candidates(conn: psycopg.Connection, book: str) -> list[dict]:
             problems.append("on a practice page")
         if a["id"] in marked:
             problems.append("a typo mark")
-        if len(known.wrong_readings(readings.get(reg, {}), a["text"], 2)) < 2:
-            problems.append("fewer than two distinct wrong readings")
+        problems += item_problems(a["text"], machine(r["prefill"]), readings.get(reg, {}))
         if loaded.get(reg, a["id"]) != a["id"]:
             problems.append("its loaded answer grew from another save")
         out.append(
@@ -500,16 +501,36 @@ def make(
     (``src`` private: ``machine``, ``wrong``). None when the machine text is missing,
     right, or has a character outside the allowlist, or when no other wrong reading is
     left."""
-    if not prefill or prefill == answer or tx.unlisted(prefill):
-        return None
-    others = [t for t in known.wrong_readings(readings, answer, len(_texts(readings)))
-              if t != prefill]
-    if not others:
+    if item_problems(answer, prefill, readings):
         return None
     opts = [{"key": rd.key(rng), "text": t, "src": src}
-            for t, src in ((prefill, "machine"), (others[0], SOURCE))]
+            for t, src in ((prefill, "machine"), (_others(answer, prefill, readings)[0], SOURCE))]
     rng.shuffle(opts)
     return opts
+
+
+def item_problems(answer: str, prefill: str | None, readings: dict) -> list[str]:
+    """Why a line with ``answer`` can't make a grown check (``make``), as ``candidates``
+    reports it; empty when it can. ``prefill``: the machine text as read
+    (``claims.machine``). A machine text missing, outside the allowlist or the answer
+    itself has its own reason; "fewer than two distinct wrong readings" when no wrong
+    reading is left beside the machine text."""
+    out = []
+    if not prefill:
+        out.append("no machine text")
+    elif tx.unlisted(prefill):
+        out.append("a machine text outside the allowlist")
+    elif prefill == answer:
+        out.append("its machine text is the answer")
+    if not _others(answer, prefill, readings):
+        out.append("fewer than two distinct wrong readings")
+    return out
+
+
+def _others(answer: str, prefill: str | None, readings: dict) -> list[str]:
+    """The line's wrong readings other than its machine text, nearest ``answer`` first."""
+    return [t for t in known.wrong_readings(readings, answer, len(_texts(readings)))
+            if t != prefill]
 
 
 def _texts(readings: dict) -> list[str]:

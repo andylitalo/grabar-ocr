@@ -546,7 +546,9 @@ maintainer's R0 save, verified on the crop. It sits beside the gold lines' plant
    - its final save has no typo mark. A decider who typed the
      intended form would be scored wrong on a convention, not on a reading;
    - it can make an item (3): it has two distinct wrong readings with no character
-     outside the allowlist.
+     outside the allowlist. Since G2-D4 (maintainer, 2026-12-23) one of them is the
+     machine text, so that must be there, inside the allowlist and not the answer
+     (`grown.item_problems`, which `make` uses too).
 
    The three lines on the pages promoted next drop out because that practice set is
    loaded first: those pages are practice pages by then, so there is no option to skip

@@ -558,7 +558,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   none of these holds: the save isn't an admin's; the line's final text isn't that save
   (`single`); a report, an open adjudication item or an unanswered known-answer item on
   the line; a character outside the allowlist; gold; a practice page; a typo mark on the
-  save; fewer than two distinct wrong readings to show (`known.wrong_readings`). With
+  save; no item it can make (`grown.item_problems`, as `make` shows one: no machine text,
+  a machine text outside the allowlist or the answer itself, or fewer than two distinct
+  wrong readings, the machine text one of them; `known.wrong_readings`). With
   `--transcriptions` it also writes `grown/page_<N>.json` for each page with a qualifying
   line (those lines only, in the `/transcribe` records' shape with `grown: {submission,
   final_status}`, ids unprefixed, through `grabar_shared.jsonfmt`), and an empty one for

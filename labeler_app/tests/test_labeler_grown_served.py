@@ -14,10 +14,11 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from grabar_shared import ids
 from grabar_shared.stats import clopper_pearson_upper
 from grabar_shared.text import fold
 from labeler_fixtures import as_, region
-from test_labeler_book_cli import CH, load_ch
+from test_labeler_book_cli import CH, ch_region, load_ch
 from test_labeler_export import plan_file, run
 from test_labeler_known import _gold, _shape
 from test_labeler_trusted import _audit_change, _id, _sql
@@ -489,6 +490,56 @@ def test_withdraw_grown_marks_a_loaded_answer_wrong_and_logs_it(
         cli.main(["withdraw-grown", "p521.001", "--wrong"])
     g = client.get("/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]
     assert (g["answered"], g["left_out"]) == (0, 1)  # the check answered on it leaves
+
+
+@pytest.mark.parametrize("was", ["changed", "practice"])
+def test_withdraw_grown_turns_a_withdrawn_answer_wrong(
+    client, pool, served, pg_url, monkeypatch, capsys, was
+) -> None:
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    _sql(pool, "UPDATE grown_answer SET withdrawn = %s, withdrawn_at = now()", was)
+    cli.main(["withdraw-grown", "p521.001", "--wrong"])
+    assert json.loads(capsys.readouterr().out)["was"] == was
+    assert _sql(pool, "SELECT withdrawn FROM grown_answer")[0]["withdrawn"] == "wrong"
+
+
+def test_withdraw_grown_on_another_books_line(pool, seeded, pg_url, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
+    reg = ch_region(101, 1)
+    with pool.connection() as c:
+        load_ch(c, 101, 1)
+        cid = c.execute(
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until) "
+            "VALUES (%s, 101, 'A', 1, 'done', now()) RETURNING id", (CH,)).fetchone()["id"]
+        sub = c.execute(
+            "INSERT INTO submission (client_id, claim, region, contributor, pass, text, "
+            "raw_text, status) VALUES (gen_random_uuid(), %s, %s, 1, 'A', %s, %s, 'done') "
+            "RETURNING id", (cid, reg, ANSWER, ANSWER)).fetchone()["id"]
+        c.execute(
+            "INSERT INTO grown_answer (region, book, page, answer, raw, submission, source, "
+            "verified) VALUES (%s, %s, 101, %s, %s, %s, 'grown/page_101.json', '{}')",
+            (reg, CH, ANSWER, ANSWER, sub))
+    line = ids.line_id(CH, 101, 1)
+    with pytest.raises(Invalid, match="not tonatsoyts's"):
+        cli.main(["withdraw-grown", line, "--wrong"])
+    cli.main(["withdraw-grown", line, "--wrong", "--book", CH])
+    assert json.loads(capsys.readouterr().out) == {
+        "line_id": line, "region": reg, "withdrawn": "wrong", "was": None}
+
+
+def test_a_decider_whose_only_grown_answer_is_wrong_leaves_the_baseline(
+    client, pool, served
+) -> None:
+    item = _next(client)
+    assert _decide(client, item, text=W3).status_code == 200
+    _sql(pool, "INSERT INTO known_item (region, contributor, type, at, original, planted, "
+         "shown, shown_pos, raw_text, answered_at, caught) VALUES (%s, %s, 'confusable', "
+         "'{}', 'ա', 'ո', 'ո', 0, 'ո', now(), true)", region(522, 1), _id(pool, "bob"))
+    get = lambda: client.get(  # noqa: E731
+        "/api/admin/stats?alpha=0.05", headers=as_("carol")).json()["grown"]["planted"]
+    assert get() == {"deciders": 1, "checks": 1, "undone": 1, "c": 1.0}
+    _sql(pool, "UPDATE grown_answer SET withdrawn = 'wrong', withdrawn_at = now()")
+    assert get() == {"deciders": 0, "checks": 0, "undone": 0, "c": None}
 
 
 WEB = Path(__file__).resolve().parents[1] / "web"
