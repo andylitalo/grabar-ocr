@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from labeler_fixtures import as_, region
 
-from labeler import cli, db, practice
+from labeler import cli, db
 from labeler.bundle import SeedError
 from labeler.errors import Conflict
 from labeler.export import ExportError, TwoBooks, one_book
@@ -53,7 +53,8 @@ def _book_key_oids(c: psycopg.Connection) -> dict[str, int]:
         name: oid
         for name, oid in c.execute(
             "SELECT conname, oid::int FROM pg_constraint WHERE connamespace = "
-            "'public'::regnamespace AND (conname LIKE '%%book%%' OR conname = "
+            "'public'::regnamespace AND conrelid <> 'book_trust'::regclass "
+            "AND (conname LIKE '%%book%%' OR conname = "
             "'region_region_check' OR conname IN ('page_pkey', 'practice_page_pkey'))"
         )
     }
@@ -133,6 +134,8 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         for b, a in zip(before[t], after[t]):
             if t in BOOKED:
                 assert a.pop("book") == "tonatsoyts", t
+            if t == "practice_set":  # a full set (trust per book)
+                assert a.pop("short") is False
             if t == "contributor":  # no book chosen yet: the Տօնացոյց is served (step 3)
                 assert a.pop("book") is None
             assert a == b, t
@@ -459,22 +462,6 @@ def test_an_empty_database_holds_no_book(pg_url: str) -> None:
         db.apply_schema(c)
         c.row_factory = psycopg.rows.dict_row
         assert one_book(c) is None
-
-
-def test_practice_keeps_to_one_book(pool, seeded, tmp_path: Path) -> None:
-    """Practice pages of two books are refused until practice by book (step 3), and
-    ``load-practice`` refuses a page of a book other than the practice pages'."""
-    with pool.connection() as c:
-        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)")
-        cli.load_page(c, _header(7, "chashots"), [_line(CH7, "ch:p7.001", 1)], cli.Seed.dev())
-        (tmp_path / "practice").mkdir()
-        with pytest.raises(SeedError, match="p7: a chashots page, and the practice pages are "
-                                            "tonatsoyts's"):
-            cli.load_practice(c, tmp_path, [7], book="chashots")
-        assert practice.practice_book(c) == "tonatsoyts"
-        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('chashots', 7, 1)")
-        with pytest.raises(Conflict, match=r"practice pages of 2 books \(chashots, tonatsoyts\)"):
-            practice.practice_book(c)
 
 
 def test_the_old_schema_fixture_has_no_book() -> None:

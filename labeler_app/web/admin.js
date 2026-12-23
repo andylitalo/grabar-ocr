@@ -20,6 +20,7 @@ let AUTH = null;
 let DATA = null;
 let ONLY = null; // a contributor id: show only their alerts and plants
 let ALPHA = null; // the α typed in, or null for the plan's
+let PERSON_BOOK = null; // the book person() shows the trust on, which the trust control sets
 
 async function api(path, { method = "GET", body } = {}) {
   const headers = await AUTH.headers();
@@ -215,33 +216,38 @@ const nameOf = (id) => {
 async function person() {
   // The person shown: their trust and role with their controls and changes, and their
   // practice attempts (GET /api/admin/contributors/{id}/practice; keys shown, to admins
-  // only).
+  // only), on the book the page shows (DATA.book), named in the request: never the book
+  // chosen since, in another tab.
   $("person").hidden = ONLY === null;
   if (ONLY === null) return;
   const id = ONLY;
   $("person-name").textContent = nameOf(id);
   $("trust-msg").textContent = "";
   $("role-msg").textContent = "";
-  const r = await api(`/api/admin/contributors/${id}/practice`);
+  const r = await api(`/api/admin/contributors/${id}/practice?book=${encodeURIComponent(DATA.book)}`);
   if (ONLY !== id) return;
   if (r.status !== 200) {
     $("person-state").textContent = `Their trust didn't load (${detail(r)}).`;
     return;
   }
   const d = r.data;
+  PERSON_BOOK = d.book;
   // admins aren't gated (practice.gate): no control, so nobody pauses an admin by mistake;
   // nor a role control: admins are set by labeler.cli add-contributor (409 here)
   const entry = DATA.contributors.find((x) => x.id === id);
   const admin = entry?.role === "admin";
   for (const f of ["trust-form", "trust-help", "role-form", "role-help"]) $(f).hidden = admin;
-  $("trust-to").value = d.trust;
+  $("trust-to").value = d.trust; // provisional shows as it is, though it can't be chosen
+  $("trust-book").textContent = d.book_title;
   if (!admin) $("role-to").value = d.role;
   // what the maintainer judges by (the R1 design): not a gate
   $("role-basis").textContent = entry ? `${entry.pages_done} pages done, plants caught `
     + `${entry.plants.caught} of ${entry.plants.caught + entry.plants.missed}, gold agreement `
     + `${entry.gold.agree} of ${entry.gold.lines}, ${entry.decisions} decisions, checks found `
     + `${entry.checks.found} of ${entry.checks.of}` : "";
-  let state = `Trust: ${d.trust} since ${when(d.trust_at)}.`;
+  let state = `Trust (${d.book_title}): ${d.trust} since ${when(d.trust_at)}.`;
+  const v = d.verification; // provisional: the check after a one-page practice set
+  if (v) state += ` Check after a one-page set: ${v.caught} of ${v.checked} found, of ${v.of} (needs ${v.needed}).`;
   const st = d.practice;
   if (st) {
     const where = { todo: "to do", active: "a page open",
@@ -264,7 +270,8 @@ async function person() {
   tc.replaceChildren();
   for (const c of d.changes) {
     const by = c.source === "admin" ? `${nameOf(c.admin)} (admin page)`
-      : c.source === "practice" ? "passing a practice set" : "the CLI";
+      : c.source === "practice" ? "passing a practice set"
+      : c.source === "verification" ? "the check after a one-page set" : "the CLI";
     tc.append(row(when(c.at), c.trust, by, c.note || "–"));
   }
   if (!d.changes.length) tc.append(row(el("td", { colspan: "4", class: "empty" }, "No changes.")));
@@ -326,17 +333,24 @@ async function person() {
 
 async function setTrust(e) {
   // POST …/trust with a required note; asks first when the change releases a page they
-  // hold (any change away from trained does: practice.set_trust).
+  // hold (any change away from trained does: practice.set_trust). On the book shown
+  // (PERSON_BOOK), named in both requests.
   e.preventDefault();
   const id = ONLY;
+  const book = encodeURIComponent(PERSON_BOOK);
   const to = $("trust-to").value;
   const note = $("trust-note").value.trim();
+  if (to === "provisional") { // shown, not settable: pick practice, trained or paused
+    $("trust-msg").textContent = "Provisional is set by the practice result: choose practice, "
+      + "trained or paused.";
+    return;
+  }
   if (!note) {
     $("trust-msg").textContent = "A note is required: why the change.";
     $("trust-note").focus();
     return;
   }
-  const now = await api(`/api/admin/contributors/${id}/practice`); // the claim held now
+  const now = await api(`/api/admin/contributors/${id}/practice?book=${book}`); // the claim held now
   if (now.status !== 200) {
     $("trust-msg").textContent = detail(now);
     return;
@@ -345,7 +359,8 @@ async function setTrust(e) {
   if (held && to !== "trained" && !confirm(`${nameOf(id)} holds ${page(held.page, held.page_number)}. `
       + `Setting their trust to ${to} releases it back to the queue (not counted as a Can't `
       + "finish). Go ahead?")) return;
-  const r = await api(`/api/admin/contributors/${id}/trust`, { method: "POST", body: { trust: to, note } });
+  const r = await api(`/api/admin/contributors/${id}/trust?book=${book}`,
+    { method: "POST", body: { trust: to, note } });
   if (r.status !== 200) {
     $("trust-msg").textContent = detail(r);
     return;

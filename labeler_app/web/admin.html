@@ -74,8 +74,10 @@
 
     <section>
       <h2>Contributors</h2>
-      <p class="hint">Trust: practice (a new contributor, on the practice pages), trained
-        (real pages) or paused. Plants of every source count here, practice plants
+      <p class="hint">Trust, on the book shown (trust is per book): practice (a new
+        contributor, on the practice pages), provisional (passed a one-page set, trained on
+        another book: real pages, while their first 4 checked plants decide), trained (real
+        pages) or paused. Plants of every source count here, practice plants
         too. “Recent”: misses among the person's last checked plants in real work (no
         practice plants), the plant-miss alert's window; red once they reach its
         threshold. Gold: their done saves on gold lines
@@ -98,8 +100,11 @@
       <h2>Trust, role and practice: <span id="person-name"></span></h2>
       <p id="person-state" class="lead"></p>
       <form id="trust-form" class="inline">
-        <label>Set trust <select id="trust-to">
+        <!-- the book it acts on (the admin's chosen book); provisional shows, but only the
+             practice result sets it (practice.set_trust refuses it) -->
+        <label>Set trust on <span id="trust-book"></span> <select id="trust-to">
           <option value="practice">practice</option>
+          <option value="provisional" disabled>provisional (set by the practice result)</option>
           <option value="trained">trained</option>
           <option value="paused">paused</option>
         </select></label>
@@ -107,9 +112,10 @@
         <button>Change</button>
         <span id="trust-msg" class="hint"></span>
       </form>
-      <p id="trust-help" class="hint">Leaving trained releases the page they hold (asked first,
-        naming the page held when the question opens; not counted as a Can't finish). Any change stops an open practice page, and practice starts the
-        practice pages afresh.</p>
+      <p id="trust-help" class="hint">The change is on the book shown. Leaving trained releases
+        the page of it they hold (asked first, naming the page held when the question opens;
+        not counted as a Can't finish). Any change stops an open practice page of the book,
+        and practice starts its practice pages afresh, with a full set.</p>
       <form id="role-form" class="inline">
         <label>Set role <select id="role-to">
           <option value="contributor">contributor</option>
