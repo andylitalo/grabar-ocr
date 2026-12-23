@@ -828,7 +828,8 @@ $D db -- trust UID trained --note "…"
   become `(book, page)` and the foreign keys follow, and the new `book` columns tag the
   rows already there `tonatsoyts`, then lose their default: every insert names its book.
   A revision from before the book key names none, so its inserts are refused on this
-  schema (`test_the_revision_before_the_book_key_can_no_longer_insert`). So the deploy
+  schema, a page-less alert's too (`alert.book` is `NOT NULL`;
+  `test_the_revision_before_the_book_key_can_no_longer_insert`). So the deploy
   that drops the defaults comes after the book key's own: that one kept them for the
   revision it replaced, and this one runs only once the book key's revision is the one
   running, never in the same deploy. The schema takes its locks with `lock_timeout` 5 s,

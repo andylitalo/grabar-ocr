@@ -127,7 +127,7 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)  # idempotent
         assert _rows(c) == after
         assert _catalog(c) == catalog
-        assert _book_key_oids(c) == oids and len(oids) == 13
+        assert _book_key_oids(c) == oids and len(oids) == 12
     for t in TABLES:
         assert len(after[t]) == len(before[t]) and before[t], t
         for b, a in zip(before[t], after[t]):
@@ -158,7 +158,8 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
     assert "claim_one_per_page_pass" not in indexes and "region_page" not in indexes
     defaults = {(t, col): (d, nullable) for t, col, d, nullable in catalog[2]}
     for t in BOOKED:
-        assert defaults[t, "book"] == (None, "YES" if t == "alert" else "NO"), t
+        assert defaults[t, "book"] == (None, "NO"), t
+    assert ("alert", "alert_book_check") not in cons  # NOT NULL replaces it
 
 
 def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
@@ -208,6 +209,10 @@ def test_the_revision_before_the_book_key_can_no_longer_insert(pool, seeded) -> 
                 "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
                 ("plant misses", uid, 520, "{}"),
             ),
+            (  # the same insert without a page: a failed practice set's (practice.py:933)
+                "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
+                ("practice set failed", uid, None, "{}"),
+            ),
             (
                 "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
                 "RETURNING id",
@@ -223,15 +228,15 @@ def test_the_revision_before_the_book_key_can_no_longer_insert(pool, seeded) -> 
                 ("r1", "release", [520]),
             ),
         ):
-            with pytest.raises(
-                (psycopg.errors.NotNullViolation, psycopg.errors.CheckViolation)
-            ), c.transaction():
+            with pytest.raises(psycopg.errors.NotNullViolation), c.transaction():
                 c.execute(sql, args)
 
 
-def test_an_alert_on_a_page_names_its_book(pool, seeded) -> None:
-    with pool.connection() as c, pytest.raises(psycopg.errors.CheckViolation):
-        c.execute("INSERT INTO alert (kind, page, book) VALUES ('x', 520, NULL)")
+def test_every_alert_names_its_book(pool, seeded) -> None:
+    """With a page or without one (a failed practice set's alert names its set's book)."""
+    for page in (520, None):
+        with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
+            c.execute("INSERT INTO alert (kind, page, book) VALUES ('x', %s, NULL)", (page,))
 
 
 # ------------------------------------------------------------------ a second book
