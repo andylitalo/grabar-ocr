@@ -392,8 +392,9 @@ def test_an_answer_changes_neither_the_export_nor_certainty(
 
 def test_the_tile_sets_real_errors_against_the_planted_checks(client, pool, served) -> None:
     _grow(client, pool, L2, ANSWER2, _readings(V1, V2, V2), 522)
-    for text in (W3, V1):  # both grown checks missed
+    for _ in range(2):  # both grown checks missed, drawn in either order
         item = _next(client)
+        text = W3 if item["line_id"] == "p521.001" else V1
         assert _decide(client, item, text=text).status_code == 200
     _gold(pool, GOLD, readings=_readings(ANSWER, W1, W3), done_by=None)
     item = _next(client)
