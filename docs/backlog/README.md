@@ -41,19 +41,22 @@ published as `corpus/book.grabar.draft.md` (183 pages, 14,127 lines; no p.641) w
 separate feature: to be planned (maintainer). Since 2026-12-15 the labeler has gained the
 contributor agreement at sign-in (#148, #150, #151), an admin's snapshot of the text
 (#146), the polished screen (#153), practice sets with promoted pages (#154, #165), an
-admin's *Open a page* and line correction (#164) and the misprint panel (#166); live as
-`labeler-00035-4bn` (2026-12-21). Four practice pages are live (p497, p610, p517, p616),
+admin's *Open a page* and line correction (#164) and the misprint panel (#166), and on
+2026-12-23 a second book's serving, trust and practice (#176–#178, #182, #184, #187),
+grown checks G1 (#183), the accuracy panels' fix (#186) and the UX redesign, phase 1
+(#188); live as `labeler-00042-s9c` (2026-12-23). Four practice pages are live (p497, p610, p517, p616),
 each set one Volume I page with one Volume II page (maintainer, 2026-12-18). Phase 13, the
 reading edition, is decided (#156, 2026-12-16), with its backbone (#157) and joins (#159)
 built; its reader, step 4, is open (#160). Gemini batch jobs and the line-image resolution
 setting are in the corrector (#161), and a fresh layout review attaches drop capitals to
-their lines (#162). A second book, the Ճաշոց, is designed, not scheduled
+their lines (#162). A second book, the Ճաշոց, has steps 1–3 built and live
 (`second_book.md`), on a code repo plus one data repo per book (`multi_book_repo.md`,
 option C; maintainer, 2026-12-21; #163).
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
 1. R0, step 6: the maintainer labels real pages (Phase 12, "R1 design", R9), with the next
-   practice set, p470 and p560, promoted from them.
+   practice set, p470 and p560, promoted from them; grown checks G2 (being built) is served
+   once 14 verified lines qualify.
 2. R1 is built (#139–#142, 2026-12-11); next R2 (invites).
 3. Pass A over the flagged lines with the round-1 audit lines → E and F → the first
    consensus bound (step 10).
