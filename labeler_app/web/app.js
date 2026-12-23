@@ -36,6 +36,7 @@ import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
 import { LINE_MAX } from "./limits.js";
 import { cutLine, loadImage, outline, viewFor } from "./lines.js";
+import { Pager, adminBadge, ago, attentionCount, el, rememberAll, wireTopbar } from "./chrome.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -135,6 +136,7 @@ const S = {
   agreementNote: null,  // home's notice after "I agree", when it cut a practice save off
   done: 0,              // the end-of-page screen shown, counted (doneScreen), so its
                         // plants, loaded after it, land on it and not on a later one
+  books: [],            // GET /api/me's `books`: a finished page of another book names it
 };
 
 // --- the server ------------------------------------------------------------------
@@ -263,6 +265,8 @@ async function flush() {
 // --- screens ---------------------------------------------------------------------
 
 function show(id) {
+  // One screen at a time. Its class on the body sets its layout (app.css), and hides the
+  // top bar's nav on the label screen, focus mode, and the agreement (chrome.css)
   for (const s of ["signin", "agreement", "home", "label", "done"]) {
     $(s).hidden = s !== id;
     document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
@@ -307,10 +311,15 @@ async function start() {
     return;
   }
   $("who").textContent = me.data.first_name;
-  $("sign-out").hidden = false;
-  $("agreement-link").hidden = false;
+  $("account").hidden = false;
+  rememberAll(S.uid); // the folded sections, as this person left them on this device
   if (me.data.agreement.agreed) flush(); // else after "I agree"
   home(me.data);
+  // the admin page's menu links "Agreement and credit" here (/#agreement)
+  if (location.hash === "#agreement") {
+    history.replaceState(null, "", location.pathname);
+    if (me.data.agreement.agreed) agreementScreen();
+  }
 }
 
 // --- the contributor agreement ---------------------------------------------------------
@@ -398,16 +407,19 @@ async function agreementSubmit(e) {
 }
 
 function home(me) {
-  // The dashboard (maintainer, 2026-12-06): a greeting, the changes waiting for a decider,
-  // the lines needing an admin, my progress and the book's, then Continue labeling.
-  // Before any of it, the current agreement (agreementScreen).
+  // The dashboard (maintainer, 2026-12-06; the UX redesign, 2026-12-23: D3, D5): a
+  // greeting, the one way on first (my page in progress, Continue labeling, the page I
+  // finished last), then the changes waiting for a decider, for admins what waits for them,
+  // my progress and the book's, and my finished pages; the folded sections last. Before any
+  // of it, the current agreement (agreementScreen).
   if (!me.agreement.agreed) return agreementScreen();
   show("home");
   S.mode = "label";
+  S.books = me.books || [];
   const name = (me.first_name || "").trim();
   $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
   bookPicker(me);
-  $("finished-pages").innerHTML = "";
+  $("finished-pages").replaceChildren();
   $("finished-wrap").hidden = true; // the dashboard lists them (finishedPages)
   $("home-error").textContent = "";
   $("notice").hidden = !me.notice;
@@ -415,19 +427,19 @@ function home(me) {
   verifyNote(me.verification);
   $("decide-card").hidden = true;
   $("checks-wrap").hidden = true;
-  $("attention-card").hidden = true;
   for (const id of [
-    "stats", "tile-current", "empty", "dash-note", "accuracy-card", "acc-note", "team-card",
+    "stats", "tile-current", "empty", "last-wrap", "dash-note", "admin-strip", "team-card",
   ]) {
     $(id).hidden = true;
   }
-  // the admin page (admin.html) for admins only; its route refuses anyone else
-  $("admin-link").hidden = me.role !== "admin";
+  // the top bar's Labeling | Admin, for admins only (a contributor has one destination);
+  // the admin page's routes refuse anyone else
+  $("nav").hidden = me.role !== "admin";
   // admins: open a chosen page (the server takes `page` from any worker; only admins get
   // the control)
   $("open-card").hidden = me.role !== "admin";
   $("open-msg").textContent = "";
-  $("open-list").innerHTML = ""; // a page's state may have changed since
+  $("open-list").replaceChildren(); // a page's state may have changed since
   S.practice = me.practice || null;
   // admins are never gated (practice.gate), whatever their trust says
   const away = me.role !== "admin" && (!!me.practice || me.trust === "paused");
@@ -442,7 +454,6 @@ function home(me) {
   dashboard();
   if (me.role === "admin") {
     attention();
-    accuracyPanel();
   } else {
     teamAccuracy();
   }
@@ -634,14 +645,18 @@ async function dashboard() {
   $("book-bar").value = book.pages_done;
   finishedPages(r.data.finished, mine.pages_done);
   const waiting = decide && decide.count;
-  $("decide-card").hidden = !waiting;
-  // the count only: no line is named, so none marks the check it isn't (orchestrator,
-  // 2026-12-11)
-  if (waiting) $("decide-count").textContent = `(${decide.count})`;
   // the checks among the items I decided (R1 design: known-answer items), once there is one
   const checks = decide && decide.checks;
-  $("checks-wrap").hidden = !(checks && checks.of);
-  if (checks && checks.of) $("checks-count").textContent = `${checks.found} of ${checks.of}`;
+  const checked = checks && checks.of;
+  // the strip shows while changes wait or I have check results; with none waiting, the
+  // results stay and Decide changes goes
+  $("decide-card").hidden = !(waiting || checked);
+  $("decide").hidden = !waiting;
+  // the count only: no line is named, so none marks the check it isn't (orchestrator,
+  // 2026-12-11)
+  $("decide-count").textContent = waiting ? `(${decide.count})` : "(none waiting)";
+  $("checks-wrap").hidden = !checked;
+  if (checked) $("checks-count").textContent = `${checks.found} of ${checks.of}`;
 }
 
 async function checkResults() {
@@ -665,233 +680,104 @@ async function checkResults() {
   await revealPlants(checks, seq, () => Promise.resolve(null));
 }
 
+const FINISHED_SIZE = 10; // rows to a page (D6, phase 1: paged on the client)
+const FIN = { rows: [], sort: "latest", pager: null };
+
+const pageName = (e) => `Page ${e.page}` + (e.page_number ? ` (printed ${e.page_number})` : "");
+
 function finishedPages(rows, total) {
   // The pages I finished that the server lists (every one I can still correct, and the
-  // latest 50 of the others: claims.FINISHED_SHOWN), each with Results, its end-of-page
-  // reveal again (maintainer, 2026-12-07); `total` is every page I finished
-  // (mine.pages_done), so a line says how many earlier ones aren't listed. A page I can still correct opens from its name; one past pass B or released
-  // only shows its reveal. In printed page order (maintainer, 2026-12-08): by the printed
-  // number, then the PDF page; one with no printed number goes last.
-  const ul = $("finished-pages");
-  ul.innerHTML = "";
+  // latest 50 of the others: claims.FINISHED_SHOWN), the latest first as it sends them, or
+  // in printed page order (by the printed number, then the PDF page; one with no printed
+  // number last), found by a PDF or printed page number, ten to a page (maintainer,
+  // 2026-12-23: D5, D6). The latest is tagged "Last finished", and the hero links it. Each
+  // row is one button, to its results (its end-of-page reveal again; maintainer,
+  // 2026-12-07), which have Correct this page while I can still correct it. `total` is
+  // every page I finished (mine.pages_done), so a line says how many earlier ones aren't
+  // listed.
+  FIN.rows = rows;
   $("finished-wrap").hidden = !rows.length;
+  $("finished-count").textContent = rows.length ? `(${rows.length.toLocaleString()})` : "";
   const more = Math.max(0, total - rows.length);
   $("finished-more").hidden = !more;
   $("finished-more").textContent = more
     ? `${more.toLocaleString()} earlier finished ${more === 1 ? "page isn't" : "pages aren't"} `
       + "listed."
     : "";
-  const printed = (e) => {
-    const n = parseInt(e.page_number, 10);
-    return Number.isNaN(n) ? Infinity : n;
-  };
-  const byPage = [...rows].sort((a, b) => (printed(a) - printed(b)) || (a.page - b.page));
-  for (const e of byPage) {
-    const li = document.createElement("li");
-    const name = `Page ${e.page}` + (e.page_number ? ` (printed ${e.page_number})` : "");
-    let page;
-    if (e.editable) {
-      page = document.createElement("button");
-      page.className = "free";
-      page.title = "Open this page to correct it";
-      page.onclick = () => openClaim(e.id);
-    } else {
-      page = document.createElement("span");
-      page.className = "closed";
-      page.title = "Closed: a second reviewer has started on it, or it was released";
-    }
-    page.textContent = name;
-    const results = document.createElement("button");
-    results.className = "link";
-    results.textContent = "Results";
-    results.onclick = () => finished(e.id);
-    li.append(page, results);
-    ul.appendChild(li);
+  const last = rows[0];
+  $("last-wrap").hidden = !last;
+  if (last) {
+    $("last-link").textContent = `${pageName(last)}, its results`;
+    $("last-link").onclick = () => finished(last.id, null, last);
   }
+  drawFinished();
 }
 
-// The accuracy panel's kinds of line, in the server's order (labeler.accuracy.KINDS); each
-// takes its colour from app.css (.acc-k0 to .acc-k6, a fixed order, never cycled).
-const ACC_KINDS = [
-  ["consensus_machine", "Consensus: machine text, not audited"],
-  ["flagged_machine", "Flagged: machine text, not yet reviewed"],
-  ["consensus_audited", "Consensus: checked in the audit"],
-  ["flagged_reviewed", "Flagged: reviewed once"],
-  ["settled", "Two passes agree, or decided"],
-  ["waiting", "Waiting for a decision"],
-  ["practice", "Practice pages: the answer key"],
-];
-const STEP_NAMES = { now: "already passed" };
+function drawFinished(keep = false) {
+  // The finished pages as the find box and the order choose, on the pager's page.
+  const q = $("finished-q").value.trim().toLowerCase();
+  let rows = FIN.rows;
+  if (q) {
+    rows = rows.filter((e) => String(e.page).startsWith(q)
+      || String(e.page_number || "").toLowerCase().startsWith(q));
+  }
+  if (FIN.sort === "page") {
+    const printed = (e) => {
+      const n = parseInt(e.page_number, 10);
+      return Number.isNaN(n) ? Infinity : n;
+    };
+    rows = [...rows].sort((a, b) => (printed(a) - printed(b)) || (a.page - b.page));
+  }
+  FIN.pager.labels(...(FIN.sort === "page" ? ["Previous", "Next"] : ["Newer", "Older"]));
+  FIN.pager.set(rows, { keep });
+}
 
-async function accuracyPanel() {
-  // Admins: GET /api/admin/accuracy (maintainer, 2026-12-08): the book's estimate as the
-  // export computes it, a pie of the kinds of line, and the team's lines to each bar.
-  // Aggregates only. Shown only once its numbers are in; a failure says so quietly.
-  let r;
-  try {
-    r = await api("/api/admin/accuracy");
-  } catch (e) {
-    r = { status: 0 };
-  }
-  if (r.status !== 200) {
-    $("acc-note").hidden = false;
-    return;
-  }
-  const d = r.data;
-  const pct = (x, digits = 1) => `${(100 * x).toFixed(digits)}%`;
-  // a lower bound never rounds up: 147 of 14,127 wrong is 98.96% right, shown 98.9%
-  const pctFloor = (x, digits = 1) => {
-    const scale = 10 ** digits;
-    return `${(Math.floor(100 * x * scale + 1e-9) / scale).toFixed(digits)}%`;
-  };
-  const num = (x) => (x == null ? "–" : Number(x).toLocaleString());
-  $("accuracy-card").hidden = false;
-  $("acc-asof").textContent = `as of ${new Date(d.as_of).toLocaleString()}`;
+function finishedRow(e) {
+  // One finished page: its name, when I finished it, whether I can still correct it, all
+  // one button to its results; its accessible name says the same, so no two rows read
+  // alike.
+  const last = e === FIN.rows[0];
+  const when = e.ended_at ? `finished ${ago(e.ended_at)}` : "finished";
+  // a second book's page names its book (rows come from every book I worked on)
+  const book = S.books.length > 1 ? S.books.find((b) => b.id === e.book)?.title : null;
+  const b = el("button", { type: "button" },
+    el("span", { class: "pg" }, `Page ${e.page}`,
+      e.page_number ? el("span", { class: "pr" }, ` · printed ${e.page_number}`) : null,
+      book ? el("span", { class: "bk" }, ` · ${book}`) : null,
+      last ? el("span", { class: "tag" }, "Last finished") : null),
+    el("span", { class: "when" }, when),
+    el("span", { class: e.editable ? "state" : "state closed" }, e.editable ? "can correct" : "closed"),
+    el("span", { class: "chev", "aria-hidden": "true" }, "›"));
+  b.setAttribute("aria-label", `${pageName(e)}${book ? `, ${book}` : ""}, ${when}, `
+    + `${e.editable ? "you can still correct it" : "closed"}${last ? ", last finished" : ""}: results`);
+  b.onclick = () => finished(e.id, null, e);
+  return el("li", { class: last ? "last" : null }, b);
+}
 
-  const cert = d.certainty;
-  const book = cert ? cert.book : null;
-  // the live point estimate; while it is missing, the machine draft's, labelled rough
-  // (the machine text before review, at the stage-0 rates; maintainer, 2026-12-08)
-  const rough = d.machine && d.machine.point != null ? d.machine : null;
-  if (book && book.point != null) {
-    $("acc-point").textContent = pct(1 - book.point / book.lines);
-    $("acc-point-label").textContent = "of lines right (point estimate)";
-    $("acc-point-note").textContent =
-      `about ${num(Math.round(book.point))} of ${num(book.lines)} lines wrong`;
-  } else if (rough) {
-    $("acc-point").textContent = `≈${pct(1 - rough.point / rough.lines)}`;
-    $("acc-point-label").textContent = "of lines right (rough)";
-    $("acc-point-note").textContent = "rough: the machine text before review, from the "
-      + "sample checked before R0; "
-      + `about ${num(Math.round(rough.point))} of ${num(rough.lines)} lines wrong`;
-  } else {
-    $("acc-point").textContent = "–";
-    $("acc-point-label").textContent = "of lines right (point estimate)";
-    $("acc-point-note").textContent = "not known yet";
-  }
-  $("acc-lower").textContent = book && book.bound != null
-    ? pctFloor(1 - book.bound / book.lines) : "–";
-  $("acc-lower-note").textContent = book && book.bound != null
-    ? `at most ${num(book.bound)} lines wrong` + (book.bar ? `; release bar ${book.bar} passed` : "")
-    : "no 95% bound yet: see below";
-  const cr = cert ? cert.catch_rate : null;
-  if (cr) {
-    const caught = cr.single.caught + cr.multi.caught;
-    const plants = cr.single.plants + cr.multi.plants;
-    $("acc-catch").textContent = plants ? pct(caught / plants, 0) : "–";
-    $("acc-catch-note").textContent = `${caught} of ${plants}: one option ${cr.single.caught}`
-      + ` of ${cr.single.plants}, several ${cr.multi.caught} of ${cr.multi.plants}`;
-  } else {
-    $("acc-catch").textContent = "–";
-    $("acc-catch-note").textContent = "";
-  }
-
-  // the pie and its table: every kind named, with its count and share
-  const counts = Object.fromEntries(d.categories.map((c) => [c.key, c.lines]));
-  const total = d.lines || 1;
-  const svg = $("acc-pie");
-  svg.querySelectorAll("path").forEach((el) => el.remove());
-  const tbody = $("acc-kinds");
-  tbody.innerHTML = "";
-  let angle = -Math.PI / 2;
-  ACC_KINDS.forEach(([key, label], k) => {
-    const n = counts[key] || 0;
-    const tr = document.createElement("tr");
-    const sw = document.createElement("span");
-    sw.className = `acc-swatch acc-k${k}`;
-    const cells = [sw, label, num(n), pct(n / total)];
-    cells.forEach((v, i) => {
-      const td = document.createElement("td");
-      if (i >= 2) td.className = "num";
-      if (v instanceof Node) td.append(v); else td.textContent = v;
-      tr.append(td);
-    });
-    tbody.append(tr);
-    if (!n) return;
-    const sweep = (2 * Math.PI * n) / total;
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    if (n === total) {
-      path.setAttribute("d", "M 0 -1 A 1 1 0 1 1 0 1 A 1 1 0 1 1 0 -1 Z");
-    } else {
-      const [x0, y0] = [Math.cos(angle), Math.sin(angle)];
-      const [x1, y1] = [Math.cos(angle + sweep), Math.sin(angle + sweep)];
-      const large = sweep > Math.PI ? 1 : 0;
-      path.setAttribute("d", `M 0 0 L ${x0} ${y0} A 1 1 0 ${large} 1 ${x1} ${y1} Z`);
-    }
-    path.setAttribute("class", `acc-k${k}`);
-    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    title.textContent = `${label}: ${num(n)} lines (${pct(n / total)})`;
-    path.append(title);
-    svg.append(path);
-    angle += sweep;
-  });
-
-  // the estimate per group, as certainty.json has it
-  const groups = $("acc-groups");
-  groups.innerHTML = "";
-  if (cert) {
-    for (const [name, g] of Object.entries(cert.groups)) {
-      const basis = g.look ? `the audit at ${pct(g.look.share, 0)}`
-        : name === "consensus" ? "stage 0 (typed lines)" : "stage 0 and pass A";
-      const tr = document.createElement("tr");
-      for (const [v, cls] of [[name === "consensus" ? "Consensus" : "Flagged", ""],
-        [num(g.lines), "num"], [g.point == null ? "–" : num(g.point), "num"],
-        [g.bound == null ? "–" : num(g.bound), "num"], [basis, ""]]) {
-        const td = document.createElement("td");
-        td.className = cls;
-        td.textContent = v;
-        tr.append(td);
-      }
-      groups.append(tr);
-    }
-  }
-
-  // the team's lines to each release bar: bound ≤ 1%, 0.5%, 0.1% of the book's lines
-  const bars = $("acc-bars");
-  bars.innerHTML = "";
-  const proj = d.projection;
-  for (const b of proj ? proj.bars : []) {
-    const right = (100 - parseFloat(b.bar)).toFixed(1).replace(/\.0$/, "");
-    const tr = document.createElement("tr");
-    for (const [v, cls] of [[`${right}% right (bound ≤ ${b.bar} wrong)`, ""],
-      [b.lines == null ? "not in this cycle" : num(b.lines), "num"],
-      [b.at_step == null ? "a second audit cycle" : STEP_NAMES[b.at_step] || b.at_step, ""]]) {
-      const td = document.createElement("td");
-      td.className = cls;
-      td.textContent = v;
-      tr.append(td);
-    }
-    bars.append(tr);
-  }
-  $("acc-assume").textContent = proj
-    ? `A projection, not a promise: it assumes ${num(proj.inputs.consensus_wrong)} wrong consensus lines `
-      + `(${proj.inputs.wrong_from.consensus}), `
-      + `${num(proj.inputs.flagged_after_b)} flagged lines left wrong after pass B `
-      + `(${proj.inputs.wrong_from.flagged}), a catch rate of `
-      + `${pct(proj.inputs.catch.single, 0)} on one option and `
-      + `${pct(proj.inputs.catch.multi, 0)} on several, and the plan's order of rounds. `
-      + `${num(proj.checked)} lines checked so far.`
-    : "";
-  const ul = $("acc-missing");
-  ul.innerHTML = "";
-  for (const m of d.missing) {
-    const li = document.createElement("li");
-    li.textContent = m;
-    ul.append(li);
-  }
+function finishedSort(sort) {
+  FIN.sort = sort;
+  $("sort-latest").setAttribute("aria-pressed", String(sort === "latest"));
+  $("sort-page").setAttribute("aria-pressed", String(sort === "page"));
+  drawFinished();
 }
 
 async function attention() {
-  // Admins: the lines whose latest save needs the maintainer (a pativ, a bad crop, an
-  // unlisted character), shown only when there are some.
-  const r = await api("/api/admin/queue");
-  const rows = r.status === 200 ? r.data : [];
-  $("attention-card").hidden = !rows.length;
-  $("attention-count").textContent = `(${rows.length})`;
-  const why = { "needs-review": "pativ", "bad-crop": "bad crop", invalid: "unlisted character" };
-  lineList($("attention-lines"), rows.slice(0, 8).map((q) => ({ id: q.line_id,
-    why: `${why[q.why] || q.why} · ${q.contributor}`, text: q.raw_text || q.text || "" })),
-  rows.length);
+  // Admins: how many lines wait for the maintainer (GET /api/admin/queue: a pativ, a bad
+  // crop, an unlisted character), as the top bar's badge and home's one admin strip; the
+  // lines themselves are on the admin page's Overview (maintainer, 2026-12-23: D3).
+  let r;
+  try {
+    r = await api("/api/admin/queue");
+  } catch (e) {
+    r = { status: 0 };
+  }
+  const n = r.status === 200 ? r.data.length : null;
+  adminBadge(n || 0);
+  const text = $("admin-attention");
+  if (n) text.replaceChildren(el("a", { href: "admin.html#overview" }, attentionCount(n)));
+  else text.textContent = n === 0 ? "Nothing needs your attention."
+    : "What needs your attention didn't load.";
+  $("admin-strip").hidden = false;
 }
 
 // The contributors' kinds of line (labeler.accuracy.TEAM_SLICES), in the server's order;
@@ -1020,33 +906,11 @@ async function teamAccuracy() {
     }
     bars.append(tr);
   }
+  // folded, the summary says the first tile and the catch rate (D4)
+  const sum = [`${$("team-point").textContent} ${$("team-point-label").textContent}`];
+  if (cr && cr.plants) sum.push(`${$("team-catch").textContent} of planted mistakes found`);
+  $("team-sum").textContent = sum.join(" · ");
   $("team-card").hidden = false;
-}
-
-function lineList(ul, rows, total) {
-  // A card's lines: the id, then why and the text when given; "and N more" past them.
-  ul.innerHTML = "";
-  for (const row of rows) {
-    const li = document.createElement("li");
-    const id = document.createElement("span");
-    id.className = "id";
-    id.textContent = row.id;
-    li.append(id);
-    for (const k of ["why", "text"]) {
-      if (!row[k]) continue;
-      const span = document.createElement("span");
-      span.className = k;
-      span.textContent = row[k];
-      li.append(span);
-    }
-    ul.appendChild(li);
-  }
-  if (total > rows.length) {
-    const li = document.createElement("li");
-    li.className = "more";
-    li.textContent = `and ${total - rows.length} more`;
-    ul.appendChild(li);
-  }
 }
 
 async function goHome() {
@@ -2251,12 +2115,18 @@ function div(className, ...children) {
   return d;
 }
 
-async function finished(claimId, lines = null) {
+async function finished(claimId, lines = null, row = null) {
   // The end-of-page reveal: lines done, time taken, and each hidden error found or not.
   // Shown when a page is done (`lines` its count), and again from home's list of
-  // finished pages.
-  doneScreen("Page done");
+  // finished pages (`row`, GET /api/progress's), named by its page, with Correct this
+  // page while I can still correct it, else why not (maintainer, 2026-12-23: D5).
+  doneScreen(row ? pageName(row) : "Page done");
   const seq = S.done;
+  if (row) {
+    $("done-correct-wrap").hidden = !row.editable;
+    $("done-correct").onclick = row.editable ? () => openClaim(row.id) : null;
+    $("done-closed").hidden = row.editable;
+  }
   const r = await api(`/api/claims/${claimId}/reveal`);
   if (S.done !== seq) return; // another end-of-page screen since: this answer is stale
   if (r.status !== 200) {
@@ -2317,6 +2187,8 @@ function doneScreen(title) {
   $("done-summary").textContent = "";
   $("done-plants").innerHTML = "";
   $("done-outcome").hidden = true;
+  $("done-correct-wrap").hidden = true;
+  $("done-closed").hidden = true;
   $("done-home").textContent = "Home";
   $("done-home").onclick = goHome;
 }
@@ -3032,6 +2904,17 @@ function wire() {
   $("signin-firebase").onsubmit = signIn;
   $("signin-reset").onclick = resetPassword;
   $("sign-out").onclick = signOut;
+  wireTopbar();
+  FIN.pager = new Pager($("finished-pager"), { heading: $("finished-h"), size: FINISHED_SIZE,
+    noun: "finished pages", render: (rows) => {
+      $("finished-pages").replaceChildren(...rows.map(finishedRow));
+      if (!rows.length) {
+        $("finished-pages").append(el("li", { class: "none" }, "No finished page matches."));
+      }
+    } });
+  $("finished-q").addEventListener("input", () => drawFinished());
+  $("sort-latest").onclick = () => finishedSort("latest");
+  $("sort-page").onclick = () => finishedSort("page");
   $("told-ok").onclick = closeTold;
   $("told-close").onclick = closeTold;
   document.addEventListener("keydown", (e) => {

@@ -254,19 +254,26 @@ def test_the_app_finds_the_plans_in_a_checkout_or_where_the_container_puts_them(
     assert Settings.from_env().plans_dir() == Path("/plans")
 
 
-def test_home_shows_the_panel_to_admins_only() -> None:
+def test_the_admin_page_shows_the_panel() -> None:
+    """The admins' panel is on the admin page's Overview (maintainer, 2026-12-23: D3), a
+    module of its own (accuracy.js) that admin.js imports; home no longer draws it."""
     web = Path(__file__).resolve().parents[1] / "web"
-    js = (web / "app.js").read_text()
-    assert 'if (me.role === "admin") {\n    attention();\n    accuracyPanel();' in js
-    assert js.count("accuracyPanel()") == 2  # its definition and that one call
-    assert 'id="accuracy-card" class="card accuracy" hidden' in (web / "index.html").read_text()
+    assert "accuracyPanel" not in (web / "app.js").read_text()
+    assert 'id="accuracy-card"' not in (web / "index.html").read_text()
+    admin = (web / "admin.js").read_text()
+    assert 'import { accuracyPanel } from "./accuracy.js";' in admin
+    assert admin.count("accuracyPanel(") == 1  # that one call
+    assert "accuracyPanel(api, DATA.book);" in admin
+    html = (web / "admin.html").read_text()
+    assert '<details id="fold-acc" class="fold accuracy">' in html
+    assert '<div id="accuracy-card" hidden>' in html
 
 
 def test_the_rough_estimate_shows_only_while_the_live_point_is_missing() -> None:
     """The first tile: the live point when there is one, else the machine draft's,
     labelled rough (maintainer, 2026-12-08); the bound tile has no rough value."""
     web = Path(__file__).resolve().parents[1] / "web"
-    js = (web / "app.js").read_text()
+    js = (web / "accuracy.js").read_text()
     live = js.index("if (book && book.point != null) {\n    $(\"acc-point\")")
     rough = js.index("} else if (rough) {")
     unknown = js.index('$("acc-point-note").textContent = "not known yet";')
@@ -278,8 +285,7 @@ def test_the_rough_estimate_shows_only_while_the_live_point_is_missing() -> None
     assert "`about ${num(Math.round(rough.point))} of ${num(rough.lines)} lines wrong`" in js
     bound_tile = js[js.index('$("acc-lower").textContent'):js.index("const cr = cert")]
     assert "rough" not in bound_tile and "machine" not in bound_tile
-    assert 'id="acc-point-label"' in (web / "index.html").read_text()
-
+    assert 'id="acc-point-label"' in (web / "admin.html").read_text()
 
 
 def _every_plant_missed(client, pool) -> None:

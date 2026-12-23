@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime
 
 from labeler_fixtures import as_, region
 
@@ -127,10 +128,17 @@ def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None
     _put(client, b, region(521, 2), "alice", text="Բ")
     c_ = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]
     _put(client, c_["id"], R1, "alice", text="Սկիզբն")  # in progress: not finished
-    assert _progress(client, "alice")["finished"] == [
+    finished = _progress(client, "alice")["finished"]
+    # when each was finished (home's "finished today, 12:15 PM"), the latest first
+    ended = [datetime.fromisoformat(e.pop("ended_at")) for e in finished]
+    assert ended == sorted(ended, reverse=True) and all(t.tzinfo for t in ended)
+    assert finished == [
         {"id": b, "book": "tonatsoyts", "page": 521, "page_number": "517", "editable": True},
         {"id": a, "book": "tonatsoyts", "page": 522, "page_number": "518", "editable": True},
     ]
+    with pool.connection() as c:
+        at = c.execute("SELECT ended_at FROM claim WHERE id = %s", (b,)).fetchone()["ended_at"]
+    assert ended[0] == at
     with pool.connection() as c:  # pass B starts on p522
         c.execute(
             "INSERT INTO claim (book, page, pass, contributor, lease_until) "
