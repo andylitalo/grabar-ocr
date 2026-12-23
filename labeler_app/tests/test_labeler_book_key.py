@@ -113,8 +113,8 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
     """Main's schema (8efeac8) holding work in every table that names a page, then
     today's: every row is kept as it was, with ``book`` ``tonatsoyts`` added; applying it
     again changes no row, constraint, index or default, and drops and makes again none of
-    the book key's constraints (no table is scanned under its lock); every ``book`` keeps
-    its default for the revision before (``test_the_running_revisions_inserts_still_work``)."""
+    the book key's constraints (no table is scanned under its lock); no ``book`` keeps a
+    default once the rows are tagged (``test_a_row_must_name_its_book``)."""
     with psycopg.connect(pg_url, autocommit=True) as c:
         c.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
         c.execute(OLD.read_text(encoding="utf-8"))
@@ -127,7 +127,7 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)  # idempotent
         assert _rows(c) == after
         assert _catalog(c) == catalog
-        assert _book_key_oids(c) == oids and len(oids) == 13
+        assert _book_key_oids(c) == oids and len(oids) == 12
     for t in TABLES:
         assert len(after[t]) == len(before[t]) and before[t], t
         for b, a in zip(before[t], after[t]):
@@ -158,7 +158,8 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
     assert "claim_one_per_page_pass" not in indexes and "region_page" not in indexes
     defaults = {(t, col): (d, nullable) for t, col, d, nullable in catalog[2]}
     for t in BOOKED:
-        assert defaults[t, "book"] == ("'tonatsoyts'::text", "YES" if t == "alert" else "NO"), t
+        assert defaults[t, "book"] == (None, "NO"), t
+    assert ("alert", "alert_book_check") not in cons  # NOT NULL replaces it
 
 
 def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
@@ -173,63 +174,69 @@ def test_a_fresh_database_gets_the_same_keys(pg_url: str) -> None:
         assert _catalog(c) == fresh
 
 
-def test_the_book_defaults_stay_for_the_revision_before(pool) -> None:
-    """A row naming no book is the Տօնացոյց's: the revision before the book key keeps
-    running on the migrated database until the new one is deployed, and its inserts name
-    no book. The defaults go before the Ճաշոց is loaded (second_book.md, step 1, "The
-    defaults"); this test changes then to a row that must name its book."""
-    with pool.connection() as c:
+def test_a_row_must_name_its_book(pool) -> None:
+    """The defaults are gone (second_book.md, step 1, "The defaults"): with two books
+    loaded, a row naming no book would be a guess."""
+    with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
         c.execute(
             "INSERT INTO page (page, layout, width, height, image) "
             "VALUES (1, 'x', 1, 1, 'i.png')"
         )
-        assert c.execute("SELECT book FROM page WHERE page = 1").fetchone()["book"] == (
-            "tonatsoyts"
-        )
 
 
-def test_the_running_revisions_inserts_still_work(pool, seeded) -> None:
+def test_the_revision_before_the_book_key_can_no_longer_insert(pool, seeded) -> None:
     """The inserts the app made before the book key (8efeac8: claims.claim and alert,
-    practice.start, export.release; the command line's naming no book but its practice
-    upsert, run only from the new code), verbatim, on the migrated schema: each row is the
-    Տօնացոյց's. Its reads name pages by number, which hold while one book is loaded."""
+    practice.start, export.release), verbatim, are refused: this schema is applied only
+    once no such revision runs (the README's deploy order)."""
     with pool.connection() as c:
         uid = c.execute("SELECT id FROM contributor WHERE uid = 'alice'").fetchone()["id"]
         c.execute(
             "INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 521, 0)"
         )
-        # claims.py:160, claims.py:503, practice.py:429 and :445, export.py:912 at 8efeac8
-        c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "VALUES (%s, %s, %s, now() + %s) RETURNING *",
-            (520, "A", uid, "1 hour"),
-        ).fetchone()
-        c.execute(
-            "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
-            ("plant misses", uid, 520, "{}"),
-        )
         set_id = c.execute(
-            "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
-            "RETURNING id",
-            (uid, 1, [521]),
+            "INSERT INTO practice_set (book, contributor, n, pages) "
+            "VALUES ('tonatsoyts', %s, 1, '{521}') RETURNING id",
+            (uid,),
         ).fetchone()["id"]
-        c.execute(
-            "INSERT INTO practice_attempt (contributor, page, n, set_id) "
-            "VALUES (%s, %s, %s, %s) RETURNING *",
-            (uid, 521, 1, set_id),
-        ).fetchone()
-        c.execute(
-            "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
-            ("r1", "release", [520]),
-        ).fetchone()
-        for t in ("claim", "alert", "practice_set", "practice_attempt", "release"):
-            books = {r["book"] for r in c.execute(f"SELECT book FROM {t}")}
-            assert books == {"tonatsoyts"}, t
+        # claims.py:160, claims.py:503, practice.py:429 and :445, export.py:912 at 8efeac8
+        for sql, args in (
+            (
+                "INSERT INTO claim (page, pass, contributor, lease_until) "
+                "VALUES (%s, %s, %s, now() + %s) RETURNING *",
+                (520, "A", uid, "1 hour"),
+            ),
+            (
+                "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
+                ("plant misses", uid, 520, "{}"),
+            ),
+            (  # the same insert without a page: a failed practice set's (practice.py:933)
+                "INSERT INTO alert (kind, contributor, page, detail) VALUES (%s, %s, %s, %s)",
+                ("practice set failed", uid, None, "{}"),
+            ),
+            (
+                "INSERT INTO practice_set (contributor, n, pages) VALUES (%s, %s, %s) "
+                "RETURNING id",
+                (uid, 1, [521]),
+            ),
+            (
+                "INSERT INTO practice_attempt (contributor, page, n, set_id) "
+                "VALUES (%s, %s, %s, %s) RETURNING *",
+                (uid, 521, 1, set_id),
+            ),
+            (
+                "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
+                ("r1", "release", [520]),
+            ),
+        ):
+            with pytest.raises(psycopg.errors.NotNullViolation), c.transaction():
+                c.execute(sql, args)
 
 
-def test_an_alert_on_a_page_names_its_book(pool, seeded) -> None:
-    with pool.connection() as c, pytest.raises(psycopg.errors.CheckViolation):
-        c.execute("INSERT INTO alert (kind, page, book) VALUES ('x', 520, NULL)")
+def test_every_alert_names_its_book(pool, seeded) -> None:
+    """With a page or without one (a failed practice set's alert names its set's book)."""
+    for page in (520, None):
+        with pool.connection() as c, pytest.raises(psycopg.errors.NotNullViolation):
+            c.execute("INSERT INTO alert (kind, page, book) VALUES ('x', %s, NULL)", (page,))
 
 
 # ------------------------------------------------------------------ a second book

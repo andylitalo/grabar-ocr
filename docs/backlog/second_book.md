@@ -79,9 +79,10 @@ Both books have a PDF page 101.
   - `page` and `practice_page` keyed by `(book, page)`, and composite foreign keys from
     `region`, `claim`, `alert` and `practice_page` to `page`, and from `practice_key` and
     `practice_attempt` to `practice_page`;
-  - `book` is `NOT NULL` everywhere but on `alert`, where an alert names its book when it
-    names a page (`CHECK (page IS NULL OR book IS NOT NULL)`). A failed practice set's
-    alert names the set's book and no page;
+  - `book` is `NOT NULL` everywhere; a failed practice set's alert names the set's book
+    and no page. (The book key's deploy left `alert.book` nullable, checked only on an
+    alert naming a page, `CHECK (page IS NULL OR book IS NOT NULL)`, for the revision
+    before it; the defaults' drop makes it `NOT NULL`, "The defaults".)
   - a region's prefix names its row's book (`region_book_check`), and a practice attempt
     is of its set's book (`(set_id, book)` references `practice_set (id, book)`);
   - the indexes by page include the book: `claim_one_per_book_page_pass` and
@@ -113,11 +114,14 @@ Both books have a PDF page 101.
 - **The defaults.** `init-db` runs before the new revision is deployed, so for a while
   the revision before the book key runs on the migrated database, and its inserts (a
   claim, an alert, a practice set and attempt, a release) name no book. Each `book`
-  therefore keeps its default `tonatsoyts` (`test_the_running_revisions_inserts_still_work`
-  runs main's inserts on the migrated schema), and this code names the book in every
-  insert anyway. Step 2 drops the defaults, once the revision with the book key is the
-  one running; at the latest they go before the Ճաշոց's first page loads (step 4), when a
-  row naming no book would be a guess.
+  therefore kept its default `tonatsoyts` in the book key's deploy, and this code names
+  the book in every insert anyway. Step 2's own schema change drops the defaults
+  (`feat/book-drop-defaults`), deployed only once the revision with the book key is the
+  one running, and before the Ճաշոց's first page loads (step 4), when a row naming no
+  book would be a guess: `test_a_row_must_name_its_book`, and the revision before is
+  refused (`test_the_revision_before_the_book_key_can_no_longer_insert`), its page-less
+  alert too: the same change makes `alert.book` `NOT NULL`
+  (`test_every_alert_names_its_book`).
 - **Left for the maintainer:** the dry run of the migration on a snapshot of the live
   database (Phase 12, "Download a snapshot"), before `init-db` runs on Cloud SQL.
 
@@ -200,9 +204,9 @@ bundle writer, plan, gold and practice pages are step 4.
     another layout is refused at `load` and at `export` (`export.pin_plan`); another
     book's plan, in its data repo, is named with `--plan`;
   - the export reads the book alone: its pages, lines, saves, decisions, plants and
-    catch rate, gold, alerts (an alert naming no book goes in each), practice, and the
-    work done before accepting the agreement; contributors (`contributors.json`) and
-    their agreement acceptances are the database's;
+    catch rate, gold, alerts, practice, and the work done before accepting the
+    agreement; contributors (`contributors.json`) and their agreement acceptances are
+    the database's;
   - the private transcriptions write a book's ids unprefixed, as its own files do:
     `load-gold` and `load-practice` give them its prefix (`grabar_shared.ids.in_book`),
     and refuse a gold, key, verify or worn file holding an id with a prefix already (or
