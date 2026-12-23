@@ -87,7 +87,7 @@ book (the Տօնացոյց alone) works as it did.
 | `POST /api/me/book` `{book}` | choose the book I work on (`claims.choose`): 404 for a book not loaded, 409 while I hold a page of another, or have a practice page of another open; returns `{book, books}` |
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
-| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
+| `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, book, page, page_number, ended_at, editable}]`: my done claims, the latest first (`ended_at` when I finished it, ISO 8601): every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=&book=` | the book's pages (default: my chosen book), each with its `book`, by PDF page, printed number or section title, each with its `state` (`free`, `claimed`, `done`, `practice`), at most 50; home's Open a page (admins) |
 | `POST /api/claims` `{page?, book?}` | claim that page of `book` (default: my chosen book), or the next free one of my chosen book (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package. A chosen `page` is refused (409, with the reason) when it is a practice page, being labeled or done, its gold lines aren't ready, it has no lines to check, or two books hold that page number (until serving by book: docs/backlog/second_book.md, step 3); any worker may send one, but only admins get the control (home's Open a page) |
 | `GET /api/claims/current` | my active claim |
@@ -625,16 +625,38 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   agreement and privacy note, a "Credit me by name" checkbox (ticked if `credit` is on
   already) and "I agree"; nothing else opens. A refusal with code `agreement-required`
   (a new version committed since sign-in) opens it too, and saves it refused stay queued
-  until "I agree" sends them. The header's "Agreement and credit" opens it again later,
-  with "Save" for the credit choice alone (the "settings" the texts name);
-- home (maintainer, 2026-12-06): "Hi <first name>", then a dashboard from
-  `GET /api/progress`: the changes waiting for a decider and, for admins, "Needs your
-  attention" (`GET /api/admin/queue`: each line with why and who saved it), each only
-  when not empty; the tiles show once their numbers arrive, and a failure says so in one
-  line; my page in progress, my pages finished and lines saved, the book's pages done of
-  the pages to label (e.g. "12 of 103"), and how many of the book's pages have lines to
-  label (e.g. "103 of 183"). "Continue labeling" resumes my page or claims the next free
-  one. Contributors have no page search. Admins get **Open a page**, to reach a page out
+  until "I agree" sends them. The account menu's "Agreement and credit" opens it again
+  later, with "Save" for the credit choice alone (the "settings" the texts name); on the
+  admin page it links `/#agreement`, which opens it;
+- **the top bar** (the UX redesign; maintainer, 2026-12-23, D1), the same on both pages
+  (`web/chrome.css`, `chrome.js`, shared as `marks.js` is): "Grabar OCR labeler", which
+  goes home (as the label screen's Home button does); **Labeling | Admin** for admins
+  only, the page shown marked (`aria-current="page"` and an underline), Admin with a badge
+  counting the lines that need an admin (`GET /api/admin/queue`); a contributor, with one
+  destination, has no nav. The nav hides on the label screen (focus mode: its Home is the
+  way out) and the agreement. The account menu under my name (a `<details>`: Esc or a
+  click outside closes it) has Agreement and credit, and Sign out. **Sections that
+  fold** (D4) are `<details class="fold">` whose summary keeps their key numbers, and
+  each remembers whether it is open per person and device (`localStorage`
+  `labeler.fold.<uid>.<id>`); action items start open, reference panels closed. **One
+  pager** (D6, phase 1: on the client) pages every long list: Newer / Older (Previous /
+  Next in page order) named for their list, "11–20 of 300" in a polite live region, and a
+  page change moves the focus to the list's heading. Contrast (D8, WCAG 2.2 on the dark
+  theme): blue text `#7aa9ff`, the primary button `#3a70d4` (white on it 4.7:1), the
+  danger text `#f07a73`, control outlines `#6b7180` (3.4:1); targets at least 44 px (24 px
+  where tight);
+- home (maintainer, 2026-12-06; the UX redesign, 2026-12-23: D3, D5), from
+  `GET /api/progress`: "Hi <first name>", then the one way on first, a card with my page
+  in progress ("8 of 24 lines saved"), "Continue labeling", which resumes it or claims the
+  next free one, and "Last finished: Page 566 (printed 562), its results"; then one line
+  each for the changes waiting for a decider (with the checks found) and, for admins, how
+  many lines need their attention with a link to the admin page, which lists them; three
+  small tiles, my pages finished and lines saved and the book's pages done of the pages
+  to label (e.g. "12 of 103"), with how many of the book's pages have lines to label
+  (e.g. "103 of 183"); then my finished pages. The tiles show once their numbers arrive,
+  and a failure says so in one line. Contributors have no page search. For
+  contributors, the accuracy panel folded, its summary the estimate and the catch rate.
+  Admins get **Open a page**, folded, to reach a page out
   of the queue's priority order, such as a Volume II page for a practice set (sets pair a
   Volume I page with a Volume II page; maintainer, 2026-12-21): a PDF page, a printed page number or a section title
   (`GET /api/pages?q=`), each match (20 at most) with its section and its state; a free
@@ -646,7 +668,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   zoom (a plain wheel scrolls the page), ± too, drag to pan, Esc or "line" to return to
   the opening view. The pinch arrives as a ctrlKey wheel in Chromium, Edge and Firefox;
   Safari's gesture events are handled too, not yet tried in Safari;
-- the header's title goes home, as the Home button does; the bar shows "Line 8 of 64",
+- the top bar's name goes home, as the Home button does; the bar shows "Line 8 of 64",
   the line id on hover (maintainer, 2026-12-15);
 - each line's readings show above the box, numbered and shuffled, every differing span
   marked, under the caption "Machine readings. Press 1 or 2 (or click one) to copy it
@@ -728,8 +750,13 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   92") and image, the planted change and what to look for; on one I marked as a misprint
   in the book, a hint: check the page before marking a misprint;
 - home lists every page I finished that I can still correct, and the 50 others I finished
-  most recently, in printed page order, with Results (its reveal again), and says how
-  many earlier ones aren't listed; one I can still correct opens from its name. Before my first labeling on a device, a pop-up tells me
+  most recently, and says how many earlier ones aren't listed (D5, D6): the latest first,
+  the first tagged "Last finished", or **Page order** (by the printed number, then the PDF
+  page); a find box takes a PDF or printed page number; ten to a page. Each row is one
+  button, "Page 583 · printed 579 · finished today, 12:15 PM · ● can correct" (or
+  "○ closed"), named in full for a screen reader, to the page's results (its reveal
+  again), which have **Correct this page** while I can still correct it (it opens the
+  page) and otherwise say it is closed. Before my first labeling on a device, a pop-up tells me
   once that pages hold planted errors (closed with ×, Got it or Esc; `labeler.told` in
   `localStorage`). While it shows, the page behind it is `inert`, so Tab can't reach the
   readings;
@@ -772,7 +799,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   refused with 409 (the page stopped by a trust change) goes home and says why. A paused
   contributor's home shows only "Your labeling is paused"; an admin's home is never the
   practice card, whatever their trust;
-- **The accuracy panel** (admins, on home under the tiles; maintainer, 2026-12-08) shows
+- **The accuracy panel** (admins, on the admin page's Overview since 2026-12-23, D3,
+  `web/accuracy.js`; maintainer, 2026-12-08) shows
   `GET /api/admin/accuracy`: the book's lines right (point estimate; while it is missing,
   the machine draft's, marked "≈" and labelled rough) and right at least
   (the 95% bound, at complete looks only), the catch rate, a pie of the kinds of line with
@@ -780,15 +808,29 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   bar with what the projection assumes, and why any number is missing. Plain SVG, no
   library; the slices take the dark categorical palette's first seven colours in a fixed
   order;
-- **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07)
-  shows `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
+- **The admin page** (`web/admin.html`, `admin.js`, `admin.css`; maintainer, 2026-12-07;
+  the UX redesign, 2026-12-23: D2, D7, D9, D10) shows one view at a time by the URL's
+  hash, under a sticky section nav with counts (the one shown `aria-current`, the title
+  naming it, the focus on its heading after a change): **Overview** (`#overview`: a few
+  key numbers, then folded sections, "Needs your attention" open (`GET
+  /api/admin/queue`: each line with when, why, who saved it and its text, newest first),
+  the catch rate, Both readings wrong and the accuracy panel), **People** (`#people`;
+  `#people/<id>` one person), **Alerts**, **Plants**, **Typos** (loaded when the view
+  first opens) and **Tools** (the snapshot, Correct a line). The numbers still come from
+  one `GET /api/admin/stats`: the catch rate per stratum and pooled with α editable
   (the plan's α per look by default), the **Both readings wrong** tile (R1 design, Part
   2(a): the shared plants undone of those scored, the limits and the rule's reading), a
   row per contributor with their trust, the agreement version they accepted (with when
-  and their credit choice) and decisions, every
+  and their credit choice) and decisions (a table that scrolls sideways, the name column
+  staying put), every
   alert and every scored plant with the planted change marked as the reveal marks it (a
-  practice plant shows "practice, attempt N"). A name (in the table or an alert) shows
-  only that person's alerts and plants (`#c<id>` in the URL), and their trust: the state
+  practice plant shows "practice, attempt N"). Alerts are grouped by person and kind, on
+  by default ("plant misses ×19, since …"; untick Group repeats for each), with Who and
+  Kind filters; plants have Who, Result and Source filters; both page 25 at a time (plants
+  10 on a phone), and on a phone Alerts, Plants and Needs your attention show one card per
+  row. A name (in the table, an alert or a plant) opens that person (`#people/<id>`; the
+  old `#c<id>`, which the alert emails link, becomes it): every number of theirs as a
+  list, links to their alerts and plants (the views filtered to them), and their trust: the state
   and since when, a control to set practice, trained or paused with a required note
   (`POST /api/admin/contributors/{id}/trust`), which asks first when the person holds a
   page the change would release (the question names the claim held when it opens: a page
@@ -804,7 +846,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   text, and a box with that text to correct; "Report the correction" sends it
   (`POST /api/admin/lines/{line_id}/reports`), and the admin decides it on the pick
   screen (Decide changes). A typo in the print is entered as printed, then judged a typo
-  under Typos marked. Then **Typos marked** (`GET /api/admin/typos`):
+  under Typos marked. Then **Typos marked** (`GET /api/admin/typos`; those not yet
+  judged ten to a page, the judged in a folded section below them):
   each place with its line cut from the page (`GET /api/admin/pages/{page}/image`,
   `lines.js`), the final text with the place marked, each intended reading and who gave
   it, and the verdict; a form gives one (what was meant, the class of a typo, a "Public
@@ -813,8 +856,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   by its id (`GET /api/admin/typos/lines/{line_id}`): click a word, shift + click to take
   the words up to another. It signs in through `auth.js` like the
   screen: Firebase keeps the sign-in per origin, so sign in on `/` first (locally, the
-  dev stub's id); a non-admin is told the page is for admins (403). Home links it for
-  admins.
+  dev stub's id); a non-admin is told the page is for admins (403). The top bar links it
+  for admins.
 - **The font** (maintainer, 2026-12-06): Noto Sans Armenian v2.008, bundled as
   `web/fonts/NotoSansArmenian-v2.008.woff2` (the variable `wght` 400–700 font,
   14,544 bytes) with its licence `web/fonts/OFL.txt`, so every reader sees the same

@@ -17,15 +17,15 @@ const ACC_KINDS = [
 ];
 const STEP_NAMES = { now: "already passed" };
 
-export async function accuracyPanel(api) {
+export async function accuracyPanel(api, bookId = null) {
   // Admins: GET /api/admin/accuracy (maintainer, 2026-12-08): the book's estimate as the
   // export computes it, a pie of the kinds of line, and the team's lines to each bar.
   // Aggregates only. Shown only once its numbers are in; a failure says so quietly. `api`:
-  // the page's own fetch, which signs the request. The section's summary carries the key
+  // the page's own fetch, which signs the request; `bookId`: the book the page shows. The section's summary carries the key
   // numbers, so it says something folded (D4).
   let r;
   try {
-    r = await api("/api/admin/accuracy");
+    r = await api(`/api/admin/accuracy${bookId ? `?book=${encodeURIComponent(bookId)}` : ""}`);
   } catch (e) {
     r = { status: 0 };
   }

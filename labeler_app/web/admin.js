@@ -1,24 +1,34 @@
 // The admin page (docs/phase_12_hosted_labeler.md, "Contributors"; maintainer,
-// 2026-12-07): the catch rate, both readings wrong on the pick screen ("R1 design", Part
-// 2(a)), each contributor's numbers, every alert and every scored plant, from GET
-// /api/admin/stats. A name shows that person alone: their alerts and plants, their trust
-// and role with their controls and changes, and their practice attempts (GET and POST
-// /api/admin/contributors/{id}/practice, …/trust and …/role). Below them, a done line
-// corrected by a report the admin then decides (POST /api/admin/lines/{id}/reports), and
-// the typos marked in the print and the verdicts on them (GET and POST /api/admin/typos;
-// "Typos in the print"). The server checks the caller is an admin (403 otherwise) and never sends a
-// gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
+// 2026-12-07), one view at a time by the URL's hash under a section nav (the UX redesign,
+// maintainer, 2026-12-23: D2):
+// - #overview: the lines needing an admin (GET /api/admin/queue), the catch rate, both
+//   readings wrong on the pick screen ("R1 design", Part 2(a)) and the accuracy panel
+//   (accuracy.js, GET /api/admin/accuracy), each a section that folds (D4);
+// - #people: each contributor's numbers; #people/<id> one person: every number of theirs,
+//   their trust and role with their controls and changes, and their practice attempts
+//   (GET and POST /api/admin/contributors/{id}/practice, …/trust and …/role). The old
+//   #c<id>, which the alert emails link, opens it;
+// - #alerts and #plants: every alert, repeats grouped (D7), and every scored plant, with
+//   filters, paged on the client (D6);
+// - #typos: the typos marked in the print and the verdicts on them (GET and POST
+//   /api/admin/typos; "Typos in the print"), loaded when the view first opens;
+// - #tools: the working snapshot, and a done line corrected by a report the admin then
+//   decides (POST /api/admin/lines/{id}/reports).
+// The numbers come from one GET /api/admin/stats. The server checks the caller is an admin
+// (403 otherwise) and never sends a gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
 // so a maintainer signed in there is signed in here; locally the dev stub's id.
 
 import { setup } from "./auth.js";
 import { marked } from "./marks.js";
 import { LINE_MAX, NOTE_MAX } from "./limits.js";
 import { cutLine, loadImage, viewFor } from "./lines.js";
+import { $, Pager, QUEUE_CAP, adminBadge, attentionCount, el, plural, rememberAll, stackLabels,
+  wireTopbar } from "./chrome.js";
+import { accuracyPanel } from "./accuracy.js";
 
-const $ = (id) => document.getElementById(id);
 let AUTH = null;
 let DATA = null;
-let ONLY = null; // a contributor id: show only their alerts and plants
+let ONLY = null; // the person shown (#people/<id>), or null
 let ALPHA = null; // the α typed in, or null for the plan's
 let PERSON_BOOK = null; // the book person() shows the trust on, which the trust control sets
 
@@ -44,16 +54,6 @@ function say(text) {
   $("msg").hidden = !text;
 }
 
-function el(tag, attrs = {}, ...children) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") e.className = v;
-    else e.setAttribute(k, v);
-  }
-  e.append(...children.filter((c) => c !== null && c !== undefined));
-  return e;
-}
-
 // a table row: each cell a <td> already, or its contents
 const row = (...cells) => el("tr", {}, ...cells.map((c) =>
   (c instanceof Node && c.tagName === "TD" ? c : el("td", {}, c ?? "–"))));
@@ -72,19 +72,10 @@ function page(p, number) {
   return p === null || p === undefined ? "–" : `p${p}` + (number ? ` (${number})` : "");
 }
 
-function only(id) {
-  // show only this person's alerts and plants (null: everyone); kept in the URL's hash
-  ONLY = id;
-  history.replaceState(null, "", id === null ? location.pathname : `#c${id}`);
-  lists();
-  person();
-}
-
 function personLink(id, label) {
+  // a person's name, linking their view (#people/<id>)
   if (id === null || id === undefined) return label || "–";
-  const b = el("button", { class: "link" }, label);
-  b.addEventListener("click", () => only(id));
-  return b;
+  return el("a", { href: `#people/${id}` }, label);
 }
 
 // --- the sections ----------------------------------------------------------------------
@@ -107,6 +98,11 @@ function catchRate(d) {
   tb.append(pooled);
   $("bound").textContent = cr.c_lower_min === null
     ? "none yet (a stratum has no plants)" : pct(cr.c_lower_min, 2);
+  $("catch-body").hidden = false;
+  // folded, the summary says each stratum's ĉ and the bound's c_L
+  $("catch-sum").textContent = Object.entries(cr.strata).map(([n, x]) => `${n} ${pct(x.c)}`)
+    .concat([`bound c_L ${cr.c_lower_min === null ? "none yet" : pct(cr.c_lower_min, 2)}`])
+    .join(" · ");
 }
 
 function bothWrong(d) {
@@ -120,6 +116,7 @@ function bothWrong(d) {
   reading.textContent = { needed: "a confirm is needed", "not needed": "no confirm is needed",
     "collect more": "collect more" }[b.reading] || b.reading;
   reading.className = { needed: "needed", "not needed": "not-needed" }[b.reading] || "collect";
+  $("both-sum").textContent = `${b.undone} of ${b.plants} undone · the rule reads ${reading.textContent}`;
   $("both-wrong-detail").textContent = `Of the undone, ${b.typed_first} typed at the first save, `
     + `${b.picked_first} picked and then corrected. Plants kept on ${b.kept_pages} of ${b.pages} `
     + `done pages. Checks in the queue (known-answer items, typed or kept): ${b.known.undone} of `
@@ -127,9 +124,18 @@ function bothWrong(d) {
     + `${b.single.plants} undone.`;
 }
 
+const NUMBERS = new Map(); // contributor id → [[column, value]]: the person view's list (D9)
+
+function cellText(td) {
+  // a cell's words, its parts joined: "trained, since 12/23/26"
+  return [...td.childNodes].map((n) => n.textContent.trim()).filter(Boolean).join(", ");
+}
+
 function people(d) {
   const tb = $("people").tBodies[0];
   tb.replaceChildren();
+  NUMBERS.clear();
+  const heads = [...$("people").tHead.rows[0].cells].map((c) => c.textContent.trim());
   for (const c of d.contributors) {
     const name = personLink(c.id, `${c.first_name} ${c.last_name || ""}`.trim());
     const who = el("td", {}, name, el("span", { class: "role" }, c.role + (c.disabled ? ", disabled" : "")));
@@ -153,57 +159,174 @@ function people(d) {
       ? el("td", {}, `v${c.agreement.version}`,
         el("span", { class: "role" }, `${when(c.agreement.agreed_at)}, ${c.credit ? "named" : "anonymous"}`))
       : el("td", { class: "bad" }, "not yet");
-    tb.append(row(who, trust, agreed, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
+    const tr = row(who, trust, agreed, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
-      num(pct(c.plants.c)), recent, gold, num(c.decisions), checks, alerts, when(c.last_save)));
+      num(pct(c.plants.c)), recent, gold, num(c.decisions), checks, alerts, when(c.last_save));
+    NUMBERS.set(c.id, [...tr.cells].slice(1).map((td, i) => [heads[i + 1], cellText(td), td.className]));
+    tb.append(tr);
   }
+  $("n-people").textContent = String(d.contributors.length);
 }
 
-function lists() {
-  const name = ONLY === null ? null : DATA.contributors.find((c) => c.id === ONLY)?.first_name;
-  $("filter").hidden = ONLY === null;
-  $("filter-name").textContent = name || "";
-  const mine = (x) => ONLY === null || x.contributor === ONLY;
+// --- alerts and plants: filtered, grouped, paged (D6, D7) --------------------------------
 
-  const alerts = DATA.alerts.filter(mine);
-  $("alerts-count").textContent = String(alerts.length);
-  const ta = $("alerts").tBodies[0];
-  ta.replaceChildren();
+const PHONE = window.matchMedia("(max-width: 640px)");
+const PAGE_SIZE = 25; // rows to a page on the admin page (D6, phase 1)
+const PLANTS_PHONE = 10; // plants' rows are tall: fewer on a phone
+const PAGERS = {};
+
+function filterOptions(select, options) {
+  // a filter's choices, the one chosen kept when it is still there
+  const was = select.value;
+  select.replaceChildren(select.options[0], ...options.map(([v, label]) => el("option", { value: v }, label)));
+  select.value = options.some(([v]) => v === was) ? was : "";
+}
+
+function filters() {
+  const names = DATA.contributors.map((c) => [String(c.id), `${c.first_name} ${c.last_name || ""}`.trim()]);
+  filterOptions($("alerts-who"), names);
+  filterOptions($("plants-who"), names);
+  const kinds = [...new Set(DATA.alerts.map((a) => a.kind))].sort();
+  filterOptions($("alerts-kind"), kinds.map((k) => [k, k]));
+}
+
+function grouped(alerts) {
+  // A person's alerts of one kind as one row, the latest's, with how many and the first's
+  // time: the plant-miss alert fires again on each new miss while its window holds, so most
+  // of the list is repeats. In the newest-first order the route sends.
+  const by = new Map();
   for (const a of alerts) {
-    const { claim, region, ...rest } = a.detail;
-    const detail = Object.entries(rest).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ");
-    const kind = el("td", { class: "kind" }, a.kind);
-    ta.append(row(when(a.at), kind, personLink(a.contributor, a.first_name), page(a.page, a.page_number),
-      el("td", { class: "id" }, a.line_id || "–"), detail + (claim ? ` (claim ${claim})` : "")));
+    const k = `${a.contributor}|${a.kind}`;
+    if (by.has(k)) by.get(k).all.push(a);
+    else by.set(k, { ...a, all: [a] });
   }
-  if (!alerts.length) ta.append(row(el("td", { colspan: "6", class: "empty" }, "No alerts.")));
+  return [...by.values()];
+}
 
-  const plants = DATA.plants.filter(mine);
+function alertRow(a) {
+  const { claim, region, ...rest } = a.detail;
+  const detail = Object.entries(rest).map(([k, v]) => `${k} ${JSON.stringify(v)}`).join(", ");
+  const n = a.all ? a.all.length : 1;
+  const kind = el("td", { class: "kind" }, a.kind, n > 1 ? el("span", { class: "times" }, ` ×${n}`) : null,
+    n > 1 ? el("span", { class: "role" }, `since ${when(a.all[n - 1].at)}`) : null);
+  const tr = row(when(a.at), kind, personLink(a.contributor, a.first_name), page(a.page, a.page_number),
+    el("td", { class: "id" }, a.line_id || "–"), detail + (claim ? ` (claim ${claim})` : ""));
+  if (n > 1) tr.className = "group";
+  return tr;
+}
+
+function alertsView(keep = false) {
+  const who = $("alerts-who").value;
+  const kind = $("alerts-kind").value;
+  let alerts = DATA.alerts.filter((a) => (!who || String(a.contributor) === who) && (!kind || a.kind === kind));
+  const shown = alerts.length;
+  if ($("alerts-group").checked) alerts = grouped(alerts);
+  $("alerts-count").textContent = shown === DATA.alerts.length ? String(shown)
+    : `${shown} of ${DATA.alerts.length}`;
+  $("n-alerts").textContent = String(DATA.alerts.length);
+  PAGERS.alerts.set(alerts, { keep });
+}
+
+function drawAlerts(rows) {
+  const ta = $("alerts").tBodies[0];
+  ta.replaceChildren(...rows.map(alertRow));
+  if (!rows.length) ta.append(row(el("td", { colspan: "6", class: "empty" }, "No alerts.")));
+  stackLabels($("alerts"));
+}
+
+function plantRow(p) {
+  const result = p.found === true ? el("td", { class: "ok" }, "found ✓")
+    : p.found === false ? el("td", { class: "bad" }, "slipped by",
+      // kept and marked as a typo in the print: still a miss (claims.typo_on_plant)
+      p.typo_marked ? el("span", { class: "role" }, "marked as a typo") : null)
+    : el("td", { class: "muted" }, `not checked (${p.status})`);
+  // as the end-of-page reveal shows it: as shown, before the change, what to look for
+  const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
+    marked(p.original, p.pos, p.was), el("div", { class: "note" }, p.note));
+  // a practice plant has no claim, pass or stratum: its attempt instead; a known-answer
+  // item on the pick screen has none of them
+  const where = p.source === "practice" ? `practice, attempt ${p.attempt}`
+    : p.source === "known" ? "a check in the queue (known-answer item)"
+    : `${p.stratum}, ${p.source}, pass ${p.pass}`;
+  const type = el("td", {}, p.type, el("span", { class: "role" }, where));
+  return row(when(p.at), personLink(p.contributor, p.first_name), page(p.page, p.page_number),
+    el("td", { class: "id" }, p.line_id), type, result, texts);
+}
+
+const RESULTS = { found: (p) => p.found === true, slipped: (p) => p.found === false,
+  unchecked: (p) => p.found !== true && p.found !== false };
+
+function plantsView(keep = false) {
+  const who = $("plants-who").value;
+  const result = RESULTS[$("plants-result").value];
+  const source = $("plants-source").value;
+  const plants = DATA.plants.filter((p) => (!who || String(p.contributor) === who)
+    && (!result || result(p)) && (!source || p.source === source));
   const found = plants.filter((p) => p.found === true).length;
   const slipped = plants.filter((p) => p.found === false).length;
   $("plants-count").textContent = `${plants.length}: ${found} found, ${slipped} slipped by, `
     + `${plants.length - found - slipped} not checked`;
+  $("n-plants").textContent = String(DATA.plants.length);
+  PAGERS.plants.set(plants, { keep });
+}
+
+function drawPlants(rows) {
   const tp = $("plants").tBodies[0];
-  tp.replaceChildren();
-  for (const p of plants) {
-    const result = p.found === true ? el("td", { class: "ok" }, "found ✓")
-      : p.found === false ? el("td", { class: "bad" }, "slipped by",
-        // kept and marked as a typo in the print: still a miss (claims.typo_on_plant)
-        p.typo_marked ? el("span", { class: "role" }, "marked as a typo") : null)
-      : el("td", { class: "muted" }, `not checked (${p.status})`);
-    // as the end-of-page reveal shows it: as shown, before the change, what to look for
-    const texts = el("td", { class: "texts" }, marked(p.shown, p.pos, p.planted),
-      marked(p.original, p.pos, p.was), el("div", { class: "note" }, p.note));
-    // a practice plant has no claim, pass or stratum: its attempt instead; a known-answer
-    // item on the pick screen has none of them
-    const where = p.source === "practice" ? `practice, attempt ${p.attempt}`
-      : p.source === "known" ? "a check in the queue (known-answer item)"
-      : `${p.stratum}, ${p.source}, pass ${p.pass}`;
-    const type = el("td", {}, p.type, el("span", { class: "role" }, where));
-    tp.append(row(when(p.at), p.first_name, page(p.page, p.page_number),
-      el("td", { class: "id" }, p.line_id), type, result, texts));
+  tp.replaceChildren(...rows.map(plantRow));
+  if (!rows.length) tp.append(row(el("td", { colspan: "7", class: "empty" }, "No scored plants.")));
+  stackLabels($("plants"));
+}
+
+// --- the overview: what needs an admin, the key numbers ----------------------------------
+
+const WHY = { "needs-review": "pativ", "bad-crop": "bad crop", invalid: "unlisted character" };
+let QUEUE = null; // GET /api/admin/queue, or null when it didn't load
+
+async function attention() {
+  // The lines whose latest save needs an admin (a pativ, a bad crop, an unlisted
+  // character), newest first, paged; their count on the top bar's badge and the Overview.
+  const r = await api(`/api/admin/queue?book=${encodeURIComponent(DATA.book)}`);
+  QUEUE = r.status === 200 ? r.data : null;
+  const n = QUEUE ? QUEUE.length : 0;
+  adminBadge(n);
+  $("n-overview").hidden = !n;
+  $("n-overview").textContent = n ? String(n) : "";
+  $("attention-sum").textContent = !QUEUE ? "didn't load" : n
+    ? `${attentionCount(n)}: ${[...new Set(QUEUE.map((q) => WHY[q.why] || q.why))].join(", ")}`
+    : "nothing waits";
+  PAGERS.attention.set(QUEUE || []);
+  kpis();
+}
+
+function drawAttention(rows) {
+  const tb = $("attention").tBodies[0];
+  tb.replaceChildren(...rows.map((q) => row(when(q.at), el("td", { class: "id" }, q.line_id),
+    WHY[q.why] || q.why, q.contributor, el("td", { class: "armenian" }, q.raw_text || q.text || "–"))));
+  if (!rows.length) {
+    tb.append(row(el("td", { colspan: "5", class: "empty" },
+      QUEUE ? "Nothing needs your attention." : "The lines didn't load.")));
   }
-  if (!plants.length) tp.append(row(el("td", { colspan: "7", class: "empty" }, "No scored plants yet.")));
+  stackLabels($("attention"));
+}
+
+function kpis() {
+  // The overview's few numbers, each linking where it is listed.
+  const week = Date.now() - 7 * 864e5;
+  const recent = DATA.alerts.filter((a) => new Date(a.at).getTime() >= week).length;
+  const cr = DATA.catch_rate;
+  const tile = (value, label, link, cls = null) => el("div", { class: "kpi" },
+    el("div", { class: cls ? `v ${cls}` : "v" }, value), el("div", { class: "l" }, label),
+    link ? el("a", { href: link[0] }, link[1]) : null);
+  const b = DATA.both_wrong;
+  $("kpis").replaceChildren(
+    tile(QUEUE ? (QUEUE.length >= QUEUE_CAP ? `${QUEUE_CAP}+` : String(QUEUE.length)) : "–",
+      "lines need your attention", null),
+    tile(String(recent), "alerts in the last 7 days", ["#alerts", "Alerts ›"]),
+    tile(cr.c_lower_min === null ? "–" : pct(cr.c_lower_min, 2), "lowest c_L over the strata: every bound uses it", null),
+    tile({ needed: "needed", "not needed": "not needed", "collect more": "collect more" }[b.reading] || b.reading,
+      "a whole-line confirm on the pick screen (both readings wrong)", null,
+      b.reading === "needed" ? "bad" : null),
+    tile(String(DATA.contributors.length), "people", ["#people", "People ›"]));
 }
 
 // --- one person: trust, role and practice -----------------------------------------------
@@ -212,6 +335,29 @@ const nameOf = (id) => {
   const c = DATA.contributors.find((x) => x.id === id);
   return c ? `${c.first_name} ${c.last_name || ""}`.trim() : `#${id}`;
 };
+
+function personNumbers(id) {
+  // The person view (D9): every number of the contributors table as a list, and links to
+  // their alerts and plants (the Alerts and Plants views, filtered to them).
+  const dl = $("person-numbers");
+  dl.replaceChildren();
+  for (const [k, v, cls] of NUMBERS.get(id) || []) {
+    dl.append(el("div", { class: cls.includes("bad") ? "bad" : null }, el("dt", {}, k), el("dd", {}, v || "–")));
+  }
+  const alerts = DATA.alerts.filter((a) => a.contributor === id).length;
+  const plants = DATA.plants.filter((p) => p.contributor === id).length;
+  const go = (view, n, noun) => {
+    const a = el("a", { href: `#${view}` }, `Their ${plural(n, noun)} ›`);
+    a.addEventListener("click", () => {
+      // their rows only: the view's Who filter set to them, its other filters cleared
+      for (const f of $(`v-${view}`).querySelectorAll(".filters select")) f.value = "";
+      $(`${view}-who`).value = String(id);
+      if (view === "alerts") alertsView(); else plantsView();
+    });
+    return a;
+  };
+  $("person-links").replaceChildren(go("alerts", alerts, "alert"), " ", go("plants", plants, "plant"));
+}
 
 async function person() {
   // The person shown: their trust and role with their controls and changes, and their
@@ -222,6 +368,7 @@ async function person() {
   if (ONLY === null) return;
   const id = ONLY;
   $("person-name").textContent = nameOf(id);
+  personNumbers(id);
   $("trust-msg").textContent = "";
   $("role-msg").textContent = "";
   const r = await api(`/api/admin/contributors/${id}/practice?book=${encodeURIComponent(DATA.book)}`);
@@ -505,19 +652,36 @@ function typoItem(row) {
     marked(row.text, row.at, row.text.slice(row.at, row.end)), given, verdict, verdictForm(row, row, loadTypos));
 }
 
+let TYPOS = null; // GET /api/admin/typos once loaded: the view's first opening loads it
+
 async function loadTypos() {
+  // The typos marked (not yet judged first, as the route sends them): the open ones, a
+  // queue, ten to a page, then the judged in a folded section. Again after each verdict,
+  // keeping the page: never on load(), whose α and trust changes would drop a verdict form
+  // being filled in.
+  const keep = TYPOS !== null;
   const r = await api("/api/admin/typos");
-  const ol = $("typo-list");
   if (r.status !== 200) {
     $("typos-count").textContent = "";
-    ol.replaceChildren(el("li", { class: "empty" }, `The typos didn't load (${detail(r)}).`));
+    $("typo-list").replaceChildren(el("li", { class: "empty" }, `The typos didn't load (${detail(r)}).`));
     return;
   }
-  const open = r.data.filter((x) => !x.verdict).length;
-  $("typos-count").textContent = `${r.data.length}: ${open} not yet judged`;
-  const items = r.data.map(typoItem);
-  ol.replaceChildren(...items);
-  if (!items.length) ol.append(el("li", { class: "empty" }, "No typos marked yet."));
+  TYPOS = r.data;
+  const open = TYPOS.filter((x) => !x.verdict);
+  const judged = TYPOS.filter((x) => x.verdict);
+  $("typos-count").textContent = `${TYPOS.length}: ${open.length} not yet judged`;
+  $("n-typos").textContent = open.length ? `${open.length} open` : "";
+  $("typo-open-count").textContent = `(${open.length})`;
+  $("typo-judged-count").textContent = `${judged.length} with a verdict`;
+  PAGERS.typos.set(open, { keep });
+  PAGERS.judged.set(judged, { keep });
+}
+
+function drawTypos(ol, empty) {
+  return (rows) => {
+    ol.replaceChildren(...rows.map(typoItem));
+    if (!rows.length) ol.append(el("li", { class: "empty" }, empty));
+  };
 }
 
 async function findLine(e) {
@@ -659,11 +823,17 @@ async function load(alpha) {
   ALPHA = alpha || null;
   const q = alpha ? `?alpha=${encodeURIComponent(alpha)}` : "";
   const r = await api(`/api/admin/stats${q}`);
-  $("alpha-section").hidden = r.status === 401 || r.status === 403;
-  $("snapshot").hidden = $("alpha-section").hidden;
+  const out = r.status === 401 || r.status === 403;
+  $("views").hidden = out;
+  $("subnav").hidden = out;
+  $("snapshot").hidden = out;
   if (r.status === 401) return say("Sign in on the labeling page first, then come back.");
   if (r.status === 403) return say("This page is for admins.");
-  if (r.status !== 200) return say(detail(r));
+  if (r.status !== 200) {
+    // e.g. no audit plan and no α typed in (422): the catch rate's α form, open
+    $("fold-catch").open = true;
+    return say(detail(r));
+  }
   say("");
   DATA = r.data;
   // the book shown (the admin's chosen one, picked on home), named once there are two
@@ -671,9 +841,59 @@ async function load(alpha) {
   catchRate(DATA);
   bothWrong(DATA);
   people(DATA);
-  lists();
-  await person();
-  $("stats").hidden = false;
+  filters();
+  alertsView(true);
+  plantsView(true);
+  route(false);
+  kpis();
+}
+
+// --- the views ---------------------------------------------------------------------------
+
+const VIEWS = { overview: "Overview", people: "People", alerts: "Alerts", plants: "Plants",
+  typos: "Typos", tools: "Tools" };
+
+function where() {
+  // The view and the person in the hash: #people/<id> is one person; the old #c<id> (the
+  // alert emails link it) becomes #people/<id>; anything else is the overview.
+  const old = location.hash.match(/^#c(\d+)$/);
+  if (old) history.replaceState(null, "", `#people/${old[1]}`);
+  const m = location.hash.match(/^#([a-z]+)(?:\/(\d+))?$/);
+  const view = m && VIEWS[m[1]] ? m[1] : "overview";
+  return { view, id: view === "people" && m[2] ? Number(m[2]) : null };
+}
+
+function route(focus) {
+  // One view at a time; the section nav marks it, the title names it, and on a change the
+  // focus goes to its heading. A person's view loads their trust and practice.
+  const { view, id } = where();
+  for (const v of document.querySelectorAll("#views > .view")) v.hidden = v.dataset.view !== view;
+  for (const a of $("subnav").querySelectorAll("a")) {
+    a.setAttribute("aria-current", String(a.getAttribute("href") === `#${view}`));
+  }
+  const name = id !== null && DATA ? nameOf(id) : null;
+  document.title = `${name ? `${name} · ` : ""}${VIEWS[view]} · Admin · Grabar OCR labeler`;
+  if (DATA) {
+    ONLY = id;
+    $("people-all").hidden = id !== null;
+    person();
+    if (view === "typos" && TYPOS === null) loadTypos();
+  }
+  if (focus) {
+    $(`h-${view}`).focus();
+    window.scrollTo(0, 0);
+  }
+}
+
+let UID = null;
+
+async function signOut() {
+  // As the labeling screen's: saves still queued in this browser stay for the next sign-in
+  const n = JSON.parse(localStorage.getItem(`labeler.queue.${UID}`) || "[]").length;
+  if (n && !confirm(`${n} save(s) aren't confirmed yet. They stay in this browser and are `
+      + "sent when you sign in again. Sign out?")) return;
+  await AUTH.signOut();
+  location.href = "/";
 }
 
 async function main() {
@@ -682,11 +902,34 @@ async function main() {
   } catch (e) {
     return say(String(e.message || e));
   }
-  const uid = await AUTH.ready();
+  const uid = (UID = await AUTH.ready());
   if (!uid) return say("Sign in on the labeling page first, then come back.");
-  $("who").textContent = AUTH.mode === "dev" ? `dev: ${uid}` : "";
+  wireTopbar();
+  $("sign-out").addEventListener("click", signOut);
+  rememberAll(uid);
+  if (AUTH.mode === "dev") {
+    $("account-who").textContent = `Local run: ${uid}`;
+    $("account-who").hidden = false;
+  }
+  api("/api/me").then((me) => {
+    if (me.status !== 200) return;
+    $("who").textContent = me.data.first_name;
+    $("account").hidden = false;
+  });
+  PAGERS.attention = new Pager($("attention-pager"), { heading: $("attention-h"), size: PAGE_SIZE,
+    noun: "lines", render: drawAttention });
+  PAGERS.alerts = new Pager($("alerts-pager"), { heading: $("h-alerts"), size: PAGE_SIZE,
+    noun: "alerts", render: drawAlerts });
+  PAGERS.plants = new Pager($("plants-pager"), { heading: $("h-plants"),
+    size: PHONE.matches ? PLANTS_PHONE : PAGE_SIZE, noun: "plants", render: drawPlants });
+  PHONE.addEventListener("change", () => PAGERS.plants.resize(PHONE.matches ? PLANTS_PHONE : PAGE_SIZE));
+  PAGERS.typos = new Pager($("typo-pager"), { heading: $("typo-open-h"), size: 10,
+    noun: "typos not yet judged", render: drawTypos($("typo-list"), "None waits for a verdict.") });
+  PAGERS.judged = new Pager($("judged-pager"), { heading: $("typo-judged-h"), size: 10,
+    noun: "judged typos", render: drawTypos($("typo-judged"), "None judged yet.") });
+  for (const id of ["alerts-who", "alerts-kind", "alerts-group"]) $(id).addEventListener("change", () => alertsView());
+  for (const id of ["plants-who", "plants-result", "plants-source"]) $(id).addEventListener("change", () => plantsView());
   $("alpha-form").addEventListener("submit", (e) => { e.preventDefault(); load($("alpha").value.trim()); });
-  $("filter-clear").addEventListener("click", () => only(null));
   $("trust-form").addEventListener("submit", setTrust);
   $("role-form").addEventListener("submit", setRole);
   $("trust-note").maxLength = NOTE_MAX; // the server's cap (limits.js)
@@ -695,12 +938,12 @@ async function main() {
   $("correct-find").addEventListener("submit", findCorrect);
   $("snapshot-txt").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
   $("snapshot-jsonl").addEventListener("click", (e) => downloadSnapshot(e.currentTarget));
-  const m = location.hash.match(/^#c(\d+)$/);
-  if (m) ONLY = Number(m[1]);
+  addEventListener("hashchange", () => route(true));
+  route(false); // the old #c<id> becomes #people/<id> before anything reads the hash
   await load(null);
-  // once, and again after each verdict: never on load(), whose α and trust changes would
-  // drop a verdict form being filled in
-  if (DATA) await loadTypos();
+  if (!DATA) return;
+  attention();
+  accuracyPanel(api, DATA.book);
 }
 
 main();

@@ -38,11 +38,6 @@ body {
   font-family: "Labeler Noto Sans Armenian", var(--sans);
 }
 header { display: flex; flex-wrap: wrap; gap: .5em 1em; align-items: center; padding: .6rem 1.2rem; background: var(--bg); border-bottom: 1px solid var(--border); }
-/* the title goes home (app.js, toHome; maintainer, 2026-12-15) */
-header .title { font-size: 1rem; font-weight: 600; color: var(--ink); text-decoration: none; border-radius: 4px; }
-header .title:hover { color: var(--accent-hover); }
-header .title:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-header #who { margin-left: auto; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 main { padding: 1.5rem 1.2rem; max-width: 1240px; margin: 0 auto; overflow-wrap: break-word; }
 /* the label screen grows with a wide screen, and the line image and readings with it */
 body.screen-label main { max-width: 1800px; }
@@ -137,7 +132,8 @@ label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.
 .hero-last { flex-basis: 100%; margin: 0; color: var(--muted); font-size: .9rem; }
 .hero-last button.link { min-height: 44px; font-size: .9rem; }
 @media (max-width: 520px) { .hero > button.big { width: 100%; } }
-#home-error:empty { min-height: .6rem; }
+#home-error { margin: .4rem 0 .6rem; }
+#home-error:empty { min-height: 0; margin: 0 0 1rem; }
 /* one line each: the changes to decide, and for admins what waits for them */
 .strip {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem;
@@ -148,7 +144,7 @@ label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.
 .strip .strip-text .count { font-weight: 500; }
 .strip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; }
 .strip-actions .hint { margin: 0; }
-.strip button, .strip a { min-height: 44px; display: inline-flex; align-items: center; }
+.strip button, .strip a { min-height: 44px; display: inline-flex; align-items: center; gap: .3rem; }
 .strip button.link { min-height: 24px; }
 .stats.mini { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: 0 0 1.4rem; }
 .stats.mini .tile { padding: .7rem .9rem; }

@@ -391,8 +391,9 @@ def test_the_line_shows_its_place_and_the_title_goes_home() -> None:
     assert '$("line-id").title = l.line_id;' in go
     assert "${S.lines.length} saved" in _function(js, "pills")
     html = (WEB / "index.html").read_text()
-    header = html.split("<header>")[1].split("</header>")[0]
-    assert '<a id="title-home" class="title" href="/">Grabar OCR labeler</a>' in header
+    header = html.split('<header class="topbar">')[1].split("</header>")[0]
+    assert ('<a id="title-home" class="brand" href="/">Grabar OCR<span class="long"> labeler</span></a>'
+            in header)
     wire = _function(js, "wire")
     assert '$("home-btn").onclick = toHome;' in wire
     title = wire.split('$("title-home").onclick = (e) => {')[1].split("};")[0]
@@ -474,24 +475,38 @@ def test_in_the_box_a_number_switches_an_unedited_reading_with_the_caret_at_its_
 
 
 def test_home_reopens_a_finished_pages_reveal() -> None:
-    """Every finished page on home has Results, which shows its end-of-page reveal again
+    """Each finished page on home is one row, one button, to its end-of-page reveal again
     (maintainer, 2026-12-07; GET /api/claims/{id}/reveal serves any done claim to its
-    contributor). The list is GET /api/progress's `finished`, every done claim: a page
-    still editable opens from its name, a page past pass B or released is shown closed,
-    its reveal only."""
+    contributor), whose results have Correct this page while it is still editable, else
+    say it is closed (maintainer, 2026-12-23: D5). The list is GET /api/progress's
+    `finished`: the latest first as the route sends it, the first tagged "Last finished"
+    and linked from the hero, or in printed page order; a find box; ten to a page."""
     js = (WEB / "app.js").read_text()
     assert "finishedPages(r.data.finished, mine.pages_done);" in _function(js, "dashboard")
-    rows = _function(js, "finishedPages")
-    assert "results.onclick = () => finished(e.id);" in rows
-    assert "if (e.editable)" in rows and "page.onclick = () => openClaim(e.id);" in rows
-    assert rows.count("onclick") == 2  # a closed page's name opens nothing
+    row = _function(js, "finishedRow")
+    assert "b.onclick = () => finished(e.id, null, e);" in row
+    assert row.count("onclick") == 1  # one target: no second button, no name that opens
+    assert "openClaim" not in row and "Results" not in row
+    # every row's name is its own: page, when, whether I can correct it, last finished
+    assert 'b.setAttribute("aria-label", `${pageName(e)}' in row
+    assert '"you can still correct it" : "closed"' in row and '", last finished"' in row
+    assert 'last ? el("span", { class: "tag" }, "Last finished") : null' in row
+    assert "const last = e === FIN.rows[0];" in row  # the route's first: the latest
     assert "me.editable" not in js
-    # in printed page order (maintainer, 2026-12-08), not as the route lists them (the
-    # latest first): by the printed number, then the PDF page
-    assert "(printed(a) - printed(b)) || (a.page - b.page)" in rows
-    assert "parseInt(e.page_number, 10)" in rows and "for (const e of byPage)" in rows
+    # Page order: by the printed number, then the PDF page (maintainer, 2026-12-08)
+    draw = _function(js, "drawFinished")
+    assert "(printed(a) - printed(b)) || (a.page - b.page)" in draw
+    assert 'if (FIN.sort === "page")' in draw and "parseInt(e.page_number, 10)" in draw
+    assert 'String(e.page).startsWith(q)' in draw and 'String(e.page_number || "")' in draw
+    assert "const FINISHED_SIZE = 10;" in js
+    rows = _function(js, "finishedPages")
+    assert '$("last-link").onclick = () => finished(last.id, null, last);' in rows
     fin = re.split(r"\n(?:async )?function ", js.split("async function finished(")[1])[0]
-    assert fin.startswith("claimId, lines = null)")
+    assert fin.startswith("claimId, lines = null, row = null)")
+    assert '$("done-correct").onclick = row.editable ? () => openClaim(row.id) : null;' in fin
+    assert '$("done-closed").hidden = row.editable;' in fin
+    done = _function(js, "doneScreen")
+    assert '$("done-correct-wrap").hidden = true;' in done and '$("done-closed").hidden = true;' in done
     assert "`/api/claims/${claimId}/reveal`" in fin and "S.pkg" not in fin
     assert "finished(item.claim, S.lines.length)" in js
     # its page image: the label screen's when it is that claim's, else loaded (from home)
@@ -499,7 +514,10 @@ def test_home_reopens_a_finished_pages_reveal() -> None:
     assert "S.pkg.claim.id === claimId && S.img" in image
     assert "loadImageFrom(`/api/claims/${claimId}/image`, null)" in image
     html = (WEB / "index.html").read_text()
-    assert 'id="finished-pages"' in html and 'id="editable"' not in html
+    assert '<ol id="finished-pages" class="pages"></ol>' in html and 'id="editable"' not in html
+    for t in ("finished-q", "sort-latest", "sort-page", "finished-pager", "last-link",
+              "done-correct", "done-closed"):
+        assert f'id="{t}"' in html, t
     # the server lists my latest pages only (claims.FINISHED_SHOWN); a line says how many
     # earlier ones aren't listed, from every page I finished (mine.pages_done)
     assert 'id="finished-more"' in html
@@ -603,24 +621,34 @@ def test_the_admin_page_shows_each_plants_note() -> None:
     """Each plant on the admin page has the reveal's note on what to look for
     (claims.plant_view's `note`)."""
     admin = (WEB / "admin.js").read_text()
-    lists = admin.split("function lists()")[1].split("\nfunction ")[0]
-    assert 'el("div", { class: "note" }, p.note)' in lists
+    assert 'el("div", { class: "note" }, p.note)' in _function(admin, "plantRow")
     assert "td.texts .note {" in (WEB / "admin.css").read_text()
 
 
 def test_home_links_the_admin_page_for_admins_only() -> None:
+    """The top bar's Labeling | Admin, for admins only (maintainer, 2026-12-23: D1), with
+    the count of lines waiting for them as a badge; home keeps one strip for admins (D3)."""
     html = (WEB / "index.html").read_text()
-    home = html.split('<section id="home"')[1].split("</section>")[0]
-    assert '<p id="admin-link" class="admin-link" hidden><a href="admin.html">' in home
+    header = html.split('<header class="topbar">')[1].split("</header>")[0]
+    assert '<nav id="nav" class="nav" aria-label="Main" hidden>' in header
+    assert '<a id="nav-label" href="/" aria-current="page">Labeling</a>' in header
+    assert '<a id="nav-admin" href="admin.html">Admin <span id="nav-badge"' in header
+    home = html.split('<section id="home"')[1].split("\n  </section>")[0]
+    assert '<div id="admin-strip" class="strip" hidden>' in home and 'href="admin.html"' in home
+    for gone in ('id="admin-link"', 'id="attention-card"', 'id="accuracy-card"'):
+        assert gone not in html, gone  # moved to the admin page (D3)
     js = (WEB / "app.js").read_text()
-    assert '$("admin-link").hidden = me.role !== "admin";' in _function(js, "home")
+    assert '$("nav").hidden = me.role !== "admin";' in _function(js, "home")
+    att = js.split("async function attention()")[1].split("\n}\n")[0]
+    assert 'api("/api/admin/queue")' in att and "adminBadge(n || 0);" in att
+    assert '$("admin-strip").hidden = false;' in att
 
 
 def test_the_admin_page_shows_a_practice_plants_attempt() -> None:
     """A practice plant has no claim, pass or stratum (labeler.admin): the plant history
     shows "practice, attempt N" instead (#116 review)."""
     admin = (WEB / "admin.js").read_text()
-    lists = _function(admin, "lists")
+    lists = _function(admin, "plantRow")
     line = 'const where = p.source === "practice" ? `practice, attempt ${p.attempt}`'
     assert line in lists
     assert lists.index(line) < lists.index("`${p.stratum}, ${p.source}, pass ${p.pass}`")
@@ -644,8 +672,8 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     assert away in body
     assert body.index(away) < body.index("practiceHome(me);") < body.index("return;")
     assert body.index("return;") < body.index("dashboard();")
-    # the admin link is set before the practice card returns
-    assert body.index('$("admin-link").hidden') < body.index(away)
+    # the top bar's nav is set before the practice card returns
+    assert body.index('$("nav").hidden') < body.index(away)
     practice_home = _function(js, "practiceHome")
     for state in ('"blocked"', '"active"', '"none"', '"waiting"', '"pending"'):
         assert state in practice_home, state
@@ -858,7 +886,7 @@ def test_the_admin_page_sets_trust_with_a_note_and_asks_before_a_release() -> No
     assert "`/api/admin/contributors/${id}/trust?book=${book}`" in body
     p = admin.split("async function person()")[1].split("\nasync function ")[0]
     assert "d.changes" in p and "d.attempts" in p
-    assert "person();" in _function(admin, "only")
+    assert "person();" in _function(admin, "route")
 
 
 def test_practice_leaves_nothing_on_real_screens_and_its_errors_show() -> None:
@@ -931,12 +959,12 @@ def test_the_admin_page_shows_decisions_and_both_readings_wrong() -> None:
     head = html.split('<table id="people">')[1].split("</thead>")[0]
     cols = re.findall(r"<th[^>]*>(.*?)</th>", head)
     admin = (WEB / "admin.js").read_text()
-    cells = _function(admin, "people").split("tb.append(row(")[1].split(");")[0]
+    cells = _function(admin, "people").split("const tr = row(")[1].split(");")[0]
     assert len(cols) == cells.count(",") + 1  # one cell per column
     assert cols.index("decisions") == cols.index("gold") + 1
     assert cols.index("checks") == cols.index("decisions") + 1  # known-answer items (R1-2)
     assert cells.index("gold, num(c.decisions), checks, alerts") > 0
-    tile = html.split('<section id="both-wrong"')[1].split("</section>")[0]
+    tile = html.split('<div id="both-wrong"')[1].split("</details>")[0]
     for t in ("both-wrong-count", "both-wrong-limits", "both-wrong-reading", "both-wrong-detail"):
         assert f'id="{t}"' in tile, t
     assert "below 90%" in tile and "at least 75%" in tile
@@ -994,12 +1022,13 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     html = (WEB / "index.html").read_text()
     # (a checkbox takes no text: the agreement's credit choice)
     ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', html)
+    # (and the finished pages' find box: a filter on the screen, sent nowhere)
     assert sorted(ids) == [
-        "open-q", "signin-email", "signin-password", "signin-uid", "text", "typo-meant",
-        "typo-printed",
+        "finished-q", "open-q", "signin-email", "signin-password", "signin-uid", "text",
+        "typo-meant", "typo-printed",
     ], ids
     admin_html = (WEB / "admin.html").read_text()
-    ids = re.findall(r'<(?:input|textarea)[^>]*\bid="([^"]+)"', admin_html)
+    ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', admin_html)
     assert sorted(ids) == ["alpha", "correct-line-id", "role-note", "trust-note", "typo-line-id"], ids
     for src in (app, admin):  # the numbers live in limits.js only
         assert re.search(r"maxLength = \d", src) is None
@@ -1017,7 +1046,7 @@ def test_admins_open_a_chosen_page_and_correct_a_line() -> None:
     assert 'claim(p.page, "open-msg", p.book)' in find and 'p.state === "free"' in find
     assert "$(error).textContent = detail(r);" in _function(app, "claim")
     html = (WEB / "index.html").read_text()
-    assert '<div id="open-card" class="card open-card" hidden>' in html
+    assert '<details id="open-card" class="fold open-card" hidden>' in html  # folded (D4)
     admin = (WEB / "admin.js").read_text()
     correct = _function(admin, "findCorrect")
     assert "/api/admin/typos/lines/${encodeURIComponent(id)}" in correct
@@ -1369,7 +1398,7 @@ def test_the_admin_page_has_the_typo_queue() -> None:
     """Each place with its line image, its text, who marked it and the verdicts; any live
     line by its id; the note is public."""
     html = (WEB / "admin.html").read_text()
-    section = html.split('<section id="typos-section">')[1].split("</section>")[0]
+    section = html.split('<section id="v-typos"')[1].split("\n  </section>")[0]
     assert "Typos marked" in section and 'id="typo-find"' in section
     admin = (WEB / "admin.js").read_text()
     form = _function(admin, "verdictForm")
@@ -1386,8 +1415,11 @@ def test_the_admin_page_has_the_typo_queue() -> None:
     assert "cutLine(c, ln.boundary, viewFor(c, ln.bbox, TYPO_LINE_HEIGHT), img)" in _function(admin, "lineImage")
     # loaded once and after each verdict, never by load() (α, a trust change), so a verdict
     # form being filled in stays
-    assert "loadTypos" not in admin.split("async function load(")[1].split("\nasync function ")[0]
-    assert "if (DATA) await loadTypos();" in admin.split("async function main(")[1]
+    assert "loadTypos" not in admin.split("async function load(")[1].split("\n}\n")[0]
+    # load() routes again (a trust change), and the route loads them only the first time
+    assert "TYPOS === null" in _function(admin, "route") and "route(false);" in _function(admin, "load")
+    # the view's first opening loads them (D2)
+    assert 'if (view === "typos" && TYPOS === null) loadTypos();' in _function(admin, "route")
     # the place's offsets come from the server (typo_review: at, end)
     assert "marked(row.text, row.at, row.text.slice(row.at, row.end))" in admin
     assert "function wordsAt(" not in admin
@@ -1452,3 +1484,161 @@ def test_the_field_reads_the_intended_words_as_the_server_does() -> None:
     state = _function(js, "typoState")
     assert "const asPrinted = readIn(toks, lo, printed.length, printed.join(\" \"));" in state
     assert "if (meant === asPrinted)" in state
+
+
+# ------------------------------------------------------------------ the UX redesign
+# (maintainer, 2026-12-23: D1-D10; the shared parts in chrome.js and chrome.css)
+
+
+def test_both_pages_share_the_top_bar_and_chrome() -> None:
+    """One top bar on both pages (D1): the name going home, Labeling | Admin with
+    aria-current, the account menu; chrome.js and chrome.css shared, as marks.js is."""
+    chrome = (WEB / "chrome.js").read_text()
+    for name in ("wireTopbar", "adminBadge", "remember", "rememberAll", "stackLabels", "ago"):
+        assert f"export function {name}(" in chrome, name
+    assert "export class Pager {" in chrome
+    for page, js in (("index.html", "app.js"), ("admin.html", "admin.js")):
+        html = (WEB / page).read_text()
+        assert '<link rel="stylesheet" href="chrome.css">' in html, page
+        header = html.split('<header class="topbar">')[1].split("</header>")[0]
+        assert 'class="brand" href="/"' in header and 'aria-label="Main"' in header
+        assert '<details id="account" class="account" hidden>' in header
+        assert 'id="sign-out"' in header and 'id="agreement-link"' in header
+        assert 'from "./chrome.js";' in (WEB / js).read_text(), js
+    admin = (WEB / "admin.html").read_text()
+    assert ('<a id="nav-admin" href="admin.html" aria-current="page">Admin' in admin)
+    # the admin page's "Agreement and credit" opens the labeling screen's (/#agreement)
+    assert '<a id="agreement-link" href="/#agreement">' in admin
+    assert 'if (location.hash === "#agreement") {' in _function((WEB / "app.js").read_text(), "start")
+    # focus mode: no nav on the label screen (nor on the agreement)
+    css = (WEB / "chrome.css").read_text()
+    assert "body.screen-label .topbar .nav, body.screen-agreement .topbar .nav { display: none; }" in css
+    # the menu: Esc closes it and gives the focus back to its summary
+    top = _function(chrome, "wireTopbar")
+    assert 'e.key === "Escape"' in top and 'menu.querySelector("summary").focus();' in top
+
+
+def test_folded_sections_remember_per_person_and_device() -> None:
+    """<details class="fold">, remembered in localStorage as labeler.fold.<uid>.<id> (D4):
+    action items open by default, reference panels closed."""
+    chrome = (WEB / "chrome.js").read_text()
+    assert "const key = `labeler.fold.${uid}.${details.id}`;" in _function(chrome, "remember")
+    assert 'details.addEventListener("toggle"' in _function(chrome, "remember")
+    assert "rememberAll(S.uid);" in _function((WEB / "app.js").read_text(), "start")
+    assert "rememberAll(uid);" in (WEB / "admin.js").read_text()
+    admin = (WEB / "admin.html").read_text()
+    assert '<details id="fold-attention" class="fold" open>' in admin  # an action item
+    for closed in ("fold-catch", "fold-both", "fold-acc", "fold-judged"):
+        assert re.search(rf'<details id="{closed}" class="fold[^"]*">', admin), closed
+    html = (WEB / "index.html").read_text()
+    for closed in ("team-card", "open-card"):
+        assert re.search(rf'<details id="{closed}" class="fold[^"]*" hidden>', html), closed
+
+
+def test_one_pager_pages_every_list_and_says_where_it_is() -> None:
+    """One pager (D6, phase 1, on the client): the range in a polite live region, Newer and
+    Older (Previous and Next in page order) named for their list, and a page change moves
+    the focus to the list's heading. Home 10 to a page, the admin page 25 (plants 10 on a
+    phone)."""
+    chrome = (WEB / "chrome.js").read_text()
+    pager = chrome.split("export class Pager {")[1].split("\n}\n")[0]
+    assert 'el("span", { class: "range", "aria-live": "polite" })' in pager
+    assert 'this.heading.setAttribute("tabindex", "-1");' in pager and "this.heading.focus();" in pager
+    assert 'this.prev.setAttribute("aria-label", `${back} ${this.noun}`);' in pager
+    admin = (WEB / "admin.js").read_text()
+    assert "const PAGE_SIZE = 25;" in admin and "const PLANTS_PHONE = 10;" in admin
+    for name in ("attention", "alerts", "plants", "typos", "judged"):
+        assert f"PAGERS.{name} = new Pager(" in admin, name
+
+
+def test_the_admin_page_shows_one_view_at_a_time_by_its_hash() -> None:
+    """Views by hash under a sticky section nav (D2): #overview, #people, #alerts,
+    #plants, #typos, #tools; #people/<id> one person, and the old #c<id>, which the alert
+    emails link (alerts.py), becomes it. Still one GET /api/admin/stats."""
+    admin = (WEB / "admin.js").read_text()
+    where = _function(admin, "where")
+    assert "location.hash.match(/^#c(\\d+)$/)" in where
+    assert 'history.replaceState(null, "", `#people/${old[1]}`);' in where
+    route = _function(admin, "route")
+    assert 'a.setAttribute("aria-current", String(a.getAttribute("href") === `#${view}`));' in route
+    assert "document.title = " in route and "$(`h-${view}`).focus();" in route
+    assert admin.count("api(`/api/admin/stats") == 1
+    html = (WEB / "admin.html").read_text()
+    nav = html.split('<nav id="subnav"')[1].split("</nav>")[0]
+    for v in ("overview", "people", "alerts", "plants", "typos", "tools"):
+        assert f'<a href="#{v}">' in nav, v
+        assert f'data-view="{v}"' in html and f'id="h-{v}" tabindex="-1"' in html, v
+
+
+def test_alerts_group_repeats_and_tables_stack_on_a_phone() -> None:
+    """Alerts grouped by person and kind, on by default, with Who and Kind filters (D7);
+    Alerts, Plants and Attention as cards on a phone, each cell labelled by its column
+    (D10); the contributors table scrolls sideways, its name column sticky (D9)."""
+    html = (WEB / "admin.html").read_text()
+    assert '<input type="checkbox" id="alerts-group" checked>' in html
+    for t in ("alerts-who", "alerts-kind", "plants-who", "plants-result", "plants-source"):
+        assert f'<select id="{t}">' in html, t
+    for t in ("attention", "alerts", "plants"):
+        assert f'<table id="{t}" class="stack">' in html, t
+    assert '<div class="scroll-x">\n        <table id="people">' in html
+    admin = (WEB / "admin.js").read_text()
+    grouped = _function(admin, "grouped")
+    assert "const k = `${a.contributor}|${a.kind}`;" in grouped
+    assert 'if ($("alerts-group").checked) alerts = grouped(alerts);' in _function(admin, "alertsView")
+    css = (WEB / "chrome.css").read_text()
+    assert 'table.stack td[data-h]::before { content: attr(data-h) ": ";' in css
+    assert ".scroll-x th:first-child, .scroll-x td:first-child { position: sticky; left: 0;" in css
+
+
+def test_the_contrast_tokens_and_touch_targets() -> None:
+    """D8: blue text, the primary button's fill, the danger text and control outlines at
+    WCAG 2.2 contrast on the dark theme; the bar's, the menu's, the pager's and the rows'
+    targets at least 44 px."""
+    css = (WEB / "chrome.css").read_text()
+    for token in ("--accent-text: #7aa9ff;", "--accent-btn: #3a70d4;", "--danger-text: #f07a73;",
+                  "--border-strong: #6b7180;"):
+        assert token in css, token
+
+    def lum(hex_: str) -> float:
+        c = [int(hex_[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    def ratio(a: str, b: str) -> float:
+        hi, lo = sorted((lum(a), lum(b)), reverse=True)
+        return (hi + 0.05) / (lo + 0.05)
+
+    bg, panel = "#1e1f24", "#2a2c33"
+    assert ratio("#7aa9ff", bg) >= 4.5 and ratio("#7aa9ff", panel) >= 4.5
+    assert ratio("#ffffff", "#3a70d4") >= 4.5 and ratio("#ffffff", "#2f62c0") >= 4.5
+    assert ratio("#f07a73", bg) >= 4.5
+    assert ratio("#6b7180", bg) >= 3
+    for sel in (".topbar .menu button, .topbar .menu a", ".pager button", ".seg button"):
+        body = re.search(re.escape(sel) + r" \{([^}]*)\}", css)[1]
+        assert "min-height: 44px" in body, sel
+    assert "min-height: 48px" in (WEB / "app.css").read_text().split("ol.pages li > button {")[1].split("}")[0]
+
+
+def test_ago_reads_by_calendar_day() -> None:
+    """chrome.js's ago: "today, 12:15 PM", "yesterday, …", "N days ago", then the date."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node")
+    script = """
+import { ago } from "%s";
+const now = new Date(2026, 11, 23, 12, 15);
+const out = [new Date(2026, 11, 23, 0, 5), new Date(2026, 11, 22, 23, 59),
+  new Date(2026, 11, 20, 9, 0), new Date(2026, 11, 1, 9, 0), new Date(2025, 0, 2, 9, 0)]
+  .map((t) => ago(t.toISOString(), now));
+console.log(JSON.stringify(out));
+""" % (WEB / "chrome.js").as_uri()
+    r = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True,
+                       env={"TZ": "America/New_York", "LANG": "en_US.UTF-8", "PATH": ""})
+    if r.returncode and "document" in r.stderr:
+        pytest.skip("chrome.js needs a DOM at import")
+    assert r.returncode == 0, r.stderr
+    out = json.loads(r.stdout)
+    assert out[0].startswith("today, ") and out[1].startswith("yesterday, ")
+    assert out[2] == "3 days ago"
+    assert "2026" not in out[3] and "2025" in out[4]
+

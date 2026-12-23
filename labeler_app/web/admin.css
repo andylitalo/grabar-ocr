@@ -24,11 +24,11 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; font-family: var(--armenian); }
-header { display: flex; gap: 1em; align-items: center; padding: .6rem 1.2rem; border-bottom: 1px solid var(--border); }
-header #who { margin-left: auto; color: var(--muted); }
 main { padding: 1.2rem; max-width: 1600px; margin: 0 auto; }
 a { color: var(--accent); }
 code { color: var(--warn); }
+h1 { font-size: 1.5rem; font-weight: 700; margin: .4rem 0 .8rem; }
+h1:focus { outline: none; }
 h2 { font-size: 1.2rem; font-weight: 600; margin: 2rem 0 .4rem; }
 .count { color: var(--muted); font-weight: 400; font-size: .95rem; margin-left: .4rem; }
 .hint { color: var(--muted); font-size: .85rem; margin: .2rem 0 .8rem; max-width: 60rem; }
@@ -47,19 +47,18 @@ button.link:hover { text-decoration: underline; }
 
 table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { padding: .4rem .6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
-th { color: var(--muted); font-weight: 500; font-size: .8rem; position: sticky; top: 0; background: var(--bg); }
+/* the headers stick under the top bar and the section nav (chrome.css) */
+th { color: var(--muted); font-weight: 500; font-size: .8rem; position: sticky; top: calc(var(--topbar-h, 0px) + var(--subnav-h, 0px)); background: var(--bg); z-index: 2; }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 tr.pooled td { font-weight: 600; border-top: 2px solid var(--border); }
 /* both readings wrong: the rule's reading, coloured by what it says */
-.tile { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: .2rem 1.2rem .8rem; margin-top: 1.2rem; }
-.tile h2 { margin-top: 1rem; }
-.tile .needed { color: var(--danger); }
-.tile .not-needed { color: var(--ok); }
-.tile .collect { color: var(--warn); }
+#both-wrong .needed { color: var(--danger-text, var(--danger)); }
+#both-wrong .not-needed { color: var(--ok); }
+#both-wrong .collect { color: var(--warn); }
 td.id { font-family: ui-monospace, Menlo, monospace; color: var(--muted); font-size: .8rem; white-space: nowrap; }
 td.kind { white-space: nowrap; }
 td.ok { color: var(--ok); white-space: nowrap; }
-td.bad, td.num.bad { color: var(--danger); font-weight: 600; white-space: nowrap; }
+td.bad, td.num.bad { color: var(--danger-text, var(--danger)); font-weight: 600; white-space: nowrap; }
 td.muted { color: var(--muted); }
 td.empty { color: var(--muted); }
 .role { display: block; color: var(--muted); font-size: .75rem; }
@@ -109,7 +108,7 @@ td.trust.admin { color: var(--muted); }
 .typo-list > li.empty { color: var(--muted); background: none; border: none; padding: 0; }
 .typo-head { display: flex; flex-wrap: wrap; gap: .8rem; align-items: baseline; color: var(--muted); font-size: .85rem; }
 .typo-head .id { font-family: ui-monospace, Menlo, monospace; color: var(--ink); }
-.typo-head .bad { color: var(--danger); font-weight: 600; }
+.typo-head .bad { color: var(--danger-text, var(--danger)); font-weight: 600; }
 .typo-line { margin: .5rem 0; max-width: 900px; }
 .typo-crop { display: block; width: 100%; height: auto; background: #fff; border-radius: 6px; }
 .typo-given { margin: .3rem 0; padding-left: 1.2rem; color: var(--muted); font-size: .85rem; }
@@ -126,3 +125,45 @@ td.trust.admin { color: var(--muted); }
 #typo-find, #correct-find { margin: .4rem 0 .8rem; }
 #typo-find label, #correct-find label { color: var(--muted); font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
 #correct-card .muted { color: var(--muted); }
+
+/* the views (admin.js, route; the UX redesign, maintainer, 2026-12-23: D2, D6, D7, D9) */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .8rem; margin: 0 0 1.2rem; }
+.kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: .8rem 1rem; }
+.kpi .v { font-size: 1.6rem; font-weight: 700; }
+.kpi .v.bad { color: var(--danger-text, var(--danger)); }
+.kpi .l { color: var(--muted); font-size: .85rem; }
+.kpi a { display: inline-flex; align-items: center; min-height: 24px; font-size: .85rem; }
+@media (max-width: 520px) { .kpis { grid-template-columns: 1fr 1fr; } .kpi .v { font-size: 1.25rem; } }
+details.fold > .fold-body > .hint:first-child { margin-top: 0; }
+details.fold h3 { margin-top: 1.2rem; }
+#both-wrong .lead { margin: .4rem 0; }
+#alpha-section { margin: 0 0 .6rem; }
+.filters { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; margin: .6rem 0 .8rem; }
+.filters label { color: var(--muted); font-size: .85rem; display: inline-flex; gap: .4rem; align-items: center; min-height: 44px; }
+.filters select { min-height: 40px; }
+.filters input[type="checkbox"] { width: 1.1rem; height: 1.1rem; }
+tr.group td { background: color-mix(in srgb, var(--warn) 6%, var(--bg)); }
+td .times { color: var(--warn); font-weight: 600; }
+td a { display: inline-block; min-height: 24px; }
+#person .back { margin: .8rem 0 0; }
+#person .back a { display: inline-flex; align-items: center; min-height: 44px; }
+.numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .4rem 1rem; margin: .8rem 0; }
+.numbers div { background: var(--bg); border-radius: 8px; padding: .4rem .7rem; }
+.numbers dt { color: var(--muted); font-size: .75rem; }
+.numbers dd { margin: 0; font-variant-numeric: tabular-nums; }
+.numbers .bad dd { color: var(--danger-text, var(--danger)); font-weight: 600; }
+.person-links { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; }
+.person-links a { display: inline-flex; align-items: center; min-height: 44px; }
+#v-typos > h2 { margin-top: 1.4rem; }
+#fold-judged { margin-top: 1.2rem; }
+#fold-judged .typo-list > li { background: var(--bg); }
+/* a phone: the person's forms and tables keep to the screen's width */
+@media (max-width: 640px) {
+  .numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #trust-form label, #role-form label { flex-wrap: wrap; width: 100%; }
+  #person input, #person select { min-width: 0; width: 100%; }
+  #person table { display: block; overflow-x: auto; }
+  form.inline { flex-wrap: wrap; }
+  .typo-form input { min-width: 0; max-width: 100%; }
+}
+details.fold th { background: var(--panel); }
