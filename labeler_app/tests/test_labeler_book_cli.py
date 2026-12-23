@@ -106,8 +106,9 @@ def config(c) -> dict:
 
 
 def save_page(client: TestClient, who: str, page: int, regions: list[str]) -> None:
-    """``who`` claims ``page`` (by its number: one book holds it) and saves every line done."""
-    r = client.post("/api/claims", json={"page": page}, headers=as_(who))
+    """``who`` claims ``page`` of the regions' book and saves every line done."""
+    book = CH if regions[0].startswith("ch:") else "tonatsoyts"
+    r = client.post("/api/claims", json={"page": page, "book": book}, headers=as_(who))
     assert r.status_code == 200, r.text
     cid = r.json()["claim"]["id"]
     for i, reg in enumerate(regions):

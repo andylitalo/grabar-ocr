@@ -31,10 +31,11 @@ from .claims import (
     PRACTICE_PLANTS,
     plant_view,
     saved_text,
+    served_books,
     typo_on_plant,
 )
 from .errors import Conflict, Invalid, NotFound
-from .export import plan_alpha
+from .export import TITLES, plan_alpha
 
 log = logging.getLogger("labeler")
 
@@ -51,32 +52,35 @@ CONFIRM_NEEDED_BELOW = 0.90
 CONFIRM_NOT_NEEDED_AT = 0.75
 
 
-def stats(conn: psycopg.Connection, alpha: float | None = None) -> dict:
-    """Everything the admin page shows: the catch rate at ``alpha`` (default: the plan's
-    α per look), both readings wrong (``both_wrong``), the contributors, the alerts and
-    the plants."""
+def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> dict:
+    """Everything the admin page shows of ``book``: the catch rate at ``alpha`` (default:
+    the book's plan's α per look), both readings wrong (``both_wrong``), the contributors'
+    numbers on it, its alerts and its plants."""
     source = "query"
     if alpha is None:
-        alpha, source = plan_alpha(conn), "plan"
+        alpha, source = plan_alpha(conn, book), "plan"
         if alpha is None:
-            raise Invalid("this database has no audit plan: pass alpha")
-    alerts_ = alerts(conn)
+            raise Invalid(f"{book} has no audit plan in this database: pass alpha")
+    alerts_ = alerts(conn, book)
     return {
+        "book": book,
+        "title": TITLES[book],
+        "books": served_books(conn),  # the admin page names the book when there are two
         "alpha": alpha,
         "alpha_from": source,
-        "catch_rate": catch_rate(conn, alpha),
-        "both_wrong": both_wrong(conn),
-        "contributors": contributors(conn, alerts_),
+        "catch_rate": catch_rate(conn, alpha, book),
+        "both_wrong": both_wrong(conn, book),
+        "contributors": contributors(conn, alerts_, book),
         "alerts": alerts_,
-        "plants": plant_history(conn),
+        "plants": plant_history(conn, book),
     }
 
 
-def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
+def catch_rate(conn: psycopg.Connection, alpha: float, book: str) -> dict:
     """``adjudicate.catch_rate`` (per stratum, plants drawn at the rate only), plus the
     two strata pooled with its own lower limit, and the limit every bound uses: the
     lowest over the strata (``grabar_shared.bound.c_lower_min``)."""
-    cr = adjudicate.catch_rate(conn, alpha)
+    cr = adjudicate.catch_rate(conn, alpha, book=book)
     strata = {s: (v["caught"], v["plants"]) for s, v in cr["strata"].items()}
     k = sum(c for c, _ in strata.values())
     n = sum(p for _, p in strata.values())
@@ -86,8 +90,9 @@ def catch_rate(conn: psycopg.Connection, alpha: float) -> dict:
     return cr
 
 
-def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
-    """Each contributor: their role, trust and when it was set, done claims (``pages_done``),
+def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> list[dict]:
+    """Each contributor, with their numbers on ``book`` (the plant-miss window is the
+    alert's own, across books): their role, trust and when it was set, done claims (``pages_done``),
     Can't Finish count, the lines saved (distinct lines per claim), the time of every save, their
     plants of every source (claims', known-answer items' and practice pages') scored, caught,
     missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window
@@ -113,15 +118,18 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
         for r in conn.execute(
             """SELECT contributor, count(*) FILTER (WHERE state = 'done') AS pages_done,
                       sum(releases)::int AS releases
-               FROM claim GROUP BY contributor"""
+               FROM claim WHERE book = %s GROUP BY contributor""",
+            (book,),
         )
     }
     saves = {
         r["contributor"]: r
         for r in conn.execute(
-            """SELECT contributor, count(DISTINCT (claim, region)) AS lines,
-                      coalesce(sum(seconds), 0) AS seconds, max(at) AS last_save
-               FROM submission GROUP BY contributor"""
+            """SELECT s.contributor, count(DISTINCT (s.claim, s.region)) AS lines,
+                      coalesce(sum(s.seconds), 0) AS seconds, max(s.at) AS last_save
+               FROM submission s JOIN claim c ON c.id = s.claim
+               WHERE c.book = %s GROUP BY s.contributor""",
+            (book,),
         )
     }
     plants = {
@@ -132,25 +140,32 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict]) -> list[dict]:
                       count(*) FILTER (WHERE NOT caught) AS missed,
                       count(*) FILTER (WHERE caught IS NULL) AS not_checked
                FROM (SELECT * FROM {PERSON_PLANTS} r UNION ALL SELECT * FROM {PRACTICE_PLANTS} q) w
-               WHERE scored_at IS NOT NULL GROUP BY contributor"""
+               WHERE scored_at IS NOT NULL
+                 AND EXISTS (SELECT 1 FROM region g WHERE g.region = w.region AND g.book = %s)
+               GROUP BY contributor""",
+            (book,),
         )
     }
     decisions = {
         r["contributor"]: r["n"]
         for r in conn.execute(
-            """SELECT contributor, count(*) AS n FROM decision
-               WHERE split_part(item, ':', 1) IN ('audit', 'report') GROUP BY contributor"""
+            """SELECT d.contributor, count(*) AS n FROM decision d JOIN region r USING (region)
+               WHERE r.book = %s AND split_part(d.item, ':', 1) IN ('audit', 'report')
+               GROUP BY d.contributor""",
+            (book,),
         )
     }
     checks = {
         r["contributor"]: {"found": r["found"], "of": r["of"]}
         for r in conn.execute(
-            """SELECT contributor, count(*) FILTER (WHERE caught) AS found, count(*) AS of
-               FROM known_item WHERE answered_at IS NOT NULL GROUP BY contributor"""
+            """SELECT k.contributor, count(*) FILTER (WHERE k.caught) AS found, count(*) AS of
+               FROM known_item k JOIN region r USING (region)
+               WHERE r.book = %s AND k.answered_at IS NOT NULL GROUP BY k.contributor""",
+            (book,),
         )
     }
     recent = recent_windows(conn)
-    gold = _gold_agreement(conn)
+    gold = _gold_agreement(conn, book)
     n_alerts: dict[int, int] = defaultdict(int)
     for a in alerts_:
         if a["contributor"] is not None:
@@ -223,8 +238,8 @@ def recent_windows(conn: psycopg.Connection) -> dict[int, list[bool]]:
     return dict(out)
 
 
-def _gold_agreement(conn: psycopg.Connection) -> dict[int, dict]:
-    """Per contributor, ``{lines, agree}``: the latest save of each gold line (with an
+def _gold_agreement(conn: psycopg.Connection, book: str) -> dict[int, dict]:
+    """Per contributor, ``{lines, agree}``: the latest save of each gold line of ``book`` (with an
     answer) in each claim, if done, compared as read with today's rules, as the
     gold-disagreement alert compares it. Only the counts leave this function."""
     out: dict[int, dict] = defaultdict(lambda: {"lines": 0, "agree": 0})
@@ -232,7 +247,10 @@ def _gold_agreement(conn: psycopg.Connection) -> dict[int, dict]:
         """SELECT DISTINCT ON (s.claim, s.region) s.contributor, s.raw_text, s.status,
                   g.answer
            FROM submission s JOIN gold g ON g.region = s.region AND g.answer IS NOT NULL
-           ORDER BY s.claim, s.region, s.id DESC"""
+           JOIN region r ON r.region = s.region
+           WHERE r.book = %s
+           ORDER BY s.claim, s.region, s.id DESC""",
+        (book,),
     ):
         if r["status"] != "done":
             continue
@@ -242,9 +260,9 @@ def _gold_agreement(conn: psycopg.Connection) -> dict[int, dict]:
     return dict(out)
 
 
-def alerts(conn: psycopg.Connection) -> list[dict]:
-    """Every alert, newest first, with the person's name, the page's printed number and,
-    when the alert names a region, its line id."""
+def alerts(conn: psycopg.Connection, book: str) -> list[dict]:
+    """Every alert about ``book``, newest first, with the person's name, the page's
+    printed number and, when the alert names a region, its line id."""
     return [
         {
             "id": a["id"],
@@ -262,13 +280,15 @@ def alerts(conn: psycopg.Connection) -> list[dict]:
                LEFT JOIN contributor k ON k.id = a.contributor
                LEFT JOIN page p ON p.book = a.book AND p.page = a.page
                LEFT JOIN region r ON r.region = a.detail->>'region'
-               ORDER BY a.at DESC, a.id DESC"""
+               WHERE a.book = %s
+               ORDER BY a.at DESC, a.id DESC""",
+            (book,),
         )
     ]
 
 
-def plant_history(conn: psycopg.Connection) -> list[dict]:
-    """Every scored plant, newest first, practice plants and known-answer items included:
+def plant_history(conn: psycopg.Connection, book: str) -> list[dict]:
+    """Every scored plant on ``book``, newest first, practice plants and known-answer items included:
     who had it, where, its type, stratum and source, and the reveal's view of it
     (``claims.plant_view``: found, slipped by or not checked, the reading as shown and
     before the change). A practice plant has ``source`` ``practice`` and its ``attempt``,
@@ -331,7 +351,9 @@ def plant_history(conn: psycopg.Connection) -> list[dict]:
                  WHERE k.answered_at IS NOT NULL) x
                JOIN contributor k ON k.id = x.contributor
                JOIN page pg ON pg.book = x.book AND pg.page = x.page
-               ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord"""
+               WHERE x.book = %s
+               ORDER BY x.scored_at DESC, x.claim DESC NULLS LAST, x.attempt DESC, x.ord""",
+            (book,),
         )
     ]
 
@@ -419,7 +441,7 @@ def confirm_reading(undone: int, n: int) -> dict:
     return {"lower": lower, "upper": upper, "reading": reading}
 
 
-def both_wrong(conn: psycopg.Connection) -> dict:
+def both_wrong(conn: psycopg.Connection, book: str) -> dict:
     """Both readings wrong on the pick screen ("R1 design", Part 2(a); maintainer,
     2026-12-11): pass A's plants on lines shown with several options, among those the
     catch rate counts (``adjudicate.counted_plants``: drawn at the rate, on done claims),
@@ -433,8 +455,8 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     Known-answer items answered (``known_item``, R1-2) join the rule's count: both their
     readings carry the plant, so one is undone only when typed. ``known`` gives them
     apart (``{plants, undone}``); their undone count as ``typed_first``, and their pages
-    are no part of ``kept_pages`` or ``pages`` (pass A's)."""
-    counted, params = adjudicate.counted_plants()
+    are no part of ``kept_pages`` or ``pages`` (pass A's). Of ``book`` only."""
+    counted, params = adjudicate.counted_plants(book=book)
     rows = conn.execute(
         f"""SELECT p.stratum, p.caught, c.book, c.page, f.pick AS first_pick
             FROM plant p JOIN claim c ON c.id = p.claim
@@ -449,11 +471,15 @@ def both_wrong(conn: psycopg.Connection) -> dict:
     undone = [r for r in multi if r["caught"]]
     typed = sum(r["first_pick"] is None for r in undone)
     pages = conn.execute(
-        "SELECT count(DISTINCT (book, page)) AS n FROM claim WHERE pass = 'A' AND state = 'done'"
+        "SELECT count(DISTINCT page) AS n FROM claim "
+        "WHERE book = %s AND pass = 'A' AND state = 'done'",
+        (book,),
     ).fetchone()["n"]
     k = conn.execute(
         """SELECT count(*) AS plants, count(*) FILTER (WHERE caught) AS undone
-           FROM known_item WHERE answered_at IS NOT NULL AND caught IS NOT NULL"""
+           FROM known_item k JOIN region r USING (region)
+           WHERE r.book = %s AND k.answered_at IS NOT NULL AND k.caught IS NOT NULL""",
+        (book,),
     ).fetchone()
     n, done = len(multi) + k["plants"], len(undone) + k["undone"]
     return {

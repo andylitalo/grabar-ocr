@@ -694,6 +694,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS claim_one_per_book_page_pass ON claim (book, p
 DROP INDEX IF EXISTS region_page;
 CREATE INDEX IF NOT EXISTS region_book_page ON region (book, page, ord);
 
+-- ------------------------------------------------------------------ serving by book
+-- (docs/backlog/second_book.md, step 3.) The book a contributor works on, chosen with
+-- home's book picker (`claims.choose`): NULL until they choose one, which serves the
+-- Տօնացոյց while it is loaded (`claims.chosen_book`). Only added, so the revision before
+-- it runs on this schema unchanged.
+ALTER TABLE contributor ADD COLUMN IF NOT EXISTS book text;
+
 -- ------------------------------------------------------------------ grown checks
 -- (docs/phase_12_hosted_labeler.md, "R1 design", Part 3; maintainer, 2026-12-23.)
 -- Additive: a new table only. G1 loads it (labeler.grown, `labeler.cli load-grown`); G2
@@ -701,7 +708,7 @@ CREATE INDEX IF NOT EXISTS region_book_page ON region (book, page, ord);
 
 -- A grown check's answer: an admin's pass-A save that matched none of the readings
 -- shown, verified on its crop (grabar-ocr-private/transcriptions/grown/). `answer`
--- folded, as gold; `raw` as the file holds it; `submission` the save it was grown from;
+-- folded, as gold; `raw` the text as verified; `submission` the save it was grown from;
 -- `verified` the verification record it was loaded with. Withdrawn, and kept for the
 -- checks answered on it: `practice` (its page became a practice page), `changed` (its
 -- final text changed, or it left the files), `wrong` (the maintainer found it wrong).

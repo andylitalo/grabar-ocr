@@ -52,7 +52,7 @@ def test_a_new_contributor_sees_zeros_and_the_books_pages(client) -> None:
     assert _progress(client, "carol") == {
         "mine": {"pages_done": 0, "lines_saved": 0},
         "current": None,
-        "book": {"pages_done": 0, "pages": 3, "total": 3},  # every fixture line is flagged
+        "book": {"id": "tonatsoyts", "pages_done": 0, "pages": 3, "total": 3},  # all flagged
         "decide": None,  # not a decider
         "finished": [],
     }
@@ -64,15 +64,17 @@ def test_the_page_in_progress_counts_its_package_lines_saved(client) -> None:
     _put(client, cid, R1, "alice", text="Սկիզբն")
     _put(client, cid, R1, "alice", text="Սկիզբն աւետա-")  # the same line again
     p = _progress(client, "alice")
-    assert p["current"] == {"page": 520, "page_number": "516", "saved": 1, "lines": 3}
+    assert p["current"] == {
+        "book": "tonatsoyts", "page": 520, "page_number": "516", "saved": 1, "lines": 3
+    }
     assert p["mine"] == {"pages_done": 0, "lines_saved": 1}
     _put(client, cid, R2, "alice", text="Ս. Ղուկ.")
     _put(client, cid, R3, "alice", text="", status="illegible")
     p = _progress(client, "alice")
     assert p["current"] is None
     assert p["mine"] == {"pages_done": 1, "lines_saved": 3}
-    assert p["book"] == {"pages_done": 1, "pages": 3, "total": 3}
-    assert _progress(client, "bob")["book"] == {"pages_done": 1, "pages": 3, "total": 3}
+    assert p["book"] == {"id": "tonatsoyts", "pages_done": 1, "pages": 3, "total": 3}
+    assert _progress(client, "bob")["book"] == {"id": "tonatsoyts", "pages_done": 1, "pages": 3, "total": 3}
 
 
 def test_the_book_counts_only_pages_with_a_package(client, pool) -> None:
@@ -126,8 +128,8 @@ def test_every_finished_page_is_listed_the_closed_ones_too(client, pool) -> None
     c_ = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()["claim"]
     _put(client, c_["id"], R1, "alice", text="Սկիզբն")  # in progress: not finished
     assert _progress(client, "alice")["finished"] == [
-        {"id": b, "page": 521, "page_number": "517", "editable": True},
-        {"id": a, "page": 522, "page_number": "518", "editable": True},
+        {"id": b, "book": "tonatsoyts", "page": 521, "page_number": "517", "editable": True},
+        {"id": a, "book": "tonatsoyts", "page": 522, "page_number": "518", "editable": True},
     ]
     with pool.connection() as c:  # pass B starts on p522
         c.execute(

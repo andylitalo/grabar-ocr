@@ -135,6 +135,8 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         for b, a in zip(before[t], after[t]):
             if t in BOOKED:
                 assert a.pop("book") == "tonatsoyts", t
+            if t == "contributor":  # no book chosen yet: the Տօնացոյց is served (step 3)
+                assert a.pop("book") is None
             assert a == b, t
     cons = {(t, name): d for t, name, d in catalog[0]}
     assert cons["page", "page_pkey"] == "PRIMARY KEY (book, page)"
@@ -283,8 +285,8 @@ CH7 = "ch:p7/00000000000000aa"
 
 def test_two_books_hold_the_same_pdf_page(pool, seeded, client: TestClient) -> None:
     """A Ճաշոց p.520 loads beside the Տօնացոյց's p.520, its region and line ids carrying
-    ``ch:``; neither page is changed. Asked for by its number alone, the page is refused
-    until serving by book (step 3), and so is the export (step 2)."""
+    ``ch:``; neither page is changed. A claim by its number alone is my chosen book's (the
+    Տօնացոյց's, until I choose); one naming the Ճաշոց gets its own p.520."""
     with pool.connection() as c:
         mine = "SELECT * FROM region WHERE book = 'tonatsoyts' ORDER BY region"
         before = c.execute(mine).fetchall()
@@ -299,7 +301,11 @@ def test_two_books_hold_the_same_pdf_page(pool, seeded, client: TestClient) -> N
         with pytest.raises(ExportError, match="2 books"):
             one_book(c)
     r = client.post("/api/claims", json={"page": 520}, headers=as_("alice"))
-    assert r.status_code == 409 and "2 books" in r.json()["detail"]
+    assert r.status_code == 200 and r.json()["page"]["book"] == "tonatsoyts"
+    r = client.post("/api/claims", json={"page": 520, "book": "chashots"}, headers=as_("bob"))
+    assert r.status_code == 200 and [ln["region"] for ln in r.json()["lines"]] == [CH]
+    r = client.post("/api/claims", json={"page": 520, "book": "nope"}, headers=as_("carol"))
+    assert r.status_code == 404
 
 
 def test_a_page_loads_only_with_its_books_ids(pool, seeded) -> None:
@@ -377,9 +383,11 @@ def test_an_attempt_is_of_its_sets_book(pool, seeded) -> None:
 def test_a_claim_and_its_package_keep_to_their_book(
     pool, seeded, client: TestClient
 ) -> None:
-    """With a Ճաշոց p.520 loaded beside the Տօնացոյց's, served last: the Տօնացոյց p.520's
-    package, image and saves are its own; once it is done, the Ճաշոց p.520 is still free
-    (a claim holds its own book's page), and its package holds only its own line."""
+    """With a Ճաշոց p.520 loaded beside the Տօնացոյց's: the Տօնացոյց p.520's package,
+    image and saves are its own. The queue serves my chosen book only: with the
+    Տօնացոյց's pages all held there is no free page for me, until I choose the Ճաշոց,
+    whose p.520 is still free (a claim holds its own book's page) and whose package holds
+    only its own line. A book is chosen only while I hold no page of another."""
     with pool.connection() as c:
         cli.load_page(c, _header(520, "chashots"), [_line(CH, "ch:p520.001", 1)], cli.Seed.dev())
         c.execute("UPDATE page SET priority = -10 WHERE book = 'chashots'")
@@ -398,8 +406,16 @@ def test_a_claim_and_its_package_keep_to_their_book(
     assert r.json()["claim_state"] == "done"
     for who, page in (("bob", 521), ("carol", 522)):
         assert client.post("/api/claims", json={}, headers=as_(who)).json()["page"]["page"] == page
+    assert client.post("/api/claims", json={}, headers=as_("alice")).status_code == 404
+    r = client.post("/api/me/book", json={"book": "chashots"}, headers=as_("bob"))
+    assert r.status_code == 409 and "page 521" in r.json()["detail"]  # bob holds p.521
+    r = client.post("/api/me/book", json={"book": "chashots"}, headers=as_("alice"))
+    assert r.json() == {"book": "chashots", "books": [
+        {"id": "tonatsoyts", "title": "Տօնացոյց"},
+        {"id": "chashots", "title": "Ճաշոց Գիրք (Jerusalem, 1967)"},
+    ]}
     pkg = client.post("/api/claims", json={}, headers=as_("alice")).json()
-    assert pkg["page"]["page"] == 520 and [ln["region"] for ln in pkg["lines"]] == [CH]
+    assert pkg["page"]["book"] == "chashots" and [ln["region"] for ln in pkg["lines"]] == [CH]
     with pool.connection() as c:
         claims = c.execute("SELECT book, page, state FROM claim ORDER BY id").fetchall()
     assert [tuple(r.values()) for r in claims] == [
@@ -411,10 +427,10 @@ def test_a_claim_and_its_package_keep_to_their_book(
     assert image.status_code == 404
 
 
-def test_what_reads_one_book_refuses_two(pool, seeded, client: TestClient) -> None:
-    """With a second book loaded, the export's reader, and the app's routes that read as
-    it does (the accuracy panels, the snapshot, the typo queue), refuse with a 409 that
-    names the books, never a 500; with one, they read it."""
+def test_the_panels_read_the_book_named(pool, seeded, client: TestClient) -> None:
+    """With a second book loaded, the export's reader alone (``one_book``) refuses, while
+    the app's routes that read as it does (the accuracy panels, the snapshot, the typo
+    queue) read one book: the one named, else my chosen one; a book not loaded is a 404."""
     with pool.connection() as c:
         assert one_book(c) == "tonatsoyts"
         c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
@@ -429,7 +445,14 @@ def test_what_reads_one_book_refuses_two(pool, seeded, client: TestClient) -> No
         ("/api/admin/typos", "carol"),
     ):
         r = client.get(url, headers=as_(who))
-        assert r.status_code == 409 and "2 books" in r.json()["detail"], (url, r.text)
+        assert r.status_code == 200, (url, r.text)
+    assert client.get("/api/admin/accuracy", headers=as_("carol")).json()["lines"] == 6
+    ch = client.get("/api/admin/accuracy?book=chashots", headers=as_("carol")).json()
+    assert ch["lines"] == 1
+    snap = client.get("/api/admin/snapshot?book=chashots", headers=as_("carol"))
+    assert "== Page 520 " in snap.text and "== Page 521 " not in snap.text  # its one page
+    assert "chashots" in snap.headers["content-disposition"]
+    assert client.get("/api/admin/typos?book=nope", headers=as_("carol")).status_code == 404
 
 
 def test_an_empty_database_holds_no_book(pg_url: str) -> None:

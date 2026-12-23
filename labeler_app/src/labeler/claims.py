@@ -34,6 +34,7 @@ from datetime import timedelta
 
 import psycopg
 from grabar_shared import text as tx
+from grabar_shared.ids import DEFAULT_BOOK
 
 from . import plants
 from . import readings as rd
@@ -115,25 +116,30 @@ def claim(
     page: int | None = None,
     lease: timedelta = LEASE,
     rng: random.Random | None = None,
+    book: str | None = None,
 ) -> dict:
-    """Claim ``page``, or the next free page, for pass A; my active claim if I already
-    hold that page. One page at a time per person. Returning to my own lapsed or
+    """Claim ``page`` of ``book`` (default: my chosen book, ``book_named``), or the next
+    free page of my chosen book, for pass A; my active claim if I already hold that page,
+    or if I name no page. One page at a time per person, across books. Returning to my own lapsed or
     released page that nobody has claimed since resumes my claim, lines and all;
     otherwise a claim starts fresh from the prefill. My contributor row is locked first
     (``lock_person``), so a claim never runs beside my pick screen's next item, which
     draws a check only off the pages I have claimed (``known.draw``)."""
     lock_person(conn, me)
     lapse_expired(conn)
+    book = book_named(conn, me, book)
     mine = _active(conn, me)
     if mine:
-        if page is None or page == mine["page"]:
+        if page is None or (book, page) == (mine["book"], mine["page"]):
             return _renew(conn, mine["id"], lease)
         raise Conflict(f"finish or release page {mine['page']} first")
     if page is None:
-        book, page = _next_free(conn, me)
+        page = _next_free(conn, me, book)
     else:
-        book = book_of(conn, page)
-        conn.execute("SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (book, page))
+        if not conn.execute(
+            "SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (book, page)
+        ).fetchone():
+            raise NotFound(f"no page {page}")
         if conn.execute(
             "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (book, page)
         ).fetchone():
@@ -167,16 +173,50 @@ def claim(
     return new
 
 
-def book_of(conn: psycopg.Connection, page: int) -> str:
-    """The book of PDF page ``page``, as a request or the CLI names it: by its number
-    alone. Until serving by book (docs/backlog/second_book.md, step 3), a number two
-    books hold is refused."""
-    rows = conn.execute("SELECT book FROM page WHERE page = %s", (page,)).fetchall()
-    if not rows:
-        raise NotFound(f"no page {page}")
-    if len(rows) > 1:
-        raise Conflict(f"page {page} is in {len(rows)} books: name the book (not built yet)")
-    return rows[0]["book"]
+# ------------------------------------------------------------------ the book
+
+# Serving by book (docs/backlog/second_book.md, step 3): a contributor works on one book at
+# a time, their chosen one (``contributor.book``, set by ``choose``). A request that names
+# a page names its book too; one that doesn't is about the chosen book, so a screen that
+# names none (the Տօնացոյց-only screen, or one cached from before) works as it did.
+
+
+def served_books(conn: psycopg.Connection) -> list[str]:
+    """The books with a page loaded, the Տօնացոյց first: the ones a contributor may
+    choose. A book with none is never offered."""
+    books = [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")]
+    return sorted(books, key=lambda b: (b != DEFAULT_BOOK, b))
+
+
+def chosen_book(conn: psycopg.Connection, me: dict) -> str:
+    """The book I work on: the one I chose while it is served, else the first served
+    (the Տօնացոյց while it is loaded)."""
+    books = served_books(conn)
+    if me.get("book") in books:
+        return me["book"]
+    return books[0] if books else DEFAULT_BOOK
+
+
+def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
+    """The book a request names, which must be served; my chosen one if it names none."""
+    if book is None:
+        return chosen_book(conn, me)
+    if book not in served_books(conn):
+        raise NotFound(f"no book {book!r} is loaded")
+    return book
+
+
+def choose(conn: psycopg.Connection, me: dict, book: str) -> str:
+    """Choose the book I work on (home's book picker). Refused while I hold a page of
+    another book: one page at a time, across books."""
+    book = book_named(conn, me, book)
+    lapse_expired(conn)
+    mine = _active(conn, me)
+    if mine and mine["book"] != book:
+        raise Conflict(f"finish or release page {mine['page']} first")
+    conn.execute("UPDATE contributor SET book = %s WHERE id = %s", (book, me["id"]))
+    me["book"] = book
+    return book
 
 
 # what a package line is built from
@@ -324,9 +364,9 @@ def lock_person(conn: psycopg.Connection, me: dict) -> None:
     conn.execute("SELECT 1 FROM contributor WHERE id = %s FOR NO KEY UPDATE", (me["id"],))
 
 
-def _next_free(conn: psycopg.Connection, me: dict) -> tuple[str, int]:
-    """The next free page, locked (never a practice page, nor one with a known-answer item
-    drawn for me: ``CHECKED_PAGE``), as ``(book, page)``. ``SKIP LOCKED`` passes over pages
+def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
+    """The next free page of ``book``, locked (never a practice page, nor one with a
+    known-answer item drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages
     others are claiming right now; a page whose claim committed after this query's snapshot
     is locked but held, so it is skipped too and the next one tried."""
     skip_books: list[str] = []
@@ -334,7 +374,7 @@ def _next_free(conn: psycopg.Connection, me: dict) -> tuple[str, int]:
     while True:
         row = conn.execute(
             f"""SELECT p.book, p.page FROM page p
-               WHERE NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+               WHERE p.book = %(book)s AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
                                  AND c.pass = %(pass)s AND c.state IN ('active', 'done'))
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
                                  AND c.pass = %(pass)s AND c.state = 'released'
@@ -352,6 +392,7 @@ def _next_free(conn: psycopg.Connection, me: dict) -> tuple[str, int]:
                ORDER BY p.requeued_at DESC NULLS LAST, p.priority DESC, p.page, p.book
                LIMIT 1 FOR UPDATE SKIP LOCKED""",
             {
+                "book": book,
                 "pass": PASS_A,
                 "me": me["id"],
                 "skip_books": skip_books,
@@ -362,7 +403,7 @@ def _next_free(conn: psycopg.Connection, me: dict) -> tuple[str, int]:
         if row is None:
             raise NotFound("no free page")
         if _held(conn, row["book"], row["page"]) is None:
-            return row["book"], row["page"]
+            return row["page"]
         skip_books.append(row["book"])
         skip_pages.append(row["page"])
 
@@ -467,6 +508,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     return {
         "claim": summary(c),
         "page": {
+            "book": p["book"],
             "page": p["page"],
             "page_number": p["page_number"],
             "width": p["width"],
@@ -493,6 +535,7 @@ def shown_options(options: list[dict], plant: dict | None = None) -> list[dict]:
 def summary(c: dict) -> dict:
     return {
         "id": c["id"],
+        "book": c["book"],
         "page": c["page"],
         "pass": c["pass"],
         "state": c["state"],
@@ -975,11 +1018,12 @@ FINISHED_SHOWN = 50  # home lists my latest closed finished pages, up to this ma
 def progress(conn: psycopg.Connection, me: dict) -> dict:
     """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may see, and
     nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and the lines I have
-    saved; ``current``: my page in progress, its package lines saved out of all of them, or None;
-    ``book``: pages whose pass A is done, out of the pages that have a package (only those are ever
-    served; never a practice page), and every loaded page (``total``), so the tile shows how far
-    through the book the work reaches (maintainer, 2026-12-06); ``finished``: my done claims,
-    the latest first, as ``{id, page, page_number, editable}``, so home's Results can show a
+    saved, in every book; ``current``: my page in progress, its package lines saved out of all of
+    them, or None; ``book``: my chosen book (``id``, ``chosen_book``), its pages whose pass A is
+    done, out of its pages that have a package (only those are ever served; never a practice
+    page), and every page of it loaded (``total``), so the tile shows how far through the book
+    the work reaches (maintainer, 2026-12-06); ``finished``: my done claims in every book,
+    the latest first, as ``{id, book, page, page_number, editable}``, so home's Results can show a
     finished page's reveal again: every one I can still correct (``editable``, as
     ``editable()`` has it: a pass-A page before pass B and any release), so it stays reachable,
     and my latest ``FINISHED_SHOWN`` of the others, read-only (maintainer, 2026-12-07;
@@ -1004,28 +1048,30 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                FROM page p WHERE p.book = %(book)s AND p.page = %(page)s""",
             {"c": claim["id"], "book": claim["book"], "page": claim["page"]},
         ).fetchone()
-        now = {"page": claim["page"], "page_number": row["page_number"],
+        now = {"book": claim["book"], "page": claim["page"], "page_number": row["page_number"],
                "saved": row["saved"], "lines": row["lines"]}
+    chosen = chosen_book(conn, me)
     book = conn.execute(
-        """SELECT (SELECT count(DISTINCT (book, page)) FROM claim
-                     WHERE pass = %(a)s AND state = 'done'
+        """SELECT (SELECT count(DISTINCT page) FROM claim
+                     WHERE book = %(book)s AND pass = %(a)s AND state = 'done'
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages_done,
-                  (SELECT count(DISTINCT (book, page)) FROM region WHERE state = 'live'
-                     AND (grp = 'flagged' OR u_audit < %(share)s)
+                  (SELECT count(DISTINCT page) FROM region WHERE book = %(book)s
+                     AND state = 'live' AND (grp = 'flagged' OR u_audit < %(share)s)
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
-                  (SELECT count(*) FROM page) AS total""",
-        {"a": PASS_A, "share": config(conn)["audit_share"]},
+                  (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
+        {"book": chosen, "a": PASS_A, "share": config(conn)["audit_share"]},
     ).fetchone()
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
         {
             "id": r["id"],
+            "book": r["book"],
             "page": r["page"],
             "page_number": r["page_number"],
             "editable": r["id"] in open_,
         }
         for r in conn.execute(
-            """SELECT c.id, c.page, p.page_number FROM claim c JOIN page p USING (book, page)
+            """SELECT c.id, c.book, c.page, p.page_number FROM claim c JOIN page p USING (book, page)
                WHERE c.contributor = %(me)s AND c.state = 'done'
                  AND (c.id = ANY(%(open)s::bigint[]) OR c.id IN (
                       SELECT id FROM claim WHERE contributor = %(me)s AND state = 'done'
@@ -1035,29 +1081,35 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
             {"me": me["id"], "open": open_, "n": FINISHED_SHOWN},
         )
     ]
-    return {"mine": dict(mine), "current": now, "book": dict(book), "finished": finished}
+    return {
+        "mine": dict(mine),
+        "current": now,
+        "book": {"id": chosen, **book},
+        "finished": finished,
+    }
 
 
-def admin_queue(conn: psycopg.Connection, limit: int = 200) -> list[dict]:
-    """Admins: each line whose latest save in a claim needs the maintainer, newest first,
-    with why: ``needs-review`` (stored at save: ``grabar_shared.text.needs_review``, a
+def admin_queue(conn: psycopg.Connection, book: str, limit: int = 200) -> list[dict]:
+    """Admins: each line of ``book`` whose latest save in a claim needs the maintainer,
+    newest first, with why: ``needs-review`` (stored at save: ``grabar_shared.text.needs_review``, a
     pativ), ``bad-crop`` or ``invalid`` (an unlisted character)."""
     rows = conn.execute(
-        """SELECT x.*, r.line_id, r.page, k.first_name FROM (
+        """SELECT x.*, r.line_id, r.book, r.page, k.first_name FROM (
                SELECT DISTINCT ON (claim, region) * FROM submission
                WHERE (claim, region) IN (SELECT claim, region FROM submission
                                          WHERE needs_review OR status IN ('bad-crop', 'invalid'))
                ORDER BY claim, region, id DESC) x
            JOIN region r USING (region) JOIN contributor k ON k.id = x.contributor
-           WHERE x.needs_review OR x.status IN ('bad-crop', 'invalid')
+           WHERE r.book = %s AND (x.needs_review OR x.status IN ('bad-crop', 'invalid'))
            ORDER BY x.at DESC LIMIT %s""",
-        (limit,),
+        (book, limit),
     ).fetchall()
     return [
         {
             "why": "needs-review" if r["needs_review"] else r["status"],
             "line_id": r["line_id"],
             "region": r["region"],
+            "book": r["book"],
             "page": r["page"],
             "claim": r["claim"],
             "pass": r["pass"],
@@ -1119,24 +1171,28 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
     )
 
 
-def search_pages(conn: psycopg.Connection, q: str = "", limit: int = 50) -> list[dict]:
-    """Pages by PDF page, printed page number or section title, with whether each is
-    free for pass A (``practice``: a practice page, never served for review)."""
+def search_pages(
+    conn: psycopg.Connection, book: str, q: str = "", limit: int = 50
+) -> list[dict]:
+    """``book``'s pages by PDF page, printed page number or section title, with whether
+    each is free for pass A (``practice``: a practice page, never served for review)."""
     q = q.strip()
     rows = conn.execute(
-        """SELECT p.page, p.page_number, p.section_titles,
+        """SELECT p.book, p.page, p.page_number, p.section_titles,
                   (SELECT c.state FROM claim c WHERE c.book = p.book AND c.page = p.page
                    AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
                   EXISTS (SELECT 1 FROM practice_page pp
                           WHERE pp.book = p.book AND pp.page = p.page) AS practice
            FROM page p
-           WHERE %(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
-              OR p.section_titles::text ILIKE '%%' || %(q)s || '%%'
-           ORDER BY p.page, p.book LIMIT %(limit)s""",
-        {"q": q, "pass": PASS_A, "limit": limit},
+           WHERE p.book = %(book)s
+             AND (%(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
+                  OR p.section_titles::text ILIKE '%%' || %(q)s || '%%')
+           ORDER BY p.page LIMIT %(limit)s""",
+        {"book": book, "q": q, "pass": PASS_A, "limit": limit},
     ).fetchall()
     return [
         {
+            "book": r["book"],
             "page": r["page"],
             "page_number": r["page_number"],
             "section_titles": r["section_titles"],
