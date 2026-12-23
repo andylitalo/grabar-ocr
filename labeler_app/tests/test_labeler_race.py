@@ -171,10 +171,10 @@ def test_a_practice_start_waits_for_a_removal_and_is_refused(pool, seeded) -> No
     from labeler import practice
 
     with pool.connection() as c:
-        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 0)")
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 522, 0)")
         c.execute(
-            "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
-            "VALUES (%s, 522, 'Գ', 'Գ', 'practice/page_522.json', '{}')",
+            "INSERT INTO practice_key (region, book, page, answer, raw, source, verified) "
+            "VALUES (%s, 'tonatsoyts', 522, 'Գ', 'Գ', 'practice/page_522.json', '{}')",
             (region(522, 1),),
         )
         c.execute("UPDATE contributor SET trust = 'practice' WHERE uid = 'alice'")

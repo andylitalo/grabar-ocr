@@ -250,8 +250,9 @@ def test_two_passes_that_agree_are_verified_and_differ_keep_the_machine_text(
     done_page_520(client, pool)
     with pool.connection() as c:
         b = c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until, state) "
-            "SELECT 520, 'B', id, now(), 'done' FROM contributor WHERE uid = 'bob' RETURNING *"
+            "INSERT INTO claim (book, page, pass, contributor, lease_until, state) "
+            "SELECT 'tonatsoyts', 520, 'B', id, now(), 'done' FROM contributor WHERE uid = 'bob' "
+            "RETURNING *"
         ).fetchone()
         for reg, t in ((R1, "Սկիզբն աւետա"), (R2, fold("Ս. Ղուկ. Բ. 9."))):
             c.execute(
@@ -391,8 +392,8 @@ def test_a_retired_region_carries_its_successor_and_no_final(client, pool, plann
     new = "p520/" + "f" * 16
     with pool.connection() as c:
         c.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
-            "VALUES (%s, 520, 'p520.002x', 2, '[]', '[]', NULL)",
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, prefill) "
+            "VALUES (%s, 'tonatsoyts', 520, 'p520.002x', 2, '[]', '[]', NULL)",
             (new,),
         )
         claims.retire_region(c, R2, new)
@@ -438,8 +439,8 @@ def test_a_retired_regions_missed_plant_is_found_again_in_the_prefill_as_stored(
     new = "p520/" + "f" * 16
     with pool.connection() as c:  # a bad-crop fix while the claim is open
         c.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill) "
-            "VALUES (%s, 520, 'p520.001x', 1, '[]', '[]', NULL)",
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, prefill) "
+            "VALUES (%s, 'tonatsoyts', 520, 'p520.001x', 1, '[]', '[]', NULL)",
             (new,),
         )
         claims.retire_region(c, R1, new)
@@ -600,9 +601,10 @@ def test_work_before_any_acceptance_is_flagged_not_refused(client, pool, planned
             (who["alice"],),
         )
         # alice's practice save before she accepted: not work on a real page
-        c.execute("INSERT INTO practice_page (page, ord) VALUES (522, 1)")
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 522, 1)")
         attempt = c.execute(
-            "INSERT INTO practice_attempt (contributor, page, n) VALUES (%s, 522, 1) RETURNING id",
+            "INSERT INTO practice_attempt (contributor, book, page, n) "
+            "VALUES (%s, 'tonatsoyts', 522, 1) RETURNING id",
             (who["alice"],),
         ).fetchone()["id"]
         c.execute(
@@ -710,7 +712,8 @@ def test_a_save_on_a_done_page_waits_for_a_release_in_progress_and_is_refused(
     got = {}
     with pool.connection() as c:
         c.execute("LOCK TABLE release IN SHARE ROW EXCLUSIVE MODE")
-        c.execute("INSERT INTO release (name, kind, pages) VALUES ('r1', 'release', '{520}')")
+        c.execute("INSERT INTO release (name, kind, book, pages) "
+            "VALUES ('r1', 'release', 'tonatsoyts', '{520}')")
         t = threading.Thread(target=lambda: got.update(r=put(client, cid, R1, text="Սկիզբն")))
         t.start()
         time.sleep(0.5)
@@ -800,8 +803,8 @@ def test_the_looks_catch_rate_counts_only_the_plants_scored_by_its_completion(
     before = _certainty(pool, planned)
     with pool.connection() as c:  # a missed multi plant on a later page, after the round
         later = c.execute(
-            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
-            "SELECT 521, 'A', id, 'done', now(), now() + interval '1 minute' "
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 'tonatsoyts', 521, 'A', id, 'done', now(), now() + interval '1 minute' "
             "FROM contributor WHERE uid = 'bob' RETURNING id"
         ).fetchone()["id"]
         c.execute(
@@ -832,8 +835,8 @@ def test_a_report_decided_after_the_look_doesnt_move_it(client, pool, planned: P
     before = _certainty(pool, planned)["groups"]["consensus"]["look"]
     with pool.connection() as c:  # a later plant, then a report on a due line decided
         later = c.execute(
-            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
-            "SELECT 521, 'A', id, 'done', now(), now() + interval '1 minute' "
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 'tonatsoyts', 521, 'A', id, 'done', now(), now() + interval '1 minute' "
             "FROM contributor WHERE uid = 'bob' RETURNING id"
         ).fetchone()["id"]
         c.execute(

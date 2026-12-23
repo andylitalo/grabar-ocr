@@ -1,0 +1,141 @@
+"""Region and line ids, and the book a prefix names (docs/backlog/second_book.md, step 1).
+
+- **The Տօնացոյց's ids carry no prefix, ever:** region ``p520/<16 hex>``, line
+  ``p520.013``. They are exported already, and ``armenian-lectionary`` cites them.
+- **Another book's carry its prefix where books mix:** the labeler's database, its bundles,
+  its exports and their readers. The Ճաշոց's are ``ch:p101/<16 hex>`` and
+  ``ch:p101.035`` (maintainer, 2026-12-22).
+- **Inside a book's own data repo** and the ``dev/`` tools, which always run in one book's
+  root (``GRABAR_BOOK``), ids stay unprefixed, and this module isn't needed.
+
+Every place in ``labeler_app/``, ``grabar_shared/`` and ``edition/`` that reads a page or a
+book out of an id goes through here (``tests/test_book_ids.py`` refuses a hand-written
+pattern elsewhere). The schema's ``region`` check is ``REGION_SQL``.
+
+Stdlib only.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import NamedTuple
+
+# Prefix -> book id (books/books.toml; tests/test_book_ids.py checks they agree).
+BOOKS = {"": "tonatsoyts", "ch": "chashots"}
+PREFIXES = {book: prefix for prefix, book in BOOKS.items()}
+
+# What the writers produce, and nothing else: a page from 1 with no leading zero, a line
+# number of 3 digits or more (``line_id``), 16 lowercase hex digits
+_PREFIX = r"(?:([a-z]+):)?"
+_PAGE = r"p([1-9][0-9]*)"
+_REGION = re.compile(_PREFIX + _PAGE + r"/([0-9a-f]{16})")
+_LINE = re.compile(_PREFIX + _PAGE + r"\.([0-9]{3,})")
+# A line id inside prose (a report, a doc): what precedes a colon before it is read as its
+# prefix when it is a book's; after any other word and colon (``J1915:p458.003``, a label)
+# the id is read bare, as the Տօնացոյց's
+_LINE_IN_TEXT = re.compile(r"(?:\b(\w+):)?\bp[1-9][0-9]*\.[0-9]{3}\b")
+_KNOWN = "|".join(re.escape(p) for p in BOOKS if p)
+# The schema's checks on ``region`` (labeler_app/src/labeler/schema.sql, which holds
+# these texts; tests/test_book_ids.py checks it): an id with a known prefix or none, and
+# the row's ``book`` the one its prefix names
+REGION_SQL = f"^(({_KNOWN}):)?p[1-9][0-9]*/[0-9a-f]{{16}}$"
+REGION_BOOK_SQL = (
+    "book = CASE "
+    + " ".join(f"WHEN region LIKE '{p}:%' THEN '{b}'" for p, b in BOOKS.items() if p)
+    + f" ELSE '{BOOKS['']}' END"
+)
+
+
+class UnknownPrefix(ValueError):
+    """An id whose prefix names no book."""
+
+
+class Region(NamedTuple):
+    book: str
+    page: int
+    geometry: str  # the 16 hex digits of the boundary's hash (dev/line_review/layout.py)
+
+
+class Line(NamedTuple):
+    book: str
+    page: int
+    n: int  # the line's number on its page
+
+
+def book_of_prefix(prefix: str) -> str:
+    """The book a prefix names (``""``: the Տօնացոյց); ValueError for an unknown one."""
+    if prefix not in BOOKS:
+        raise UnknownPrefix(f"no book has the id prefix {prefix!r}")
+    return BOOKS[prefix]
+
+
+def prefix_of(book: str) -> str:
+    """The book's id prefix, without its colon (``""`` for the Տօնացոյց)."""
+    if book not in PREFIXES:
+        raise ValueError(f"no id prefix for book {book!r}")
+    return PREFIXES[book]
+
+
+def _head(book: str, page: int) -> str:
+    if not isinstance(page, int) or page < 1:
+        raise ValueError(f"page {page!r} is not a PDF page (from 1)")
+    prefix = prefix_of(book)
+    return f"{prefix}:p{page}" if prefix else f"p{page}"
+
+
+def parse_region(region: str) -> Region:
+    """``p520/<hex>`` or ``ch:p101/<hex>`` -> its book, page and geometry."""
+    m = _REGION.fullmatch(region) if isinstance(region, str) else None
+    if m is None:
+        raise ValueError(f"region {region!r} is not [<prefix>:]p<N>/<16 hex>")
+    return Region(book_of_prefix(m.group(1) or ""), int(m.group(2)), m.group(3))
+
+
+def parse_line(line_id: str) -> Line:
+    """``p520.013`` or ``ch:p101.035`` -> its book, page and line number."""
+    m = _LINE.fullmatch(line_id) if isinstance(line_id, str) else None
+    if m is None:
+        raise ValueError(f"line id {line_id!r} is not [<prefix>:]p<N>.<n>")
+    return Line(book_of_prefix(m.group(1) or ""), int(m.group(2)), int(m.group(3)))
+
+
+def is_region(region: str) -> bool:
+    try:
+        parse_region(region)
+    except ValueError:
+        return False
+    return True
+
+
+def is_line(line_id: str) -> bool:
+    try:
+        parse_line(line_id)
+    except ValueError:
+        return False
+    return True
+
+
+def region_id(book: str, page: int, geometry: str) -> str:
+    out = f"{_head(book, page)}/{geometry}"
+    parse_region(out)  # 16 lowercase hex digits
+    return out
+
+
+def line_id(book: str, page: int, n: int) -> str:
+    if not isinstance(n, int) or n < 0:
+        raise ValueError(f"line number {n!r} is not a count")
+    return f"{_head(book, page)}.{n:03d}"
+
+
+def find_line_ids(text: str) -> list[str]:
+    """The line ids written in ``text``, with their prefixes, in order. One after a word
+    and a colon that is no book's prefix (a label, a source: ``J1915:p458.003``) is read
+    bare. Its caller (``labeler.cli.published_line_ids``) keeps published lines out of the
+    hidden gold, so an id is never dropped: reading one too many costs a gold line at most,
+    one too few would hide a published answer."""
+    out = []
+    for m in _LINE_IN_TEXT.finditer(text):
+        prefix = m.group(1)
+        out.append(m.group(0) if prefix is None or prefix in BOOKS
+                   else m.group(0)[len(prefix) + 1:])
+    return out

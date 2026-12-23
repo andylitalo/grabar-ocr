@@ -124,8 +124,8 @@ def worn_rec(reg: str, at: int, intended: str, looks_like: str, text: str | None
 def add_page(c, page: int) -> None:
     """Page ``page`` with the made-up ``LINES``."""
     c.execute(
-        "INSERT INTO page (page, page_number, layout, width, height, image) "
-        "VALUES (%s, %s, 'review-2026', 100, 100, %s)",
+        "INSERT INTO page (book, page, page_number, layout, width, height, image) "
+        "VALUES ('tonatsoyts', %s, %s, 'review-2026', 100, 100, %s)",
         (page, str(page - 4), f"page_{page}/render.png"),
     )
     for n, (pre, trio, _) in enumerate(LINES, 1):
@@ -136,9 +136,9 @@ def add_page(c, page: int) -> None:
             else {"trio": {r: fold(t) for r, t in zip(("argon", "opus", "gpt"), trio)}}
         )
         c.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, "
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, "
             "prefill_engine, prefill_raw, prefill, grp, readings) VALUES "
-            "(%s, %s, %s, %s, %s, %s, 'argon', %s, %s, 'consensus', %s)",
+            "(%s, 'tonatsoyts', %s, %s, %s, %s, %s, 'argon', %s, %s, 'consensus', %s)",
             (
                 region(page, n),
                 page,
@@ -342,8 +342,8 @@ def test_loading_again_updates_the_keys_and_the_order(pool, practice_page, seede
     )
     with pool.connection() as c:
         c.execute(
-            "INSERT INTO page (page, page_number, layout, width, height, image) "
-            "VALUES (531, '527', 'review-2026', 100, 100, 'page_531/render.png')"
+            "INSERT INTO page (book, page, page_number, layout, width, height, image) "
+            "VALUES ('tonatsoyts', 531, '527', 'review-2026', 100, 100, 'page_531/render.png')"
         )
         got = cli.load_practice(c, root, [531, PAGE])
         key = c.execute("SELECT * FROM practice_key WHERE region = %s", (REGS[4],)).fetchone()
@@ -601,11 +601,11 @@ def _done_then_keyed(client, pool) -> None:
     _p520_with_items(client, pool)
     assert client.get("/api/progress", headers=as_("alice")).json()["book"]["pages_done"] == 1
     with pool.connection() as c:
-        c.execute("INSERT INTO practice_page (page, ord) VALUES (520, 1)")
+        c.execute("INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 520, 1)")
         for reg in (R1, R2):
             c.execute(
-                "INSERT INTO practice_key (region, page, answer, raw, source, verified) "
-                "VALUES (%s, 520, 'x', 'x', 'practice/page_520.json', '{}')",
+                "INSERT INTO practice_key (region, book, page, answer, raw, source, verified) "
+                "VALUES (%s, 'tonatsoyts', 520, 'x', 'x', 'practice/page_520.json', '{}')",
                 (reg,),
             )
 
@@ -1267,7 +1267,8 @@ def test_start_stops_an_attempt_open_from_before_sets(client, pool, practice_pag
     with pool.connection() as c:
         dora = contributor(pool, "dora")["id"]
         old = c.execute(
-            "INSERT INTO practice_attempt (contributor, page, n) VALUES (%s, %s, 1) RETURNING id",
+            "INSERT INTO practice_attempt (contributor, book, page, n) "
+            "VALUES (%s, 'tonatsoyts', %s, 1) RETURNING id",
             (dora, PAGE),
         ).fetchone()["id"]
     pkg = start(client)
@@ -1364,8 +1365,8 @@ def test_a_line_retired_mid_attempt_drops_out_and_the_attempt_still_ends(
         assert put(client, aid, reg, text=KEYS[reg]).json()["attempt"]["state"] == "active"
     with pool.connection() as c:
         c.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox, prefill_engine, "
-            "prefill_raw, prefill, grp, readings) SELECT %s, page, line_id || 'b', ord, "
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox, prefill_engine, "
+            "prefill_raw, prefill, grp, readings) SELECT %s, book, page, line_id || 'b', ord, "
             "boundary, bbox, prefill_engine, prefill_raw, prefill, grp, '{}' FROM region "
             "WHERE region = %s",
             (succ, gone),
@@ -1709,8 +1710,9 @@ def test_the_schema_stops_an_attempt_from_before_sets(client, pool, practice_pag
         c.execute("UPDATE practice_attempt SET set_id = NULL WHERE id = %s", (aid,))
         c.execute("DELETE FROM practice_set")
         c.execute(
-            "INSERT INTO practice_attempt (contributor, page, n, state, ended_at) "
-            "SELECT contributor, page, 0, 'failed', now() FROM practice_attempt WHERE id = %s",
+            "INSERT INTO practice_attempt (contributor, book, page, n, state, ended_at) "
+            "SELECT contributor, book, page, 0, 'failed', now() FROM practice_attempt "
+            "WHERE id = %s",
             (aid,),
         )
         db.apply_schema(c)
@@ -1757,9 +1759,9 @@ def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:
         assert ("known_rate", 0.1) in after["config"]
         after["config"].remove(("known_rate", 0.1))
         assert {t: len(v) for t, v in after.items()} == {t: len(v) for t, v in before.items()}
-        for t in tables:
+        for t in tables:  # the book key adds a column at the end of page, region and claim
             if t != "contributor":
-                assert after[t] == before[t], t
+                assert [r[: len(b)] for r, b in zip(after[t], before[t])] == before[t], t
         andy = c.execute("SELECT * FROM contributor WHERE uid = 'andy'").fetchone()
         cols = [d.name for d in c.execute("SELECT * FROM contributor LIMIT 0").description]
         assert dict(zip(cols, andy))["trust"] == "trained"

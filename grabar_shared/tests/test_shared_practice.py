@@ -38,7 +38,9 @@ def test_a_good_file_parses() -> None:
     [
         ({k: v for k, v in rec().items() if k != "at"}, "missing at"),
         (rec(extra=1), "unknown field(s) extra"),
-        (rec("p497.003"), "is not p<N>/<16 hex>"),
+        (rec("p497.003"), "is not [<prefix>:]p<N>/<16 hex>"),
+        (rec("zz:p497/" + "c" * 16), "no book has the id prefix 'zz'"),
+        (rec("ch:p497/" + "c" * 16), "is a chashots region, not tonatsoyts's"),
         (rec("p610/" + "c" * 16), "is not on page 497"),
         ({**rec(), "key_sha256": "abc"}, "64 lowercase hex"),
         (rec(verdict="maybe"), "is not one of agree, key-wrong, unsure"),
@@ -55,6 +57,15 @@ def test_format_errors_name_their_line(bad: object, error: str) -> None:
     records, errors = pv.parse(file(rec(), bad), 497)
     assert len(errors) == 1 and errors[0].startswith("line 3: ") and error in errors[0]
     assert records == [rec()]  # only the records that pass
+
+
+def test_a_files_regions_are_of_its_pages_book() -> None:
+    """The file names no book: the reader passes the page's, and a region of another
+    book is refused."""
+    ch = "ch:p497/" + "a" * 16
+    records, errors = pv.parse(file(rec(ch)), 497, "chashots")
+    assert errors == [] and [r["region"] for r in records] == [ch]
+    assert "is a tonatsoyts region, not chashots's" in pv.parse(file(rec()), 497, "chashots")[1][0]
 
 
 @pytest.mark.parametrize("bad", [{"verdict": "agree"}, [1, 2], {"region": R1}, "5"])

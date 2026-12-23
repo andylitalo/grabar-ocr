@@ -94,7 +94,7 @@ def pending(conn: psycopg.Connection, me: dict) -> dict | None:
         """SELECT l.* FROM known_item k JOIN pick_lease l ON l.id = k.lease
            JOIN region r ON r.region = k.region AND r.state = 'live'
            WHERE k.contributor = %(me)s AND k.answered_at IS NULL
-             AND r.page NOT IN (SELECT page FROM claim WHERE contributor = %(me)s)
+             AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
            ORDER BY k.id LIMIT 1""",
         {"me": me["id"]},
     ).fetchone()
@@ -112,10 +112,10 @@ def draw(
         """SELECT g.region, g.answer, r.readings FROM gold g
            JOIN region r ON r.region = g.region AND r.state = 'live'
            WHERE g.answer IS NOT NULL
-             AND r.page NOT IN (SELECT page FROM claim WHERE contributor = %(me)s)
-             AND r.page NOT IN (SELECT page FROM practice_page)
-             AND EXISTS (SELECT 1 FROM claim c WHERE c.page = r.page AND c.pass = 'A'
-                         AND c.state = 'done' AND c.contributor <> %(me)s)
+             AND (r.book, r.page) NOT IN (SELECT book, page FROM claim WHERE contributor = %(me)s)
+             AND (r.book, r.page) NOT IN (SELECT book, page FROM practice_page)
+             AND EXISTS (SELECT 1 FROM claim c WHERE c.book = r.book AND c.page = r.page
+                         AND c.pass = 'A' AND c.state = 'done' AND c.contributor <> %(me)s)
              AND NOT EXISTS (SELECT 1 FROM known_item k WHERE k.region = g.region
                              AND k.contributor = %(me)s)
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region
@@ -228,10 +228,10 @@ def answer(
         (client_id, key, raw, seconds, got, o["text"], pos, o["src"], k["id"]),
     ).fetchone()
     if not got:
-        page = conn.execute("SELECT page FROM region WHERE region = %s", (k["region"],)).fetchone()[
-            "page"
-        ]
-        plant_misses(conn, me["id"], page, {"known_item": k["id"]})
+        r = conn.execute(
+            "SELECT book, page FROM region WHERE region = %s", (k["region"],)
+        ).fetchone()
+        plant_misses(conn, me["id"], r["book"], r["page"], {"known_item": k["id"]})
     return row
 
 

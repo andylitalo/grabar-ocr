@@ -438,8 +438,8 @@ def test_a_pages_reviewers_dont_decide_its_items(client, pool) -> None:
     with pool.connection() as c:  # bob holds the page's pass-B claim
         bob = c.execute("SELECT id FROM contributor WHERE uid = 'bob'").fetchone()["id"]
         c.execute(
-            "INSERT INTO claim (page, pass, contributor, lease_until) "
-            "VALUES (520, 'B', %s, now() + interval '1 day')",
+            "INSERT INTO claim (book, page, pass, contributor, lease_until) "
+            "VALUES ('tonatsoyts', 520, 'B', %s, now() + interval '1 day')",
             (bob,),
         )
     assert client.get("/api/pick/next", headers=as_("bob")).json() == {"item": None}

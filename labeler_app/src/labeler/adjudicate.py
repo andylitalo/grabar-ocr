@@ -99,7 +99,8 @@ def _current(conn: psycopg.Connection, region: str) -> str | None:
 
 
 def items(conn: psycopg.Connection) -> list[dict]:
-    """Every open item, oldest first: ``{item, region, page, by, fix, stratum, options}``
+    """Every open item, oldest first: ``{item, region, book, page, by, fix, stratum,
+    options}``
     with ``options`` ``[(text, src)]`` before shuffling, ``fix`` whether a confirmed
     change counts as a fix rather than an audit find, and ``stratum`` the line's options
     in pass A (``single``, ``multi``, or ``none`` for an empty box: a blank-typed line or
@@ -110,7 +111,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
     # older rules they also read the same with today's, but for one case: a standalone ի
     # before a verse (``ի․ 3․``), which today's fold reads as the chapter Ի where the
     # stored ``՚ի`` stays. Such a save changed nothing, and stays no item.
-    rows = conn.execute("""SELECT s.id, s.region, s.raw_text, s.contributor, r.page,
+    rows = conn.execute("""SELECT s.id, s.region, s.raw_text, s.contributor, r.book, r.page,
                   r.prefill, s.pick, cl.options, p.type AS plant_type,
                   p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos,
                   CASE jsonb_array_length(cl.options) WHEN 0 THEN 'none'
@@ -140,6 +141,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
             {
                 "item": f"audit:{r['id']}",
                 "region": r["region"],
+                "book": r["book"],
                 "page": r["page"],
                 "by": r["contributor"],
                 "fix": fix,
@@ -148,7 +150,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
             }
         )
     for r in conn.execute(
-        """SELECT rp.*, r.page FROM report rp JOIN region r ON r.region = rp.region
+        """SELECT rp.*, r.book, r.page FROM report rp JOIN region r ON r.region = rp.region
            AND r.state = 'live'
            WHERE NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'report:' || rp.id)
              AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = rp.region)
@@ -162,6 +164,7 @@ def items(conn: psycopg.Connection) -> list[dict]:
             {
                 "item": f"report:{r['id']}",
                 "region": r["region"],
+                "book": r["book"],
                 "page": r["page"],
                 "by": r["contributor"],
                 "fix": True,
@@ -172,11 +175,13 @@ def items(conn: psycopg.Connection) -> list[dict]:
     return out
 
 
-def _reviewers(conn: psycopg.Connection, page: int) -> set[int]:
+def _reviewers(conn: psycopg.Connection, book: str, page: int) -> set[int]:
     """Who holds or held a pass-A or pass-B claim on the page (released or lapsed too)."""
     return {
         r["contributor"]
-        for r in conn.execute("SELECT contributor FROM claim WHERE page = %s", (page,))
+        for r in conn.execute(
+            "SELECT contributor FROM claim WHERE book = %s AND page = %s", (book, page)
+        )
     }
 
 
@@ -194,7 +199,7 @@ def _mine(conn: psycopg.Connection, me: dict) -> list[dict]:
     def free(it: dict) -> bool:
         if _own_report(me, it):
             return True  # my own correction: a fix, never an audit find
-        return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["page"])
+        return it["by"] != me["id"] and me["id"] not in _reviewers(conn, it["book"], it["page"])
 
     return [it for it in items(conn) if it["region"] not in checked and free(it)]
 
@@ -290,7 +295,7 @@ def next_item(
 def _shown(conn: psycopg.Connection, lease_row: dict) -> dict:
     r = conn.execute(
         "SELECT r.line_id, r.page, r.boundary, r.bbox, p.width, p.height, p.page_number "
-        "FROM region r JOIN page p USING (page) WHERE r.region = %s",
+        "FROM region r JOIN page p USING (book, page) WHERE r.region = %s",
         (lease_row["region"],),
     ).fetchone()
     return {
@@ -491,8 +496,10 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
     c = own(conn, me, claim_id)
     if c["state"] not in ("active", "done"):
         raise Conflict(f"this page's claim was {c['state']}: reload")
-    r = conn.execute("SELECT page, state FROM region WHERE region = %s", (region,)).fetchone()
-    if r is None or r["page"] != c["page"]:
+    r = conn.execute(
+        "SELECT book, page, state FROM region WHERE region = %s", (region,)
+    ).fetchone()
+    if r is None or (r["book"], r["page"]) != (c["book"], c["page"]):
         raise NotFound(f"{region} is not a line of this page")
     if r["state"] != "live":
         raise Conflict("this line changed shape since it was shown: reload the page")
@@ -514,17 +521,19 @@ def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) ->
     page with no done pass-A claim (a line not reviewed yet is corrected in a claim); 404
     for no live line; then ``_file``'s checks."""
     r = conn.execute(
-        "SELECT region, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
+        "SELECT region, book, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
         (line_id,),
     ).fetchone()
     if r is None:
         raise NotFound(f"no live line {line_id}")
-    if conn.execute("SELECT 1 FROM practice_page WHERE page = %s", (r["page"],)).fetchone():
+    if conn.execute(
+        "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (r["book"], r["page"])
+    ).fetchone():
         raise Conflict(f"page {r['page']} is a practice page: correct its key instead")
     c = conn.execute(
-        "SELECT id FROM claim WHERE page = %s AND pass = 'A' AND state = 'done' "
+        "SELECT id FROM claim WHERE book = %s AND page = %s AND pass = 'A' AND state = 'done' "
         "ORDER BY id DESC LIMIT 1",
-        (r["page"],),
+        (r["book"], r["page"]),
     ).fetchone()
     if c is None:
         raise Conflict(f"page {r['page']} isn't reviewed yet: correct the line in a claim")

@@ -109,8 +109,8 @@ def test_the_estimate_and_catch_rate_are_held_until_the_next_look(client, team, 
             (region(521, 1),),
         )
         later = c.execute(
-            "INSERT INTO claim (page, pass, contributor, state, lease_until, ended_at) "
-            "SELECT 522, 'A', id, 'done', now(), now() + interval '3 minutes' "
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 'tonatsoyts', 522, 'A', id, 'done', now(), now() + interval '3 minutes' "
             "FROM contributor WHERE uid = 'alice' RETURNING id"
         ).fetchone()["id"]
         c.execute(

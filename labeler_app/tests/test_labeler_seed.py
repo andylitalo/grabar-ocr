@@ -156,8 +156,8 @@ def test_build_and_load(trio, groups, tmp_path: Path, pool, monkeypatch) -> None
     first = recs[1]
     with pool.connection() as c:
         c.execute(
-            "INSERT INTO region (region, page, line_id, ord, boundary, bbox) "
-            "VALUES ('p520/ffffffffffffffff', 520, %s, %s, '[]', '[]')",
+            "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
+            "VALUES ('p520/ffffffffffffffff', 'tonatsoyts', 520, %s, %s, '[]', '[]')",
             (first["line_id"] + "x", first["order"]),
         )
         from labeler import claims

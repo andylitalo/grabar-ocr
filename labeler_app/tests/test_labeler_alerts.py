@@ -109,8 +109,13 @@ def test_the_log_line_carries_the_summary_and_no_email(pool, seeded, caplog) -> 
             "SELECT line_id FROM region WHERE region = %s", (region(520, 1),)
         ).fetchone()["line_id"]
         with caplog.at_level(logging.WARNING, logger="labeler"):
-            claims.alert(c, "gold disagreement", alice, 520, {"claim": 1, "region": region(520, 1)})
-            claims.alert(c, "page released twice", bob, 521, {"pass": "A", "releases": 2})
+            claims.alert(
+                c, "gold disagreement", alice, "tonatsoyts", 520,
+                {"claim": 1, "region": region(520, 1)},
+            )
+            claims.alert(
+                c, "page released twice", bob, "tonatsoyts", 521, {"pass": "A", "releases": 2}
+            )
     lines = [json.loads(r.getMessage()) for r in caplog.records if r.name == "labeler"]
     assert [x["alert"] for x in lines] == ["gold disagreement", "page released twice"]
     assert lines[0]["summary"] == (

@@ -21,6 +21,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from grabar_shared import ids
+
 PAGE_KEYS = ("page", "render", "lines", "retired")
 LINE_KEYS = ("id", "order", "region", "bbox", "boundary")
 
@@ -98,7 +100,7 @@ def load(layout_dir: Path, layout_id: str) -> Layout:
             lid = ln["id"]
             if lid in lines:
                 raise LayoutError(f"line {lid} is on two pages")
-            if not lid.startswith(f"p{n}."):
+            if not ids.is_line(lid) or ids.parse_line(lid).page != n:
                 raise LayoutError(f"line {lid} is filed under page {n}")
             lines[lid] = Line(
                 line_id=lid,
@@ -149,7 +151,7 @@ class RegionStore:
         self._pages: dict[int, dict[str, list]] = {}
 
     def boundary(self, region_id: str) -> tuple[tuple[float, float], ...] | None:
-        page = int(region_id.split("/", 1)[0][1:])
+        page = ids.parse_region(region_id).page
         if page not in self._pages:
             f = self.dir / f"page_{page}.json"
             self._pages[page] = (

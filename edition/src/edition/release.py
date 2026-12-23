@@ -24,11 +24,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from grabar_shared import ids
+
 STATUSES = ("machine", "single", "verified", "resolved")
 KINDS = ("draft", "release", "final")
 EXPORT_FORMAT = "grabar-ocr corrections"  # labeler.export.FORMAT
 EXPORT_VERSION = 1
-_LINE = re.compile(r"^(p\d+\.\d+)\t(.*)$")
 _RELEASE = re.compile(r"^Release `([^`]+)`")
 
 
@@ -133,11 +134,11 @@ def from_draft_book(book: Path, certainty_path: Path, layout_id: str) -> Release
         m = _RELEASE.match(row)
         if m and named is None:
             named = m.group(1)
-        m = _LINE.match(row)
-        if m:
-            if m.group(1) in lines:
-                raise ReleaseError(f"line {m.group(1)} is in {book.name} twice")
-            lines[m.group(1)] = LineText(m.group(2), "machine")
+        lid, tab, text = row.partition("\t")
+        if tab and ids.is_line(lid):
+            if lid in lines:
+                raise ReleaseError(f"line {lid} is in {book.name} twice")
+            lines[lid] = LineText(text, "machine")
     if named != release["name"]:
         raise ReleaseError(f"{book.name} is release {named!r}, its certainty {release['name']!r}")
     if len(lines) != certainty["book"]["lines"]:

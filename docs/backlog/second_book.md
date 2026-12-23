@@ -22,11 +22,12 @@ audit. It is a second R-cycle of contributor time, not a side queue.
 
 ### 1. A book key in the database
 
-Today one book is assumed everywhere:
+**Built** (2026-12-22), but for the dry run on a snapshot of the live database (below).
+Before it, one book was assumed everywhere:
 
-- `page.page` is the integer PDF page and the primary key;
-- `claim`, `alert`, `practice_page` and `practice_attempt` reference it;
-- `region.region` must match `^p[0-9]+/[0-9a-f]{16}$`.
+- `page.page` was the integer PDF page and the primary key;
+- `claim`, `alert`, `practice_page` and `practice_attempt` referenced it;
+- `region.region` had to match `^p[0-9]+/[0-9a-f]{16}$`.
 
 Both books have a PDF page 101.
 
@@ -37,10 +38,113 @@ Both books have a PDF page 101.
 - **Region and line ids: the Տօնացոյց keeps its own; a new book's carry a prefix.**
   - The Տօնացոյց's `p520/…` and `p520.013` are already exported, and `armenian-lectionary`
     will cite them, so they never change.
-  - A Ճաշոց region is `ch:p101/<hash>`, and its line id is `ch:p101.035`. The `CHECK`
-    becomes `^([a-z]+:)?p[0-9]+/[0-9a-f]{16}$`.
+  - A Ճաշոց region is `ch:p101/<hash>`, and its line id is `ch:p101.035`: the prefix is
+    `ch:` (maintainer, 2026-12-22). The `CHECK` becomes `^((ch):)?p[1-9][0-9]*/[0-9a-f]{16}$`,
+    built from the helper's table of prefixes, and a second one ties the prefix to the
+    row's `book`.
   - Every place that parses a region or line id goes through one helper that returns
     `(book, page, …)`. A test fails if the old regex is still used anywhere else.
+- **Where the prefix shows** (maintainer, 2026-12-22): only where books mix, that is
+  the labeler's database, its bundles, its exports and their readers. Inside each book's
+  own data repo and in the `dev/` tools, which always run in one book's root
+  (`GRABAR_BOOK`), ids stay unprefixed, so `dev/` parses them as before.
+
+**What was built** (2026-12-22):
+
+- **The helper,** `grabar_shared/src/grabar_shared/ids.py`, stdlib only (the labeler's
+  container has `grabar_shared`, not the repo's `books/`):
+  - `parse_region` and `parse_line` read an id, with or without its prefix, as `(book,
+    page, geometry)` and `(book, page, n)`; `region_id` and `line_id` write one. They
+    read only what the writers write (a page from 1 with no leading zero, a line number
+    of three digits or more), so parse then write gives the id back;
+  - `find_line_ids` finds line ids in prose (the published ids gold leaves out). After a
+    word and a colon that is no book's prefix (a label, a source: `J1915:p458.003`) it
+    reads the id bare, as the Տօնացոյց's: its caller keeps published answers out of the
+    hidden gold, so one id too many costs a gold line at most, one too few would hide a
+    published answer;
+  - its table maps a prefix to its book, `""` to `tonatsoyts` and `ch` to `chashots`;
+    `REGION_SQL` (a known prefix or none) and `REGION_BOOK_SQL` (the prefix's book is the
+    row's) are built from it and are the schema's checks;
+  - `labeler_app/src`, `grabar_shared/src` and `edition/src` parse ids only through it.
+    `tests/test_book_ids.py` checks the table against `books/books.toml` and the schema's
+    checks against the helper's, and refuses in those trees the patterns the helper
+    replaced and these forms: a `p` and a digit or digit class in a regex, a region's 16
+    hex digits, a split or partition on `/` or `.` of a name like `region`, `line_id`,
+    `lid` or `rid`, a slice up to its `/` or `.`, and `removeprefix` of `p` or a prefix.
+    A parse it can't see (an id passed under another name, then split) is left to
+    review. (`edition` now depends on `grabar-shared`.)
+- **The schema** (`labeler_app/src/labeler/schema.sql`, its last section, "the book key"):
+  - `book text` on `page`, `region`, `claim`, `alert`, `practice_page`, `practice_key`,
+    `practice_attempt`, `release` (the book of `pages`) and `practice_set` (the same);
+  - `page` and `practice_page` keyed by `(book, page)`, and composite foreign keys from
+    `region`, `claim`, `alert` and `practice_page` to `page`, and from `practice_key` and
+    `practice_attempt` to `practice_page`;
+  - `book` is `NOT NULL` everywhere but on `alert`, where an alert names its book when it
+    names a page (`CHECK (page IS NULL OR book IS NOT NULL)`). A failed practice set's
+    alert names the set's book and no page;
+  - a region's prefix names its row's book (`region_book_check`), and a practice attempt
+    is of its set's book (`(set_id, book)` references `practice_set (id, book)`);
+  - the indexes by page include the book: `claim_one_per_book_page_pass` and
+    `region_book_page` replace `claim_one_per_page_pass` and `region_page`.
+- **The migration** is that section, in the file's idempotent style, so `init-db` runs it,
+  in one transaction (the file is one simple query), with `lock_timeout` 5 s: an `ALTER`
+  that can't get its lock in that time fails the whole application, which changes
+  nothing, rather than queueing behind live claims and stalling the app behind it:
+  - each `book` column arrives with the default `tonatsoyts`, which tags the rows already
+    there (every row so far is the Տօնացոյց's, page-less alerts included);
+  - the single-column foreign keys are dropped, a `DO` block swaps a primary key only
+    while its columns aren't `(book, page)`, and another adds each composite foreign key
+    only where it is missing;
+  - a check is replaced only when its definition, as Postgres prints it, differs from
+    the one wanted, so a second application scans no table under its lock;
+  - applying it twice changes nothing, rows or catalog, and an empty database gets the
+    same keys as a migrated one (`labeler_app/tests/test_labeler_book_key.py`, on main's
+    schema, `labeler_app/tests/data/schema_8efeac8.sql`, holding work in every table that names a
+    page).
+- **The code:** every insert into those tables names its book, and every join between
+  them on a page also matches its book. `load` takes a page's book from its bundle header
+  (`labeler.bundle.book`: `header.get("book", "tonatsoyts")`, as every v3 bundle is the
+  Տօնացոյց's), and refuses a line whose region or line id names another book or page.
+- **Unchanged for the Տօնացոյց:** its ids, its bundles, the export's files and the
+  accuracy figures. The existing export, accuracy, snapshot and practice tests pass with
+  their assertions as they were; their fixtures only name the book in the rows they
+  insert. The ids gold leaves out are the same set on the Տօնացոյց's pages as on `main`
+  (165), checked with each tree's own `published_line_ids`.
+- **The defaults.** `init-db` runs before the new revision is deployed, so for a while
+  the revision before the book key runs on the migrated database, and its inserts (a
+  claim, an alert, a practice set and attempt, a release) name no book. Each `book`
+  therefore keeps its default `tonatsoyts` (`test_the_running_revisions_inserts_still_work`
+  runs main's inserts on the migrated schema), and this code names the book in every
+  insert anyway. Step 2 drops the defaults, once the revision with the book key is the
+  one running; at the latest they go before the Ճաշոց's first page loads (step 4), when a
+  row naming no book would be a guess.
+- **Left for the maintainer:** the dry run of the migration on a snapshot of the live
+  database (Phase 12, "Download a snapshot"), before `init-db` runs on Cloud SQL.
+
+**By its number alone, for now.** These take a page number from a request or the CLI, or
+read the whole database, with no book named. Each refuses rather than guess when two books
+could be meant; steps 2 and 3 add the book:
+
+- `claims.book_of`, the one lookup of a page by number alone, refuses a number two books
+  hold (409). It serves `POST /api/claims` with a `page` (which also compares the number
+  with my active claim's), `GET /api/admin/pages/{page}/image` and `load-practice
+  --pages`. Step 3 has the request name the book.
+- `GET /api/pages?q=` (`claims.search_pages`) searches every book, and answers page
+  numbers without their book. Step 3.
+- Practice (`labeler.practice`) is served from the one book that has practice pages
+  (`practice.practice_book`), and refuses practice pages of two books: `pages`,
+  `practised`, the status and a set's start, and `remove-practice PAGE`. Step 3 serves it
+  by the chosen book, with trust per book (section 4).
+- The export, and what reads as it does (the accuracy panels, the snapshot, the typo
+  queue and `promote-practice`), read a database holding one book (`export.one_book`) and
+  refuse one holding two (`export.TwoBooks`: an `ExportError` on the command line, a 409
+  in the app). Step 2's `--book` (and step 3's panels) choose one.
+- `refold` compares the bundle with every loaded page, and `load-gold` takes the private
+  transcriptions' region ids as they are (the Տօնացոյց's). Step 2.
+- Serving by book is step 3: the next free page (`claims._next_free`) is drawn from every
+  book, home's book tile counts every book, a contributor has one open practice set and
+  one trust across books, and the API's pages carry no book.
+
 - **Config and plan per book.** Each book has its own:
   - audit plan (`data/audit/<layout>-cycle1.json`) and `config` keys;
   - release bars and estimates, never pooled with the other book's.
@@ -144,13 +248,15 @@ their permission or the reason none is needed. This isn't legal advice. To get t
 
 ## Order of work (after R0/R1 settle)
 
-1. **Schema:**
+1. **Schema:** built (2026-12-22; section 1, "What was built"), but for the dry run.
    - the book key, the composite keys and the region-id helper;
-   - a migration script for the live database, with a dry run on a snapshot;
+   - the migration: the schema file's last section, run by `init-db`, after a snapshot
+     of the live database and a dry run on a copy of it;
    - tests that the Տօնացոյց's ids, exports and accuracy figures don't change.
 2. **Bundle v4 and the CLI:** `--book` on `load`, `load-gold`, `load-practice`, `export`,
    `refold` and the accuracy commands. The Տօնացոյց's bundle is unchanged, read as v3
-   with `book = tonatsoyts`.
+   with `book = tonatsoyts`. Its schema change drops the `book` defaults (section 1, "The
+   defaults"), deployed only once the book key's revision is the one running.
 3. **Serving by book:** the picker, queue, claims, trust, plants and panels.
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
@@ -162,8 +268,6 @@ don't change.
 
 ## Open questions
 
-- **Prefix spelling:** `ch:` or a longer `chashots:`. The prefix shows in every exported
-  line id, so it is chosen once.
 - **Does Տօնացոյց trust carry over?** The recommendation is no (practice per book), but a
   shorter practice set for trusted labelers is an option.
 

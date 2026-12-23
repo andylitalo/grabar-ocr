@@ -84,10 +84,16 @@ from . import plants
 from . import typos
 from .adjudicate import catch_rate, items, plant_counts
 from .claims import machine as machine_text
+from .errors import Conflict
 
 
 class ExportError(Exception):
     """The export can't run as asked; nothing is written and no release is recorded."""
+
+
+class TwoBooks(ExportError, Conflict):
+    """The database holds more than one book, and what was asked reads only one
+    (``one_book``): an ``ExportError`` to the command line, a 409 to the app."""
 
 
 FORMAT = "grabar-ocr corrections"
@@ -255,9 +261,24 @@ class State:
     keys: dict[str, str] = field(default_factory=dict)  # region -> its practice key, as read
 
 
+def one_book(conn: psycopg.Connection) -> str | None:
+    """The one book the database holds (None: no page yet). The export, and what reads as
+    it does (the accuracy panel, the snapshot, the typo queue), read a single book: a
+    database holding two is refused until they take a book (docs/backlog/second_book.md,
+    steps 2 and 3)."""
+    books = [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page ORDER BY book")]
+    if len(books) > 1:
+        raise TwoBooks(
+            f"this database holds {len(books)} books ({', '.join(books)}): reading one "
+            "of them is not built yet (docs/backlog/second_book.md, step 2)"
+        )
+    return books[0] if books else None
+
+
 def read_state(conn: psycopg.Connection) -> State:
     """What the export reads (``State``), from ``conn``'s snapshot; the accuracy panel
-    (``labeler.accuracy``) reads the same."""
+    (``labeler.accuracy``) reads the same. One book (``one_book``)."""
+    one_book(conn)
     cfg = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM config")}
     pages = conn.execute("SELECT page, page_number, layout FROM page ORDER BY page").fetchall()
     stored = conn.execute(
@@ -898,19 +919,25 @@ def export(
     finals = finals_of(st)
     cert = certainty(conn, st, finals, audit_plan, machine=machine)
 
+    book = one_book(conn)
     locked = (
         []
         if machine
         else sorted(
-            r["page"] for r in conn.execute("SELECT DISTINCT page FROM claim WHERE state = 'done'")
+            r["page"]
+            for r in conn.execute(
+                "SELECT DISTINCT page FROM claim WHERE book = %s AND state = 'done'", (book,)
+            )
         )
     )
     rel = None
     if name is not None:
+        if book is None:
+            raise ExportError("no page is loaded: there is nothing to release")
         kind = "final" if final_release else ("release" if locked else "draft")
         row = conn.execute(
-            "INSERT INTO release (name, kind, pages) VALUES (%s, %s, %s) RETURNING *",
-            (name, kind, locked),
+            "INSERT INTO release (name, kind, pages, book) VALUES (%s, %s, %s, %s) RETURNING *",
+            (name, kind, locked, book),
         ).fetchone()
         rel = {"name": row["name"], "kind": row["kind"], "at": _iso(row["at"])}
 

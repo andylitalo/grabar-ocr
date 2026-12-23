@@ -27,7 +27,8 @@ src/labeler/
                export, the credits list, the release lock; the machine draft
   limits.py    per-contributor rate limits (token buckets)
   bundle.py    the seed bundle's format (labeler-seed v3)
-  schema.sql   the database (plain SQL, idempotent)
+  schema.sql   the database (plain SQL, idempotent); pages keyed by (book, page), region
+               and line ids by grabar_shared.ids (docs/backlog/second_book.md, step 1)
   db.py        the connection pool and the schema
   config.py    settings from the environment
   images.py    signed URLs (V4, signed through IAM signBlob) for the page images in the bucket
@@ -77,7 +78,7 @@ accept too). The version is the agreement's own
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
 | `GET /api/progress` | home's dashboard, read-only: `mine {pages_done, lines_saved}` (my done claims, the distinct lines I saved), `current {page, page_number, saved, lines}` (my page in progress: its package lines saved, of all) or null, `book {pages_done, pages, total}` (pages whose pass A is done, of the pages with a package, of every loaded page), and `decide` (trusted and admins: `{count, checks: {found, of}}`, how many items I may decide, not leased to someone else, real items only, with no line named, so nothing marks a check (orchestrator, 2026-12-11); and the known-answer items I answered with the plants I undid among them; null for others), and `finished` (`[{id, page, page_number, editable}]`: my done claims, the latest first: every one still `editable` and the latest 50 others, of the `mine.pages_done` there are; `editable` until pass B claims the page or a release locks it). Never a line's kind, plants, gold, *u* or the readings. Its own route rather than part of `/api/me` (maintainer, 2026-12-06) |
 | `GET /api/pages?q=` | pages by PDF page, printed number or section title, each with its `state` (`free`, `claimed`, `done`, `practice`), at most 50; home's Open a page (admins) |
-| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package. A chosen `page` is refused (409, with the reason) when it is a practice page, being labeled or done, its gold lines aren't ready, or it has no lines to check; any worker may send one, but only admins get the control (home's Open a page) |
+| `POST /api/claims` `{page?}` | claim that page, or the next free one (never a page with a known-answer item drawn for me, `claims.CHECKED_PAGE`); returns the package. A chosen `page` is refused (409, with the reason) when it is a practice page, being labeled or done, its gold lines aren't ready, it has no lines to check, or two books hold that page number (until serving by book: docs/backlog/second_book.md, step 3); any worker may send one, but only admins get the control (home's Open a page) |
 | `GET /api/claims/current` | my active claim |
 | `GET /api/claims/{id}` | the package: page, lines in reading order, each package line's options `[{key, text, marks}]`, my saves (each with its `typos`) |
 | `PUT /api/claims/{id}/lines/{p520}/{geom}` | save a line: an option picked `{client_id, key, seconds}` or typed `{client_id, text, status, seconds}`, either with `typos` (at most 8 typos in the print, `[{word, printed, intended}]`: words `word`.. from 0, as the box has them, and what was meant; `labeler.typos`): 200 (the save, its `typos` read back `[{word, count, printed, intended}]`), 409 (reload), 422 (unlisted character, an unknown key, a typo that doesn't fit the line or on a line not saved as done), 429 (rate limit) |
@@ -800,10 +801,19 @@ $D db -- trust UID trained --note "…"
 ```
 
 - **A schema change** reaches the cloud database through `$D db -- init-db`, before
-  `$D app`: the schema is idempotent and, since practice and trust, only adds (new tables,
-  new columns with defaults), so the running revision keeps working on it
-  (`test_the_schema_applies_over_a_database_holding_work` applies the be9e295 schema with
-  work in it, then today's, twice). The order: `init-db`, then `app`, then `hosting`.
+  `$D app`, so the revision still running must work on the new schema until `app`
+  replaces it. The schema is idempotent and, since practice and trust, only adds (new
+  tables, new columns with defaults; `test_the_schema_applies_over_a_database_holding_work`
+  applies the be9e295 schema with work in it, then today's, twice). The book key
+  (`docs/backlog/second_book.md`, step 1) also changes keys: `page` and `practice_page`
+  become `(book, page)` and the foreign keys follow. The revision before it keeps working
+  because each new `book` column keeps its default `tonatsoyts`, so its inserts, which
+  name no book, still land (`test_the_running_revisions_inserts_still_work` runs them),
+  and while only the Տօնացոյց is loaded its reads by page number find one row. Only its
+  `load-practice` (`ON CONFLICT (page)`) fails on the new key: run the commands from the
+  new code. The schema takes its locks with `lock_timeout` 5 s, so an `init-db` behind
+  live claims fails and changes nothing rather than stalling the app; run it again. The
+  order: `init-db`, then `app`, then `hosting`.
 
 - Every command checks its logins first. `gcloud` and `firebase` sign-ins last about a
   day; an expired one stops the command before it changes anything, names the login to
