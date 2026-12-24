@@ -68,6 +68,7 @@ from grabar_shared.projection import (  # the projections live in the shared pac
     BARS,
     BLANK_RATE,
     CATCH,
+    COUNTED_ON,
     GROUPS,
     SCENARIOS,
     SHOWN,
@@ -78,6 +79,7 @@ from grabar_shared.projection import (  # the projections live in the shared pac
     audit_shown,
     bar_passed,
     book_lines,
+    counts_letters,
     left,
     planted_share,  # noqa: F401  (re-exported)
     planted_shares,
@@ -86,14 +88,15 @@ from grabar_shared.projection import (  # the projections live in the shared pac
 )
 from grabar_shared.stats import clopper_pearson_upper
 
+import books
 from dev.line_review import layout
 
 from . import common
 
 PLAN = common.REPO_ROOT / "data" / "audit" / f"{layout.LAYOUT_ID}-cycle1.json"
 FORMAT, VERSION = "grabar-ocr audit plan", 1
-TONATSOYTS_LAYOUT = "review-2026"  # its scenarios are Phase 11's (``scenarios``)
-COUNTED_ON = ("exact", "letters")  # what a release bar counts (``release_bar``)
+# the Տօնացոյց's layout, from the registry: its scenarios are Phase 11's (``scenarios``)
+TONATSOYTS_LAYOUT = books.registry()[books.DEFAULT].layout
 # The catch-rate rule the labeler's export implements (labeler.export.BOUND_USES).
 BOUND_USES = "lowest over all strata"
 C_TABLE = 0.82  # the c_L of "What the rounds buy"
@@ -196,19 +199,17 @@ def problems(plan: Mapping, repo: Path = common.REPO_ROOT) -> list[str]:
         if not (isinstance(rb, Mapping) and _rate(rb.get("bar"))
                 and rb.get("counted_on") in COUNTED_ON):
             out.append(f"release_bar: a bar in (0, 1), counted_on one of {list(COUNTED_ON)}")
-        elif counts_letters(plan):
+        elif counts_letters(plan.get("release_bar")):
             for g, s in stage0.items():
-                if s is not None and not rated(s.get("letters") or {}):
+                lt = (s or {}).get("letters") or {}
+                if s is not None and not rated(lt):
                     out.append(f"stage0.{g}.letters: needs 0 <= wrong_rate <= upper95 <= 1 "
                                "(the release bar counts letters)")
+                elif s is not None and rated(s) and not (
+                        lt["wrong_rate"] <= s["wrong_rate"] and lt["upper95"] <= s["upper95"]):
+                    out.append(f"stage0.{g}.letters: a line wrong in letters is wrong, so "
+                               "its rates are at most the exact ones")
     return out
-
-
-def counts_letters(plan: Mapping) -> bool:
-    """Whether the plan's release bar counts letters only (``grabar_shared.text.letters``;
-    the Ճաշոց's, maintainer, 2026-12-23), the exact text reported beside it."""
-    rb = plan.get("release_bar")
-    return isinstance(rb, Mapping) and rb.get("counted_on") == "letters"
 
 
 def scenarios(plan: Mapping) -> dict[str, tuple[int, int]]:
@@ -223,7 +224,7 @@ def scenarios(plan: Mapping) -> dict[str, tuple[int, int]]:
         return dict(SCENARIOS)
     s0 = plan["stage0"]
     kinds = [("exact", lambda s: s)] + (
-        [("letters", lambda s: s["letters"])] if counts_letters(plan) else [])
+        [("letters", lambda s: s["letters"])] if counts_letters(plan.get("release_bar")) else [])
     out = {}
     for kind, of in kinds:
         for name, key in (("point", "wrong_rate"), ("upper", "upper95")):
@@ -441,7 +442,8 @@ def stage0(bundle: Path, refs: Mapping[str, str] | None = None
 
 def stage0_markdown(plan: Mapping, est: Mapping[str, Stage0]) -> str:
     """The stage-0 estimates, aggregate counts only, beside the plan's; letters only as
-    well when the plan's release bar counts letters (``counts_letters``)."""
+    well when the plan's release bar counts letters
+    (``grabar_shared.projection.counts_letters``)."""
     out = []
 
     def agree(rate: float, upper: float, have: Mapping | None) -> str:
@@ -455,7 +457,7 @@ def stage0_markdown(plan: Mapping, est: Mapping[str, Stage0]) -> str:
         e, have = est[g], (plan["stage0"] or {}).get(g)
         out.append(f"stage 0, {g}: {e.wrong} of {e.typed} typed ceiling lines wrong, "
                    f"{e.rate:.4f} (95% upper {e.upper:.3f})" + agree(e.rate, e.upper, have))
-        if counts_letters(plan):
+        if counts_letters(plan.get("release_bar")):
             out.append(f"stage 0, {g}, letters only: {e.letters} of {e.typed} wrong, "
                        f"{e.letters_rate:.4f} (95% upper {e.letters_upper:.3f})"
                        + agree(e.letters_rate, e.letters_upper, (have or {}).get("letters")))

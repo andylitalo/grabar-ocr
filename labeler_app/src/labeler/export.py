@@ -86,6 +86,7 @@ from pathlib import Path
 import psycopg
 from grabar_shared import bound
 from grabar_shared.ids import DEFAULT_BOOK  # the book of a command that names none
+from grabar_shared.projection import counts_letters
 from grabar_shared.text import letters, normalize
 
 from . import plants
@@ -128,6 +129,13 @@ def parts_of(book: str) -> dict:
     """``{"parts": [[first, last, name], …]}`` for a book with parts, else ``{}``: what the
     screen and the admin page are sent to name a printed number's part."""
     return {"parts": [list(p) for p in PARTS[book]]} if book in PARTS else {}
+
+
+def part_of(book: str, page: int) -> str | None:
+    """The name of the part PDF page ``page`` of ``book`` is in, or None for a book with
+    one pagination (or a page outside its parts)."""
+    return next((name for first, last, name in PARTS.get(book, ()) if first <= page <= last),
+                None)
 # config keys each book has its own of (``config_key``), fixed at its first load: its
 # audit seed, the file its groups came from, its audit plan, and its round's audit share
 # (``claims.audit_share``, its plan's round 1 at first). The rates stay the database's
@@ -191,8 +199,8 @@ BOUND_USES = "lowest over all strata"
 def read_plan(path: Path, repo: Path | None = None) -> dict:
     """The audit plan (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at the
     book-wide run"): ``fixed``, the inputs fixed before any *u* is drawn (the round shares
-    and α of each group, the catch rate's α, looks and strata), which ``load`` copies into
-    ``config``; the stage-0 estimates; and the file's path and sha256, which the export
+    and α of each group, the catch rate's α, looks and strata, and the release bar of a
+    plan that has one), which ``load`` copies into ``config``; the stage-0 estimates; and the file's path and sha256, which the export
     pins at export time (the file's group sizes and stage-0 estimates may be filled in
     after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
     refused, and the commit it was read at is recorded."""
@@ -219,16 +227,12 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
                 for g, spec in plan["groups"].items()
             },
             "catch_rate": {k: plan["catch_rate"][k] for k in ("alpha", "looks", "strata")},
-        },
+        }
+        # the Ճաշոց's (maintainer, 2026-12-23); the Տօնացոյց's plan has none, and its
+        # config stays as it was loaded
+        | ({"release_bar": plan["release_bar"]} if "release_bar" in plan else {}),
         "stage0": plan["stage0"],
-    } | ({"release_bar": plan["release_bar"]} if "release_bar" in plan else {})
-
-
-def counts_letters(plan: dict) -> bool:
-    """Whether ``read_plan``'s plan has a release bar counted on letters (the Ճաշոց's;
-    maintainer, 2026-12-23): ``certainty`` then adds the letters-only estimate."""
-    rb = plan.get("release_bar")
-    return isinstance(rb, dict) and rb.get("counted_on") == "letters"
+    }
 
 
 def _differs(letters_only: bool):
@@ -283,7 +287,7 @@ def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> 
         conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(fixed)))
     elif have["value"] != fixed:
         raise ExportError(
-            f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
+            f"{plan['path']}: its round shares, alphas, strata or release bar differ from the ones this "
             f"database was loaded with (config {key}); they are fixed before any u is drawn"
         )
 
@@ -528,7 +532,7 @@ def certainty(
     ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
     machine text alone: no plant, look or review counts, the stage-0 point estimates.
 
-    **Letters only** (``counts_letters``: a plan whose release bar counts letters, the
+    **Letters only** (``counts_letters``: a plan whose pinned release bar counts letters, the
     Ճաշոց's): ``letters`` holds the same groups and book estimate with a line counted wrong
     only when its letters differ from the machine text's (``grabar_shared.text.letters``),
     at the plan's letters-only stage-0 rates, and ``release_bar`` whether the book's
@@ -603,9 +607,9 @@ def certainty(
 
     groups, book = estimate(False)
     extra: dict = {}
-    if counts_letters(plan):
+    rb = plan["fixed"].get("release_bar")
+    if counts_letters(rb):
         lgroups, lbook = estimate(True)
-        rb = plan["release_bar"]
         extra = {
             "letters": {"groups": lgroups, "book": lbook},
             "release_bar": {

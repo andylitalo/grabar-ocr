@@ -617,9 +617,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     out of every group (the machine draft keeps them in their groups). With a plan whose
     `release_bar` counts letters (the Ճաշոց's: `{bar, counted_on: "letters"}`), it adds
     `letters`, the same `groups` and `book` with a line counted wrong only when its
-    letters differ (`grabar_shared.text.letters`), at the plan's letters-only stage-0
-    rates, and `release_bar {bar, counted_on, passes}`, whether that book bound passes;
-    a plan with none (the Տօնացոյց's) adds neither;
+    letters differ (`grabar_shared.text.letters`: letters and digits only, so spaces
+    and hyphens are dropped too, and a word divided in the wrong place isn't counted), at
+    the plan's letters-only stage-0 rates, and `release_bar {bar, counted_on, passes}`,
+    whether that book bound passes. The bar is one of the plan's fixed inputs, pinned in
+    `config` at load; a plan with none (the Տօնացոյց's) adds neither, and its pinned
+    inputs are as they were;
   - `OUT/typos.jsonl`: a header, then each typo in the print the maintainer confirmed
     that stands in a line's final text, in page and line order, `{region, line_id, page,
     at, end, printed, intended, class, note}` (`at`, `end`: code points of the final
@@ -662,7 +665,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the prefills) and output folder, so this check doesn't block it.
 
   `load` copies the audit plan's fixed inputs (`--plan`, default
-  `data/audit/review-2026-cycle1.json`: round shares, alphas, strata; skipped on a dev
+  `data/audit/review-2026-cycle1.json`: round shares, alphas, strata, and the release bar
+  of a plan that has one; skipped on a dev
   load when the file is absent) into `config`.
   The export reads the plan at that path, refuses it if those inputs differ from
   `config`'s or if `audit_share` isn't one of its rounds (copying them if a dev load skipped them), and takes the stage-0 estimates

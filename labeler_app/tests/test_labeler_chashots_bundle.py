@@ -119,8 +119,9 @@ P1 = [
     ("Մշ չպ", None, None),  # Gemini read it, no engine did: flagged, not unread
 ]
 P2 = [
-    ('Կհ" ձղ', "Կհ՛ ձղ", 'Կհ" ձղ'),  # the abbreviation mark read ", equal as ՛՛: consensus
-    ("ճմ յն", "ճմ յն", "ճմ յն"),
+    # the abbreviation mark: Gemini's " is tess's ՛՛, consensus only by the rule
+    ('Կհ" ձղ', "Կհ՛՛ ձղ", "Կհ՛ ձղ"),
+    ("ճմ՛՛ յն", "ճմ յն", 'ճմ" յն'),  # and Paddle's " is Gemini's ՛՛ (engines_ruled)
 ]
 
 
@@ -213,18 +214,24 @@ def test_the_groups_rule(chashots) -> None:
     assert gemini_engine.check(chashots["groups"], chashots["preds"], chashots["layout"]) == []
 
 
-def test_the_abbreviation_mark_is_read_as_the_book_prints_it(chashots) -> None:
+def test_the_abbreviation_mark_is_read_as_the_book_prints_it(chashots, monkeypatch) -> None:
     """The Ճաշոց's abbreviation mark, read " by Gemini and Paddle, is ՛՛ (maintainer,
-    2026-12-23): in the prefill and the engines' readings, and in the groups' comparison,
-    where p520.001's Gemini and Paddle agree."""
+    2026-12-23): in the prefill and the engines' readings, and in the groups' comparison.
+    Both p520 lines are consensus by the rule alone: without it they are flagged."""
     assert gemini_engine.abbreviation_mark('Աբ" գ""') == "Աբ՛՛ գ՛՛՛՛"
+    r1, r2 = region(520, 1), region(520, 2)
     _, of = gemini_engine.read(chashots["groups"])
-    assert of[520][region(520, 1)] == "consensus"
+    assert (of[520][r1], of[520][r2]) == ("consensus", "consensus")
     readings, raw, _ = _inputs(chashots)
-    assert readings[NAME][region(520, 1)] == "Կհ՛՛ ձղ"
-    assert (raw[TESS][region(520, 1)], raw[PADDLE][region(520, 1)]) == ("Կհ՛ ձղ", "Կհ՛՛ ձղ")
+    assert (readings[NAME][r1], readings[NAME][r2]) == ("Կհ՛՛ ձղ", "ճմ՛՛ յն")
+    assert (raw[TESS][r1], raw[PADDLE][r1]) == ("Կհ՛՛ ձղ", "Կհ՛ ձղ")
+    assert raw[PADDLE][r2] == "ճմ՛՛ յն"
     _, lines = read_page(_bundle_dir(chashots) / "page_520.jsonl")
-    assert lines[0]["prefill"] == "Կհ՛՛ ձղ"
+    assert [ln["prefill"] for ln in lines] == ["Կհ՛՛ ձղ", "ճմ՛՛ յն"]
+    monkeypatch.setattr(gemini_engine, "abbreviation_mark", lambda text: text)
+    _, records = gemini_engine.derive([520], chashots["preds"], layout_dir=chashots["layout"])
+    (rec,) = [r for r in records if r["page"] == 520]
+    assert (rec["consensus"], sorted(rec["flagged"])) == ([], sorted([r1, r2]))
 
 
 def _bundle_dir(ch: dict) -> Path:

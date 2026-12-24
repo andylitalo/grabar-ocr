@@ -235,3 +235,16 @@ def test_a_snapshot_past_its_ttl_is_taken_again(fresh, admin) -> None:
         "text": "Աբ",
         "status": "single",
     }
+
+
+def test_a_chashots_heading_names_the_part_of_its_printed_number(pool, seeded: Path) -> None:
+    """The Ճաշոց's two paginations both start at 1 (maintainer, 2026-12-23)."""
+    from test_labeler_book_cli import CH, load_ch
+
+    with pool.connection() as c:
+        load_ch(c, 101, 1)
+        load_ch(c, 520, 1)
+    with pool.connection() as c:
+        text = snap._txt(snap.take(c, book=CH))
+    assert "== Page 101 (Part 1, printed 95) ==" in text
+    assert "== Page 520 (Part 2, printed 514) ==" in text

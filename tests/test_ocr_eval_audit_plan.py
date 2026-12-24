@@ -325,7 +325,7 @@ def _letters_plan(plan: dict) -> dict:
 
 
 def test_the_tonatsoyts_plan_has_no_release_bar_and_phase_11s_scenarios(plan: dict) -> None:
-    assert "release_bar" not in plan and not ap.counts_letters(plan)
+    assert "release_bar" not in plan and not ap.counts_letters(plan.get("release_bar"))
     assert ap.scenarios(plan) == ap.SCENARIOS
 
 
@@ -337,12 +337,14 @@ def test_the_tonatsoyts_plan_has_no_release_bar_and_phase_11s_scenarios(plan: di
         (lambda p: p["stage0"]["flagged"].pop("letters"), "stage0.flagged.letters"),
         (lambda p: p["stage0"]["consensus"]["letters"].update(upper95=0.001),
          "stage0.consensus.letters"),
+        (lambda p: p["stage0"]["flagged"]["letters"].update(wrong_rate=0.5, upper95=0.9),
+         "at most the exact ones"),
     ],
 )
 def test_a_release_bar_counted_on_letters_needs_letters_rates(plan: dict, change,
                                                                problem: str) -> None:
     good = _letters_plan(plan)
-    assert ap.problems(good) == [] and ap.counts_letters(good)
+    assert ap.problems(good) == [] and ap.counts_letters(good["release_bar"])
     change(good)
     assert any(problem in p for p in ap.problems(good))
 

@@ -1694,12 +1694,11 @@ def test_a_printed_number_names_its_part_in_a_book_with_two_paginations() -> Non
         assert f'$("{shown}").textContent = pageName(' in app
     assert "printed ${" not in app.replace(_function(app, "printedAs"), "")
     page = "function page(" + _function(admin, "page")
-    run = ("console.log(JSON.stringify([page(101, '95'), page(520, '94'), page(520, '94', 'x'), "
-           "page(null)]));")
+    run = "console.log(JSON.stringify([page(101, '95'), page(520, '94'), page(null)]));"
     for data, want in (
         ({"book": "chashots", "parts": parts},
-         ["p101 (Part 1, 95)", "p520 (Part 2, 94)", "p520 (94)", "–"]),
-        ({"book": "tonatsoyts"}, ["p101 (95)", "p520 (94)", "p520 (94)", "–"]),
+         ["p101 (Part 1, 95)", "p520 (Part 2, 94)", "–"]),
+        ({"book": "tonatsoyts"}, ["p101 (95)", "p520 (94)", "–"]),
     ):
         src = f"const DATA = {json.dumps(data)};" + page + run
         got = subprocess.run([node, "-e", src], capture_output=True, text=True, check=True)

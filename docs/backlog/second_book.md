@@ -249,8 +249,8 @@ dev database, nothing live:
     Paddle read `"` (a character contributors can't type); it is written `՛՛`, in
     Gemini's reading and in both engines' (`engines_ruled`), so the groups compare, and
     the screen shows, what a contributor would type. It moves no line between groups;
-    21 of Gemini's lines carry it, and 21 of the 48 prefills the bundle couldn't serve
-    are served now. Stage 0 is unchanged.
+    21 of Gemini's lines carry it, and of the 48 prefills that failed the text check
+    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged.
 
   Flagged as well:
   - the 8 lines no engine read (their box moved after the run), shown as an empty box;
@@ -296,7 +296,11 @@ dev database, nothing live:
   (maintainer, 2026-12-23):
   - **the release bar is 0.5%, counted on letters** (`release_bar`, `counted_on:
     "letters"`; `grabar_shared.text.letters`, the pilot's letters-only comparison), with
-    the exact text's rate reported beside it;
+    the exact text's rate reported beside it. The letters measure keeps letters and
+    digits only, so it drops spaces and hyphens with the other marks: **a word divided
+    in the wrong place, or a line-end hyphen lost, doesn't count toward the bar**; the
+    exact rate counts it. `load` pins the bar in `config` with the plan's other fixed
+    inputs (`read_plan`'s `fixed`), so it can't change after *u* is drawn;
   - the Տօնացոյց's round shares (consensus 10/20/35/50/70/100%, flagged
     10/25/50/70/100%) and alphas (0.025 consensus, 0.015 flagged, 0.01 the catch rate,
     0.05 in all);
@@ -323,9 +327,14 @@ dev database, nothing live:
   `books/chashots.py`. The Տօնացոյց's screens are unchanged.
 - **The audit seed** was drawn after the plan was decided, in
   `grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json`, and the
-  bundle rebuilt with it (`grabar-chashots/runs/labeler_seed/cycle1`). 16 prefills are
-  left out of it (a character contributors can't type), and those lines are flagged
-  with an empty box.
+  bundle rebuilt with it (`grabar-chashots/runs/labeler_seed/cycle1`). Every read line
+  has its prefill; only the 8 unread lines have none. 16 prefills fail the text check
+  (the seeding report: a character outside the allowlist, mostly an ASCII hyphen); they
+  are in the bundle with their text, 8 flagged and 8 consensus. The 8 consensus ones
+  are known-bad consensus lines, left in the frozen groups, to be corrected by an admin
+  report after load (maintainer to confirm): `ch:p111.021`, `ch:p377.013`,
+  `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`, `ch:p787.062` and
+  `ch:p811.063`.
 - **Gold:** `load-gold --book chashots --tasks ceiling` (the book has no test set) loads
   120 lines on the 8 pages. A line the book's practice key names isn't gold (`practice`
   in the counts): the typed lines start the key. That is the 28 lines on p.101 and

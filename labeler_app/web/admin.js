@@ -68,13 +68,12 @@ function duration(seconds) {
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-function page(p, number, book = DATA?.book) {
-  // a PDF page and its printed number, the number named with its part in a book with two
-  // paginations (GET /api/admin's `parts`, the book shown: the Ճաշոց's; maintainer,
+function page(p, number) {
+  // a PDF page of the book shown and its printed number, the number named with its part in
+  // a book with two paginations (GET /api/admin/stats' `parts`: the Ճաշոց's; maintainer,
   // 2026-12-23): "p101 (Part 1, 95)"
   if (p === null || p === undefined) return "–";
-  const part = book === DATA?.book
-    ? (DATA?.parts || []).find(([first, last]) => first <= p && p <= last) : null;
+  const part = (DATA?.parts || []).find(([first, last]) => first <= p && p <= last);
   return `p${p}` + (number ? ` (${part ? `${part[2]}, ` : ""}${number})` : "");
 }
 

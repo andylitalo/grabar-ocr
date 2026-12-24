@@ -943,6 +943,66 @@ def test_a_bar_counted_on_letters_adds_the_letters_only_estimate(
     assert set(cert) == EXACT_KEYS | {"letters", "release_bar"}
 
 
+def _pinned(pool, book: str = "tonatsoyts") -> dict:
+    with pool.connection() as c:
+        row = c.execute("SELECT value FROM config WHERE key = %s",
+                        (ex.config_key(book, ex.PLAN_KEY),)).fetchone()
+    return row["value"]
+
+
+def test_the_tonatsoyts_pinned_plan_has_no_release_bar(pool, planned: Path) -> None:
+    """Its config holds the inputs it held before release bars were pinned."""
+    assert _pinned(pool) == {
+        "layout": "review-2026", "cycle": "cycle1", "alpha": 0.05,
+        "groups": {"consensus": {"rounds": PLAN["groups"]["consensus"]["rounds"], "alpha": 0.025},
+                   "flagged": {"rounds": [0.10, 0.25, 0.50, 0.70, 1.00],
+                               "stretch": [0.70, 1.00], "alpha": 0.015}},
+        "catch_rate": {"alpha": 0.01, "looks": 11, "strata": ["single", "multi"]},
+    }
+
+
+def test_a_release_bar_is_pinned_at_load(pool, seeded: Path, tmp_path: Path) -> None:
+    """The bar is fixed before any u is drawn: copied into config with the plan, and a plan
+    whose bar changed after is refused, at load and at export."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+    assert _pinned(pool)["release_bar"] == {"bar": 0.005, "counted_on": "letters"}
+    moved = {**LETTERS_PLAN, "release_bar": {"bar": 0.01, "counted_on": "letters"}}
+    with pool.connection() as c, pytest.raises(cli.SeedError, match="release bar"):
+        cli.record_plan(c, plan_file(tmp_path, **moved))
+    with pytest.raises(ExportError, match="release bar"):
+        run(pool, tmp_path)
+
+
+def test_the_flagged_letters_estimate_counts_changes_and_breaks_of_letters(
+    client, pool, seeded: Path, tmp_path: Path
+) -> None:
+    """Pass A drops R1's word-break hyphen and types R3, which had no reading: two changes
+    of the exact text, one of its letters. R1's prefill was its gold answer, so the exact
+    broken rate counts it broken (1 of 2 right gold lines), the letters one doesn't."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page <> 520")
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, %s), (%s, %s)", (R1, P1, R2, P2))
+    done_page_520(client, pool)  # R1 "Սկիզբն աւետա", R2 kept, R3 typed "Ա"
+    with pool.connection() as c:
+        cid = c.execute("SELECT id FROM claim").fetchone()["id"]
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'single', 'confusable', '{}', 'ա', "
+            "'բ', true, now())",
+            (cid, R2),
+        )
+        st = ex.read_state(c)
+        assert (ex._broken_rate(c, st), ex._broken_rate(c, st, letters_only=True)) == (0.5, 0.0)
+    cert = _certainty(pool, tmp_path)
+    exact, lett = cert["groups"]["flagged"], cert["letters"]["groups"]["flagged"]
+    assert (exact["reviewed"], lett["reviewed"]) == (3, 3)
+    assert exact["changed"] == {"none": 1, "single": 1} and exact["broken_rate"] == 0.5
+    assert lett["changed"] == {"none": 1} and lett["broken_rate"] == 0.0
+    assert lett["point"] is not None and lett["point"] < exact["point"]
+
+
 def test_a_change_of_letters_counts_in_both_estimates(
     client, pool, seeded: Path, tmp_path: Path
 ) -> None:

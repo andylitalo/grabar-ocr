@@ -150,7 +150,10 @@ def _txt(snap: Snapshot) -> str:
     for p in snap.pages:
         if p["page"] not in by_page:
             continue
-        printed = f" (printed {p['page_number']})" if p["page_number"] else ""
+        # the part too, in a book with two paginations (the Ճաշոց's): "(Part 1, printed 95)"
+        part = ex.part_of(snap.book, p["page"])
+        printed = (f" ({f'{part}, ' if part else ''}printed {p['page_number']})"
+                   if p["page_number"] else "")
         out += ["", f"== Page {p['page']}{printed} ==", ""]
         out += [ln.text or "" for ln in by_page[p["page"]]]
     return "\n".join(out) + "\n"
