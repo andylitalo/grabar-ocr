@@ -202,8 +202,9 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
     and α of each group, the catch rate's α, looks and strata, and the release bar of a
     plan that has one), which ``load`` copies into ``config``; the stage-0 estimates; and
     the file's path and sha256, which the export pins at export time (the file's group
-    sizes and stage-0 estimates may be filled in after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
-    refused, and the commit it was read at is recorded."""
+    sizes and stage-0 estimates may be filled in after it lands). Inside the ``repo``
+    checkout, a file with uncommitted changes is refused, and the commit it was read at is
+    recorded."""
     raw = path.read_bytes()
     plan = json.loads(raw)
     if plan.get("format") != PLAN_FORMAT or plan.get("version") != 1:
