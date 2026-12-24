@@ -134,7 +134,8 @@ def test_an_open_practice_page_pauses_kept_as_it_was_and_is_picked_up_again(
     assert put(client, aid, lines[0], "dora", text=KEYS[lines[0]]).status_code == 200
     registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
     kept = {"book": CH, "title": catalogue.book(CH).title, "page": first["page"]["page"],
-            "page_number": first["page"]["page_number"]}
+            "page_number": first["page"]["page_number"],
+            "parts": [list(x) for x in catalogue.book(CH).parts]}  # its printed number's part
     got = me(client, "dora")
     assert got["book"] == TON and got["paused_practice"] == [{**kept, "served": False}]
     choose(client, "dora", TON)  # no longer held up by the practice page
@@ -170,12 +171,8 @@ def test_an_open_practice_page_pauses_kept_as_it_was_and_is_picked_up_again(
     assert me(client, "dora")["trust"] == "provisional"
 
 
-def test_a_paused_practice_page_holds_up_no_practice_on_another_book(
-    client: TestClient, pool, books, tmp_path, monkeypatch
-) -> None:
-    """erin pauses her Ճաշոց page by choosing the Տօնացոյց while the Ճաշոց is
-    ``loaded``, and practises there; one paused page per person and book. Back on the
-    Ճաշոց once it is live and her Տօնացոյց page is done, she picks hers up."""
+def _ton_practice_page(pool, tmp_path) -> None:
+    """A Տօնացոյց practice page, 522, with one keyed line (``Գ``)."""
     with pool.connection() as c:
         folder = tmp_path / "priv" / "transcriptions" / "practice"
         folder.mkdir(parents=True)
@@ -184,6 +181,15 @@ def test_a_paused_practice_page_holds_up_no_practice_on_another_book(
         (folder / "page_522.json").write_text(json.dumps(recs, ensure_ascii=False))
         write_verify(folder, 522, recs)
         cli.load_practice(c, folder.parent, [522])
+
+
+def test_a_paused_practice_page_holds_up_no_practice_on_another_book(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    """erin pauses her Ճաշոց page by choosing the Տօնացոյց while the Ճաշոց is
+    ``loaded``, and practises there; one paused page per person and book. Back on the
+    Ճաշոց once it is live and her Տօնացոյց page is done, she picks hers up."""
+    _ton_practice_page(pool, tmp_path)
     choose(client, "erin", CH)
     ch_page = start(client, "erin")
     aid = ch_page["attempt"]["id"]
@@ -218,3 +224,75 @@ def test_a_trust_change_stops_a_paused_practice_page(
         practice.set_trust(c, _id(pool, "erin"), "trained", "cli", book=CH)
     a = _attempt(pool, aid)
     assert a["state"] == "stopped" and a["ended_at"] is not None
+
+
+def test_a_start_on_the_book_served_in_place_of_mine_makes_it_my_book(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    """#206 review: erin's chosen Ճաշոց drops to ``loaded``, so she is served the
+    Տօնացոյց in its place and starts practice there without choosing it. The start counts
+    as choosing it: once the Ճաշոց is live again her book stays the Տօնացոյց, with her
+    page open there, and home names the Ճաշոց page kept, rather than the Ճաշոց coming back
+    as her book with a pick-up that can't open. Were it her book again (the resume's other
+    path), the pick-up is a 409 while the Տօնացոյց page is open."""
+    _ton_practice_page(pool, tmp_path)
+    choose(client, "erin", CH)
+    aid = start(client, "erin")["attempt"]["id"]
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
+    ton = start(client, "erin")  # no choice made: the book served in place of hers
+    assert ton["page"]["book"] == TON and _attempt(pool, aid)["state"] == "paused"
+    monkeypatch.delenv(catalogue.ENV)
+    got = me(client, "erin")
+    assert got["book"] == TON and got["practice"]["attempt"] == ton["attempt"]["id"]
+    assert [(p["book"], p["served"]) for p in got["paused_practice"]] == [(CH, True)]
+    assert start(client, "erin")["attempt"]["id"] == ton["attempt"]["id"]
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET book = %s WHERE uid = 'erin'", (CH,))
+    st = me(client, "erin")["practice"]
+    assert (st["book"], st["attempt"], st["paused"]) == (CH, aid, True)
+    r = client.post("/api/practice", headers=as_("erin"))
+    assert r.status_code == 409 and "already have a practice page open" in r.json()["detail"]
+    assert _attempt(pool, aid)["state"] == "paused"
+
+
+def test_a_paused_practice_page_takes_no_flag(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    """A line saved unlike its key on a page that then pauses can't be flagged until the
+    page is picked up: its feedback says so (``can_dispute``), and a flag is a 409 that
+    writes nothing."""
+    choose(client, "erin", CH)
+    pkg = start(client, "erin")
+    aid = pkg["attempt"]["id"]
+    reg = next(x["region"] for x in pkg["lines"] if x["in_package"])
+    assert put(client, aid, reg, "erin", text=KEYS[reg][:-1]).json()["feedback"]["can_dispute"]
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
+    choose(client, "erin", TON)
+    assert _attempt(pool, aid)["state"] == "paused"
+    got = client.get(f"/api/practice/{aid}", headers=as_("erin")).json()
+    line = next(x for x in got["lines"] if x["region"] == reg)
+    assert line["saved"]["feedback"]["can_dispute"] is False
+    r = client.post(f"/api/practice/{aid}/lines/{reg}/dispute", headers=as_("erin"))
+    assert r.status_code == 409 and "paused" in r.json()["detail"]
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM practice_dispute").fetchone()["n"] == 0
+        assert c.execute(
+            "SELECT count(*) AS n FROM alert WHERE kind = 'practice key disputed'"
+        ).fetchone()["n"] == 0
+
+
+def test_a_kept_page_of_a_book_the_registry_no_longer_names_is_named_by_its_id(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    choose(client, "erin", CH)
+    aid = start(client, "erin")["attempt"]["id"]
+    text = catalogue.CHECKOUT_REGISTRY.read_text(encoding="utf-8")
+    path = tmp_path / "books.toml"
+    path.write_text(text.split("[chashots]\n")[0], encoding="utf-8")  # its entries gone
+    monkeypatch.setenv(catalogue.ENV, str(path))
+    choose(client, "erin", TON)
+    assert _attempt(pool, aid)["state"] == "paused"
+    (kept,) = me(client, "erin")["paused_practice"]
+    assert (kept["book"], kept["title"], kept["served"], "parts" in kept) == (
+        CH, CH, False, False
+    )

@@ -24,6 +24,7 @@ from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from grabar_shared import catalogue
 from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
@@ -230,6 +231,13 @@ def create_app(
                       for b in claims.served_books(c, admin=claims.is_admin(who))],
         }
 
+    def kept_book(book: str) -> dict:
+        """A kept practice page's book as home names it: its title, and its parts for the
+        printed number; a book the registry no longer names (BA-11) by its id."""
+        if book not in catalogue.books():
+            return {"title": book}
+        return {"title": ex.title_of(book), **ex.parts_of(book)}
+
     @app.get("/api/me")
     def get_me(c: Conn, who: SignedIn) -> dict:
         claim, notice = claims.current(c, who)
@@ -245,7 +253,7 @@ def create_app(
             "verification": {"book": check["book"]} if check else None,
             # my practice pages kept on other books (BA-11): home's line for each
             "paused_practice": [
-                {**p, "title": ex.title_of(p["book"])}
+                {**p, **kept_book(p["book"])}
                 for p in practice.paused_elsewhere(c, who, who["trust_book"])
             ],
             "claim": claims.summary(claim) if claim else None,

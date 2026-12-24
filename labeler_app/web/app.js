@@ -707,7 +707,8 @@ function printedAs(e) {
   // parts both start at 1 (GET /api/me's `books[].parts`: the Ճաշոց's; maintainer,
   // 2026-12-23): "Part 1, printed 95". "" when none is printed.
   if (!e.page_number) return "";
-  const parts = S.books.find((b) => b.id === e.book)?.parts || [];
+  // a kept practice page's book may not be served: its own `parts` (paused_practice)
+  const parts = e.parts || S.books.find((b) => b.id === e.book)?.parts || [];
   const part = parts.find(([first, last]) => first <= e.page && e.page <= last);
   return part ? `${part[2]}, printed ${e.page_number}` : `printed ${e.page_number}`;
 }
