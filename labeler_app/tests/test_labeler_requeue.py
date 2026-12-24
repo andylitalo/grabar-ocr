@@ -226,38 +226,56 @@ def test_the_person_never_gets_a_requeued_page_back(client, pool, failed, pg_url
     assert [p["outcome"] for p in pages] == ["already requeued"] * 2
 
 
+def _known(pool, page: int, uid: str) -> None:
+    """A known-answer item of ``uid``'s, answered, on ``page``'s first line."""
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO known_item (region, contributor, type, at, original, planted, "
+            "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
+            (ch(page, 1), _id(pool, uid)),
+        )
+
+
+def done_count(client, who: str) -> int:
+    """The book's pages done, as ``who``'s dashboard counts them."""
+    return client.get("/api/progress", headers=as_(who)).json()["book"]["pages_done"]
+
+
+def seen(client, who: str, page: int) -> tuple:
+    """``who``'s page search entry for ``page`` and their claim of it by number, the
+    page's own number taken out."""
+    (entry,) = [p for p in client.get(f"/api/pages?q={page}", headers=as_(who)).json()
+                if p["page"] == page]
+    r = client.post("/api/claims", json={"page": page}, headers=as_(who))
+    own = {k: v for k, v in entry.items() if k not in ("page", "page_number", "section_titles")}
+    return own, r.status_code, r.json()["detail"].replace(str(page), "N")
+
+
+DONE = ({"book": CH, "state": "done"}, 409, "page N is done")
+
+
 def test_a_page_with_my_check_looks_done_to_me(client, pool, failed, pg_url, monkeypatch,
                                                capsys) -> None:
     """A requeue frees p540, which holds a known-answer item of Alice's (a trusted
     labeler): it is never served to her (``claims.CHECKED_PAGE``), and to her it looks as
     it did while its pass A was done. Every answer the API gives her about it is the one it
-    gives about p542, which Bob has really done; Bob is free to claim it."""
+    gives about p542, which Bob has really done, her dashboard counts it done, and so
+    while Bob labels it; to Bob it is free."""
     with pool.connection() as c:
         c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'alice'")
-        c.execute(
-            "INSERT INTO known_item (region, contributor, type, at, original, planted, "
-            "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
-            (ch(540, 1), _id(pool, "alice")),
-        )
         c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
+    _known(pool, 540, "alice")
+    for who in ("alice", "bob"):
+        choose(client, who, CH)
+    assert done_count(client, "alice") == done_count(client, "bob") == 2  # 540, 541
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
-    choose(client, "bob", CH)
+    assert (done_count(client, "alice"), done_count(client, "bob")) == (1, 0)  # 540 to her
+    assert page_states(client, "bob")[540] == "free"
     work(client, "bob", 542, caught=1)
-    choose(client, "alice", CH)
     r = client.post("/api/claims", json={}, headers=as_("alice"))
     assert r.status_code == 200 and r.json()["claim"]["page"] == 541, r.text
     client.post(f"/api/claims/{r.json()['claim']['id']}/release", headers=as_("alice"))
-
-    def seen(page: int) -> tuple:
-        """Her page search's entry and her claim by number, the page's own number out."""
-        (entry,) = [p for p in client.get(f"/api/pages?q={page}", headers=as_("alice")).json()
-                    if p["page"] == page]
-        r = client.post("/api/claims", json={"page": page}, headers=as_("alice"))
-        own = {k: v for k, v in entry.items() if k not in ("page", "page_number",
-                                                            "section_titles")}
-        return own, r.status_code, r.json()["detail"].replace(str(page), "N")
-
-    assert seen(540) == seen(542) == ({"book": CH, "state": "done"}, 409, "page N is done")
+    assert seen(client, "alice", 540) == seen(client, "alice", 542) == DONE
     assert page_states(client, "alice") == {540: "done", 541: "free", 542: "done",
                                             543: "closed"}
     r = client.post("/api/claims", json={"page": 543}, headers=as_("alice"))
@@ -267,22 +285,43 @@ def test_a_page_with_my_check_looks_done_to_me(client, pool, failed, pg_url, mon
                                            543: "closed"}  # no reason given
     assert all("why" not in p for p in client.get("/api/pages", headers=as_("dora")).json())
     r = client.post("/api/claims", json={"page": 540}, headers=as_("bob"))
-    assert r.status_code == 200, r.text  # someone else
+    assert r.status_code == 200, r.text  # someone else, who now holds it
+    assert page_states(client, "bob")[540] == "claimed"
+    assert seen(client, "alice", 540) == DONE and done_count(client, "alice") == 2
+
+
+def test_a_page_with_my_grown_check_looks_done_to_me(client, pool, failed, pg_url,
+                                                     monkeypatch, capsys) -> None:
+    """A grown check goes through the same condition (``CHECKED_PAGE``): p541, freed by
+    the requeue, is done to Alice, as p540 is to nobody."""
+    with pool.connection() as c:
+        sub = c.execute(
+            "SELECT s.id FROM submission s JOIN claim c ON c.id = s.claim WHERE c.book = %s "
+            "AND s.region = %s ORDER BY s.id DESC LIMIT 1", (CH, ch(541, 1)),
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO grown_answer (region, book, page, answer, raw, submission, source, "
+            "verified) VALUES (%s, %s, 541, 'x', 'x', %s, 't', '{}')", (ch(541, 1), CH, sub),
+        )
+        c.execute("INSERT INTO grown_item (region, contributor) VALUES (%s, %s)",
+                  (ch(541, 1), _id(pool, "alice")))
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    choose(client, "alice", CH)
+    assert done_count(client, "alice") == 1
+    assert seen(client, "alice", 541) == DONE
+    assert page_states(client, "alice")[540] == "free"
 
 
 def test_an_admin_is_told_why_a_page_is_closed(client, pool, failed, pg_url, monkeypatch,
                                                capsys) -> None:
-    """Open a page, for admins: a page closed to them says why, a check of theirs
-    included (checks aren't hidden from admins), as their claim by number is refused."""
+    """Open a page, for admins: a page closed to them says why, every reason, a check of
+    theirs included (checks aren't hidden from admins), and their claim by number is
+    refused with the same reasons; their dashboard counts no check page done."""
+    _known(pool, 540, "andy")
     with pool.connection() as c:
-        c.execute(
-            "INSERT INTO known_item (region, contributor, type, at, original, planted, "
-            "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
-            (ch(540, 1), _id(pool, "andy")),
-        )
         c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
         c.execute("UPDATE region SET grp = 'consensus', u_audit = NULL WHERE book = %s "
-                  "AND page = 542", (CH,))
+                  "AND page IN (542, 543)", (CH,))
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
     choose(client, "andy", CH)
 
@@ -295,10 +334,17 @@ def test_an_admin_is_told_why_a_page_is_closed(client, pool, failed, pg_url, mon
         540: ("closed", ["a check of yours is on it"]),
         541: ("free", None),
         542: ("closed", ["nothing to check this round"]),
-        543: ("closed", ["its gold lines aren't typed yet"]),
+        543: ("closed", ["its gold lines aren't typed yet", "nothing to check this round"]),
     }
-    r = client.post("/api/claims", json={"page": 540}, headers=as_("andy"))
-    assert r.status_code == 409 and r.json()["detail"] == "page 540 has a check of yours on it"
+    for page, detail in (
+        (540, "a check of yours is on it"),
+        (543, "its gold lines aren't typed yet; nothing to check this round"),
+    ):
+        r = client.post("/api/claims", json={"page": page}, headers=as_("andy"))
+        assert r.status_code == 409 and r.json()["detail"] == (
+            f"page {page} isn't open to you: {detail}"
+        ), r.text
+    assert done_count(client, "andy") == 0
     with pool.connection() as c:  # an admin whose work was requeued is told that too
         c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'dora'")
     assert why("dora")[541] == ("closed", ["requeued from you"])

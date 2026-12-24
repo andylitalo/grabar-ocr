@@ -30,6 +30,7 @@ import json
 import logging
 import random
 import uuid
+from collections.abc import Mapping
 from datetime import timedelta
 
 import psycopg
@@ -144,12 +145,11 @@ def claim(
     free page of my chosen book, for pass A; my active claim if I already hold that page,
     or if I name no page. One page at a time per person, across books. Returning to my own lapsed or
     released page that nobody has claimed since resumes my claim, lines and all;
-    otherwise a claim starts fresh from the prefill. A page named is refused, as the next
-    free page never is one, when it was requeued from me (``labeler.requeue``) or has a
-    check drawn for me (``CHECKED_PAGE``). The second is refused as the page looks while
-    its pass A is done, which it always is when a check is drawn there (``page N is
-    done``), so a requeue that frees it never shows a decider their check was on it;
-    an admin is told (``has a check of yours on it``). My contributor row is locked first
+    otherwise a claim starts fresh from the prefill. A page named is refused unless my
+    page search would show it ``free`` (``page_state``), with the reason ``refusal``
+    gives for its state: a page with a check drawn for me is refused as ``done``, as it
+    looks while its pass A is done, so a requeue that frees it never shows a decider
+    their check was on it; an admin is told every reason, a check included. My contributor row is locked first
     (``lock_person``), so a claim never runs beside my pick screen's next item, which
     draws a check only off the pages I have claimed (``known.draw``)."""
     lock_person(conn, me)
@@ -167,32 +167,14 @@ def claim(
             "SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (book, page)
         ).fetchone():
             raise NotFound(f"no page {page}")
-        if conn.execute(
-            "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (book, page)
-        ).fetchone():
-            raise Conflict(f"page {page} is a practice page")
-        checked = conn.execute(
-            f"SELECT 1 FROM page p WHERE p.book = %(book)s AND p.page = %(page)s "
-            f"AND {CHECKED_PAGE}",
-            {"book": book, "page": page, "me": me["id"]},
-        ).fetchone() is not None
-        if checked and not _is_admin(me):  # as it looks while its pass A is done
-            raise Conflict(f"page {page} is done")
-        held = _held(conn, book, page)
-        if held:
-            raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
-        if conn.execute(
-            "SELECT 1 FROM claim WHERE book = %s AND page = %s AND pass = %s "
-            "AND contributor = %s AND state = 'requeued'",
-            (book, page, PASS_A, me["id"]),
-        ).fetchone():
-            raise Conflict(f"page {page} was sent back from you: it goes to someone else")
-        if checked:  # an admin's: checks aren't hidden from admins
-            raise Conflict(f"page {page} has a check of yours on it")
-        if not _gold_ready(conn, book, page):
-            raise Conflict(f"page {page} isn't ready yet")
-        if not _has_package(conn, book, page):
-            raise Conflict(f"page {page} has no lines to check in this round")
+        flags = conn.execute(
+            f"SELECT {PAGE_FLAGS} FROM page p WHERE p.book = %(book)s AND p.page = %(page)s",
+            {"book": book, "page": page, "pass": PASS_A, "me": me["id"],
+             "share": audit_share(conn, book)},
+        ).fetchone()
+        state, why = page_state(flags, _is_admin(me))
+        if state != "free":
+            raise Conflict(refusal(page, state, why, _is_admin(me)))
     last = conn.execute(
         "SELECT * FROM claim WHERE book = %s AND page = %s AND pass = %s ORDER BY id DESC LIMIT 1",
         (book, page, PASS_A),
@@ -478,30 +460,6 @@ def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
             return row["page"]
         skip_books.append(row["book"])
         skip_pages.append(row["page"])
-
-
-def _has_package(conn: psycopg.Connection, book: str, page: int) -> bool:
-    """Whether the page has a line for a pass-A package (flagged, or an audit line)."""
-    return (
-        conn.execute(
-            "SELECT 1 FROM region WHERE book = %s AND page = %s AND state = 'live' "
-            "AND (grp = 'flagged' OR u_audit < %s)",
-            (book, page, audit_share(conn, book)),
-        ).fetchone()
-        is not None
-    )
-
-
-def _gold_ready(conn: psycopg.Connection, book: str, page: int) -> bool:
-    """A page is served only once its gold lines are typed ("Claims")."""
-    return (
-        conn.execute(
-            "SELECT 1 FROM gold g JOIN region r USING (region) "
-            "WHERE r.book = %s AND r.page = %s AND g.answer IS NULL",
-            (book, page),
-        ).fetchone()
-        is None
-    )
 
 
 def own(conn: psycopg.Connection, me: dict, claim_id: int, for_update: bool = False) -> dict:
@@ -1122,7 +1080,8 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
     nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and the lines I have
     saved, in every book; ``current``: my page in progress, its package lines saved out of all of
     them, or None; ``book``: my chosen book (``id``, ``chosen_book``), its pages whose pass A is
-    done, out of its pages that have a package (only those are ever served; never a practice
+    done (and, for anyone but an admin, those with a check drawn for me, as ``page_state``
+    shows them: a requeue that frees one doesn't lower my count), out of its pages that have a package (only those are ever served; never a practice
     page), and every page of it loaded (``total``), so the tile shows how far through the book
     the work reaches (maintainer, 2026-12-06); ``finished``: my done claims in every book,
     the latest first, as ``{id, book, page, page_number, ended_at, editable}`` (``ended_at``
@@ -1155,14 +1114,17 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                "saved": row["saved"], "lines": row["lines"]}
     chosen = chosen_book(conn, me)
     book = conn.execute(
-        """SELECT (SELECT count(DISTINCT page) FROM claim
-                     WHERE book = %(book)s AND pass = %(a)s AND state = 'done'
-                     AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages_done,
+        f"""SELECT (SELECT count(*) FROM page p WHERE p.book = %(book)s
+                     AND (p.book, p.page) NOT IN (SELECT book, page FROM practice_page)
+                     AND (EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book
+                                  AND c.page = p.page AND c.pass = %(a)s AND c.state = 'done')
+                          OR (%(hide)s AND {CHECKED_PAGE}))) AS pages_done,
                   (SELECT count(DISTINCT page) FROM region WHERE book = %(book)s
                      AND state = 'live' AND (grp = 'flagged' OR u_audit < %(share)s)
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
-        {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen)},
+        {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen), "me": me["id"],
+         "hide": not _is_admin(me)},
     ).fetchone()
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
@@ -1279,7 +1241,24 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
     )
 
 
-# Why a page no claim holds is closed to an admin (``search_pages``), in ``claim``'s order.
+# What a page is to me for pass A, as columns of ``page p`` (parameters ``pass``, ``me``,
+# ``share``): ``page_state`` reads them, for my page search and my claim by number alike.
+PAGE_FLAGS = f"""p.book, p.page,
+    EXISTS (SELECT 1 FROM practice_page pp
+            WHERE pp.book = p.book AND pp.page = p.page) AS practice,
+    (SELECT c.state FROM claim c WHERE c.book = p.book AND c.page = p.page
+     AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
+    EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+            AND c.pass = %(pass)s AND c.state = 'requeued'
+            AND c.contributor = %(me)s) AS requeued,
+    {CHECKED_PAGE} AS checked,
+    EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
+            WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL) AS gold,
+    NOT EXISTS (SELECT 1 FROM region r WHERE r.book = p.book
+                AND r.page = p.page AND r.state = 'live'
+                AND (r.grp = 'flagged' OR r.u_audit < %(share)s)) AS nothing"""
+
+# Why a page no claim holds is closed to an admin, in the order they are checked.
 CLOSED_WHY = {
     "requeued": "requeued from you",
     "checked": "a check of yours is on it",
@@ -1292,35 +1271,51 @@ def _is_admin(me: dict) -> bool:
     return me.get("role") == "admin"
 
 
+def page_state(flags: Mapping, admin: bool) -> tuple[str, list[str]]:
+    """A page's state to me (``flags``: ``PAGE_FLAGS``) and, when ``closed``, its reasons
+    (``CLOSED_WHY``'s keys, in its order): ``practice``; ``done`` with a check drawn for
+    me there (``CHECKED_PAGE``), unless I am an admin, as it is while its pass A is done,
+    which it always is when the check is drawn, so a requeue that frees it never shows
+    it apart; ``claimed`` or ``done`` while a pass-A claim holds it; ``closed`` when a
+    claim of it by me would be refused (a check of mine among the reasons for an admin
+    only); else ``free``."""
+    if flags["practice"]:
+        return "practice", []
+    if flags["checked"] and not admin:
+        return "done", []
+    if flags["held"]:
+        return {"active": "claimed", "done": "done"}[flags["held"]], []
+    why = [key for key in CLOSED_WHY if flags[key]]
+    return ("closed", why) if why else ("free", [])
+
+
+def refusal(page: int, state: str, why: list[str], admin: bool) -> str:
+    """Why a claim of ``page`` by number is refused, for its ``page_state``. An admin is
+    given every reason (``CLOSED_WHY``); anyone else the first, worded so it never says
+    the page has gold lines (``isn't ready yet``) or a check of theirs (``done``)."""
+    if state == "practice":
+        return f"page {page} is a practice page"
+    if state in ("claimed", "done"):
+        return f"page {page} is {'being labeled' if state == 'claimed' else 'done'}"
+    if admin:
+        return f"page {page} isn't open to you: " + "; ".join(CLOSED_WHY[k] for k in why)
+    return {
+        "requeued": f"page {page} was sent back from you: it goes to someone else",
+        "gold": f"page {page} isn't ready yet",
+        "nothing": f"page {page} has no lines to check in this round",
+    }[why[0]]
+
+
 def search_pages(
     conn: psycopg.Connection, me: dict, book: str, q: str = "", limit: int = 50
 ) -> list[dict]:
-    """``book``'s pages by PDF page, printed page number or section title, with whether
-    each is free for pass A (``practice``: a practice page, never served for review).
-    ``closed``: no claim holds it, but a claim of it by me would be refused: its gold not
-    typed, no line to check this round, or requeued from me (``labeler.requeue``). A page
-    with a check drawn for me (``CHECKED_PAGE``) is ``done``, as it is while its pass A
-    is done, which it always is when the check is drawn: a requeue that frees it never
-    shows it apart. An admin is shown checks: such a page is ``closed`` to them too, and a
-    closed page carries ``why``, its reasons (``CLOSED_WHY``), as ``claim`` would refuse
-    it."""
+    """``book``'s pages by PDF page, printed page number or section title, each with its
+    state to me (``page_state``): ``free`` for pass A, ``claimed``, ``done``, ``practice``
+    (a practice page, never served for review) or ``closed``, which to an admin carries
+    ``why``, its reasons (``CLOSED_WHY``'s texts), as ``refusal`` gives them."""
     q = q.strip()
     rows = conn.execute(
-        f"""SELECT p.book, p.page, p.page_number, p.section_titles,
-                  (SELECT c.state FROM claim c WHERE c.book = p.book AND c.page = p.page
-                   AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
-                  EXISTS (SELECT 1 FROM practice_page pp
-                          WHERE pp.book = p.book AND pp.page = p.page) AS practice,
-                  EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
-                          AND c.pass = %(pass)s AND c.state = 'requeued'
-                          AND c.contributor = %(me)s) AS requeued,
-                  {CHECKED_PAGE} AS checked,
-                  EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
-                          WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL)
-                    AS gold,
-                  NOT EXISTS (SELECT 1 FROM region r WHERE r.book = p.book
-                              AND r.page = p.page AND r.state = 'live'
-                              AND (r.grp = 'flagged' OR r.u_audit < %(share)s)) AS nothing
+        f"""SELECT {PAGE_FLAGS}, p.page_number, p.section_titles
            FROM page p
            WHERE p.book = %(book)s
              AND (%(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
@@ -1333,19 +1328,8 @@ def search_pages(
     out = []
     for r in rows:
         row = {k: r[k] for k in ("book", "page", "page_number", "section_titles")}
-        why = [text for key, text in CLOSED_WHY.items()
-               if r[key] and (admin or key != "checked")]
-        if r["practice"]:
-            row["state"] = "practice"
-        elif r["checked"] and not admin:
-            row["state"] = "done"
-        elif r["held"]:
-            row["state"] = {"active": "claimed", "done": "done"}[r["held"]]
-        elif why:
-            row["state"] = "closed"
-            if admin:
-                row["why"] = why
-        else:
-            row["state"] = "free"
+        row["state"], why = page_state(r, admin)
+        if why and admin:
+            row["why"] = [CLOSED_WHY[k] for k in why]
         out.append(row)
     return out
