@@ -105,10 +105,7 @@ def test_a_summary_stays_well_under_the_subject_limit() -> None:
     ):
         s = claims.alert_summary(kind, 123456, name, None, None, detail)
         assert s.startswith("Աստուածատուր") and "chashots" in s, s
-        # a failed check names the requeue command, so with the longest name, a 6-digit id
-        # and 120 pages it passes 200 bytes (231): still under the limit itself
-        bound = 255 if kind == "provisional check failed" else 200
-        assert len(("labeler: " + s).encode()) < bound, (kind, len(("labeler: " + s).encode()))
+        assert len(("labeler: " + s).encode()) < 200, (kind, len(("labeler: " + s).encode()))
         assert "\n" not in s
 
 

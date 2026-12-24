@@ -411,8 +411,7 @@ def test_three_misses_fail_the_check_early(client, pool, books) -> None:
     ]}
     assert claims.alert_summary("provisional check failed", 7, "Dora", None, None, a["detail"]) == (
         "Dora (contributor 7) failed the check on chashots (0 of 3 plants found); full set "
-        "next; 2 pages done while provisional, none requeued automatically; see "
-        "requeue-provisional"
+        "next; 2 pages done provisionally: requeue-provisional"
     )
 
 

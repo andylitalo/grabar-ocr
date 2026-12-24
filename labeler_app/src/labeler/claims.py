@@ -727,8 +727,7 @@ def alert_summary(
         return (
             f"{who} failed the check on {detail['book']} ({detail['caught']} of "
             f"{_count(detail['checked'], 'plant')} found); full set next; "
-            f"{_count(done, 'page')} done while provisional, none requeued automatically; "
-            "see requeue-provisional"
+            f"{_count(done, 'page')} done provisionally: requeue-provisional"
         )
     if kind == "provisional check open":
         return (
