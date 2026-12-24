@@ -101,7 +101,8 @@ def test_a_third_book_is_one_entry(tmp_path: Path) -> None:
         ('prefix = "zz"', 'prefix = ""', "share the id prefix ''"),
         ('prefix = "zz"', 'prefix = "Z1"', "lowercase letters only"),
         ('status = "research"\nlanguage', 'status = "open"\nlanguage', "one of research"),
-        ('status = "research"\nlanguage', 'status = "live"\nlanguage', "live, but its licence is pending"),
+        ('status = "research"\nlanguage', 'status = "live"\nlanguage',
+         "live, but its licence is pending"),
         ('state = "pending"', 'state = "maybe"', "licence.state 'maybe'"),
         ('pages = [10, 20]', 'pages = [20, 10]', "pages: \\[first, last\\]"),
         ('pages = [10, 20]', 'pages = [10, 20]\nparts = [[10, 15, "A"], [15, 20, "B"]]',
@@ -115,7 +116,9 @@ def test_a_third_book_is_one_entry(tmp_path: Path) -> None:
         ("[third]", "[Third]", "book id 'Third'"),
     ],
 )
-def test_an_entry_breaking_a_rule_is_refused(tmp_path: Path, old: str, new: str, match: str) -> None:
+def test_an_entry_breaking_a_rule_is_refused(
+    tmp_path: Path, old: str, new: str, match: str
+) -> None:
     with pytest.raises(catalogue.RegistryError, match=match):
         catalogue.load(_with(tmp_path, THIRD, old, new))
 

@@ -11,7 +11,7 @@ book's is its own repo cloned beside this one (``docs/backlog/multi_book_repo.md
 Without ``GRABAR_BOOK``, the book is the Տօնացոյց. Paths to the code itself (tessdata,
 ``.env``, the git commit a run records) come from ``CODE_ROOT``, never from a book.
 
-This reads the registry's pipeline fields (title, root, layout). The labeler, ``ids`` and
+This reads the registry's pipeline fields (title, root, layout, parts). The labeler, ``ids`` and
 the edition read the same file through ``grabar_shared.catalogue``, which checks every
 field (docs/backlog/book_catalogue.md); ``tests/test_book_ids.py`` checks the two agree.
 
@@ -46,6 +46,9 @@ class Book:
     title: str
     root: Path  # the data root: data/, runs/ … under it
     layout: str  # its layout's id (dev/line_review/layout.py, LAYOUT_ID)
+    # each pagination of a book whose numbering restarts: its first and last PDF page and
+    # its name (none for a book with one); books/<id>.py numbers the pages
+    parts: tuple[tuple[int, int, str], ...] = ()
 
 
 class UnknownBook(ValueError):
@@ -56,7 +59,8 @@ def registry(path: Path = REGISTRY) -> dict[str, Book]:
     """Every book in the registry, its root resolved from ``CODE_ROOT``."""
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     return {
-        k: Book(k, v["title"], (CODE_ROOT / v["root"]).resolve(), v["layout"])
+        k: Book(k, v["title"], (CODE_ROOT / v["root"]).resolve(), v["layout"],
+                tuple(tuple(p) for p in v.get("parts", ())))
         for k, v in raw.items()
     }
 

@@ -4,12 +4,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import books
+
 # Two paginations, read from the running headers (2026-12-22: PDF 8, 9, 13, 101, 428-431,
 # 500 and 824; checked in review on 150, 250, 350, 423, 424, 550, 650, 750 and 823). Part 1
 # is PDF 7-424, numbered 1-418 (p.7, its opening, prints no number); PDF 425-426 are blank;
 # part 2 restarts at 1 on PDF 427 (an engraved opening, no number printed) and runs to PDF
-# 824, printed 398.
-PARTS = ((7, 424, 6), (427, 824, 426))  # first PDF page, last, PDF - printed
+# 824, printed 398. The parts' ranges are the registry's (books/books.toml, `parts`), the
+# one copy; each is numbered from 1 on its first page.
+PARTS = tuple(  # first PDF page, last, PDF - printed
+    (first, last, first - 1) for first, last, _ in books.registry()["chashots"].parts
+)
 
 
 def printed_page(pdf: int) -> str | None:

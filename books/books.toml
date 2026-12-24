@@ -1,7 +1,9 @@
 # The books grabar-ocr reads, one entry each (docs/backlog/multi_book_repo.md). Adding a book
 # is an entry here, plus books/<id>.py for its rules; the labeler reads its id prefix,
 # layout, status and catalogue fields from here, never from a copy
-# (docs/backlog/book_catalogue.md, "What a registry entry says", for every field).
+# (docs/backlog/book_catalogue.md, "What a registry entry says", for every field). Until
+# the book table (its decision 3) is built, a new prefix also needs the region checks in
+# labeler_app/src/labeler/schema.sql.
 #
 # - `root`: the book's data root (data/, runs/ and the render folder sit under it as they do
 #   in this repo); a relative root is taken from this checkout. GRABAR_BOOK chooses a book;
@@ -20,7 +22,7 @@
 
 [tonatsoyts]
 title = "Տօնացոյց"
-title_en = "Tonatsuyts (the liturgical calendar and lectionary)"
+title_en = "Calendar of Feasts (Tonatsuyts)"
 description = """The calendar of the Armenian Church's feasts and fasts, with each day's \
 hymns and Scripture readings: the 4th Jerusalem printing of Catholicos Simeon of Yerevan's \
 arrangement, first printed at Etchmiadzin in 1774–75."""
@@ -49,7 +51,7 @@ docs/phase_12_hosted_labeler.md, "Accounts and licence")."""
 
 [chashots]
 title = "Ճաշոց Գիրք"
-title_en = "Chashots (the lectionary)"
+title_en = "Lectionary (Chashots)"
 description = """The Scripture readings of the Divine Liturgy through the year, with short \
 rubrics and headings, printed by order of Patriarch Yeghishe of Jerusalem. In two parts, \
 each numbered from 1."""

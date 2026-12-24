@@ -34,6 +34,7 @@ from .claims import (
     saved_text,
     served_books,
     typo_on_plant,
+    unregistered_books,
 )
 from .errors import Conflict, Invalid, NotFound
 from .export import parts_of, plan_alpha, title_of
@@ -77,6 +78,8 @@ def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> di
         **parts_of(book),  # a printed number's part, for a book with two paginations
         # the books an admin may choose: the admin page names the book when there are two
         "books": served_books(conn, admin=True),
+        # pages of books the registry doesn't name: served to no one (decision 8)
+        "unregistered": unregistered_books(conn),
         "alpha": alpha,
         "alpha_from": source,
         "catch_rate": cr,
