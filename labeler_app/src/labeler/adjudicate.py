@@ -55,6 +55,7 @@ import difflib
 import json
 import random
 import uuid
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 
 import psycopg
@@ -624,14 +625,17 @@ def _file(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: 
 
 
 def counted_plants(
-    before: datetime | None = None, book: str | None = None
+    before: datetime | None = None,
+    book: str | None = None,
+    types: Sequence[str] | None = None,
 ) -> tuple[str, dict]:
     """The SQL condition (on ``plant p`` and its ``claim c``) for the plants the catch rate
     counts, and its parameters: drawn at the rate (``source`` 'rate') on a done claim, and
     with ``before``, scored by then (a look's catch rate is pinned at the look's
     completion; maintainer, 2026-12-08, Phase 12 "Accuracy panel"); with ``book``, on its
-    pages only (a book's bound never pools another's plants: the export's). Every count of
-    *c* goes through here, so a rule on which plants count is added in one place."""
+    pages only (a book's bound never pools another's plants: the export's); with
+    ``types``, of those types only (the letters bound's: ``plants.LETTER_TYPES``). Every
+    count of *c* goes through here, so a rule on which plants count is added in one place."""
     cond = ["c.state = 'done'", "p.source = 'rate'"]
     params: dict = {}
     if before is not None:
@@ -640,15 +644,21 @@ def counted_plants(
     if book is not None:
         cond.append("c.book = %(book)s")
         params["book"] = book
+    if types is not None:
+        cond.append("p.type = ANY(%(types)s)")
+        params["types"] = list(types)
     return " AND ".join(cond), params
 
 
 def plant_counts(
-    conn: psycopg.Connection, before: datetime | None = None, book: str | None = None
+    conn: psycopg.Connection,
+    before: datetime | None = None,
+    book: str | None = None,
+    types: Sequence[str] | None = None,
 ) -> dict[str, tuple[int, int]]:
     """Per stratum, (caught, plants) of the plants the catch rate counts
     (``counted_plants``): what a bound needs, and nothing else."""
-    plants, params = counted_plants(before, book)
+    plants, params = counted_plants(before, book, types)
     rows = conn.execute(
         f"""SELECT p.stratum, count(*) FILTER (WHERE caught) AS caught,
                    count(*) FILTER (WHERE caught IS NOT NULL) AS checked
@@ -668,6 +678,7 @@ def catch_rate(
     alpha: float,
     before: datetime | None = None,
     book: str | None = None,
+    types: Sequence[str] | None = None,
 ) -> dict:
     """The catch rate *c* per stratum (lines shown with one option, or several;
     maintainer, 2026-12-04), each with its one-sided Clopper–Pearson lower limit at
@@ -677,10 +688,11 @@ def catch_rate(
     plants placed on them (the realized rate) and the lines drawn but skipped for want of
     a shared place. With ``before``, as it stood then: plants scored by then, and lines
     and skips on claims ended by then. With ``book``, on its pages only (``None``: every
-    book's, as the app's panels count them until they serve by book)."""
+    book's, as the app's panels count them until they serve by book). With ``types``,
+    the plants of those types only (``counted_plants``)."""
     if not 0 < alpha < 1:
         raise Invalid("alpha must be between 0 and 1")
-    plants, params = counted_plants(before, book)
+    plants, params = counted_plants(before, book, types)
     scope = "" if before is None else " AND c.ended_at <= %(before)s"
     if book is not None:
         scope += " AND c.book = %(book)s"

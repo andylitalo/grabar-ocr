@@ -104,3 +104,21 @@ def test_a_look_with_no_plant_caught_has_no_bound_and_later_looks_do() -> None:
     later = [a for a in ahead[1:] if a.bounds["consensus"] is not None]
     assert later and later[0].bounds["consensus"] > 0
     assert any(a.book is not None for a in ahead)
+
+
+def test_a_bound_counted_on_letters_adds_only_the_plants_it_counts() -> None:
+    """``counted``: the share of future plants the catch rate counts (a letters bound
+    counts the letter-changing ones). All of them is the default; fewer plants give a
+    lower c_L at each look in expectation (the rounding of the caught count aside), so no
+    bound is tighter. The planted share stays every
+    plant's."""
+    start = _start("A")
+    assert pj.project_from(PLAN, start) == pj.project_from(
+        PLAN, _start("A", counted=dict.fromkeys(bound.STRATA, 1.0)))
+    every = pj.project_from(PLAN, start)
+    fewer = pj.project_from(PLAN, _start("A", counted={"single": 0.5, "multi": 0.5}))
+    assert [a.lines for a in fewer] == [a.lines for a in every]
+    pairs = [(f.bounds[g], e.bounds[g]) for f, e in zip(fewer, every) for g in pj.GROUPS
+             if e.bounds[g] is not None]
+    assert all(f is not None and f >= e for f, e in pairs)
+    assert any(f > e for f, e in pairs)

@@ -34,6 +34,14 @@ has plants and none caught has *c*<sub>L</sub> 0 and no bound (``project_from``)
 split evenly among the active contributors (trained or admin, a done claim in the last
 ``ACTIVE_DAYS`` days); only their count is returned.
 
+**Counted on letters** (maintainer, 2026-12-23): for a book whose release bar counts
+letters (the Ճաշոց's), every figure a panel compares to the bars is the letters
+estimate (``counted``: the export's ``letters`` groups, book and catch rate, which counts
+only the plants that change letters), with ``counted_on`` ``"letters"`` and the exact
+text's figures beside it (``exact``); the scenario the projection falls back on is the
+plan's letters-only stage 0 (``projection.stage0_left``), not the Տօնացոյց's scenario A.
+A book without one (the Տօնացոյց's) is shown as before, with neither key.
+
 **Aggregates only, for admins.** Nothing per line and nothing per contributor: counts, the
 catch rate, the estimate. *u* is only read, as the export reads it; this module never draws
 one. The route checks the role.
@@ -50,6 +58,7 @@ from grabar_shared import bound
 from grabar_shared import projection as pj
 
 from . import export as ex
+from . import plants as plants_mod
 from .practice import TRUST_SQL, WORKING
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout's root (the plan's path in it)
@@ -91,7 +100,7 @@ def admin_view(conn: psycopg.Connection, plans: Path, book: str = ex.DEFAULT_BOO
         return out
     out["plan"] = {"path": plan["path"], "sha256": plan["sha256"], "stage0": plan["stage0"]}
     audit_open = ex.open_audit(conn)
-    cert = ex.certainty(conn, st, finals, plan, audit_open=audit_open)
+    cert = counted(ex.certainty(conn, st, finals, plan, audit_open=audit_open))
     out["certainty"] = cert
     out["machine"] = _machine(conn, st, plan, audit_open)
     out["missing"] += _missing(st, cert, plan, audit_open)
@@ -127,12 +136,32 @@ def _plan(
     return plan, json.loads(path.read_bytes()), None
 
 
+def counted(cert: dict) -> dict:
+    """``export.certainty``'s estimate as the panels show it (module docstring): itself,
+    or for a book whose release bar counts letters, its letters groups, book and catch
+    rate, with ``counted_on`` ``"letters"`` and the exact ones in ``exact``."""
+    if "letters" not in cert:
+        return cert
+    rest = {k: v for k, v in cert.items() if k != "letters"}
+    return rest | cert["letters"] | {
+        "counted_on": "letters",
+        "exact": {k: cert[k] for k in ("groups", "book", "catch_rate")},
+    }
+
+
 def _machine(conn: psycopg.Connection, st: ex.State, plan: dict, audit_open: set[str]) -> dict:
     """The machine draft's book estimate, ``{lines, point}`` (module docstring):
-    ``certainty`` with ``machine=True`` on ``export.machine_state``, as the export runs it."""
+    ``certainty`` with ``machine=True`` on ``export.machine_state``, as the export runs it;
+    counted on letters with the exact point beside it (``exact``) where the book's bar
+    counts letters (``counted``)."""
     m = ex.machine_state(st)
-    book = ex.certainty(conn, m, ex.finals_of(m), plan, machine=True, audit_open=audit_open)["book"]
-    return {"lines": book["lines"], "point": book["point"]}
+    cert = counted(ex.certainty(conn, m, ex.finals_of(m), plan, machine=True,
+                                audit_open=audit_open))
+    book = cert["book"]
+    out = {"lines": book["lines"], "point": book["point"]}
+    if "exact" in cert:
+        out["exact"] = {"point": cert["exact"]["book"]["point"]}
+    return out
 
 
 # ------------------------------------------------------------------ the kinds of line
@@ -269,20 +298,51 @@ def _projection(
         if not n[g]:
             looks[g], held[g] = len(plan["fixed"]["groups"][g]["rounds"]), 0
 
-    scenario_a = dict(zip(pj.GROUPS, pj.SCENARIOS["A"]))
+    letters = cert.get("counted_on") == "letters"
+    s0 = {g: (plan["stage0"].get(g) or {}) for g in pj.GROUPS}
+    counted, counted_from = None, None
+    if letters:  # the plan's own letters-only stage 0, not the Տօնացոյց's scenario A
+        s0 = {g: v.get("letters") or {} for g, v in s0.items()}
+        rate = {g: s0[g].get("wrong_rate") for g in pj.GROUPS}
+        left = pj.stage0_left(n, {g: r or 0.0 for g, r in rate.items()})
+        scenario_a = {g: None if rate[g] is None else round(left[g]) for g in pj.GROUPS}
+        fallback = "plan's stage 0, letters"
+        # the future plants the letters catch rate counts: each stratum's measured share
+        # of letter-changing plants once it has MIN_PLANTS, else the bundle's
+        every = cert["exact"]["catch_rate"]
+        counted, counted_from = {}, {}
+        for s in bound.STRATA:
+            if every[s]["plants"] >= MIN_PLANTS:
+                counted[s] = cr[s]["plants"] / every[s]["plants"]
+                counted_from[s] = "plants"
+            else:
+                counted[s], counted_from[s] = plants_mod.LETTER_SHARE[s], "bundle"
+    else:
+        scenario_a = dict(zip(pj.GROUPS, pj.SCENARIOS["A"]))
+        fallback = "plan scenario A"
     wrong, wrong_from = {}, {}
     if c["point"] is not None:
         wrong["consensus"], wrong_from["consensus"] = c["point"] + c["found"], "estimate"
     else:
-        wrong["consensus"], wrong_from["consensus"] = scenario_a["consensus"], "plan scenario A"
-    after_b = 0.0 if not f["lines"] else _flagged_after_b(f, plan, catch, shown["flagged"])
+        wrong["consensus"], wrong_from["consensus"] = scenario_a["consensus"], fallback
+    after_b = (0.0 if not f["lines"]
+               else _flagged_after_b(f, s0["flagged"].get("wrong_rate"), catch,
+                                     shown["flagged"]))
     if after_b is not None:
         wrong["flagged"], wrong_from["flagged"] = after_b, "estimate"
     else:
-        wrong["flagged"], wrong_from["flagged"] = scenario_a["flagged"], "plan scenario A"
+        wrong["flagged"], wrong_from["flagged"] = scenario_a["flagged"], fallback
+        what = "letters-only stage 0" if letters else "scenario A"
+        if scenario_a["flagged"] is not None:
+            missing.append(
+                f"projection: the flagged lines left after pass B are the plan's {what} "
+                f"({scenario_a['flagged']}) until the flagged point estimate is known"
+            )
+    unknown = [g for g in pj.GROUPS if wrong[g] is None]
+    for g in unknown:
         missing.append(
-            f"projection: the flagged lines left after pass B are the plan's scenario A "
-            f"({scenario_a['flagged']}) until the flagged point estimate is known"
+            f"projection: the plan has no letters-only stage-0 rate for {g} lines, so "
+            "there are no lines to each bar until its estimate is known"
         )
 
     live = pj.Live(
@@ -292,17 +352,22 @@ def _projection(
         held=held,
         wrong=wrong,
         catch=catch,
+        counted=counted,
     )
-    ahead = pj.project_from(live_plan, live, shown, rates, blank)
-    bars = pj.lines_to_bars(ahead, cert["book"]["bound"], cert["book"]["lines"])
+    bars = [] if unknown else pj.lines_to_bars(
+        pj.project_from(live_plan, live, shown, rates, blank),
+        cert["book"]["bound"], cert["book"]["lines"])
+    inputs = {
+        "consensus_wrong": None if wrong["consensus"] is None else round(wrong["consensus"], 1),
+        "flagged_after_b": None if wrong["flagged"] is None else round(wrong["flagged"], 1),
+        "wrong_from": wrong_from,
+        "catch": catch,
+        "catch_from": catch_from,
+    }
+    if counted is not None:  # a book counted on letters only
+        inputs |= {"letters_share": counted, "letters_share_from": counted_from}
     return {
-        "inputs": {
-            "consensus_wrong": round(wrong["consensus"], 1),
-            "flagged_after_b": round(wrong["flagged"], 1),
-            "wrong_from": wrong_from,
-            "catch": catch,
-            "catch_from": catch_from,
-        },
+        "inputs": inputs,
         "checked": sum(_done(st, rounds, f["reviewed"], 0).values()),  # as checked
         "active": _active(conn, as_of, st.book),
         "bars": [{**b, "bar": f"{b['bar']:.1%}"} for b in bars],
@@ -311,15 +376,14 @@ def _projection(
 
 
 def _flagged_after_b(
-    f: dict, plan: dict, catch: dict[str, float], shown: dict[str, float]
+    f: dict, s0: float | None, catch: dict[str, float], shown: dict[str, float]
 ) -> float | None:
     """The flagged lines left wrong after pass B (DC6, maintainer, 2026-12-08): (the
     reviewed lines' point estimate + the unreviewed lines' stage-0 estimate × (1 − c_A))
     × (1 − c_B) + the rate of right lines changed × the flagged lines; c_A the catch rate
     over the strata pass A shows flagged lines in, c_B single's (pass B shows one text).
     None while the point estimate, the stage-0 rate or the rate of right lines changed is
-    unknown."""
-    s0 = (plan["stage0"].get("flagged") or {}).get("wrong_rate")
+    unknown. ``s0``: the plan's flagged stage-0 rate, on the measure the panel counts."""
     if f["point"] is None or f["broken_rate"] is None or s0 is None:
         return None
     unreviewed = f["lines"] - f["reviewed"]
@@ -436,7 +500,10 @@ def at_look(view: dict) -> dict:
     - ``catch_rate``: the plants caught of those scored by the latest look's completion,
       over all strata; None before any look.
     - ``bars``: the team's lines to each release bar, rounded up to ``ROUND_TO``; None
-      before any look (left out: a projection is only held from a look)."""
+      before any look (left out: a projection is only held from a look).
+
+    Where the book's bar counts letters (``counted``), the estimate is the letters one,
+    with ``counted_on`` ``"letters"`` and the exact text's ``exact {point, bound}``."""
     cert = view["certainty"]
     if cert is None:
         return {"estimate": None, "catch_rate": None, "bars": None}
@@ -450,6 +517,11 @@ def at_look(view: dict) -> dict:
         estimate = {"basis": "rough", "point": rough["point"], "bound": None, "look": None}
     else:
         estimate = None
+    if estimate is not None and cert.get("counted_on") == "letters":
+        exact = (cert["exact"]["book"] if estimate["basis"] == "look"
+                 else {"point": rough["exact"]["point"], "bound": None})
+        estimate |= {"counted_on": "letters",
+                     "exact": {"point": exact["point"], "bound": exact["bound"]}}
     catch = None
     if last is not None and last.get("plants"):
         catch = {k: sum(v[k] for v in last["plants"].values()) for k in ("plants", "caught")}

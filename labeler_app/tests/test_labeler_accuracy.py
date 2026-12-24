@@ -222,13 +222,13 @@ def test_the_lines_checked_and_the_active_contributors(client, panel, pool) -> N
 
 def test_the_flagged_lines_left_after_pass_b() -> None:
     f = {"lines": 100, "reviewed": 40, "point": 6.0, "broken_rate": 0.01}
-    plan = {"stage0": {"flagged": {"wrong_rate": 0.1}}}
+    s0 = 0.1  # the plan's flagged stage-0 rate
     catch = {"single": 0.9, "multi": 0.8}
     shown = {"single": 1.0, "multi": 3.0}  # c_A = (0.9 + 2.4) / 4 = 0.825
     reviewed_point = 6.0 - 0.1 * 60
     want = (reviewed_point + 0.1 * 60 * (1 - 0.825)) * (1 - 0.9) + 0.01 * 100
-    assert accuracy._flagged_after_b(f, plan, catch, shown) == pytest.approx(want)
-    assert accuracy._flagged_after_b({**f, "broken_rate": None}, plan, catch, shown) is None
+    assert accuracy._flagged_after_b(f, s0, catch, shown) == pytest.approx(want)
+    assert accuracy._flagged_after_b({**f, "broken_rate": None}, s0, catch, shown) is None
 
 
 def test_it_is_reused_for_its_ttl(pool, seeded: Path, plans: Path, monkeypatch) -> None:

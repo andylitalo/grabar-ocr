@@ -250,7 +250,9 @@ dev database, nothing live:
     Gemini's reading and in both engines' (`engines_ruled`), so the groups compare, and
     the screen shows, what a contributor would type. It moves no line between groups;
     21 of Gemini's lines carry it, and of the 48 prefills that failed the text check
-    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged.
+    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged. `"`
+    itself stays one contributors can't type, unless they run into it (maintainer,
+    2026-12-23).
 
   Flagged as well:
   - the 8 lines no engine read (their box moved after the run), shown as an empty box;
@@ -321,6 +323,31 @@ dev database, nothing live:
   only when its letters differ from the prefill's, at the letters-only stage-0 rates)
   and `release_bar` (whether that bound passes the bar). The Տօնացոյց's plan has no
   release bar, and its `certainty.json` is unchanged.
+  - **Its catch rate counts only the plants that change letters** (maintainer,
+    2026-12-23): tone-code, confusable and dropped-letter (`plants.LETTER_TYPES`), not a
+    missing full stop (or the retired dropped `՚`); the exact bound keeps every plant.
+    On the Ճաշոց's bundle, one draw per line (`plants.draw_shared` on each line's
+    options) gives 88% of the single-option lines' plants and 95% of the multi-option
+    lines' letter-changing (`plants.LETTER_SHARE`). A type is drawn uniformly among
+    those that apply, so letters plants slightly under-weight lines with a full stop;
+    accepted, since *c* is already a rate pooled over the types' mix (maintainer,
+    2026-12-08). At the 4% plant rate, with 3% of lines typed blank, the first look
+    (pass A and the consensus audit's 10%) expects about 136 single and 530 multi
+    letters plants, against 154 and 558 in all. With round(0.9 *n*) caught, at the
+    catch rate's α per look (0.01 ÷ 11), *c*<sub>L</sub> is 0.79 and 0.85, against
+    0.81 and 0.85. The letters bound doesn't lack plants, and no rate changes.
+  - **The projection counts the same plants:** for a letters book the plants still to
+    come are the plant rate × each stratum's letters share (its own, letters ÷ all,
+    once it has 30 plants; `LETTER_SHARE` before), so a future look's *c*<sub>L</sub>
+    counts no mark-only plant. The planted share of an audit round stays every plant's.
+    Each person's catch rate and the plant-miss alert (`/api/admin/stats`) count every
+    plant: they measure contributors.
+  - **The accuracy panels count letters too** (`accuracy.counted`): the admin page's and
+    the contributors' estimate, bound, catch rate and lines to each bar are the letters
+    ones, labelled "counted on letters", with the exact text's figure beside them; the
+    projection's fallback is the plan's letters-only stage 0, not the Տօնացոյց's
+    scenario A; without a letters-only rate for a group there are no lines to each bar,
+    and the panel says why. The Տօնացոյց's panels are unchanged.
 - **The part on screen:** the Ճաշոց prints two paginations, each from 1, so its printed
   number is shown with its part ("Page 101 (Part 1, printed 95)"; on the admin page
   "p101 (Part 1, 95)"), from `export.PARTS`, which a test checks against
@@ -331,10 +358,10 @@ dev database, nothing live:
   has its prefill; only the 8 unread lines have none. 16 prefills fail the text check
   (the seeding report: a character outside the allowlist, mostly an ASCII hyphen); they
   are in the bundle with their text, 8 flagged and 8 consensus. The 8 consensus ones
-  are known-bad consensus lines, left in the frozen groups, to be corrected by an admin
-  report after load (maintainer to confirm): `ch:p111.021`, `ch:p377.013`,
-  `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`, `ch:p787.062` and
-  `ch:p811.063`.
+  are known-bad consensus lines, left in the frozen groups; the maintainer corrects them
+  through admin reports after the Ճաշոց's load (maintainer, 2026-12-23): `ch:p111.021`,
+  `ch:p377.013`, `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`,
+  `ch:p787.062` and `ch:p811.063`.
 - **Gold:** `load-gold --book chashots --tasks ceiling` (the book has no test set) loads
   120 lines on the 8 pages. A line the book's practice key names isn't gold (`practice`
   in the counts): the typed lines start the key. That is the 28 lines on p.101 and
