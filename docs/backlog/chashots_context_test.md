@@ -1,7 +1,9 @@
 # Ճաշոց: can a passage-aware Claude pass lower the machine text's letter errors? (an offline test)
 
 **Status: decided 2026-12-24 (all 10 decisions as recommended); the runner, guard and
-scorer are built (`experiments/chashots_context/`), and no request has been sent.** Budget
+scorer are built (`experiments/chashots_context/`, #200); run and scored 2026-12-24 for $3.20:
+no letter fixed or broken by either arm, C fixes 7 exact lines (marks), result no follow-up
+(`experiments/chashots_context/README.md`, "Results").** Budget
 for the run: **under $12 in all, retries included** (maintainer, 2026-12-24). Writing this plan made no paid call and
 downloaded nothing. Its figures come from logged runs and from a free local count on files
 already on disk (below, "What is known already").
