@@ -102,7 +102,9 @@ gs://grabar-ocr-outputs/<id>/… # machine outputs; the manifest lives in each d
   the book's id (step 2):
   - every book defines every rule the shared code asks (`books.RULES`), with no
     defaults: a missing rule fails at import, never with a wrong value;
-  - a book's pagination is Python in its module, not data in the registry;
+  - a book's pagination is Python in its module, not data in the registry (a book's
+    parts, their names and ranges, are registry data since the book catalogue, so the
+    labeler's image can read them: `book_catalogue.md`, decision 5);
   - today's rules are the printed page number, the pages the OCR leaves out, and the
     drop-cap kinds;
   - sections and structure, the Paschal table's text, and the consistency and routing

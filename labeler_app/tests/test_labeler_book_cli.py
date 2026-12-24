@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import ids
 from grabar_shared import practice as shared_practice
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, region, registry_with
 
 from labeler import cli
 from labeler import export as ex
@@ -185,6 +185,22 @@ def test_load_takes_one_books_pages_with_its_own_seed_and_groups(
             cli.load(c, other, cli.Seed.dev(), book=CH)
 
 
+def test_a_research_book_is_not_loaded(pool, seeded, tmp_path: Path, monkeypatch) -> None:
+    """``load`` refuses a book the registry lists as research only, before any page
+    (docs/backlog/book_catalogue.md, decision 5); as ``loaded``, it loads."""
+    monkeypatch.setenv("LABELER_AUTH", "dev")
+    folder = write_bundle(tmp_path / "b", v4_header(101), v4_lines(101))
+    for status, loads in (("research", False), ("loaded", True)):
+        registry_with(tmp_path, monkeypatch, CH, status)
+        with pool.connection() as c:
+            if loads:
+                assert cli.load(c, folder, cli.Seed.dev(), book=CH)["added"] == 1
+            else:
+                with pytest.raises(SeedError, match="chashots is research only"):
+                    cli.load(c, folder, cli.Seed.dev(), book=CH)
+                assert not c.execute("SELECT 1 FROM page WHERE book = %s", (CH,)).fetchone()
+
+
 def test_each_book_pins_its_own_plan(pool, seeded, tmp_path: Path) -> None:
     """Each book's plan under its own key, for its own layout: ``record_plan`` and the
     export (``export.pin_plan``) refuse a plan for another book's."""
@@ -338,7 +354,7 @@ def test_load_gold_gives_the_private_ids_the_books_prefix(pool, seeded, tmp_path
     """The Ճաշոց's private transcriptions key its lines unprefixed, as its own files do:
     load-gold gives them ``ch:``. Its published lines are left out: its ``ch:`` ids
     anywhere, and its unprefixed ones where its own answers were published
-    (``OWN_PUBLISHED``); an unprefixed id elsewhere is the Տօնացոյց's."""
+    (its ``published`` in the registry); an unprefixed id elsewhere is the Տօնացոյց's."""
     repo = tmp_path / "repo"
     (repo / "labeler_app").mkdir(parents=True)
     (repo / "docs").mkdir()

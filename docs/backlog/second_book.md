@@ -207,7 +207,8 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   `export`, the Տօնացոյց by default:
   - each book's layout is its `layout` in `books/books.toml`, which the dev tools read
     (`layout.LAYOUT_ID`) and the labeler copies (`export.LAYOUTS`, which its container
-    needs; `tests/test_book_ids.py` checks they agree);
+    needs; `tests/test_book_ids.py` checks they agree; read from the registry itself since
+    `book_catalogue.md`, BA-1);
   - its audit seed, groups and plan are its own in `config` (`export.config_key`: the
     Տօնացոյց's keys as they were, another's after its name, `chashots:seed`); a plan for
     another layout is refused at `load` and at `export` (`export.pin_plan`); another
@@ -221,8 +222,8 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
     and refuse a gold, key, verify or worn file holding an id with a prefix already (or
     one no book has); `promote-practice` writes the key unprefixed (`ids.own`). A
     Ճաշոց line is published where its `ch:` id is written, or its bare id in its own
-    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder); elsewhere a bare id is the
-    Տօնացոյց's;
+    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder; the registry's `published` since
+    `book_catalogue.md`, BA-5); elsewhere a bare id is the Տօնացոյց's;
   - the edition reads an export's ids in its layout's form (`ids.own`), so a Ճաշոց
     export joins its unprefixed layout, and refuses an export of two books.
 - **Unchanged for the Տօնացոյց:** its bundle, layout, export files and accuracy
@@ -351,7 +352,7 @@ dev database, nothing live:
 - **The part on screen:** the Ճաշոց prints two paginations, each from 1, so its printed
   number is shown with its part ("Page 101 (Part 1, printed 95)"; on the admin page
   "p101 (Part 1, 95)"), from `export.PARTS`, which a test checks against
-  `books/chashots.py`. The Տօնացոյց's screens are unchanged.
+  `books/chashots.py` (the registry's `parts` since `book_catalogue.md`, BA-10). The Տօնացոյց's screens are unchanged.
 - **The audit seed** was drawn after the plan was decided, in
   `grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json`, and the
   bundle rebuilt with it (`grabar-chashots/runs/labeler_seed/cycle1`). Every read line
@@ -487,7 +488,9 @@ dev database, nothing live:
     Տօնացոյց first: the Ճաշոց is never offered before step 4 loads it, and isn't loaded
     live before step 5. Home shows the picker only for two or more, so the
     Տօնացոյց-only screen is unchanged. `/api/me` gives `book` and `books`, each
-    `{id, title}`; the titles are `export.TITLES`, the registry's (a test checks).
+    `{id, title}`; the titles are the registry's (`export.TITLES` then; read from the
+    registry itself since `book_catalogue.md`, which also gates the books offered by
+    their status).
   - **Within the chosen book:** the next free page, home's book tile, the page search,
     the pick screen's items (`adjudicate._mine`) and known-answer draws (`known.draw`).
     A contributor's own counts (pages finished, lines saved, finished pages, checks

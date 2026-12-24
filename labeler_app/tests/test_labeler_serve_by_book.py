@@ -8,8 +8,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, region, registry_with
 from test_labeler_book_cli import CH, ch_region, load_ch, save_page
+
+from grabar_shared import catalogue
 
 from labeler import claims
 
@@ -175,11 +177,70 @@ def test_the_running_revisions_contributor_writes_still_work(pool, seeded) -> No
 
 
 def test_the_parts_shown_are_the_books_paginations() -> None:
-    """export.PARTS, what the screen names a printed number's part by, is the book's own
-    pagination (books/chashots.py PARTS: first PDF page, last, PDF − printed)."""
+    """The registry's parts, what the screen names a printed number's part by, are each
+    book's own paginations (books/<id>.py: each part's numbering starts at 1 on its first
+    page; for the Ճաշոց, books/chashots.py PARTS: first PDF page, last, PDF − printed)."""
+    import books
     from books import chashots
 
     from labeler import export as ex
 
-    assert [p[:2] for p in ex.PARTS[CH]] == [p[:2] for p in chashots.PARTS]
-    assert all(chashots.printed_page(first) == "1" for first, _, _ in ex.PARTS[CH])
+    parts = ex.parts_of(CH)["parts"]
+    assert parts == [[7, 424, "Part 1"], [427, 824, "Part 2"]]
+    assert [p[:2] for p in parts] == [list(p[:2]) for p in chashots.PARTS]
+    for book in catalogue.books().values():
+        rules = books.rules(books.registry()[book.id])
+        for first, last, _ in book.parts:  # numbered from 1 across the part, and not beyond
+            assert [rules.printed_page(p) for p in range(first, last + 1)] == [
+                str(n) for n in range(1, last - first + 2)
+            ], book.id
+        inside = {p for first, last, _ in book.parts for p in range(first, last + 1)}
+        ends = [(first - 1, last + 1) for first, last, _ in book.parts]
+        outside = {p for pair in ends for p in pair}
+        for p in sorted(outside - inside):
+            assert rules.printed_page(p) is None, (book.id, p)
+
+
+def test_both_books_served_today_stay_served(pool, seeded, client: TestClient) -> None:
+    """The Տօնացոյց and the Ճաշոց, both live on 2026-12-24, are offered to a contributor
+    once each has a page: the status gate hides neither."""
+    with pool.connection() as c:
+        load_ch(c, 101)
+        assert claims.served_books(c) == ["tonatsoyts", CH]
+    assert [b["id"] for b in me(client, "alice")["books"]] == ["tonatsoyts", CH]
+
+
+def test_a_loaded_book_is_for_admins_only(
+    pool, seeded, client: TestClient, tmp_path: Path, monkeypatch
+) -> None:
+    """A book whose status is ``loaded`` is served to admins, never to a contributor: it
+    isn't offered, can't be chosen, and a contributor who chose it while it was live
+    falls back to the Տօնացոյց (docs/backlog/book_catalogue.md, decision 5)."""
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+        load_ch(c, 101)
+    assert choose(client, "alice", CH).json()["book"] == CH  # while it is live
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
+    assert [b["id"] for b in me(client, "alice")["books"]] == ["tonatsoyts"]
+    assert me(client, "alice")["book"] == "tonatsoyts"
+    assert choose(client, "bob", CH).status_code == 404
+    assert [b["id"] for b in me(client, "carol")["books"]] == ["tonatsoyts", CH]
+    assert choose(client, "carol", CH).json()["book"] == CH
+    with pool.connection() as c:
+        assert claims.served_books(c) == ["tonatsoyts"]
+        assert claims.served_books(c, admin=True) == ["tonatsoyts", CH]
+
+
+def test_a_research_book_is_never_served(
+    pool, seeded, client: TestClient, tmp_path: Path, monkeypatch
+) -> None:
+    """A book whose status is ``research`` is offered to no one, admins included."""
+    with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+        load_ch(c, 101)
+    registry_with(tmp_path, monkeypatch, CH, catalogue.RESEARCH)
+    for who in ("alice", "carol"):
+        assert [b["id"] for b in me(client, who)["books"]] == ["tonatsoyts"]
+        assert choose(client, who, CH).status_code == 404
+    with pool.connection() as c:
+        assert claims.served_books(c, admin=True) == ["tonatsoyts"]

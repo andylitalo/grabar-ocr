@@ -664,7 +664,7 @@ def test_check_verdict_worn_and_validate_on_another_books_v4_bundle(wworld, tmp_
     out = tmp_path / "out"
     assert pr.main(["check", "--bundle", str(folder), "--out", str(out)]) == 0
     md = (out / "review_530.md").read_text(encoding="utf-8")
-    assert md.startswith("# Practice key of the Ճաշոց Գիրք (Jerusalem, 1967), page 530: "
+    assert md.startswith("# Practice key of the Ճաշոց Գիրք, page 530: "
                          "review sheet")
     # a command pasted from the sheet goes to the book's files
     assert (f"- record: `GRABAR_BOOK=chashots uv run python -m dev.line_review.practice "

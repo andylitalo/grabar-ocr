@@ -83,7 +83,7 @@ rewritten: every read folds them again from their raw text.
 ``grow-checks``, ``load-grown``, ``withdraw-grown``, ``refold``, ``export``;
 docs/backlog/second_book.md, step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3; ``requeue-provisional``, step 5) names the
 book a command works on, the Տօնացոյց by default: its pages, its layout
-(``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
+(the registry's, ``export.layout_of``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
 its own files (``grabar_shared.ids.in_book``). A book's audit plan is in its data root,
 where the checkout's registry puts it (``plan_default``), unless ``--plan`` names another.
 Each book has its own round's ``audit_share`` (``claims.audit_share``).
@@ -102,13 +102,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
 from grabar_shared import capitals as caps
+from grabar_shared import catalogue
 from grabar_shared import ids
 from grabar_shared.ids import DEFAULT_BOOK
 from grabar_shared import jsonfmt
@@ -132,10 +132,10 @@ from .bundle import book as book_of_header
 from .readings import capital_flagged, put_typed
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout (absent in the container)
-LAYOUT = ex.LAYOUTS[DEFAULT_BOOK]  # the Տօնացոյց's frozen layout (dev/line_review/layout.py)
-# Each book's layout (``export.LAYOUTS``; docs/backlog/second_book.md, step 2): its bundle's
-# pages, audit seed and plan must name it. ``--book`` takes one of these.
-LAYOUTS = ex.LAYOUTS
+LAYOUT = ex.layout_of(DEFAULT_BOOK)  # the Տօնացոյց's frozen layout (dev/line_review/layout.py)
+# Each book's layout is the registry's (``export.layout_of``; docs/backlog/second_book.md,
+# step 2): its bundle's pages, audit seed and plan must name it. ``--book`` takes any
+# book in the registry (``grabar_shared.catalogue``).
 DEV = "dev"
 # Where answers were published beside their line ids ("Seed and export"): gold leaves
 # these lines out. Test fixtures are scanned too.
@@ -153,9 +153,9 @@ GOLD_TASKS = ("ceiling", "testset")
 # the Տօնացոյց's, and the default where there is no registry (``plan_default``).
 PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
 # Where a book's own answers were published with its ids unprefixed, as its own files
-# write them (``published_line_ids``). The Տօնացոյց's: ``PUBLISHED``, ``docs/`` and the
-# tests. Elsewhere an unprefixed id is the Տօնացոյց's.
-OWN_PUBLISHED = {"chashots": ("experiments/chashots_pilot",)}
+# write them (``published_line_ids``), is its ``published`` in the registry. The
+# Տօնացոյց's: ``PUBLISHED``, ``docs/`` and the tests. Elsewhere an unprefixed id is the
+# Տօնացոյց's.
 
 
 @dataclass(frozen=True)
@@ -424,11 +424,17 @@ def load(
     book: str = DEFAULT_BOOK,
 ) -> dict:
     """Load a bundle directory of ``book`` with its audit ``seed`` (and copy its audit
-    ``plan`` into ``config``); counts of pages added and pages already there. Refuses
-    while answer files sit in a checkout's public tree, a page of another book or layout
-    (a v3 bundle is the Տօնացոյց's), a seed, groups or a plan other than the ones the book
+    ``plan`` into ``config``); counts of pages added and pages already there. Refuses a
+    book the registry lists as research only; and refuses while answer files sit in a
+    checkout's public tree, a page of another book or layout (a v3 bundle is the
+    Տօնացոյց's), a seed, groups or a plan other than the ones the book
     was first loaded with (each book has its own: ``export.config_key``), a dev seed or
     dev groups without ``LABELER_AUTH=dev``, and groups made with another seed."""
+    if catalogue.book(book).status == catalogue.RESEARCH:
+        raise SeedError(
+            f"{book} is research only in the registry (books/books.toml): its status must be "
+            f"{catalogue.LOADED} or {catalogue.LIVE} before its pages are loaded"
+        )
     if (REPO / "labeler_app").is_dir():
         refuse_public_answers(REPO)
     if seed.label == DEV:
@@ -440,9 +446,9 @@ def load(
             continue
         if book_of_header(header) != book:
             raise SeedError(f"{path}: a {book_of_header(header)} page, not {book}'s (--book)")
-        if header["layout"] != LAYOUTS[book]:
+        if header["layout"] != ex.layout_of(book):
             raise SeedError(
-                f"{path}: layout {header['layout']}, not {book}'s {LAYOUTS[book]}"
+                f"{path}: layout {header['layout']}, not {book}'s {ex.layout_of(book)}"
             )
         groups = header["groups"]
         if groups["from"] == DEV:
@@ -657,7 +663,7 @@ def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT
     """Line ids printed in the reports that published answers, in test files, and (with
     ``docs``) in ``docs/``, whose findings quote lines beside their ids. Another book's:
     its prefixed ids found there, and its unprefixed ones where its own answers were
-    published (``OWN_PUBLISHED``), given its prefix (``ids.in_book``)."""
+    published (its ``published`` in the registry), given its prefix (``ids.in_book``)."""
     texts = [(repo / f).read_text(encoding="utf-8") for f in PUBLISHED if (repo / f).exists()]
     if docs:
         texts += [f.read_text(encoding="utf-8") for f in sorted((repo / "docs").rglob("*.md"))]
@@ -666,7 +672,7 @@ def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT
     found = {m for t in texts for m in ids.find_line_ids(t)}
     if book == DEFAULT_BOOK:
         return found
-    own = {m for d in OWN_PUBLISHED.get(book, ()) for t in _texts(repo / d)
+    own = {m for d in catalogue.book(book).published for t in _texts(repo / d)
            for m in ids.find_line_ids(t)}
     return {m for m in found if ids.parse_line(m).book == book} | {
         ids.in_book(m, book) for m in own if ids.parse_line(m).book == DEFAULT_BOOK
@@ -1194,7 +1200,7 @@ def _pages(spec: str | None) -> set[int] | None:
 def _book_arg(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--book",
-        choices=sorted(LAYOUTS),
+        choices=list(catalogue.books()),
         default=DEFAULT_BOOK,
         help="the book (default: %(default)s)",
     )
@@ -1203,17 +1209,17 @@ def _book_arg(p: argparse.ArgumentParser) -> None:
 def plan_default(book: str, repo: Path | None = None) -> Path | None:
     """Where ``book``'s audit plan is by default: ``<its data root>/data/audit/<its
     layout>-cycle1.json``, its root and layout read from the checkout's registry
-    (``books/books.toml``, read as a file: the container has neither ``books/`` nor a data
-    root, so there it is the Տօնացոյց's ``PLAN``). ``GRABAR_BOOK_ROOT`` doesn't move it:
-    name a plan elsewhere with ``--plan``. None for a book the registry doesn't name."""
+    (``books/books.toml``, the checkout's: the container has no data root, so there it is
+    the Տօնացոյց's ``PLAN``). ``GRABAR_BOOK_ROOT`` doesn't move it: name a plan elsewhere
+    with ``--plan``. None for a book the registry doesn't name."""
     repo = REPO if repo is None else repo
     registry = repo / "books" / "books.toml"
     if not registry.is_file():
         return PLAN if book == DEFAULT_BOOK else None
-    entry = tomllib.loads(registry.read_text(encoding="utf-8")).get(book)
+    entry = catalogue.load(registry).get(book)
     if entry is None:
         return None
-    return (repo / entry["root"]).resolve() / "data" / "audit" / f"{entry['layout']}-cycle1.json"
+    return (repo / entry.root).resolve() / "data" / "audit" / f"{entry.layout}-cycle1.json"
 
 
 def _plan_of(book: str, given: Path | None) -> Path:
@@ -1334,7 +1340,7 @@ def main(argv: list[str] | None = None) -> None:
     rq_of.add_argument("--contributor", metavar="UID", help="every failed check of theirs")
     rq.add_argument(
         "--book",
-        choices=sorted(LAYOUTS),
+        choices=list(catalogue.books()),
         help="with --contributor: the book (default: %s); with --alert: the alert's" % DEFAULT_BOOK,
     )
     rq.add_argument("--by", metavar="UID", required=True, help="the admin running it")
@@ -1403,7 +1409,7 @@ def main(argv: list[str] | None = None) -> None:
             db.apply_schema(conn)
             print("schema applied")
         elif args.cmd == "load":
-            layout = LAYOUTS[args.book]
+            layout = ex.layout_of(args.book)
             seed = Seed.dev() if args.dev_seed else Seed.from_file(args.seed, layout)
             plan = args.plan or plan_default(args.book)
             if plan is None or not plan.exists():

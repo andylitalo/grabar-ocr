@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import books
-from grabar_shared import ids
+from grabar_shared import catalogue, ids
 from labeler import export
 
 REPO = Path(__file__).resolve().parents[1]
@@ -40,15 +40,27 @@ BY_HAND = re.compile(
 
 
 def test_the_prefixes_name_the_registry_books() -> None:
-    assert sorted(ids.BOOKS.values()) == sorted(books.registry())
-    assert ids.BOOKS[""] == ids.DEFAULT_BOOK == books.DEFAULT  # its ids carry no prefix
+    """Every book in the registry has its own prefix, read from the registry itself."""
+    prefixes = ids.book_prefixes()
+    assert sorted(prefixes.values()) == sorted(books.registry())
+    assert prefixes[""] == ids.DEFAULT_BOOK == books.DEFAULT  # its ids carry no prefix
+    for book in books.registry():
+        assert ids.book_of_prefix(ids.prefix_of(book)) == book
 
 
-def test_the_labelers_layouts_are_the_registrys() -> None:
-    """The labeler holds its own copy of each book's layout and title (its container has
-    no books/)."""
-    assert export.LAYOUTS == {b.id: b.layout for b in books.registry().values()}
-    assert export.TITLES == {b.id: b.title for b in books.registry().values()}
+def test_the_two_readers_of_the_registry_agree() -> None:
+    """books/ (the pipeline's reader, for the engine venvs) and grabar_shared.catalogue
+    (the labeler's and ids') read the same entries; the labeler keeps no copy of a book's
+    layout, title or parts."""
+    pipeline, shared = books.registry(), catalogue.books()
+    assert list(pipeline) == list(shared)
+    for b in pipeline.values():
+        assert (b.title, b.layout) == (shared[b.id].title, shared[b.id].layout)
+        assert b.parts == shared[b.id].parts, b.id
+        assert b.root == (books.CODE_ROOT / shared[b.id].root).resolve()
+        assert (export.layout_of(b.id), export.title_of(b.id)) == (b.layout, b.title)
+    for gone in ("LAYOUTS", "TITLES", "PARTS"):
+        assert not hasattr(export, gone)
 
 
 def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:
