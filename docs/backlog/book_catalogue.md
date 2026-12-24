@@ -1,7 +1,7 @@
 # Many books in the labeler: the registry as the one source, and a book catalogue
 
-**Status: decided 2026-12-24** (maintainer: BA-1 to BA-10 as recommended, and decision 8,
-a book not served, as recommended). To be built in three PRs after this plan (below,
+**Status: decided 2026-12-24** (maintainer: BA-1 to BA-10 as recommended, and BA-11, a
+book not served, as recommended). To be built in three PRs after this plan (below,
 "Order of work").
 
 The maintainer, 2026-12-24: "make sure the labeler app is architected to easily add new
@@ -17,7 +17,8 @@ the labeler's code and no schema migration.
 
 Two books are in the labeler (`second_book.md`): the Տօնացոյց and the Ճաշոց. The
 Ճաշոց session's live load, 2026-12-24 (815 pages, 72,803 regions, `check_loaded` 0
-mismatches; to be recorded in `second_book.md`), put it beside the Տօնացոյց's 183 pages
+mismatches, reported by the Ճաշոց session, 2026-12-24; to be recorded in
+`second_book.md` by the orchestrator's status PR), put it beside the Տօնացոյց's 183 pages
 and 14,127 regions. A third book, the Ժամագիրք Ատենի, is bound in the same volume as the
 Տօնացոյց (scan pp.179–452) and is to be registered next (maintainer, 2026-12-24: a
 separate book). Registering it as things stand would mean editing these by hand:
@@ -76,8 +77,8 @@ app would read), and status in the database alone (no history).
 
 ### 3. No book is named in the schema: a `book` table (BA-3)
 
-- **The table:** `book (id text PRIMARY KEY, prefix text NOT NULL UNIQUE CHECK (prefix ~
-  '^[a-z]*$'), added_at)`, with `UNIQUE (id, prefix)`. Its rows come from the registry,
+- **The table:** `book (id text PRIMARY KEY CHECK (id ~ '^[a-z][a-z0-9_]*$'), prefix text
+  NOT NULL UNIQUE CHECK (prefix ~ '^[a-z]*$'), added_at)`, with `UNIQUE (id, prefix)`. Its rows come from the registry,
   never from the schema's text. `init-db` (`db.apply_schema`) adds them in its one
   transaction, between the table and the keys that need it, as a parameterized insert:
   no registry value is formatted into SQL. `load` adds its book's the same way. The insert
@@ -97,7 +98,8 @@ app would read), and status in the database alone (no history).
 - **The fallback** is a `BEFORE INSERT OR UPDATE` trigger instead of the generated column.
   Take it if the dry run (decision 4) shows the generated column's `ALTER` holding
   `region`'s lock for more than 30 s on the copy. The PR0 review measured 0.5 s on 88k
-  synthetic rows.
+  synthetic rows, but those rows were narrow, with no jsonb columns; live rows are wider,
+  so the dry run's time is the one that counts.
 
 The revision before runs on the new schema unchanged. It reads `region`'s columns by
 name (its one `SELECT *`, `typo_review.py`'s, takes an extra column), it inserts into
@@ -167,8 +169,8 @@ Both books in the labeler today are `live` and `cleared`:
 Books' parts become registry data, a departure from `multi_book_repo.md` ("a book's
 pagination is Python in its module"; BA-10). The pagination itself stays in
 `books/<id>.py`. The registry gives the labeler only the parts' names and ranges, which
-its image can read, and a test checks that `printed_page` restarts at each part's first
-page.
+its image can read. A test checks `printed_page` across each part: every page of it is
+numbered, from 1 on its first, and the pages just outside it are `None`.
 
 ### 6. The catalogue (BA-6)
 
@@ -194,7 +196,7 @@ page.
 
   Choosing a book stays `POST /api/me/book`. A book in the database that the registry
   doesn't name is served to no one; admins see it marked "unregistered", with a warning
-  (decision 8).
+  (BA-11).
 
 ```text
 ┌ Labeling  Books · Տօնացոյց  Admin ─────────────────── Andy ▾ ┐
@@ -226,7 +228,7 @@ page.
   catalogue.
 - A test pins that the Տօնացոյց and the Ճաշոց, both served today, stay served.
 
-### 8. A book in the database but not served (F4)
+### 8. A book in the database but not served (BA-11)
 
 Decided by the maintainer, 2026-12-24, as recommended:
 
@@ -236,8 +238,10 @@ Decided by the maintainer, 2026-12-24, as recommended:
   view marks it "unregistered", with a warning (PR1), and so does PR3's catalogue.
 - **A book that drops out of `live`:** no new pages or practice sets on it are handed out.
   A page someone already holds can still be saved and submitted until its hold lapses, so
-  no typing is lost. An open practice set pauses rather than fails: its attempts are kept,
-  and it carries on if the book goes live again.
+  no typing is lost. An open practice set pauses rather than fails: its finished pages and
+  their results are kept; the page open when it paused is stopped (one active attempt per
+  contributor, `schema.sql`'s `practice_attempt_one_active`) and starts again from scratch
+  on resume.
 - Tests pin each of these (PR1).
 
 ## Order of work (BA-8; all squash merges)
@@ -245,7 +249,7 @@ Decided by the maintainer, 2026-12-24, as recommended:
 | PR | branch | base | what | live step |
 |---|---|---|---|---|
 | PR0 | `docs/book-catalogue` | `main` | this plan | none |
-| PR1 | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate and decision 8's serving rules; the registry in the image | a routine deploy |
+| PR1 | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate and BA-11's serving rules; the registry in the image | a routine deploy |
 | PR2 | `feat/book-table` | PR1's branch | the `book` table, the generated column and the keys; `apply_schema` and `load` write the books; the dry-run script | decision 4, with the maintainer's yes |
 | PR3 | `feat/book-catalogue-ui` | PR1's branch | `GET /api/books`, the `#books` view, the top bar's link, home's line | a routine deploy |
 
