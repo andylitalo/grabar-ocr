@@ -6,9 +6,11 @@ Every request the test sends goes through ``Guard``:
   tokens at the input price plus ``max_tokens`` at the output price, its worst case. If the
   spend so far plus the reservation would pass ``CAP``, nothing is written or sent:
   ``CapReached``;
-- **after** it, the reservation is *settled* with the reply's usage. A refused request, or
-  one a fallback model answered, is settled with its usage too. A call that raised with no
-  usage (a timeout, a dropped connection) stays open, so it counts at its worst case.
+- **after** it, the reservation is *settled* with the reply's usage. A refused request is
+  settled with its usage too, and a request the API rejected before answering (a 4xx error)
+  at nothing. A call that raised with no usage (a timeout, a dropped connection, a server
+  error) stays open, so it counts at its worst case, until it is settled by hand from the
+  Console's figures (``settle_by_hand``).
 
 The ledger is one append-only JSONL file kept across runs and stages, so a restart can't
 reset the spend: ``spend`` is every settled cost plus every open reservation. A run killed
@@ -83,6 +85,10 @@ class Ledger:
     def spend(self) -> float:
         return self.totals()["spend"]
 
+    def open_reservations(self) -> list[dict]:
+        settled = {e["id"] for e in self.entries() if e["kind"] == "settle"}
+        return [e for e in self.entries() if e["kind"] == "reserve" and e["id"] not in settled]
+
 
 class Guard:
     """Reserve before a request, settle after; refuse a request that would pass ``cap``."""
@@ -112,3 +118,12 @@ class Guard:
                             "out": usage["out"], "usd": round(usd, 6),
                             "served_by": usage.get("served_by"), "outcome": outcome})
         return usd
+
+    def settle_by_hand(self, res_id: str, usd: float, note: str) -> None:
+        """Settle an open reservation at ``usd``, as the Console bills it; ``note`` says why."""
+        if res_id not in {e["id"] for e in self.ledger.open_reservations()}:
+            raise ValueError(f"{res_id} is not an open reservation")
+        if usd < 0:
+            raise ValueError("a cost is never negative")
+        self.ledger.append({"kind": "settle", "id": res_id, "at": _now(), "usd": round(usd, 6),
+                            "outcome": f"by hand: {note}"})

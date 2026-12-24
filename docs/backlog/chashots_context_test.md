@@ -192,8 +192,9 @@ modern Armenian, so it is out. The candidates:
 
 **The risk: the familiar text written over the print.** C sees a text that is usually
 right, so it may copy it where this printing differs. Opus may also write the Bible it
-remembers with no reference shown, so B is the control. For each scored line inside a
-window, with every comparison on `letters`:
+remembers with no reference shown, so B is the control. For each scored line on a
+page C was shown a passage for (fitted to its own window, or to the whole passage when no
+window holds it), with every comparison on `letters`:
 
 - *ref* is the reference window. *d(x)* is the edit distance from *x* to its best-fitting
   stretch of *ref* (`fit`, free ends);
@@ -327,8 +328,12 @@ costs its central estimate, and 9 at its upper.
   so a reservation is at most about $0.44. **If spend + reservation > CAP, nothing is
   sent**: the run stops and prints what was done and what's left.
 - **After each request,** the reservation is settled with the reply's input and output
-  tokens. A refused request, or one answered by a fallback model (`Declined`), is settled
-  with its usage. A timeout with no usage stays at its full reservation. A page that hits
+  tokens. The test asks for no server-side fallback (a fallback's answer is no vote, and its
+  usage would leave the refused attempt out) and turns off the SDK's own retries, so every
+  send is reserved first. A refused request (`Declined`) is settled with its usage; one
+  rejected before answering (a 4xx) at nothing, and only a 429 is sent again. A timeout, a
+  dropped connection or a 5xx stays at its full reservation until settled by hand from the
+  Console's figures (`run ledger --open`, `run ledger --settle <id> --usd <x> --note <why>`). A page that hits
   `max_tokens` is a misaligned page, and its second ask goes through the guard like any
   request.
 - **One request at a time,** so no two reservations race.
@@ -336,7 +341,7 @@ costs its central estimate, and 9 at its upper.
   its tokens offline (`--count-tokens`: counted by the free endpoint), prints the central
   and worst-case cost, and sends nothing. The real run refuses to start when the worst
   case of its first asks exceeds what the cap leaves. The offline dry run on 2026-12-24:
-  20 first asks, $3.67 central, $7.93 at most.
+  20 first asks, $3.68 central, $7.94 at most.
 - **A second wall,** outside the code (decision 5): a key of its own for the test, with a
   spend limit of $12 on its workspace in the Anthropic Console, if the account offers one.
 

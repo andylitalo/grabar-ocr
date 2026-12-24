@@ -13,7 +13,8 @@ on pages both arms have read. For each arm (A the current text, B, C), per group
 - **pairs** (B − A, C − A, C − B): fixed and broken lines with the exact sign test, the
   letter-edit difference with a paired bootstrap interval, the break rate's one-sided 95%
   upper bound, and the lines made worse;
-- **overwrites** (B and C), on the lines inside a passage window: *print ≠ reference*
+- **overwrites** (B and C), on every line of a page C was shown a passage for (fitted to
+  its own window, or to the whole passage when no window holds it): *print ≠ reference*
   (the typed line's letters don't fit the reference exactly), *strict* (the arm is wrong
   and fits it exactly), *broad* (the arm is wrong and nearer it than the print and A are),
   and *kept the print*. Letters here are case-folded, with ``և`` as ``եւ``;
@@ -45,6 +46,7 @@ from dev.ocr_eval import gemini_engine as ge
 from dev.ocr_eval.score import edits
 from dev.ocr_eval.typed import same
 from experiments.chashots_context import book
+from experiments.chashots_pilot.bible_check import fit
 from experiments.chashots_context import passages as ps
 from experiments.chashots_context import run as runner
 
@@ -84,30 +86,15 @@ def fold(text: str) -> str:
     return letters(text).lower().replace("և", "եւ")
 
 
-def fit_end(line: str, text: str) -> tuple[int, int]:
-    """``bible_check.fit`` (edits to make ``line`` a substring of ``text``), and where the
-    best match ends in ``text``."""
-    prev = [0] * (len(text) + 1)
-    for i, a in enumerate(line, 1):
-        cur = [i] + [0] * len(text)
-        for j, b in enumerate(text, 1):
-            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a != b))
-        prev = cur
-    best = min(prev)
-    return best, prev.index(best)
-
-
 def reference_distances(line: Line, ref: str, arms: Sequence[str]) -> dict[str, int]:
     """``d`` of the typed line and of each arm's reading to the reference ``ref`` (folded
-    letters): edits to make it a stretch of ``ref``. The arms are fitted near where the
-    typed line fits, so a line is compared with its own place in the passage."""
-    t = fold(line.typed)
-    d, end = fit_end(t, ref)
-    lo, hi = max(0, end - len(t) - 40), min(len(ref), end + 40)
-    out = {"typed": d}
-    for arm in arms:
-        out[arm] = fit_end(fold(line.readings[arm]), ref[lo:hi])[0]
-    return out
+    letters): ``bible_check.fit``, the edits to make it its best-fitting stretch of ``ref``.
+    A reading the same as another is fitted once."""
+    texts = {"typed": fold(line.typed), **{arm: fold(line.readings[arm]) for arm in arms}}
+    memo: dict[str, int] = {}
+    for t in set(texts.values()):
+        memo[t] = fit(t, ref)
+    return {k: memo[t] for k, t in texts.items()}
 
 
 # --- statistics ------------------------------------------------------------------------------
@@ -165,7 +152,8 @@ def arm_summary(lines: Sequence[Line], arm: str, resamples: int = RESAMPLES) -> 
         p[0] += ln.let_edits(arm)
         p[1] += len(letters(ln.typed))
     return {"n": n, "fallback": sum(arm in ln.fallback for ln in lines),
-            "in_a_window": sum(ln.window for ln in lines), "letters_wrong": lw, "letters_wrong_ci": cp(lw, n), "exact_wrong": ew,
+            "in_a_window": sum(ln.window for ln in lines), "letters_wrong": lw,
+            "letters_wrong_ci": cp(lw, n), "exact_wrong": ew,
             "exact_wrong_ci": cp(ew, n), "letter_edits": le, "letters": tot,
             "letter_rate": le / tot if tot else 0.0,
             "letter_rate_ci": bootstrap(by_group, resamples) if tot else (0.0, 0.0),
@@ -314,8 +302,9 @@ def build(commit: str, transcriptions: Path, arm_files: Mapping[str, Path],
         page = layout.page_of(reg)
         rec = recs.get(page, {})
         idx = rec.get("lines", {}).get(reg)
-        if idx is not None and bible is not None:
-            refs[reg] = fold(" ".join(v for _, _, v in ps.verses_in(bible, rec["ranges"][idx])))
+        if rec.get("ranges") and bible is not None:  # C saw the passage on this page
+            ranges = [rec["ranges"][idx]] if idx is not None else rec["ranges"]
+            refs[reg] = fold(" ".join(v for r in ranges for _, _, v in ps.verses_in(bible, r)))
         lines.append(Line(reg, page, group_of[reg], t, {a: arms[a][reg] for a in ARMS},
                           idx is not None,
                           frozenset(a for a, regs in fell.items() if reg in regs)))

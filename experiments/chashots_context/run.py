@@ -79,8 +79,10 @@ SYSTEM = (
     "You are given the lines of one page, numbered in reading order. Each line shows its "
     "current reading, from the best corrector so far. Where an OCR engine read the line "
     "differently, both engines' readings follow it: `<current> ‖ A: <engine 1> ‖ B: <engine 2>`. "
-    "The current reading is usually right. After the lines, the scanned image of EVERY line "
-    "follows, labeled `Line <number>`.\n\n"
+    "The current reading is usually right. Where a reading is wrong, it is almost always by a "
+    "look-alike letter (e.g. Չ↔Ձ↔Զ, չ↔շ, զ↔ղ, է↔ե, գ↔դ, տ↔ա, ի↔ե, ծ↔յ, ո↔օ). After the lines, "
+    "the scanned image of EVERY line follows, labeled `Line <number>`: the image settles "
+    "look-alike letters, and the meaning of the Grabar across the lines helps read it.\n\n"
     "TASK: return every line exactly as it is printed in its image.\n"
     "- Where the image clearly shows a different letter, letter-numeral, case or mark than the "
     "current reading, write what is printed, even where all the readings agree.\n"
@@ -173,24 +175,39 @@ class AnthropicClient:
 
     def send(self, system: str, user: str, images: correct.Images,
              max_tokens: int) -> tuple[str, dict]:
-        return correct.call_anthropic(self.model, user, system, images, max_tokens=max_tokens)
+        # No server-side fallback (a fallback's answer is no vote here, and its usage would
+        # leave the refused attempt out) and no SDK retries (each send is reserved first).
+        return correct.call_anthropic(self.model, user, system, images, max_tokens=max_tokens,
+                                      fallbacks=None, max_retries=0)
 
 
 def guarded(client: Client, guard: Guard, system: str, user: str, images: correct.Images,
             meta: Mapping, sleep: Callable[[float], None] = time.sleep) -> tuple[str, dict]:
-    """Send one request through the guard: counted, reserved, sent, settled. An error with
-    no answer leaves its reservation open (counted in full) and is sent again, up to
-    ``ATTEMPTS`` times, each a new reservation. ``CapReached`` and ``Declined`` aren't."""
+    """Send one request through the guard: counted, reserved, sent, settled.
+
+    - A refusal (``Declined``) by this model is settled with its usage and not sent again.
+      One with usage from another model (no fallback is asked for) stays open, in full.
+    - The API's rejection before answering (a 4xx status) is billed nothing: it is settled
+      at 0. A 429 is sent again; any other 4xx is raised.
+    - Any other error (a timeout, a dropped connection, a 5xx) may have been billed: its
+      reservation stays open, counted in full, and it is sent again.
+
+    At most ``ATTEMPTS`` sends, each its own reservation. ``CapReached`` is never retried."""
     n_in = client.count(system, user, images)
     for attempt in range(ATTEMPTS):
         res = guard.reserve(n_in, MAX_TOKENS, **meta, attempt=attempt + 1)
         try:
             text, usage = client.send(system, user, images, MAX_TOKENS)
         except correct.Declined as e:
-            if e.usage:
+            if e.usage and str(e.usage.get("served_by") or "").startswith(MODEL):
                 guard.settle(res, e.usage, outcome="declined")
             raise
         except Exception as e:  # noqa: BLE001 - provider error types differ
+            status = getattr(e, "status_code", None)
+            if isinstance(status, int) and 400 <= status < 500:
+                guard.settle(res, {"in": 0, "out": 0}, outcome=f"rejected {status}")
+                if status != 429:
+                    raise
             if attempt == ATTEMPTS - 1:
                 raise
             print(f"  retry after {type(e).__name__}: {str(e)[:120]}", flush=True)
@@ -389,8 +406,14 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
         def ask(subset: Sequence[Mapping], what: str) -> str:
             system, user = request(arm, subset, passage)
             images = src.images(page, subset)
-            text, usage = guarded(client, guard, system, user, images,
-                                  {"arm": arm, "page": page, "what": what}, sleep)
+            try:
+                text, usage = guarded(client, guard, system, user, images,
+                                      {"arm": arm, "page": page, "what": what}, sleep)
+            except correct.Declined as e:
+                if what == "page":
+                    raise
+                print(f"  p{page} {arm.upper()} {what} declined: {e}", flush=True)
+                return ""  # its lines stay misaligned: the page's paid answer is kept
             correct.save_reply(raw_dir / ENGINE[arm] / stamp, seq, page,
                                [ln["key"] for ln in subset], text, usage,
                                ids=[ln["id"] for ln in subset])
@@ -465,6 +488,9 @@ def cmd_correct(a: argparse.Namespace) -> None:
     if not set(arms) <= set(ARMS):
         raise SystemExit(f"--arms: {', '.join(ARMS)}")
     _check_book()
+    if a.execute:  # one run at a time, held before the files and the spend are read
+        LEDGER.parent.mkdir(parents=True, exist_ok=True)
+        common.hold(LEDGER)
     common.use_set(common.BOOK)
     ge.read(ge.PATH)  # refuses another layout's groups
     readings = book.readings()
@@ -479,9 +505,6 @@ def cmd_correct(a: argparse.Namespace) -> None:
     files = {arm: load_file(paths[arm], settings(arm, readings, p_sha, drop_caps)) for arm in arms}
     src = BookSource(readings, passages, bible)
     work = todo(_pages(a), arms, files)
-    if a.execute:  # one run at a time on the ledger, held before its spend is read
-        LEDGER.parent.mkdir(parents=True, exist_ok=True)
-        common.hold(LEDGER)
     ledger = Ledger(LEDGER)
     guard = Guard(ledger, CAP)
     client = make_client(a)
@@ -510,7 +533,16 @@ def make_client(a: argparse.Namespace) -> Client | None:
 
 
 def cmd_ledger(a: argparse.Namespace) -> None:
-    print(json.dumps({**Ledger(LEDGER).totals(), "cap": CAP}))
+    ledger = Ledger(LEDGER)
+    if a.settle:
+        if a.usd is None or not a.note:
+            raise SystemExit("--settle needs --usd (the Console's figure) and --note")
+        common.hold(LEDGER)
+        Guard(ledger).settle_by_hand(a.settle, a.usd, a.note)
+    if a.open:
+        for e in ledger.open_reservations():
+            print(json.dumps(e, ensure_ascii=False))
+    print(json.dumps({**ledger.totals(), "cap": CAP}))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -527,7 +559,11 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("--execute", action="store_true", help="send the requests (paid)")
     c.add_argument("--count-tokens", action="store_true",
                    help="dry run: count tokens with Anthropic's free endpoint, not offline")
-    sub.add_parser("ledger")
+    led = sub.add_parser("ledger", help="the spend so far; list or settle open reservations")
+    led.add_argument("--open", action="store_true", help="list the open reservations")
+    led.add_argument("--settle", metavar="ID", help="settle an open reservation by hand")
+    led.add_argument("--usd", type=float, help="its cost, from the Anthropic Console")
+    led.add_argument("--note", help="why, e.g. the Console's request id")
     a = ap.parse_args(argv)
     {"passages": cmd_passages, "correct": cmd_correct, "ledger": cmd_ledger}[a.cmd](a)
 

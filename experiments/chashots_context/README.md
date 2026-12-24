@@ -9,6 +9,9 @@ The plan, its bars and its decisions: [`docs/backlog/chashots_context_test.md`](
   (`church/docs/versification-tools/arak29_raw/`, outside every repo).
 - `guard.py`: the $11.00 cap and the ledger kept across runs.
 - `run.py`: arms B and C, page by page under the guard. A dry run unless `--execute`.
+  B's prompt is its own, not `jv4-all`'s: it shows each line's current reading first, with
+  the engines' readings only where they differ, and keeps `jv4-all`'s look-alike-letter
+  guidance and the book's conventions.
 - `score.py`: the measures, intervals, pairs, overwrites and bars, from the typed lines
   committed in `grabar-ocr-private`.
 - `book.py`: what the test reads from the book (readings, groups, committed answers).
@@ -21,7 +24,8 @@ GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct  
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --count-tokens  # dry run, counted (free)
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --smoke --execute   # p.102, paid
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --execute           # the 10 pages, paid
-GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger       # spend so far
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger --open   # spend so far, open reservations
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger --settle <id> --usd <x> --note <why>  # from the Console
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.score --commit <private sha>
 ```
 
@@ -33,5 +37,5 @@ go in this repo.
 ## Results
 
 None yet: the runner is built, and no request has been sent. The offline dry run on
-2026-12-24 projects $3.67 central and $7.93 at most for the 10 pages' first asks (retries
+2026-12-24 projects $3.68 central and $7.94 at most for the 10 pages' first asks (retries
 and re-asks extra), under the $11.00 cap.

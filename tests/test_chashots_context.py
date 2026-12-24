@@ -5,6 +5,7 @@ and the Bible and the lines are made-up words, never a source's text or a typed 
 from __future__ import annotations
 
 import ast
+from collections import Counter
 import json
 import random
 import subprocess
@@ -93,7 +94,8 @@ def test_an_error_with_no_answer_stays_counted_in_full_and_is_sent_again(tmp_pat
 
 def test_a_refusal_is_settled_with_its_usage_and_not_sent_again(tmp_path):
     g = Guard(Ledger(tmp_path / "l.jsonl"))
-    client = FakeClient([correct.Declined("refused", {"in": 20_000, "out": 10})])
+    client = FakeClient([correct.Declined("refused", {"in": 20_000, "out": 10,
+                                                    "served_by": run.MODEL})])
     with pytest.raises(correct.Declined):
         run.guarded(client, g, "s", "u", [], {}, sleep=lambda s: None)
     assert len(client.sent) == 1 and g.ledger.totals()["open_requests"] == 0
@@ -408,3 +410,125 @@ def test_the_bars_need_no_harm_a_gain_few_flags_and_for_c_no_overwrite():
     assert rep["bars"]["c"]["held"]["4 over B"] is False  # C fixes nothing B doesn't
     broken = good + [_line("եզէը", "եզէը", "եզէթ", "եզէը"), _line("ըթժի", "ըթժի", "ըթժլ", "ըթժի")]
     assert score.report(broken, {}, resamples=200)["bars"]["b"]["held"]["1 harm"] is False
+
+
+# --- after review: what a send can cost ----------------------------------------------------
+
+
+class _Status(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"status {status_code}")
+        self.status_code = status_code
+
+
+def test_a_request_rejected_before_answering_is_settled_at_nothing_and_raised(tmp_path):
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    client = FakeClient([_Status(400), "1\tx"])
+    with pytest.raises(_Status):
+        run.guarded(client, g, "s", "u", [], {}, sleep=lambda s: None)
+    t = g.ledger.totals()
+    assert len(client.sent) == 1 and t["spend"] == 0 and t["open_requests"] == 0
+
+
+def test_a_rate_limit_is_settled_at_nothing_and_sent_again(tmp_path):
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    client = FakeClient([_Status(429), "1\tx"])
+    run.guarded(client, g, "s", "u", [], {}, sleep=lambda s: None)
+    t = g.ledger.totals()
+    assert len(client.sent) == 2 and t["open_requests"] == 0
+    assert t["spend"] == pytest.approx(guard.cost(20_000, 5_000))
+
+
+def test_a_server_error_stays_open_in_full(tmp_path):
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    client = FakeClient([_Status(529), "1\tx"])
+    run.guarded(client, g, "s", "u", [], {}, sleep=lambda s: None)
+    assert g.ledger.totals()["open_requests"] == 1
+
+
+def test_a_refusal_answered_by_another_model_stays_open_in_full(tmp_path):
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    usage = {"in": 20_000, "out": 10, "served_by": "claude-opus-5"}
+    with pytest.raises(correct.Declined):
+        run.guarded(FakeClient([correct.Declined("x", usage)]), g, "s", "u", [], {})
+    assert g.ledger.totals()["open"] == pytest.approx(guard.cost(20_000, guard.MAX_TOKENS))
+
+
+def test_an_open_reservation_is_settled_by_hand_once(tmp_path):
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    res = g.reserve(20_000, 16_000)
+    g.settle_by_hand(res.id, 0.12, "console")
+    assert g.ledger.spend() == pytest.approx(0.12) and g.ledger.open_reservations() == []
+    with pytest.raises(ValueError):
+        g.settle_by_hand(res.id, 0.12, "again")
+
+
+def test_the_real_client_asks_for_no_fallback_and_no_sdk_retries(monkeypatch):
+    import anthropic
+
+    made, calls = [], []
+
+    class Msg:
+        model, stop_reason, stop_details = "claude-opus-5-5", "end_turn", None
+        usage = type("U", (), {"input_tokens": 1, "output_tokens": 1})()
+        content = [type("T", (), {"type": "text", "text": "1\tԱ"})()]
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_final_message(self):
+            return Msg()
+
+    class Client:
+        def __init__(self, **kw):
+            made.append(kw)
+            self.beta = type("B", (), {"messages": type("M", (), {
+                "stream": staticmethod(lambda **kw: calls.append(kw) or Stream())})()})()
+
+    monkeypatch.setattr(anthropic, "Anthropic", Client)
+    monkeypatch.setattr(correct, "_load_env", lambda: None)
+    client = run.AnthropicClient()
+    assert client.send("s", "u", [], guard.MAX_TOKENS)[0] == "1\tԱ"
+    assert made[-1]["max_retries"] == 0
+    assert "extra_body" not in calls[0] and "betas" not in calls[0]
+    assert calls[0]["max_tokens"] == guard.MAX_TOKENS
+
+
+def test_a_refused_second_ask_keeps_the_pages_paid_answer(tmp_path):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    client = FakeClient([_answer([texts[0], texts[2]]),  # misaligned: a second ask
+                         correct.Declined("refused", {"in": 1, "out": 1,
+                                                       "served_by": run.MODEL}),
+                         "nothing"])  # the re-ask
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    summary = run.run([(1, "b")], FakeSource(), client, g, files, paths, tmp_path / "raw")
+    assert summary["done"] == [[1, "b"]] and summary["failed"] == []
+
+
+def test_the_scorer_gives_a_reference_to_every_line_of_a_page_with_a_passage(monkeypatch, tmp_path):
+    regs = ["p1/a", "p1/b", "p2/c"]
+    monkeypatch.setattr(score.book, "groups", lambda: dict.fromkeys(regs, "consensus"))
+    monkeypatch.setattr(score.book, "answers",
+                        lambda tr, c: book.Answers("abc", dict.fromkeys(regs, "ա"), Counter()))
+    monkeypatch.setattr(score.book, "scored", lambda ans, g: (dict(ans.text), Counter()))
+    monkeypatch.setattr(score.book, "readings", lambda: book.Readings(
+        dict.fromkeys(regs, "ա"), {}, {}, {}))
+    monkeypatch.setattr(score.layout, "page_of", lambda reg: int(reg[1]))
+    recs = {1: {"ranges": [{"book": "Lk", "from": [1, 1], "to": [1, 1]}],
+                "lines": {"p1/a": 0}}}
+    monkeypatch.setattr(score.ps, "read", lambda path: ({}, recs))
+    monkeypatch.setattr(score.ps, "verses_in", lambda bible, r: [(1, 1, "Աբգ")])
+    for arm in ("b", "c"):
+        (tmp_path / f"{arm}.json").write_text(json.dumps(
+            {"lines": dict.fromkeys(regs[:2], "ա") | {"p2/c": "ա"}, "fallback": {"p1/b": "x"}}))
+    (tmp_path / "passages.jsonl").write_text("")
+    lines, refs, head = score.build("HEAD", tmp_path, {a: tmp_path / f"{a}.json" for a in "bc"},
+                                    tmp_path / "passages.jsonl", object())
+    assert set(refs) == {"p1/a", "p1/b"}  # p1/b: no window holds it, so the whole passage
+    assert [ln.window for ln in lines] == [True, False, False]
+    assert [sorted(ln.fallback) for ln in lines] == [[], ["b", "c"], []]

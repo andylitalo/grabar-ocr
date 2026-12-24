@@ -374,21 +374,30 @@ def anthropic_content(user: str, images: Images = ()) -> list[dict]:
     return content
 
 
+_DEFAULT = object()
+
+
 def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = (), *,
-                   max_tokens: int | None = None) -> tuple[str, dict]:
-    """One request. ``max_tokens``: the answer's cap (default ``CALL_SETTINGS``')."""
+                   max_tokens: int | None = None, fallbacks: object = _DEFAULT,
+                   max_retries: int | None = None) -> tuple[str, dict]:
+    """One request. ``max_tokens``: the answer's cap (default ``CALL_SETTINGS``').
+    ``fallbacks``: the server-side refusal fallback (default ``CALL_SETTINGS``'; None sends
+    none). ``max_retries``: the SDK's own retries (default the SDK's)."""
     import anthropic
 
     content = anthropic_content(user, images)
     cfg = CALL_SETTINGS["anthropic"]
-    client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S)
+    fallbacks = cfg["fallbacks"] if fallbacks is _DEFAULT else fallbacks
+    client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S,
+                                 **({} if max_retries is None else {"max_retries": max_retries}))
+    beta = {"betas": ["server-side-fallback-2026-07-01"], "extra_body": {"fallbacks": fallbacks}}
     # Opus 5.5: thinking is always on (effort controls depth; default medium). Streaming
     # because a page plus thinking can run long. Server-side refusal fallback on by default.
     with client.beta.messages.stream(
         model=model, max_tokens=max_tokens or cfg["max_tokens"], system=system,
         output_config={"effort": cfg["effort"]},
         # `fallbacks` via extra_body: the repo's SDK (0.107) predates the typed parameter.
-        betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": cfg["fallbacks"]},
+        **(beta if fallbacks is not None else {}),
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
