@@ -2,7 +2,9 @@
 every book's id prefix, layout, status and catalogue fields (docs/backlog/book_catalogue.md,
 "What a registry entry says"). Adding a book is one entry in the registry, plus
 ``books/<id>.py`` for its rules: nothing here or in the labeler names a book but the
-Տօնացոյց, the first, whose ids carry no prefix.
+Տօնացոյց, the first, whose ids carry no prefix. Until the book table (the plan's
+decision 3) is built, a new prefix also needs the region checks in
+``labeler_app/src/labeler/schema.sql``.
 
 The registry is found from ``GRABAR_BOOKS_REGISTRY`` (the labeler's image sets it: its
 container has no checkout), else in this checkout, where ``grabar_shared`` is installed

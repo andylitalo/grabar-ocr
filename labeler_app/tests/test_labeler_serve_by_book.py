@@ -8,7 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from labeler_fixtures import as_, region
+from labeler_fixtures import as_, region, registry_with
 from test_labeler_book_cli import CH, ch_region, load_ch, save_page
 
 from grabar_shared import catalogue
@@ -186,21 +186,19 @@ def test_the_parts_shown_are_the_books_paginations() -> None:
     from labeler import export as ex
 
     parts = ex.parts_of(CH)["parts"]
+    assert parts == [[7, 424, "Part 1"], [427, 824, "Part 2"]]
     assert [p[:2] for p in parts] == [list(p[:2]) for p in chashots.PARTS]
     for book in catalogue.books().values():
         rules = books.rules(books.registry()[book.id])
-        assert all(rules.printed_page(first) == "1" for first, _, _ in book.parts), book.id
-
-
-def _registry(tmp_path: Path, monkeypatch, status: str) -> None:
-    """The registry with the Ճաշոց's status ``status``."""
-    text = catalogue.CHECKOUT_REGISTRY.read_text(encoding="utf-8")
-    head, _, rest = text.partition("[chashots]")
-    path = tmp_path / "books.toml"
-    rest = rest.replace('status = "live"', f'status = "{status}"', 1)
-    path.write_text(head + "[chashots]" + rest, encoding="utf-8")
-    monkeypatch.setenv(catalogue.ENV, str(path))
-    assert catalogue.book(CH).status == status
+        for first, last, _ in book.parts:  # numbered from 1 across the part, and not beyond
+            assert [rules.printed_page(p) for p in range(first, last + 1)] == [
+                str(n) for n in range(1, last - first + 2)
+            ], book.id
+        inside = {p for first, last, _ in book.parts for p in range(first, last + 1)}
+        ends = [(first - 1, last + 1) for first, last, _ in book.parts]
+        outside = {p for pair in ends for p in pair}
+        for p in sorted(outside - inside):
+            assert rules.printed_page(p) is None, (book.id, p)
 
 
 def test_both_books_served_today_stay_served(pool, seeded, client: TestClient) -> None:
@@ -222,7 +220,7 @@ def test_a_loaded_book_is_for_admins_only(
         c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
         load_ch(c, 101)
     assert choose(client, "alice", CH).json()["book"] == CH  # while it is live
-    _registry(tmp_path, monkeypatch, catalogue.LOADED)
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
     assert [b["id"] for b in me(client, "alice")["books"]] == ["tonatsoyts"]
     assert me(client, "alice")["book"] == "tonatsoyts"
     assert choose(client, "bob", CH).status_code == 404
@@ -240,7 +238,7 @@ def test_a_research_book_is_never_served(
     with pool.connection() as c:
         c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
         load_ch(c, 101)
-    _registry(tmp_path, monkeypatch, catalogue.RESEARCH)
+    registry_with(tmp_path, monkeypatch, CH, catalogue.RESEARCH)
     for who in ("alice", "carol"):
         assert [b["id"] for b in me(client, who)["books"]] == ["tonatsoyts"]
         assert choose(client, who, CH).status_code == 404

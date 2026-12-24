@@ -487,7 +487,9 @@ dev database, nothing live:
     Տօնացոյց first: the Ճաշոց is never offered before step 4 loads it, and isn't loaded
     live before step 5. Home shows the picker only for two or more, so the
     Տօնացոյց-only screen is unchanged. `/api/me` gives `book` and `books`, each
-    `{id, title}`; the titles are `export.TITLES`, the registry's (a test checks).
+    `{id, title}`; the titles are the registry's (`export.TITLES` then; read from the
+    registry itself since `book_catalogue.md`, which also gates the books offered by
+    their status).
   - **Within the chosen book:** the next free page, home's book tile, the page search,
     the pick screen's items (`adjudicate._mine`) and known-answer draws (`known.draw`).
     A contributor's own counts (pages finished, lines saved, finished pages, checks

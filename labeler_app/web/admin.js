@@ -882,6 +882,7 @@ async function load(alpha) {
   DATA = r.data;
   // the book shown (the admin's chosen one, picked on home), named once there are two
   $("book").textContent = DATA.books.length > 1 ? DATA.title : "";
+  unregistered(DATA.unregistered || []);
   catchRate(DATA);
   bothWrong(DATA);
   grownChecks(DATA);
@@ -993,3 +994,14 @@ async function main() {
 }
 
 main();
+
+function unregistered(books) {
+  // Books whose pages are loaded but which the registry (books/books.toml) doesn't name:
+  // served to no one until they are registered again (decision 8)
+  const note = $("unregistered");
+  note.hidden = !books.length;
+  note.textContent = books.length
+    ? `Unregistered, served to no one: ${books.join(", ")}. Their pages are loaded, but `
+      + "books/books.toml has no entry for them."
+    : "";
+}

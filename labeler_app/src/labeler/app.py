@@ -288,8 +288,12 @@ def create_app(
     @app.post("/api/claims")
     def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:
         """Claim a page (``claims.claim``) of the book named, else my chosen one: that
-        book's trust gates it (``practice.gate``)."""
-        practice.gate(practice.on_book(c, who, claims.book_named(c, who, req.book)))
+        book's trust gates it (``practice.gate``). The page I hold is mine to go on with
+        whether or not its book is still served to me (``claims.held_claim``)."""
+        held = claims.held_claim(c, who, req.page, req.book)
+        practice.gate(practice.on_book(
+            c, who, held["book"] if held else claims.book_named(c, who, req.book)
+        ))
         if settings.rate_limits:
             limiter.take("claim", who["id"], CLAIMS)
         new = claims.claim(c, who, req.page, settings.lease, book=req.book)
