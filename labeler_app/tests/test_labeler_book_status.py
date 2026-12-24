@@ -1,4 +1,4 @@
-"""A book in the database but not served (docs/backlog/book_catalogue.md, decision 8;
+"""A book in the database but not served (docs/backlog/book_catalogue.md, BA-11;
 maintainer, 2026-12-24): one the registry doesn't name is served to no one and named on
 the admin page; one that drops out of ``live`` hands out no new page or practice set, the
 page someone holds stays theirs until its lease runs out, unrenewed, and an open practice

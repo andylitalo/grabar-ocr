@@ -1,4 +1,4 @@
-"""The book registry (``books/books.toml``) as the labeler, ``ids`` and the edition read it:
+"""The book registry (``books/books.toml``) as the labeler and ``ids`` read it:
 every book's id prefix, layout, status and catalogue fields (docs/backlog/book_catalogue.md,
 "What a registry entry says"). Adding a book is one entry in the registry, plus
 ``books/<id>.py`` for its rules: nothing here or in the labeler names a book but the

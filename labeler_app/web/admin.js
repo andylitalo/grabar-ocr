@@ -997,7 +997,7 @@ main();
 
 function unregistered(books) {
   // Books whose pages are loaded but which the registry (books/books.toml) doesn't name:
-  // served to no one until they are registered again (decision 8)
+  // served to no one until they are registered again (BA-11)
   const note = $("unregistered");
   note.hidden = !books.length;
   note.textContent = books.length

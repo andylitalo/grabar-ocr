@@ -212,7 +212,7 @@ def claim(
 def served_books(conn: psycopg.Connection, admin: bool = False) -> list[str]:
     """The books I may choose: those with a page loaded whose registry status serves them
     (``catalogue.shown``: ``live``, and for an ``admin`` ``loaded`` too;
-    docs/backlog/book_catalogue.md, decisions 5 and 8), the Տօնացոյց first, then in the
+    docs/backlog/book_catalogue.md, decision 5 and BA-11), the Տօնացոյց first, then in the
     registry's order. A book with no page, or that the registry doesn't name, is never
     offered, to admins either (``unregistered_books``)."""
     loaded = {r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")}
@@ -223,7 +223,7 @@ def served_books(conn: psycopg.Connection, admin: bool = False) -> list[str]:
 
 def unregistered_books(conn: psycopg.Connection) -> list[str]:
     """The books with pages in the database that the registry doesn't name: served to no
-    one, and named on the admin page with a warning (decision 8)."""
+    one, and named on the admin page with a warning (BA-11)."""
     registered = catalogue.books()
     return [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page ORDER BY book")
             if r["book"] not in registered]
@@ -244,7 +244,7 @@ def held_claim(
     """My active claim, when a claim request asks for it: one naming no page, or naming
     its page and book (no book: my chosen one). It is mine whether or not its book is
     still served to me: a book out of ``live`` hands out no new page, but the page I
-    hold stays mine until its lease runs out, so no typing is lost (decision 8)."""
+    hold stays mine until its lease runs out, so no typing is lost (BA-11)."""
     mine = _active(conn, me)
     if mine is None or page is None:
         return mine
@@ -272,7 +272,7 @@ def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
 
 
 def pause_unserved_practice(conn: psycopg.Connection, me: dict) -> None:
-    """My open practice page on a book no longer served to me pauses (decision 8): its
+    """My open practice page on a book no longer served to me pauses (BA-11): its
     attempt is stopped, which counts as no try, and its set stays open, never failed, to
     go on from that page when the book is served to me again. So it holds up neither my
     choice of another book nor my practice there (one open practice page in all)."""
@@ -416,7 +416,7 @@ def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
 def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta, renew: bool = True) -> dict:
     """Any activity renews an active claim's lease ("Claims"), unless ``renew`` is false:
     a page of a book no longer served to me is kept until its lease runs out, never
-    renewed (docs/backlog/book_catalogue.md, decision 8)."""
+    renewed (docs/backlog/book_catalogue.md, BA-11)."""
     return conn.execute(
         "UPDATE claim SET last_active_at = now(), "
         "lease_until = CASE WHEN %s THEN now() + %s ELSE lease_until END "
