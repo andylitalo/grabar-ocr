@@ -156,13 +156,23 @@ def read_bundle(page: int, bundle_dir: Path) -> Bundle:
         header, lines = seed.read_page(path)
     except seed.SeedError as e:
         raise PracticeError(str(e)) from e
-    chosen = books.current().id
-    if seed.book(header) != chosen:
-        raise PracticeError(f"{path}: the {seed.book(header)} bundle, not the {chosen} one: "
+    chosen, of_bundle = books.current().id, seed.book(header)
+    if of_bundle != chosen:
+        raise PracticeError(f"{path}: the {of_bundle} bundle, not the {chosen} one: "
                             "pass the chosen book's --bundle, or set GRABAR_BOOK")
     # by the region as the layout writes it: another book's bundle prefixes its ids
-    # (``ch:p101/…``), its layout doesn't (``grabar_shared.ids.own``)
-    lines_by_region = {ids.own(ln["region"])[1]: ln for ln in lines}
+    # (``ch:p101/…``), its layout doesn't (``grabar_shared.ids.own``); a region of another
+    # book is refused, as ``labeler.cli.load_page`` refuses it
+    lines_by_region = {}
+    for ln in lines:
+        try:
+            book, region = ids.own(ln.get("region"))
+        except ValueError as e:
+            raise PracticeError(f"{path}: {e}") from None
+        if book != of_bundle:
+            raise PracticeError(f"{path}: {ln['region']} is a region of {book}, "
+                                f"not of the bundle's book, {of_bundle}")
+        lines_by_region[region] = ln
     if header["version"] == 3:
         return Bundle(lines_by_region)
     return Bundle(lines_by_region, tuple(header["engines"]), tuple(header["raw"]))
@@ -378,6 +388,13 @@ def _whose(correctors: tuple[str, ...]) -> str:
     return f"the {({2: 'two', 3: 'three'}).get(len(correctors), len(correctors))} correctors'"
 
 
+def _command() -> str:
+    """How the sheet writes this tool's command: with ``GRABAR_BOOK`` for a book other than
+    the Տօնացոյց (``books.command_env``), so a verdict pasted from the sheet goes to that
+    book's files."""
+    return f"{books.command_env()}uv run python -m dev.line_review.practice"
+
+
 def _verdict_cell(rec: dict | None, version: str | None) -> str:
     if rec is None:
         return "none yet"
@@ -458,7 +475,7 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
             body.append(f"- poorly printed: {_code(c['stored'][w['at']:w['at'] + 1])} at "
                         f"{w['at']} looks like {_code(w['looks_like'])} ({state})")
         body += [f"- verdict: {_verdict_cell(latest.get(region), c['version'])}",
-                 f"- record: `uv run python -m dev.line_review.practice verdict {lid} "
+                 f"- record: `{_command()} verdict {lid} "
                  f"agree --key {short}{flag}`", ""]
 
     if errors:  # a file with format errors says nothing about which lines are verified
@@ -470,7 +487,9 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
         verified = f"{len(lines) - len(left)} of {len(lines)} lines"
     what = "Practice key" if task == tr.PRACTICE else "Grown checks"
     intro = INSTRUCTIONS if task == tr.PRACTICE else GROWN_INSTRUCTIONS + "\n" + INSTRUCTIONS
-    head = [f"# {what}, page {page}: review sheet", "",
+    # the sheet names another book than the Տօնացոյց, as its commands do
+    title = f" of the {books.current().title}" if books.command_env() else ""
+    head = [f"# {what}{title}, page {page}: review sheet", "",
             f"Made {_now()} from the key in `{tr.transcriptions_dir() / task}` and the "
             f"seed bundle `{bundle_dir}`.", "", intro,
             "## Summary", "",

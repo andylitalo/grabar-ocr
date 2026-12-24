@@ -29,6 +29,11 @@ def test_the_root_can_be_moved(tmp_path):
     assert book.root == tmp_path.resolve()
 
 
+def test_a_printed_command_names_another_book_and_not_the_tonatsoyts():
+    assert books.command_env(books.current({})) == ""
+    assert books.command_env(books.current({"GRABAR_BOOK": "chashots"})) == "GRABAR_BOOK=chashots "
+
+
 def test_an_unknown_book_is_refused():
     with pytest.raises(books.UnknownBook, match="chashots"):
         books.current({"GRABAR_BOOK": "nope"})

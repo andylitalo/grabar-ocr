@@ -664,6 +664,11 @@ def test_check_verdict_worn_and_validate_on_another_books_v4_bundle(wworld, tmp_
     out = tmp_path / "out"
     assert pr.main(["check", "--bundle", str(folder), "--out", str(out)]) == 0
     md = (out / "review_530.md").read_text(encoding="utf-8")
+    assert md.startswith("# Practice key of the Ճաշոց Գիրք (Jerusalem, 1967), page 530: "
+                         "review sheet")
+    # a command pasted from the sheet goes to the book's files
+    assert (f"- record: `GRABAR_BOOK=chashots uv run python -m dev.line_review.practice "
+            f"verdict p530.004 agree --key {short(KEY_W['p530.004'])}`") in md
     assert "- the key is the corrector's (carbon) reading after the fold on 3 of 4 typed " \
            "lines" in md
     assert "marked for attention (1): p530.004" in md
@@ -683,6 +688,32 @@ def test_check_verdict_worn_and_validate_on_another_books_v4_bundle(wworld, tmp_
     assert "- poorly printed: `ո` at 1 looks like `ա` (current)" in md
 
 
+def _relabel(folder: Path, line: int, region: str) -> None:
+    """Give line ``line`` (from 1) of the v4 bundle page ``region``."""
+    path = folder / f"page_{W_PAGE}.jsonl"
+    rows = [json.loads(s) for s in path.read_text(encoding="utf-8").splitlines()]
+    rows[line]["region"] = region
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows),
+                    encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "region, error",
+    [
+        (lambda r: r, "is a region of tonatsoyts, not of the bundle's book, chashots"),
+        (lambda r: "ch:" + r.replace("/", "-"), "is neither a region nor a line id"),
+    ],
+)
+def test_a_bundle_line_of_another_book_or_no_region_is_refused(wworld, tmp_path, monkeypatch,
+                                                               capsys, region, error):
+    monkeypatch.setenv("GRABAR_BOOK", "chashots")
+    type_key(KEY_W)
+    folder = _v4_bundle(tmp_path, wworld)
+    _relabel(folder, 2, region(wworld["p530.002"]))  # unprefixed: the Տօնացոյց's
+    assert pr.main(["check", "--bundle", str(folder), "--out", str(tmp_path / "out")]) == 2
+    assert error in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "book, header, error",
     [
@@ -698,6 +729,14 @@ def test_a_bundle_the_labeler_refuses_or_of_another_book_is_refused(
     folder = _v4_bundle(tmp_path, wworld, header)
     assert pr.main(["check", "--bundle", str(folder), "--out", str(tmp_path / "out")]) == 2
     assert error in capsys.readouterr().err
+
+
+def test_a_v3_bundle_is_refused_for_another_book(wworld, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GRABAR_BOOK", "chashots")
+    type_key(KEY_W)
+    assert pr.main(["check", "--bundle", str(wworld["bundle"]),
+                    "--out", str(tmp_path / "out")]) == 2
+    assert "the tonatsoyts bundle, not the chashots one" in capsys.readouterr().err
 
 
 def test_check_refuses_out_inside_the_books_data_root(wworld, tmp_path, monkeypatch, capsys):
