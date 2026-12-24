@@ -226,13 +226,14 @@ def test_the_person_never_gets_a_requeued_page_back(client, pool, failed, pg_url
     assert [p["outcome"] for p in pages] == ["already requeued"] * 2
 
 
-def test_a_page_with_my_check_on_it_is_refused_by_number(client, pool, failed, pg_url,
-                                                         monkeypatch, capsys) -> None:
-    """A requeue frees a page with Alice's known-answer item on it: neither the next free
-    page nor a claim by number gives it to her (``claims.CHECKED_PAGE``), and neither
-    says why: the refusal is a page with gold not typed yet's (p543's here), and the page
-    search shows both as ``closed`` to her, free to Bob."""
+def test_a_page_with_my_check_looks_done_to_me(client, pool, failed, pg_url, monkeypatch,
+                                               capsys) -> None:
+    """A requeue frees p540, which holds a known-answer item of Alice's (a trusted
+    labeler): it is never served to her (``claims.CHECKED_PAGE``), and to her it looks as
+    it did while its pass A was done. Every answer the API gives her about it is the one it
+    gives about p542, which Bob has really done; Bob is free to claim it."""
     with pool.connection() as c:
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'alice'")
         c.execute(
             "INSERT INTO known_item (region, contributor, type, at, original, planted, "
             "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
@@ -240,19 +241,67 @@ def test_a_page_with_my_check_on_it_is_refused_by_number(client, pool, failed, p
         )
         c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    choose(client, "bob", CH)
+    work(client, "bob", 542, caught=1)
     choose(client, "alice", CH)
     r = client.post("/api/claims", json={}, headers=as_("alice"))
     assert r.status_code == 200 and r.json()["claim"]["page"] == 541, r.text
     client.post(f"/api/claims/{r.json()['claim']['id']}/release", headers=as_("alice"))
-    for page in (540, 543):
+
+    def seen(page: int) -> tuple:
+        """Her page search's entry and her claim by number, the page's own number out."""
+        (entry,) = [p for p in client.get(f"/api/pages?q={page}", headers=as_("alice")).json()
+                    if p["page"] == page]
         r = client.post("/api/claims", json={"page": page}, headers=as_("alice"))
-        assert r.status_code == 409 and r.json()["detail"] == f"page {page} isn't ready yet", r.text
-    assert page_states(client, "alice") == {540: "closed", 541: "free", 542: "free",
+        own = {k: v for k, v in entry.items() if k not in ("page", "page_number",
+                                                            "section_titles")}
+        return own, r.status_code, r.json()["detail"].replace(str(page), "N")
+
+    assert seen(540) == seen(542) == ({"book": CH, "state": "done"}, 409, "page N is done")
+    assert page_states(client, "alice") == {540: "done", 541: "free", 542: "done",
                                             543: "closed"}
-    choose(client, "bob", CH)
-    assert page_states(client, "bob") == {540: "free", 541: "free", 542: "free", 543: "closed"}
+    r = client.post("/api/claims", json={"page": 543}, headers=as_("alice"))
+    assert r.status_code == 409 and r.json()["detail"] == "page 543 isn't ready yet", r.text
+    choose(client, "dora", CH)
+    assert page_states(client, "dora") == {540: "closed", 541: "closed", 542: "done",
+                                           543: "closed"}  # no reason given
+    assert all("why" not in p for p in client.get("/api/pages", headers=as_("dora")).json())
     r = client.post("/api/claims", json={"page": 540}, headers=as_("bob"))
     assert r.status_code == 200, r.text  # someone else
+
+
+def test_an_admin_is_told_why_a_page_is_closed(client, pool, failed, pg_url, monkeypatch,
+                                               capsys) -> None:
+    """Open a page, for admins: a page closed to them says why, a check of theirs
+    included (checks aren't hidden from admins), as their claim by number is refused."""
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO known_item (region, contributor, type, at, original, planted, "
+            "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
+            (ch(540, 1), _id(pool, "andy")),
+        )
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = NULL WHERE book = %s "
+                  "AND page = 542", (CH,))
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    choose(client, "andy", CH)
+
+    def why(who: str) -> dict[int, tuple]:
+        return {p["page"]: (p["state"], p.get("why"))
+                for p in client.get("/api/pages", headers=as_(who)).json()
+                if p["page"] in (540, 541, 542, 543)}
+
+    assert why("andy") == {
+        540: ("closed", ["a check of yours is on it"]),
+        541: ("free", None),
+        542: ("closed", ["nothing to check this round"]),
+        543: ("closed", ["its gold lines aren't typed yet"]),
+    }
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("andy"))
+    assert r.status_code == 409 and r.json()["detail"] == "page 540 has a check of yours on it"
+    with pool.connection() as c:  # an admin whose work was requeued is told that too
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'dora'")
+    assert why("dora")[541] == ("closed", ["requeued from you"])
 
 
 def page_states(client, who: str) -> dict[int, str]:

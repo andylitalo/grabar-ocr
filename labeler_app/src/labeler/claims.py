@@ -146,7 +146,10 @@ def claim(
     released page that nobody has claimed since resumes my claim, lines and all;
     otherwise a claim starts fresh from the prefill. A page named is refused, as the next
     free page never is one, when it was requeued from me (``labeler.requeue``) or has a
-    check drawn for me (``CHECKED_PAGE``). My contributor row is locked first
+    check drawn for me (``CHECKED_PAGE``). The second is refused as the page looks while
+    its pass A is done, which it always is when a check is drawn there (``page N is
+    done``), so a requeue that frees it never shows a decider their check was on it;
+    an admin is told (``has a check of yours on it``). My contributor row is locked first
     (``lock_person``), so a claim never runs beside my pick screen's next item, which
     draws a check only off the pages I have claimed (``known.draw``)."""
     lock_person(conn, me)
@@ -168,6 +171,13 @@ def claim(
             "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (book, page)
         ).fetchone():
             raise Conflict(f"page {page} is a practice page")
+        checked = conn.execute(
+            f"SELECT 1 FROM page p WHERE p.book = %(book)s AND p.page = %(page)s "
+            f"AND {CHECKED_PAGE}",
+            {"book": book, "page": page, "me": me["id"]},
+        ).fetchone() is not None
+        if checked and not _is_admin(me):  # as it looks while its pass A is done
+            raise Conflict(f"page {page} is done")
         held = _held(conn, book, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
@@ -177,12 +187,9 @@ def claim(
             (book, page, PASS_A, me["id"]),
         ).fetchone():
             raise Conflict(f"page {page} was sent back from you: it goes to someone else")
-        # worded as a page whose gold isn't typed: it never says a check was drawn there
-        if not _gold_ready(conn, book, page) or conn.execute(
-            f"SELECT 1 FROM page p WHERE p.book = %(book)s AND p.page = %(page)s "
-            f"AND {CHECKED_PAGE}",
-            {"book": book, "page": page, "me": me["id"]},
-        ).fetchone():
+        if checked:  # an admin's: checks aren't hidden from admins
+            raise Conflict(f"page {page} has a check of yours on it")
+        if not _gold_ready(conn, book, page):
             raise Conflict(f"page {page} isn't ready yet")
         if not _has_package(conn, book, page):
             raise Conflict(f"page {page} has no lines to check in this round")
@@ -1272,15 +1279,31 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
     )
 
 
+# Why a page no claim holds is closed to an admin (``search_pages``), in ``claim``'s order.
+CLOSED_WHY = {
+    "requeued": "requeued from you",
+    "checked": "a check of yours is on it",
+    "gold": "its gold lines aren't typed yet",
+    "nothing": "nothing to check this round",
+}
+
+
+def _is_admin(me: dict) -> bool:
+    return me.get("role") == "admin"
+
+
 def search_pages(
     conn: psycopg.Connection, me: dict, book: str, q: str = "", limit: int = 50
 ) -> list[dict]:
     """``book``'s pages by PDF page, printed page number or section title, with whether
     each is free for pass A (``practice``: a practice page, never served for review).
-    ``closed``: no claim holds it, but a claim of it by me would be refused, for any of
-    the reasons ``claim`` gives without saying which: its gold not typed, no line to
-    check this round, requeued from me (``labeler.requeue``), or a check drawn for me
-    there (``CHECKED_PAGE``), which it never tells apart."""
+    ``closed``: no claim holds it, but a claim of it by me would be refused: its gold not
+    typed, no line to check this round, or requeued from me (``labeler.requeue``). A page
+    with a check drawn for me (``CHECKED_PAGE``) is ``done``, as it is while its pass A
+    is done, which it always is when the check is drawn: a requeue that frees it never
+    shows it apart. An admin is shown checks: such a page is ``closed`` to them too, and a
+    closed page carries ``why``, its reasons (``CLOSED_WHY``), as ``claim`` would refuse
+    it."""
     q = q.strip()
     rows = conn.execute(
         f"""SELECT p.book, p.page, p.page_number, p.section_titles,
@@ -1288,15 +1311,16 @@ def search_pages(
                    AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
                   EXISTS (SELECT 1 FROM practice_page pp
                           WHERE pp.book = p.book AND pp.page = p.page) AS practice,
-                  (EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
-                           AND c.pass = %(pass)s AND c.state = 'requeued'
-                           AND c.contributor = %(me)s)
-                   OR {CHECKED_PAGE}
-                   OR EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
-                              WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL)
-                   OR NOT EXISTS (SELECT 1 FROM region r WHERE r.book = p.book
-                                  AND r.page = p.page AND r.state = 'live'
-                                  AND (r.grp = 'flagged' OR r.u_audit < %(share)s))) AS closed
+                  EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+                          AND c.pass = %(pass)s AND c.state = 'requeued'
+                          AND c.contributor = %(me)s) AS requeued,
+                  {CHECKED_PAGE} AS checked,
+                  EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
+                          WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL)
+                    AS gold,
+                  NOT EXISTS (SELECT 1 FROM region r WHERE r.book = p.book
+                              AND r.page = p.page AND r.state = 'live'
+                              AND (r.grp = 'flagged' OR r.u_audit < %(share)s)) AS nothing
            FROM page p
            WHERE p.book = %(book)s
              AND (%(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
@@ -1305,17 +1329,23 @@ def search_pages(
         {"book": book, "q": q, "pass": PASS_A, "limit": limit, "me": me["id"],
          "share": audit_share(conn, book)},
     ).fetchall()
-    return [
-        {
-            "book": r["book"],
-            "page": r["page"],
-            "page_number": r["page_number"],
-            "section_titles": r["section_titles"],
-            "state": "practice"
-            if r["practice"]
-            else {"active": "claimed", "done": "done"}.get(
-                r["held"], "closed" if r["closed"] else "free"
-            ),
-        }
-        for r in rows
-    ]
+    admin = _is_admin(me)
+    out = []
+    for r in rows:
+        row = {k: r[k] for k in ("book", "page", "page_number", "section_titles")}
+        why = [text for key, text in CLOSED_WHY.items()
+               if r[key] and (admin or key != "checked")]
+        if r["practice"]:
+            row["state"] = "practice"
+        elif r["checked"] and not admin:
+            row["state"] = "done"
+        elif r["held"]:
+            row["state"] = {"active": "claimed", "done": "done"}[r["held"]]
+        elif why:
+            row["state"] = "closed"
+            if admin:
+                row["why"] = why
+        else:
+            row["state"] = "free"
+        out.append(row)
+    return out
