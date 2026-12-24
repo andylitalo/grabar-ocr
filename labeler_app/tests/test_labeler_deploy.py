@@ -125,8 +125,10 @@ def test_the_build_folder_holds_the_labeler_and_nothing_else(tmp_path: Path) -> 
     ).stdout.strip()
     ctx = dp.stage_context(head, tmp_path / "ctx", repo=REPO)
     top = sorted(p.name for p in ctx.iterdir())
-    assert top == ["Dockerfile", "data", "docs", "grabar_shared", "labeler_app",
+    assert top == ["Dockerfile", "books", "data", "docs", "grabar_shared", "labeler_app",
                    "pyproject.toml", "uv.lock"]
+    # the registry alone: no book's rules (the container runs no pipeline)
+    assert [p.name for p in (ctx / "books").iterdir()] == ["books.toml"]
     assert sorted(p.name for p in (ctx / "labeler_app").iterdir()) == ["pyproject.toml", "src"]
     assert [p.name for p in (ctx / "data").iterdir()] == ["audit"]  # the plans, nothing else
     assert (ctx / "data/audit/review-2026-cycle1.json").is_file()
@@ -167,6 +169,9 @@ def test_the_container_installs_only_the_labeler() -> None:
     # the agreement and privacy note, where Settings finds them
     assert "COPY --from=build /src/docs/labeler /texts" in docker
     assert "LABELER_TEXTS=/texts" in docker
+    # the book registry, where grabar_shared.catalogue finds it
+    assert "COPY --from=build /src/books/books.toml /books/books.toml" in docker
+    assert "GRABAR_BOOKS_REGISTRY=/books/books.toml" in docker
 
 
 # --- Cloud Run -----------------------------------------------------------------------------

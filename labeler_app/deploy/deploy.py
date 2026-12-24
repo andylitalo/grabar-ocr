@@ -73,8 +73,9 @@ LABELER_APP = HERE.parent
 REPO = LABELER_APP.parent
 # What the container is built from (labeler_app/deploy/Dockerfile): the labeler, the
 # shared package and the workspace's lock, the audit plans the accuracy panel reads
-# (maintainer, 2026-12-08), and the contributor agreement and privacy note shown at
-# sign-in (labeler.agreement; maintainer, 2026-12-15); nothing else of the repo.
+# (maintainer, 2026-12-08), the contributor agreement and privacy note shown at sign-in
+# (labeler.agreement; maintainer, 2026-12-15), and the book registry
+# (grabar_shared.catalogue; docs/backlog/book_catalogue.md); nothing else of the repo.
 CONTEXT_PATHS = (
     "pyproject.toml",
     "uv.lock",
@@ -83,6 +84,7 @@ CONTEXT_PATHS = (
     "labeler_app/src",
     "data/audit",
     "docs/labeler",
+    "books/books.toml",  # the book registry (grabar_shared.catalogue), read from /books
 )
 # The maintainer's address in the agreement and privacy note: passed from the deploying
 # shell to the service, never committed or printed (labeler.agreement).

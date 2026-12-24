@@ -40,6 +40,9 @@
 
 <main>
   <p id="msg" class="notice" hidden></p>
+  <!-- books with pages that the registry doesn't name: served to no one (GET
+       /api/admin/stats' `unregistered`; docs/backlog/book_catalogue.md, BA-11) -->
+  <p id="unregistered" class="notice" role="alert" hidden></p>
 
   <div id="views" hidden>
   <section id="v-overview" class="view" data-view="overview" aria-labelledby="h-overview">

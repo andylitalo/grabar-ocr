@@ -43,3 +43,22 @@ def agree(conn, uid: str) -> None:
         "SELECT id, %s FROM contributor WHERE uid = %s ON CONFLICT DO NOTHING",
         (n, uid),
     )
+
+
+def registry_with(tmp_path, monkeypatch, book: str, status: str | None = None, extra: str = ""):
+    """The book registry with ``book``'s status set to ``status`` (unchanged if None) and
+    ``extra`` entries after it, chosen for the test through ``GRABAR_BOOKS_REGISTRY``."""
+    from grabar_shared import catalogue
+
+    text = catalogue.CHECKOUT_REGISTRY.read_text(encoding="utf-8")
+    if status is not None:
+        head, _, rest = text.partition(f"[{book}]\n")
+        assert rest, book
+        was = f'status = "{catalogue.load(catalogue.CHECKOUT_REGISTRY)[book].status}"'
+        text = head + f"[{book}]\n" + rest.replace(was, f'status = "{status}"', 1)
+    path = tmp_path / "books.toml"
+    path.write_text(text + extra, encoding="utf-8")
+    monkeypatch.setenv(catalogue.ENV, str(path))
+    if status is not None:
+        assert catalogue.book(book).status == status
+    return path

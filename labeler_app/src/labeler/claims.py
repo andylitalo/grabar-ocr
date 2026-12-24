@@ -35,6 +35,7 @@ from datetime import timedelta
 
 import psycopg
 from grabar_shared import text as tx
+from grabar_shared import catalogue
 from grabar_shared.ids import DEFAULT_BOOK
 
 from . import plants
@@ -155,12 +156,13 @@ def claim(
     (``known.draw``)."""
     lock_person(conn, me)
     lapse_expired(conn)
-    book = book_named(conn, me, book)
+    held = held_claim(conn, me, page, book)
+    if held:  # renewed only while its book is served to me (``serves``)
+        return _renew(conn, held["id"], lease, serves(conn, me, held["book"]))
     mine = _active(conn, me)
     if mine:
-        if page is None or (book, page) == (mine["book"], mine["page"]):
-            return _renew(conn, mine["id"], lease)
         raise Conflict(f"finish or release page {mine['page']} first")
+    book = book_named(conn, me, book)
     if page is None:
         page = _next_free(conn, me, book)
     else:
@@ -173,9 +175,9 @@ def claim(
             {"book": book, "page": page, "pass": PASS_A, "me": me["id"],
              "share": audit_share(conn, book)},
         ).fetchone()
-        state, why = page_state(flags, _is_admin(me))
+        state, why = page_state(flags, is_admin(me))
         if state != "free":
-            raise Conflict(refusal(page, state, why, _is_admin(me)))
+            raise Conflict(refusal(page, state, why, is_admin(me)))
     last = conn.execute(
         "SELECT * FROM claim WHERE book = %s AND page = %s AND pass = %s ORDER BY id DESC LIMIT 1",
         (book, page, PASS_A),
@@ -207,29 +209,78 @@ def claim(
 # names none (the Տօնացոյց-only screen, or one cached from before) works as it did.
 
 
-def served_books(conn: psycopg.Connection) -> list[str]:
-    """The books with a page loaded, the Տօնացոյց first: the ones a contributor may
-    choose. A book with none is never offered."""
-    books = [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")]
-    return sorted(books, key=lambda b: (b != DEFAULT_BOOK, b))
+def served_books(conn: psycopg.Connection, admin: bool = False) -> list[str]:
+    """The books I may choose: those with a page loaded whose registry status serves them
+    (``catalogue.shown``: ``live``, and for an ``admin`` ``loaded`` too;
+    docs/backlog/book_catalogue.md, decision 5 and BA-11), the Տօնացոյց first, then in the
+    registry's order. A book with no page, or that the registry doesn't name, is never
+    offered, to admins either (``unregistered_books``)."""
+    loaded = {r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")}
+    shown = catalogue.shown(admin)
+    books = [b.id for b in catalogue.books().values() if b.id in loaded and b.status in shown]
+    return sorted(books, key=lambda b: b != DEFAULT_BOOK)
+
+
+def unregistered_books(conn: psycopg.Connection) -> list[str]:
+    """The books with pages in the database that the registry doesn't name: served to no
+    one, and named on the admin page with a warning (BA-11)."""
+    registered = catalogue.books()
+    return [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page ORDER BY book")
+            if r["book"] not in registered]
+
+
+def is_admin(me: dict) -> bool:
+    return me.get("role") == "admin"
+
+
+def serves(conn: psycopg.Connection, me: dict, book: str) -> bool:
+    """Whether ``book`` is served to me (``served_books``)."""
+    return book in served_books(conn, is_admin(me))
+
+
+def held_claim(
+    conn: psycopg.Connection, me: dict, page: int | None = None, book: str | None = None
+) -> dict | None:
+    """My active claim, when a claim request asks for it: one naming no page, or naming
+    its page and book (no book: my chosen one). It is mine whether or not its book is
+    still served to me: a book out of ``live`` hands out no new page, but the page I
+    hold stays mine until its lease runs out, so no typing is lost (BA-11)."""
+    mine = _active(conn, me)
+    if mine is None or page is None:
+        return mine
+    named = chosen_book(conn, me) if book is None else book
+    return mine if (named, page) == (mine["book"], mine["page"]) else None
 
 
 def chosen_book(conn: psycopg.Connection, me: dict) -> str:
-    """The book I work on: the one I chose while it is served, else the first served
+    """The book I work on: the one I chose while it is served to me, else the first served
     (the Տօնացոյց while it is loaded)."""
-    books = served_books(conn)
+    books = served_books(conn, is_admin(me))
     if me.get("book") in books:
         return me["book"]
     return books[0] if books else DEFAULT_BOOK
 
 
 def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
-    """The book a request names, which must be served; my chosen one if it names none."""
+    """The book a request names, which must be served to me; my chosen one if it names
+    none."""
     if book is None:
         return chosen_book(conn, me)
-    if book not in served_books(conn):
-        raise NotFound(f"no book {book!r} is loaded")
+    if book not in served_books(conn, is_admin(me)):
+        raise NotFound(f"no book {book!r} is served to you")
     return book
+
+
+def pause_unserved_practice(conn: psycopg.Connection, me: dict) -> None:
+    """My open practice page on a book no longer served to me pauses (BA-11): its
+    attempt is stopped, which counts as no try, and its set stays open, never failed, to
+    go on from that page when the book is served to me again. So it holds up neither my
+    choice of another book nor my practice there (one open practice page in all)."""
+    conn.execute(
+        "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
+        "WHERE contributor = %s AND state = 'active' AND NOT (book = ANY(%s))",
+        (me["id"], served_books(conn, is_admin(me))),
+    )
 
 
 def choose(conn: psycopg.Connection, me: dict, book: str) -> str:
@@ -241,6 +292,7 @@ def choose(conn: psycopg.Connection, me: dict, book: str) -> str:
     mine = _active(conn, me)
     if mine and mine["book"] != book:
         raise Conflict(f"finish or release page {mine['page']} first")
+    pause_unserved_practice(conn, me)
     if conn.execute(
         "SELECT 1 FROM practice_attempt WHERE contributor = %s AND state = 'active' "
         "AND book <> %s",
@@ -361,12 +413,15 @@ def refresh_package(conn: psycopg.Connection, claim_id: int) -> None:
             _add_line(conn, claim_id, s, g["kind"], g["blank"], _RNG)
 
 
-def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta) -> dict:
-    """Any activity renews an active claim's lease ("Claims")."""
+def _renew(conn: psycopg.Connection, claim_id: int, lease: timedelta, renew: bool = True) -> dict:
+    """Any activity renews an active claim's lease ("Claims"), unless ``renew`` is false:
+    a page of a book no longer served to me is kept until its lease runs out, never
+    renewed (docs/backlog/book_catalogue.md, BA-11)."""
     return conn.execute(
-        "UPDATE claim SET last_active_at = now(), lease_until = now() + %s "
+        "UPDATE claim SET last_active_at = now(), "
+        "lease_until = CASE WHEN %s THEN now() + %s ELSE lease_until END "
         "WHERE id = %s RETURNING *",
-        (lease, claim_id),
+        (renew, lease, claim_id),
     ).fetchone()
 
 
@@ -490,7 +545,7 @@ def package(conn: psycopg.Connection, me: dict, claim_id: int, lease: timedelta 
     if c["state"] in ("active", "done"):
         refresh_package(conn, claim_id)
     if c["state"] == "active":
-        c = _renew(conn, claim_id, lease)
+        c = _renew(conn, claim_id, lease, serves(conn, me, c["book"]))
     p = conn.execute(
         "SELECT * FROM page WHERE book = %s AND page = %s", (c["book"], c["page"])
     ).fetchone()
@@ -836,12 +891,14 @@ def save(
             "(SELECT 1 FROM submission s WHERE s.claim = cl.claim AND s.region = cl.region)",
             (claim_id,),
         ).fetchone()["n"]
+        # a page of a book no longer served to me is saved, its lease not renewed
         c = conn.execute(
-            "UPDATE claim SET last_active_at = now(), lease_until = now() + %s, "
+            "UPDATE claim SET last_active_at = now(), "
+            "lease_until = CASE WHEN %s THEN now() + %s ELSE lease_until END, "
             "state = CASE WHEN %s = 0 THEN 'done' ELSE state END, "
             "ended_at = CASE WHEN %s = 0 THEN now() ELSE ended_at END "
             "WHERE id = %s RETURNING *",
-            (lease, left, left, claim_id),
+            (serves(conn, me, c["book"]), lease, left, left, claim_id),
         ).fetchone()
         if c["state"] == "done":
             score_plants(conn, claim_id)
@@ -1126,7 +1183,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
         {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen), "me": me["id"],
-         "hide": not _is_admin(me)},
+         "hide": not is_admin(me)},
     ).fetchone()
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
@@ -1269,10 +1326,6 @@ CLOSED_WHY = {
 }
 
 
-def _is_admin(me: dict) -> bool:
-    return me.get("role") == "admin"
-
-
 def page_state(flags: Mapping, admin: bool) -> tuple[str, list[str]]:
     """A page's state to me (``flags``: ``PAGE_FLAGS``) and, when ``closed``, its reasons
     (``CLOSED_WHY``'s keys, in its order): ``practice``; ``done`` with a check drawn for
@@ -1326,7 +1379,7 @@ def search_pages(
         {"book": book, "q": q, "pass": PASS_A, "limit": limit, "me": me["id"],
          "share": audit_share(conn, book)},
     ).fetchall()
-    admin = _is_admin(me)
+    admin = is_admin(me)
     out = []
     for r in rows:
         row = {k: r[k] for k in ("book", "page", "page_number", "section_titles")}

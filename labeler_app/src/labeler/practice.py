@@ -554,6 +554,8 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
         raise Forbidden("practice is for contributors in practice")
     # one at a time per person, as a save, a flag and a ruling (claims.lock_person)
     claims.lock_person(conn, me)
+    # an open page on a book no longer served to me pauses (claims.pause_unserved_practice)
+    claims.pause_unserved_practice(conn, me)
     # an attempt open from before sets (none since the schema stopped them; the deploy
     # window) counts as no try
     conn.execute(

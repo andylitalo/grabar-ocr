@@ -4,7 +4,8 @@
   ``p520.013``. They are exported already, and ``armenian-lectionary`` cites them.
 - **Another book's carry its prefix where books mix:** the labeler's database, its bundles,
   its exports and their readers. The Ճաշոց's are ``ch:p101/<16 hex>`` and
-  ``ch:p101.035`` (maintainer, 2026-12-22).
+  ``ch:p101.035`` (maintainer, 2026-12-22). Each book's prefix is its ``prefix`` in the
+  registry (``books/books.toml``, read through ``grabar_shared.catalogue``).
 - **Inside a book's own data repo** and the ``dev/`` tools, which always run in one book's
   root (``GRABAR_BOOK``), ids stay unprefixed, and this module isn't needed. So do the
   private transcriptions and the layout: ``in_book`` gives an id read from them the
@@ -23,12 +24,10 @@ from __future__ import annotations
 import re
 from typing import NamedTuple
 
+from . import catalogue
 # The Տօնացոյց: its ids carry no prefix, and it is the book of a bundle, a command or a
-# file that names none. The one spelling of it in labeler_app/, grabar_shared/ and edition/.
-DEFAULT_BOOK = "tonatsoyts"
-# Prefix -> book id (books/books.toml; tests/test_book_ids.py checks they agree).
-BOOKS = {"": DEFAULT_BOOK, "ch": "chashots"}
-PREFIXES = {book: prefix for prefix, book in BOOKS.items()}
+# file that names none (``catalogue.DEFAULT_BOOK``).
+from .catalogue import DEFAULT_BOOK
 
 # What the writers produce, and nothing else: a page from 1 with no leading zero, a line
 # number of 3 digits or more (``line_id``), 16 lowercase hex digits
@@ -40,15 +39,24 @@ _LINE = re.compile(_PREFIX + _PAGE + r"\.([0-9]{3,})")
 # prefix when it is a book's; after any other word and colon (``J1915:p458.003``, a label)
 # the id is read bare, as the Տօնացոյց's
 _LINE_IN_TEXT = re.compile(r"(?:\b(\w+):)?\bp[1-9][0-9]*\.[0-9]{3}\b")
-_KNOWN = "|".join(re.escape(p) for p in BOOKS if p)
+
+
+def book_prefixes() -> dict[str, str]:
+    """Prefix -> book id, every book's in the registry (``grabar_shared.catalogue``; the
+    Տօնացոյց's prefix is "")."""
+    return catalogue.prefixes()
+
+
 # The schema's checks on ``region`` (labeler_app/src/labeler/schema.sql, which holds
 # these texts; tests/test_book_ids.py checks it): an id with a known prefix or none, and
-# the row's ``book`` the one its prefix names
+# the row's ``book`` the one its prefix names. Made from the registry's books
+_BOOKS = book_prefixes()
+_KNOWN = "|".join(re.escape(p) for p in _BOOKS if p)
 REGION_SQL = f"^(({_KNOWN}):)?p[1-9][0-9]*/[0-9a-f]{{16}}$"
 REGION_BOOK_SQL = (
     "book = CASE "
-    + " ".join(f"WHEN region LIKE '{p}:%' THEN '{b}'" for p, b in BOOKS.items() if p)
-    + f" ELSE '{BOOKS['']}' END"
+    + " ".join(f"WHEN region LIKE '{p}:%' THEN '{b}'" for p, b in _BOOKS.items() if p)
+    + f" ELSE '{_BOOKS['']}' END"
 )
 
 
@@ -70,16 +78,18 @@ class Line(NamedTuple):
 
 def book_of_prefix(prefix: str) -> str:
     """The book a prefix names (``""``: the Տօնացոյց); ValueError for an unknown one."""
-    if prefix not in BOOKS:
+    known = book_prefixes()
+    if prefix not in known:
         raise UnknownPrefix(f"no book has the id prefix {prefix!r}")
-    return BOOKS[prefix]
+    return known[prefix]
 
 
 def prefix_of(book: str) -> str:
     """The book's id prefix, without its colon (``""`` for the Տօնացոյց)."""
-    if book not in PREFIXES:
+    found = catalogue.books()
+    if book not in found:
         raise ValueError(f"no id prefix for book {book!r}")
-    return PREFIXES[book]
+    return found[book].prefix
 
 
 def _head(book: str, page: int) -> str:
@@ -170,9 +180,9 @@ def find_line_ids(text: str) -> list[str]:
     bare. Its caller (``labeler.cli.published_line_ids``) keeps published lines out of the
     hidden gold, so an id is never dropped: reading one too many costs a gold line at most,
     one too few would hide a published answer."""
-    out = []
+    out, known = [], book_prefixes()
     for m in _LINE_IN_TEXT.finditer(text):
         prefix = m.group(1)
-        out.append(m.group(0) if prefix is None or prefix in BOOKS
+        out.append(m.group(0) if prefix is None or prefix in known
                    else m.group(0)[len(prefix) + 1:])
     return out
