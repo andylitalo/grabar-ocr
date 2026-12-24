@@ -455,7 +455,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - **Adding a book** is its entry in `books/books.toml` (`docs/backlog/book_catalogue.md`):
   its prefix, layout, status and catalogue fields, which `grabar_shared.catalogue` checks.
   Its row in the `book` table is added by `init-db` or its first `load`
-  (`db.add_books`), so the schema needs no change.
+  (`db.add_books`), so the schema needs no change. The table holds every book's id and
+  prefix; a region's prefix is computed from its id (`region.prefix`) and its key to
+  `book` refuses one that isn't its book's, and every book column is a key to `book`. A
+  book's row is never deleted, nor its prefix changed. `labeler_app/deploy/book_table_dry_run.py`
+  checks the change on a local copy of live before it is deployed (its docstring has the
+  command; it refuses live itself).
   `--book` takes any book there. A book whose status is `research` isn't loaded (`load`
   refuses it); once `loaded` it is served to admins alone, and once `live` to contributors.
   The image carries the registry, so an entry reaches the app with `$D app`, before the

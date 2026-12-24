@@ -99,7 +99,8 @@ def _live_work(c: psycopg.Connection) -> None:
         c.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (k, json.dumps({"k": k})))
     c.execute("INSERT INTO book_trust (contributor, book, trust) VALUES (1, 'chashots', 'trained')")
     c.execute(
-        "INSERT INTO alert (kind, contributor, book, page) VALUES ('plant misses', 1, 'chashots', 101)"
+        "INSERT INTO alert (kind, contributor, book, page) "
+        "VALUES ('plant misses', 1, 'chashots', 101)"
     )
 
 
@@ -256,7 +257,8 @@ def test_a_changed_prefix_is_refused(pool, tmp_path: Path, monkeypatch) -> None:
         other = dataclasses.replace(catalogue.book("chashots"), id="other", prefix="ch")
         with pytest.raises(psycopg.errors.UniqueViolation), c.transaction():
             db.add_books(c, [other])
-        assert c.execute("SELECT prefix FROM book WHERE id = 'chashots'").fetchone()["prefix"] == "ch"
+        kept = c.execute("SELECT prefix FROM book WHERE id = 'chashots'").fetchone()
+        assert kept["prefix"] == "ch"
 
 
 def test_the_registry_values_are_parameters_never_sql(pool, tmp_path: Path, monkeypatch) -> None:
