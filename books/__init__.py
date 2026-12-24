@@ -75,6 +75,14 @@ def root() -> Path:
     return current().root
 
 
+def command_env(book: Book | None = None) -> str:
+    """What a printed command (a review sheet's, say) puts before ``uv run`` to run on
+    ``book`` (default the chosen one): ``GRABAR_BOOK=<id> `` for another book than the
+    Տօնացոյց, nothing for the Տօնացոյց, whose commands are printed bare."""
+    book = book or current()
+    return "" if book.id == DEFAULT else f"GRABAR_BOOK={book.id} "
+
+
 def rules(book: Book | None = None) -> ModuleType:
     """The book's rules module, ``books/<id>.py`` (default the chosen book's). Refuses one
     that lacks any of ``RULES``."""
