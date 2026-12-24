@@ -50,12 +50,13 @@ def test_the_prefixes_name_the_registry_books() -> None:
 
 def test_the_two_readers_of_the_registry_agree() -> None:
     """books/ (the pipeline's reader, for the engine venvs) and grabar_shared.catalogue
-    (the labeler's, ids', the edition's) read the same entries; the labeler keeps no copy
-    of a book's layout or title."""
+    (the labeler's and ids') read the same entries; the labeler keeps no copy of a book's
+    layout, title or parts."""
     pipeline, shared = books.registry(), catalogue.books()
     assert list(pipeline) == list(shared)
     for b in pipeline.values():
         assert (b.title, b.layout) == (shared[b.id].title, shared[b.id].layout)
+        assert b.parts == shared[b.id].parts, b.id
         assert b.root == (books.CODE_ROOT / shared[b.id].root).resolve()
         assert (export.layout_of(b.id), export.title_of(b.id)) == (b.layout, b.title)
     for gone in ("LAYOUTS", "TITLES", "PARTS"):

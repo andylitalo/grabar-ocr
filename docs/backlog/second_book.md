@@ -210,7 +210,8 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   `export`, the Տօնացոյց by default:
   - each book's layout is its `layout` in `books/books.toml`, which the dev tools read
     (`layout.LAYOUT_ID`) and the labeler copies (`export.LAYOUTS`, which its container
-    needs; `tests/test_book_ids.py` checks they agree);
+    needs; `tests/test_book_ids.py` checks they agree; read from the registry itself since
+    `book_catalogue.md`, BA-1);
   - its audit seed, groups and plan are its own in `config` (`export.config_key`: the
     Տօնացոյց's keys as they were, another's after its name, `chashots:seed`); a plan for
     another layout is refused at `load` and at `export` (`export.pin_plan`); another
@@ -224,8 +225,8 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
     and refuse a gold, key, verify or worn file holding an id with a prefix already (or
     one no book has); `promote-practice` writes the key unprefixed (`ids.own`). A
     Ճաշոց line is published where its `ch:` id is written, or its bare id in its own
-    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder); elsewhere a bare id is the
-    Տօնացոյց's;
+    write-ups (`cli.OWN_PUBLISHED`: the pilot's folder; the registry's `published` since
+    `book_catalogue.md`, BA-5); elsewhere a bare id is the Տօնացոյց's;
   - the edition reads an export's ids in its layout's form (`ids.own`), so a Ճաշոց
     export joins its unprefixed layout, and refuses an export of two books.
 - **Unchanged for the Տօնացոյց:** its bundle, layout, export files and accuracy
@@ -354,7 +355,7 @@ dev database, nothing live:
 - **The part on screen:** the Ճաշոց prints two paginations, each from 1, so its printed
   number is shown with its part ("Page 101 (Part 1, printed 95)"; on the admin page
   "p101 (Part 1, 95)"), from `export.PARTS`, which a test checks against
-  `books/chashots.py`. The Տօնացոյց's screens are unchanged.
+  `books/chashots.py` (the registry's `parts` since `book_catalogue.md`, BA-10). The Տօնացոյց's screens are unchanged.
 - **The audit seed** was drawn after the plan was decided, in
   `grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json`, and the
   bundle rebuilt with it (`grabar-chashots/runs/labeler_seed/cycle1`). Every read line
