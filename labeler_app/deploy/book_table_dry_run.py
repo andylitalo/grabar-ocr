@@ -40,8 +40,8 @@ It checks:
   ``book <> 'tonatsoyts'``, and no column default naming one but a book column's
   ``'tonatsoyts'``; the constraints before and after are written to ``--out``
   (``constraints_before.tsv``, ``constraints_after.tsv``);
-- the time the schema took to apply (over 30 s on the copy, the plan's trigger fallback
-  is taken: decision 3);
+- the time the schema took to apply: over 5 s on the copy, the plan's trigger fallback is
+  taken instead of the generated column (decision 3; maintainer, 2026-12-24);
 - a second apply making nothing again (the same constraints, the same oids) and no row
   changed;
 - each book's export the same after as before.
@@ -74,7 +74,9 @@ from grabar_shared import catalogue, ids
 
 PROXY_PORT = 5434  # deploy.PROXY_PORT: the Cloud SQL proxy to live
 LOCAL = {"", "localhost", "127.0.0.1", "::1"}
-SLOW = 30.0  # seconds: over this on the copy, the trigger fallback (decision 3)
+# seconds: over this on the copy, the trigger fallback (decision 3; maintainer, 2026-12-24:
+# live's Cloud SQL tier is slower than a fresh local copy)
+SLOW = 5.0
 BOOK_KEYS = ("page", "alert", "release", "practice_set", "book_trust", "trust_change",
              "contributor")
 WANTED = {
@@ -382,8 +384,9 @@ def run(url: str, out: Path, export_too: bool = True) -> int:
         db.apply_schema(c)
         again = snapshot(c)
     checks = compare(before, after)
-    checks.append((f"schema applied in {took:.1f} s (fallback over {SLOW:.0f} s)",
-                   took <= SLOW, ""))
+    checks.append((f"schema applied in {took:.1f} s, within {SLOW:.0f} s", took <= SLOW,
+                   "too slow for live: take the plan's trigger fallback instead of the "
+                   "generated column (docs/backlog/book_catalogue.md, decision 3)"))
     made = [f"{t}.{n}" for (t, n), v in after["constraints"].items()
             if again["constraints"].get((t, n)) != v]
     checks.append(("second apply makes nothing again",

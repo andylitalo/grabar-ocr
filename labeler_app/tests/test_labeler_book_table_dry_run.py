@@ -199,3 +199,16 @@ def test_it_names_pgservers_own_pg_dump(capsys) -> None:
     pytest.importorskip("pgserver")  # the dev extra's, on Python 3.12
     dry.main(["--pg-bin"])
     assert (Path(capsys.readouterr().out.strip()) / "pg_dump").exists()
+
+
+def test_an_apply_over_the_bound_points_to_the_trigger_fallback(
+    pg_url: str, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    """Over 5 s on the copy (maintainer, 2026-12-24), the run fails and says to take the
+    plan's trigger fallback; here the bound is set below any apply's time."""
+    assert dry.SLOW == 5.0
+    _copy(pg_url)
+    monkeypatch.setattr(dry, "SLOW", 0.0)
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  schema applied in" in out and "take the plan's trigger fallback" in out
