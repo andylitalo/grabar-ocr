@@ -260,10 +260,14 @@ def test_a_page_with_my_check_looks_done_to_me(client, pool, failed, pg_url, mon
     labeler): it is never served to her (``claims.CHECKED_PAGE``), and to her it looks as
     it did while its pass A was done. Every answer the API gives her about it is the one it
     gives about p542, which Bob has really done, her dashboard counts it done, and so
-    while Bob labels it; to Bob it is free."""
+    while Bob labels it; to Bob it is free. Her other refusals keep their first reason's
+    words: p543, its gold not typed and nothing to check, "isn't ready yet"; p541, once
+    it has nothing to check, "has no lines to check in this round"."""
     with pool.connection() as c:
         c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'alice'")
         c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = NULL WHERE book = %s "
+                  "AND page = 543", (CH,))
     _known(pool, 540, "alice")
     for who in ("alice", "bob"):
         choose(client, who, CH)
@@ -288,12 +292,20 @@ def test_a_page_with_my_check_looks_done_to_me(client, pool, failed, pg_url, mon
     assert r.status_code == 200, r.text  # someone else, who now holds it
     assert page_states(client, "bob")[540] == "claimed"
     assert seen(client, "alice", 540) == DONE and done_count(client, "alice") == 2
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = NULL WHERE book = %s "
+                  "AND page = 541", (CH,))
+    r = client.post("/api/claims", json={"page": 541}, headers=as_("alice"))
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "page 541 has no lines to check in this round"
+    assert page_states(client, "alice")[541] == "closed"
 
 
 def test_a_page_with_my_grown_check_looks_done_to_me(client, pool, failed, pg_url,
                                                      monkeypatch, capsys) -> None:
     """A grown check goes through the same condition (``CHECKED_PAGE``): p541, freed by
-    the requeue, is done to Alice, as p540 is to nobody."""
+    the requeue, is done to Alice, while p540, which holds no check of hers, is free to
+    her."""
     with pool.connection() as c:
         sub = c.execute(
             "SELECT s.id FROM submission s JOIN claim c ON c.id = s.claim WHERE c.book = %s "

@@ -149,9 +149,10 @@ def claim(
     page search would show it ``free`` (``page_state``), with the reason ``refusal``
     gives for its state: a page with a check drawn for me is refused as ``done``, as it
     looks while its pass A is done, so a requeue that frees it never shows a decider
-    their check was on it; an admin is told every reason, a check included. My contributor row is locked first
-    (``lock_person``), so a claim never runs beside my pick screen's next item, which
-    draws a check only off the pages I have claimed (``known.draw``)."""
+    their check was on it; an admin is told every reason, a check included. My
+    contributor row is locked first (``lock_person``), so a claim never runs beside my
+    pick screen's next item, which draws a check only off the pages I have claimed
+    (``known.draw``)."""
     lock_person(conn, me)
     lapse_expired(conn)
     book = book_named(conn, me, book)
@@ -1081,8 +1082,9 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
     saved, in every book; ``current``: my page in progress, its package lines saved out of all of
     them, or None; ``book``: my chosen book (``id``, ``chosen_book``), its pages whose pass A is
     done (and, for anyone but an admin, those with a check drawn for me, as ``page_state``
-    shows them: a requeue that frees one doesn't lower my count), out of its pages that have a package (only those are ever served; never a practice
-    page), and every page of it loaded (``total``), so the tile shows how far through the book
+    shows them: a requeue that frees one doesn't lower my count), out of its pages that
+    have a package (only those are ever served; never a practice page), and every page of
+    it loaded (``total``), so the tile shows how far through the book
     the work reaches (maintainer, 2026-12-06); ``finished``: my done claims in every book,
     the latest first, as ``{id, book, page, page_number, ended_at, editable}`` (``ended_at``
     when I finished it, ISO 8601, for home's "finished today, 12:15 PM"), so home's list can
