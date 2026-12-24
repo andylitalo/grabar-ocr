@@ -42,6 +42,8 @@ def test_an_unregistered_book_is_served_to_no_one(pool, seeded, client: TestClie
     chosen (a contributor who had it falls back), and named on the admin page."""
     with pool.connection() as c:
         c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+        # its row stays in the book table (rows are never deleted) after its entry is gone
+        c.execute("INSERT INTO book (id, prefix) VALUES ('gone', 'gn')")
         c.execute(
             "INSERT INTO page (book, page, layout, width, height, image) "
             "VALUES ('gone', 1, 'gone-2026', 1, 1, 'gone/page_1/render.png')"

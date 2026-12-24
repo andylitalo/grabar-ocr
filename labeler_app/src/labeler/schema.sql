@@ -868,10 +868,11 @@ CREATE TABLE IF NOT EXISTS requeue (
 -- ------------------------------------------------------------------ the book table
 -- (docs/backlog/book_catalogue.md, decision 3; maintainer, 2026-12-24.) Every book the
 -- database may hold, with its ids' prefix: the registry's (books/books.toml, read through
--- grabar_shared.catalogue), whose rows `db.schema()` writes where `@books` marks them, so
--- this file names no book. A new book is a row (`init-db`, or its first `load`), never a
--- change here. A row is never deleted, and its prefix never changes once ids carry it: a
--- registry whose prefix differs from a row's is refused.
+-- grabar_shared.catalogue), whose rows `db.apply_schema` adds where `@books` marks them,
+-- as parameters in this file's transaction (`db.add_books`), so this file names no book.
+-- A new book is a row (`init-db`, or its first `load`), never a change here. A row is
+-- never deleted, and its prefix never changes once ids carry it: a registry whose prefix
+-- differs from a row's is refused.
 CREATE TABLE IF NOT EXISTS book (
     id        text PRIMARY KEY CHECK (id ~ '^[a-z][a-z0-9_]*$'),
     prefix    text NOT NULL UNIQUE CHECK (prefix ~ '^[a-z]*$'),
@@ -884,8 +885,9 @@ CREATE TABLE IF NOT EXISTS book (
 -- Its key to `book (id, prefix)` checks that the prefix is its row's book's, for every
 -- book, where `region_book_check` named each one. Adding the column rewrites `region`
 -- under its lock; the dry run on a copy of the live database times it (the plan's
--- decision 4). Nothing selects `region.*` or inserts into it without naming its columns,
--- so the revision before runs on this schema unchanged.
+-- decision 4). The revision before runs on this schema unchanged: it reads `region`'s
+-- columns by name (its one `SELECT *`, typo_review's, takes an extra column), and it
+-- inserts into `region` naming its columns.
 ALTER TABLE region ADD COLUMN IF NOT EXISTS prefix text NOT NULL
     GENERATED ALWAYS AS (coalesce(substring(region from '^([a-z]+):'), '')) STORED;
 

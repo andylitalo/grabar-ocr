@@ -157,15 +157,20 @@ def test_a_book_column_names_a_book_of_the_table(pool, seeded) -> None:
                 c.execute(sql)
 
 
-def test_a_third_book_needs_no_schema_change(tmp_path: Path, monkeypatch) -> None:
-    """The schema's text with three books differs from its text with two only in the
-    rows the registry writes into it."""
-    two = db.schema()
-    third_registry(tmp_path, monkeypatch)
-    three = db.schema()
-    rows = list(catalogue.books().values())
-    assert three.replace(db.books_sql(rows), "") == two.replace(db.books_sql(rows[:-1]), "")
-    assert "'third'" not in two and three.count("('third', 'zz')") == 2
+def test_a_third_book_needs_no_schema_change(pool, tmp_path: Path, monkeypatch) -> None:
+    """The schema's text names no book, and ``init-db`` with a third book in the registry
+    adds its row and nothing else: the same constraints, the same oids."""
+    with pool.connection() as c:
+        before = _catalog(c)
+        third_registry(tmp_path, monkeypatch)
+        db.apply_schema(c)
+        assert _catalog(c) == before
+        rows = c.execute("SELECT id, prefix FROM book ORDER BY added_at, id").fetchall()
+        assert {(r["id"], r["prefix"]) for r in rows} == {
+            (b.id, b.prefix) for b in catalogue.books().values()
+        }
+        assert ("third", "zz") in {(r["id"], r["prefix"]) for r in rows}
+    assert "third" not in db.schema()
 
 
 def test_a_third_books_first_load_adds_it_and_serves_it(
@@ -209,6 +214,31 @@ def test_a_third_books_first_load_adds_it_and_serves_it(
     assert [b["id"] for b in books] == ["tonatsoyts", "third"]
 
 
+@pytest.mark.parametrize(
+    ("status", "served", "to_admins"),
+    [("live", True, True), ("loaded", False, True), ("research", False, False)],
+)
+def test_a_third_books_status_decides_who_it_is_served_to(
+    pool, seeded, client: TestClient, tmp_path: Path, monkeypatch, status: str, served: bool,
+    to_admins: bool,
+) -> None:
+    """A third book with pages loaded is served by its registry status alone, as the
+    Ճաշոց is (decision 5): ``live`` to all, ``loaded`` to admins, ``research`` to no one."""
+    third_registry(tmp_path, monkeypatch, THIRD.replace('status = "live"', f'status = "{status}"'))
+    with pool.connection() as c:
+        db.add_books(c, [catalogue.book("third")])
+        c.execute(
+            "INSERT INTO page (book, page, layout, width, height, image) "
+            "VALUES ('third', 200, 'third-2026', 1, 1, 'third/page_200/render.png')"
+        )
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    for who, want in (("alice", served), ("carol", to_admins)):
+        got = [b["id"] for b in client.get("/api/me", headers=as_(who)).json()["books"]]
+        assert got == (["tonatsoyts", "third"] if want else ["tonatsoyts"]), who
+        r = client.post("/api/me/book", json={"book": "third"}, headers=as_(who))
+        assert r.status_code == (200 if want else 404), who
+
+
 def test_a_changed_prefix_is_refused(pool, tmp_path: Path, monkeypatch) -> None:
     """A prefix never changes once ids carry it: a registry whose prefix differs from the
     table's row is refused by ``init-db`` and by ``load``, and a prefix another book's row
@@ -218,10 +248,9 @@ def test_a_changed_prefix_is_refused(pool, tmp_path: Path, monkeypatch) -> None:
     path.write_text(text.replace('prefix = "ch"', 'prefix = "cs"'), encoding="utf-8")
     monkeypatch.setenv(catalogue.ENV, str(path))
     with pool.connection() as c:
-        with pytest.raises(psycopg.errors.RaiseException, match="chashots .'ch', not 'cs'."):
-            with c.transaction():
-                db.apply_schema(c)
-        with pytest.raises(psycopg.errors.RaiseException, match="differs from the registry"):
+        with pytest.raises(db.BookPrefixChanged, match="chashots .'ch', not 'cs'."):
+            db.apply_schema(c)
+        with pytest.raises(db.BookPrefixChanged, match="differs from the registry"):
             with c.transaction():
                 db.add_books(c, [catalogue.book("chashots")])
         other = dataclasses.replace(catalogue.book("chashots"), id="other", prefix="ch")
@@ -230,7 +259,13 @@ def test_a_changed_prefix_is_refused(pool, tmp_path: Path, monkeypatch) -> None:
         assert c.execute("SELECT prefix FROM book WHERE id = 'chashots'").fetchone()["prefix"] == "ch"
 
 
-def test_the_schema_marks_its_books_once() -> None:
-    assert db.schema().count("INSERT INTO book") == 1
-    with pytest.raises(ValueError, match="not one the table takes"):
-        db.books_sql([dataclasses.replace(catalogue.book("chashots"), prefix="c'h")])
+def test_the_registry_values_are_parameters_never_sql(pool, tmp_path: Path, monkeypatch) -> None:
+    """The schema marks where its books go once, and ``add_books`` passes their ids and
+    prefixes as parameters: a value with a quote in it is refused by the table's checks,
+    never run as SQL."""
+    assert db.schema().count(db.BOOKS_MARK) == 1 and "INSERT INTO book" not in db.schema()
+    odd = dataclasses.replace(catalogue.book("chashots"), id="x'); DROP TABLE page; --")
+    with pool.connection() as c:
+        with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            db.add_books(c, [odd])
+        assert c.execute("SELECT count(*) AS n FROM page").fetchone()["n"] >= 0

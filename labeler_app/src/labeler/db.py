@@ -3,19 +3,22 @@ books (``grabar_shared.catalogue``) in its ``book`` table."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from importlib import resources
 
 import psycopg
 from grabar_shared import catalogue
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg_pool import ConnectionPool
 
-# Where the schema's text takes the registry's books (its "the book table" section)
+# Where the schema adds the registry's books (its "the book table" section): between the
+# table and the keys that need its rows
 BOOKS_MARK = "-- @books\n"
-_ID = re.compile(r"[a-z][a-z0-9_]*")  # what the book table's checks take
-_PREFIX = re.compile(r"[a-z]*")
+
+
+class BookPrefixChanged(RuntimeError):
+    """A registry whose prefix for a book differs from the ``book`` table's row: a prefix
+    never changes once ids carry it."""
 
 
 def pool(url: str, min_size: int = 1, max_size: int = 5) -> ConnectionPool:
@@ -27,52 +30,41 @@ def pool(url: str, min_size: int = 1, max_size: int = 5) -> ConnectionPool:
     )
 
 
-def books_sql(books: Iterable[catalogue.Book]) -> str:
-    """The statements that add ``books`` to the ``book`` table with their id prefixes. A
-    book already there is left alone; one whose prefix differs from its row's is refused
-    (a prefix never changes once ids carry it), and so is a prefix another book's row
-    holds (the table's own key). The values are the registry's, which
-    ``grabar_shared.catalogue`` checks; they are checked again here, since they are
-    written into the text."""
-    rows = []
-    for b in books:
-        if not (_ID.fullmatch(b.id) and _PREFIX.fullmatch(b.prefix)):
-            raise ValueError(f"book {b.id!r} or its prefix {b.prefix!r}: not one the table takes")
-        rows.append(f"('{b.id}', '{b.prefix}')")
-    if not rows:
-        return ""
-    values = ", ".join(rows)
-    return (
-        f"INSERT INTO book (id, prefix) VALUES {values} ON CONFLICT (id) DO NOTHING;\n"
-        "DO $$\nDECLARE\n    bad text;\nBEGIN\n"
-        "    SELECT string_agg(format('%s (%L, not %L)', b.id, b.prefix, r.prefix), ', ')\n"
-        f"      INTO bad FROM book b JOIN (VALUES {values}) AS r (id, prefix) USING (id)\n"
-        "     WHERE b.prefix <> r.prefix;\n"
-        "    IF bad IS NOT NULL THEN\n"
-        "        RAISE EXCEPTION 'a book''s id prefix differs from the registry''s: %', bad;\n"
-        "    END IF;\nEND $$;\n"
-    )
-
-
-def schema(books: Iterable[catalogue.Book] | None = None) -> str:
-    """``schema.sql``, with ``books`` (default: the registry's) written where it marks
-    them."""
-    text = resources.files("labeler").joinpath("schema.sql").read_text(encoding="utf-8")
-    if text.count(BOOKS_MARK) != 1:
-        raise RuntimeError(f"schema.sql must mark its books ({BOOKS_MARK.strip()}) once")
-    books = catalogue.books().values() if books is None else books
-    return text.replace(BOOKS_MARK, books_sql(books))
+def schema() -> str:
+    return resources.files("labeler").joinpath("schema.sql").read_text(encoding="utf-8")
 
 
 def apply_schema(conn: psycopg.Connection) -> None:
-    """Create what is missing, the registry's books among it; idempotent."""
-    conn.execute(schema())
+    """Create what is missing, the registry's books among it, in one transaction (a
+    savepoint inside one already open); idempotent. The books are added where the schema
+    marks them (``add_books``), as parameters: no registry value is written into SQL."""
+    head, mark, tail = schema().partition(BOOKS_MARK)
+    if not mark or BOOKS_MARK in tail:
+        raise RuntimeError(f"schema.sql must mark where its books go ({BOOKS_MARK.strip()}) once")
+    with conn.transaction():
+        conn.execute(head)
+        add_books(conn, catalogue.books().values())
+        conn.execute(tail)
 
 
 def add_books(conn: psycopg.Connection, books: Iterable[catalogue.Book]) -> None:
-    """Add ``books`` to the ``book`` table as ``apply_schema`` does (``books_sql``): what
-    a book's first ``load`` runs, so a book added to the registry since ``init-db`` needs
-    no schema change."""
-    sql = books_sql(books)
-    if sql:
-        conn.execute(sql)
+    """Add ``books`` to the ``book`` table with their id prefixes: what ``init-db`` runs,
+    and a book's first ``load``, so a book added to the registry needs no schema change. A
+    book already there is left alone; one whose prefix differs from its row's is refused
+    (``BookPrefixChanged``), and so is a prefix another book's row holds (the table's own
+    key)."""
+    rows = [(b.id, b.prefix) for b in books]
+    if not rows:
+        return
+    cur = conn.cursor(row_factory=tuple_row)
+    cur.executemany(
+        "INSERT INTO book (id, prefix) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING", rows
+    )
+    have = dict(cur.execute(
+        "SELECT id, prefix FROM book WHERE id = ANY(%s)", ([i for i, _ in rows],)
+    ).fetchall())
+    changed = [f"{i} ({have[i]!r}, not {p!r})" for i, p in rows if have.get(i) != p]
+    if changed:
+        raise BookPrefixChanged(
+            "a book's id prefix differs from the registry's: " + ", ".join(changed)
+        )

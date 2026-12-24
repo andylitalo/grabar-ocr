@@ -79,7 +79,8 @@ def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:
 
 def test_the_schema_names_no_book_in_its_book_table() -> None:
     """No book is named in the region's checks or the book table's section: the rows
-    come from the registry (``labeler.db.schema``), so a new book needs no change there."""
+    come from the registry (``labeler.db.add_books``), so a new book needs no change
+    there."""
     text = SCHEMA.read_text(encoding="utf-8")
     section = text[text.index("the book table\n"):]
     assert "-- @books\n" in section and "INSERT" not in section
