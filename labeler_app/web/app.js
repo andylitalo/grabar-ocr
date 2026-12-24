@@ -854,7 +854,9 @@ async function teamAccuracy() {
   // figures are counted on letters, the exact text's said beside them
   if (est && est.counted_on === "letters") {
     $("team-point-label").textContent += ", counted on letters";
-    $("team-point-note").textContent += `; the exact text: about ${num(Math.round(est.exact.point))}`;
+    if (est.exact.point != null) {
+      $("team-point-note").textContent += `; the exact text: about ${num(Math.round(est.exact.point))}`;
+    }
     if (sure && est.exact.bound != null) {
       $("team-lower-note").textContent += `; the exact text: at most ${num(Math.min(est.exact.bound, d.lines))}`;
     }

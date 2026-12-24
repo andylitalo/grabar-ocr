@@ -1053,6 +1053,39 @@ def test_every_letter_type_changes_letters_and_no_other_does() -> None:
     assert all(v == {False} for t, v in seen.items() if t not in plants.LETTER_TYPES)
 
 
+def test_the_letters_flagged_point_uses_the_letters_catch_rate(
+    client, pool, seeded: Path, tmp_path: Path
+) -> None:
+    """R1 shown with two readings (multi), its letters changed in pass A; two multi
+    plants, a confusable caught and a missing full stop missed. The exact ĉ is 1 of 2,
+    the letters ĉ 1 of 1 (``none``'s, pooled, the same): the letters point adds nothing
+    for R1's change or R3's, the exact one (1 − ½) ÷ ½ = 1 for each."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0.9 WHERE page <> 520")
+        c.execute("UPDATE region SET readings = %s, u_engine = 0.1 WHERE region = %s",
+                  (json.dumps({"trio": {"a": P1, "b": "Սկիզբն աւետայ-"}, "engines": {}}), R1))
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, %s)", (R2, P2))
+    done_page_520(client, pool, texts=("Սկիզբն աւետայ", P2, "Ա"))
+    with pool.connection() as c:
+        cid = c.execute("SELECT id FROM claim").fetchone()["id"]
+        for reg, kind, got in ((R2, "confusable", True), (region(521, 1), "missing-full-stop", False)):
+            c.execute(
+                "INSERT INTO plant (claim, region, source, stratum, type, at, original, "
+                "planted, caught, scored_at) VALUES (%s, %s, 'rate', 'multi', %s, '{}', 'ա', "
+                "'բ', %s, now())",
+                (cid, reg, kind, got),
+            )
+    cert = _certainty(pool, tmp_path)
+    exact, lett = cert["groups"]["flagged"], cert["letters"]["groups"]["flagged"]
+    assert exact["changed"] == lett["changed"] == {"multi": 1, "none": 1}
+    assert (exact["broken_rate"], lett["broken_rate"]) == (0.0, 0.0)
+    c_exact = bound.c_hats({"single": (0, 0), "multi": (1, 2)})
+    c_lett = bound.c_hats({"single": (0, 0), "multi": (1, 1)})
+    assert exact["point"] == round(bound.flagged_point(exact["changed"], c_exact, 0), 1) == 2.0
+    assert lett["point"] == round(bound.flagged_point(lett["changed"], c_lett, 0), 1) == 0.0
+
+
 def test_a_change_of_letters_counts_in_both_estimates(
     client, pool, seeded: Path, tmp_path: Path
 ) -> None:

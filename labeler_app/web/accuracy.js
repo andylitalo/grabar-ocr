@@ -96,7 +96,12 @@ export async function accuracyPanel(api, bookId = null) {
     }
     $("acc-lower-note").textContent += exact.bound != null
       ? `; the exact text: at most ${num(exact.bound)}` : "";
-    if (cr) $("acc-catch-note").textContent += " (the plants that change letters)";
+    // the people's catch rates and the plant-miss alert (GET /api/admin/stats) count every
+    // plant: only this tile's is on letters
+    if (cr) {
+      $("acc-catch-note").textContent += " (the plants that change letters only; each "
+        + "person's catch rate and the plant-miss alert count every plant)";
+    }
   }
 
   // the summary: the first tile's number and what it is, and the catch rate
@@ -144,13 +149,20 @@ export async function accuracyPanel(api, bookId = null) {
     angle += sweep;
   });
 
-  // the estimate per group, as certainty.json has it
+  // the estimate per group, as certainty.json has it; a book counted on letters says so,
+  // with the exact text's point and bound beside each group's
+  const letters = cert && cert.counted_on === "letters";
   const groups = $("acc-groups");
   groups.replaceChildren();
   if (cert) {
     for (const [name, g] of Object.entries(cert.groups)) {
-      const basis = g.look ? `the audit at ${pct(g.look.share, 0)}`
+      let basis = g.look ? `the audit at ${pct(g.look.share, 0)}`
         : name === "consensus" ? "stage 0 (typed lines)" : "stage 0 and pass A";
+      if (letters) {
+        const e = cert.exact.groups[name];
+        basis += `, counted on letters (the exact text: ${e.point == null ? "–" : num(e.point)}`
+          + ` / ${e.bound == null ? "–" : num(e.bound)})`;
+      }
       const tr = document.createElement("tr");
       for (const [v, cls] of [[name === "consensus" ? "Consensus" : "Flagged", ""],
         [num(g.lines), "num"], [g.point == null ? "–" : num(g.point), "num"],
@@ -181,13 +193,18 @@ export async function accuracyPanel(api, bookId = null) {
     }
     bars.append(tr);
   }
+  const share = proj && proj.inputs.letters_share;
   $("acc-assume").textContent = proj
-    ? `A projection, not a promise: it assumes ${num(proj.inputs.consensus_wrong)} wrong consensus lines `
+    ? (letters ? "Counted on letters. " : "")
+      + `A projection, not a promise: it assumes ${num(proj.inputs.consensus_wrong)} wrong consensus lines `
       + `(${proj.inputs.wrong_from.consensus}), `
       + `${num(proj.inputs.flagged_after_b)} flagged lines left wrong after pass B `
       + `(${proj.inputs.wrong_from.flagged}), a catch rate of `
       + `${pct(proj.inputs.catch.single, 0)} on one option and `
-      + `${pct(proj.inputs.catch.multi, 0)} on several, and the plan's order of rounds. `
+      + `${pct(proj.inputs.catch.multi, 0)} on several`
+      + (share ? ` (on the plants that change letters, ${pct(share.single, 0)} and `
+        + `${pct(share.multi, 0)} of those to come)` : "")
+      + ", and the plan's order of rounds. "
       + `${num(proj.checked)} lines checked so far.`
     : "";
   const ul = $("acc-missing");

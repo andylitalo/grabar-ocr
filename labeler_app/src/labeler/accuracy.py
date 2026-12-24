@@ -58,6 +58,7 @@ from grabar_shared import bound
 from grabar_shared import projection as pj
 
 from . import export as ex
+from . import plants as plants_mod
 from .practice import TRUST_SQL, WORKING
 
 REPO = Path(__file__).resolve().parents[3]  # a checkout's root (the plan's path in it)
@@ -299,11 +300,23 @@ def _projection(
 
     letters = cert.get("counted_on") == "letters"
     s0 = {g: (plan["stage0"].get(g) or {}) for g in pj.GROUPS}
+    counted, counted_from = None, None
     if letters:  # the plan's own letters-only stage 0, not the Տօնացոյց's scenario A
         s0 = {g: v.get("letters") or {} for g, v in s0.items()}
-        left = pj.stage0_left(n, {g: s0[g].get("wrong_rate", 0.0) for g in pj.GROUPS})
-        scenario_a = {g: round(v) for g, v in left.items()}
+        rate = {g: s0[g].get("wrong_rate") for g in pj.GROUPS}
+        left = pj.stage0_left(n, {g: r or 0.0 for g, r in rate.items()})
+        scenario_a = {g: None if rate[g] is None else round(left[g]) for g in pj.GROUPS}
         fallback = "plan's stage 0, letters"
+        # the future plants the letters catch rate counts: each stratum's measured share
+        # of letter-changing plants once it has MIN_PLANTS, else the bundle's
+        every = cert["exact"]["catch_rate"]
+        counted, counted_from = {}, {}
+        for s in bound.STRATA:
+            if every[s]["plants"] >= MIN_PLANTS:
+                counted[s] = cr[s]["plants"] / every[s]["plants"]
+                counted_from[s] = "plants"
+            else:
+                counted[s], counted_from[s] = plants_mod.LETTER_SHARE[s], "bundle"
     else:
         scenario_a = dict(zip(pj.GROUPS, pj.SCENARIOS["A"]))
         fallback = "plan scenario A"
@@ -320,9 +333,16 @@ def _projection(
     else:
         wrong["flagged"], wrong_from["flagged"] = scenario_a["flagged"], fallback
         what = "letters-only stage 0" if letters else "scenario A"
+        if scenario_a["flagged"] is not None:
+            missing.append(
+                f"projection: the flagged lines left after pass B are the plan's {what} "
+                f"({scenario_a['flagged']}) until the flagged point estimate is known"
+            )
+    unknown = [g for g in pj.GROUPS if wrong[g] is None]
+    for g in unknown:
         missing.append(
-            f"projection: the flagged lines left after pass B are the plan's {what} "
-            f"({scenario_a['flagged']}) until the flagged point estimate is known"
+            f"projection: the plan has no letters-only stage-0 rate for {g} lines, so "
+            "there are no lines to each bar until its estimate is known"
         )
 
     live = pj.Live(
@@ -332,17 +352,22 @@ def _projection(
         held=held,
         wrong=wrong,
         catch=catch,
+        counted=counted,
     )
-    ahead = pj.project_from(live_plan, live, shown, rates, blank)
-    bars = pj.lines_to_bars(ahead, cert["book"]["bound"], cert["book"]["lines"])
+    bars = [] if unknown else pj.lines_to_bars(
+        pj.project_from(live_plan, live, shown, rates, blank),
+        cert["book"]["bound"], cert["book"]["lines"])
+    inputs = {
+        "consensus_wrong": None if wrong["consensus"] is None else round(wrong["consensus"], 1),
+        "flagged_after_b": None if wrong["flagged"] is None else round(wrong["flagged"], 1),
+        "wrong_from": wrong_from,
+        "catch": catch,
+        "catch_from": catch_from,
+    }
+    if counted is not None:  # a book counted on letters only
+        inputs |= {"letters_share": counted, "letters_share_from": counted_from}
     return {
-        "inputs": {
-            "consensus_wrong": round(wrong["consensus"], 1),
-            "flagged_after_b": round(wrong["flagged"], 1),
-            "wrong_from": wrong_from,
-            "catch": catch,
-            "catch_from": catch_from,
-        },
+        "inputs": inputs,
         "checked": sum(_done(st, rounds, f["reviewed"], 0).values()),  # as checked
         "active": _active(conn, as_of, st.book),
         "bars": [{**b, "bar": f"{b['bar']:.1%}"} for b in bars],

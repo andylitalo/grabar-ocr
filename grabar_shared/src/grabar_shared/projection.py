@@ -245,7 +245,11 @@ class Live:
     (its rounds, counted from the first). ``held``: each group's bound at its last
     complete look (None: none yet). ``wrong``: the true wrong lines assumed, for
     ``consensus`` in the group before its audit fixed any, for ``flagged`` those left
-    after pass B (the plan's scenarios). ``catch``: the true catch rate per stratum."""
+    after pass B (the plan's scenarios). ``catch``: the true catch rate per stratum.
+    ``counted``: per stratum, the share of the plants still to come that the catch rate
+    counts (None: all of them). A bound counted on letters counts only the plants that
+    change letters, so its future plants are the plant rate × that share; the planted
+    share of an audit round (``planted_shares``) is every plant's still."""
 
     done: Mapping[str, int]
     plants: Mapping[str, tuple[int, int]]
@@ -253,6 +257,7 @@ class Live:
     held: Mapping[str, int | None]
     wrong: Mapping[str, float]
     catch: Mapping[str, float]
+    counted: Mapping[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -293,7 +298,9 @@ def project_from(plan: Mapping, live: Live, shown: Mapping[str, Mapping[str, flo
         for s in bound.STRATA:
             future[s] += (st.audit[s] + st.other[s]) * share_left
         if i is not None and not past:
-            new = {s: round(future[s] * (1 - blank_rate) * rates[s]) for s in bound.STRATA}
+            share = live.counted or dict.fromkeys(bound.STRATA, 1.0)
+            new = {s: round(future[s] * (1 - blank_rate) * rates[s] * share[s])
+                   for s in bound.STRATA}
             counts = {
                 s: (live.plants[s][0] + round(live.catch[s] * new[s]), live.plants[s][1] + new[s])
                 for s in bound.STRATA

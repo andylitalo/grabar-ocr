@@ -82,6 +82,12 @@ RETIRED = ("dropped-apostrophe",)  # no longer placed; old ones are scored and r
 # release bar counts letters counts only these in its letters bound's catch rate
 # (maintainer, 2026-12-23). A missing full stop and a dropped ``՚`` change marks only.
 LETTER_TYPES = ("tone-code", "confusable", "dropped-letter")
+# The share of plants that change letters, per stratum, before a stratum's own plants
+# measure it (``accuracy``'s projection): one draw per line of the Ճաշոց's seed bundle
+# (2026-12-23), the only book whose bar counts letters. A type is drawn uniformly among
+# those that apply, so a line with a full stop gets slightly fewer letters plants
+# (accepted: c is a pooled-mix rate, maintainer, 2026-12-08).
+LETTER_SHARE = {"single": 0.88, "multi": 0.95}
 
 # What the end-of-page reveal says about each type ("what to look for"), retired ones too.
 NOTES = {

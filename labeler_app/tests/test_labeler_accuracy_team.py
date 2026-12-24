@@ -20,7 +20,7 @@ from labeler_fixtures import as_, region
 from test_labeler_accuracy import _app
 from test_labeler_export import P2, _look_page, plan_file
 
-from labeler import accuracy, cli
+from labeler import accuracy, cli, plants
 
 STAGE0 = {
     "consensus": {"wrong_rate": 0.012, "upper95": 0.037, "source": "test"},
@@ -430,4 +430,86 @@ def test_both_panels_say_a_letters_book_is_counted_on_letters() -> None:
     for js in (admin, app):
         assert '", counted on letters"' in js and "; the exact text: about " in js
         assert "; the exact text: at most " in js
-    assert all('" (the plants that change letters)"' in js for js in (admin, app))
+    assert '" (the plants that change letters)"' in app
+    assert '" (the plants that change letters only; each "' in admin
+    assert "plant-miss alert count every plant" in admin
+    # the per-group table and the projection's assumptions say it too
+    assert 'basis += `, counted on letters (the exact text: ' in admin
+    assert '(letters ? "Counted on letters. " : "")' in admin
+    assert "if (est.exact.point != null) {" in app  # a rough estimate may have none
+
+
+def _plants(pool, n: int, kind: str, stratum: str = "multi", caught: bool = True) -> None:
+    """``n`` scored rate plants of ``kind``, each on a done claim of its own."""
+    with pool.connection() as c:
+        for _ in range(n):
+            cid = c.execute(
+                "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+                "SELECT 'tonatsoyts', 521, 'A', id, 'done', now(), now() FROM contributor "
+                "WHERE uid = 'bob' RETURNING id"
+            ).fetchone()["id"]
+            c.execute(
+                "INSERT INTO plant (claim, region, source, stratum, type, at, original, "
+                "planted, caught, scored_at) VALUES (%s, %s, 'rate', %s, %s, '{}', 'ա', 'բ', "
+                "%s, now())",
+                (cid, region(521, 1), stratum, kind, caught),
+            )
+
+
+def test_a_letters_projection_adds_only_the_future_plants_that_change_letters(
+    letters_team, pool
+) -> None:
+    """The bundle's share of letter-changing plants until a stratum has 30 plants, then
+    its own: 30 confusable and 10 full-stop multi plants give 30 of 40. A full-stop plant
+    is in neither letters count (now or to come); the Տօնացոյց counts every plant."""
+    proj = _admin(letters_team)["projection"]["inputs"]
+    assert proj["letters_share"] == plants.LETTER_SHARE
+    assert proj["letters_share_from"] == {"single": "bundle", "multi": "bundle"}
+    _plants(pool, 30, "confusable")
+    _plants(pool, 10, "missing-full-stop", caught=False)
+    admin = _admin(letters_team)
+    proj = admin["projection"]["inputs"]
+    assert proj["letters_share"] == {"single": plants.LETTER_SHARE["single"], "multi": 0.75}
+    assert proj["letters_share_from"] == {"single": "bundle", "multi": "plants"}
+    cr = admin["certainty"]["catch_rate"]["multi"]
+    assert (cr["plants"], cr["caught"]) == (30, 30)  # the letters one
+    exact = admin["certainty"]["exact"]["catch_rate"]["multi"]
+    assert (exact["plants"], exact["caught"]) == (40, 30)
+    assert proj["catch"]["multi"] == 1.0  # the letters ĉ, 30 of 30
+
+
+def test_the_tonatsoyts_projection_has_no_letters_share(team, pool) -> None:
+    _plants(pool, 10, "missing-full-stop", caught=False)
+    inputs = _admin(team)["projection"]["inputs"]
+    assert set(inputs) == {"consensus_wrong", "flagged_after_b", "wrong_from", "catch",
+                           "catch_from"}
+
+
+def test_without_a_letters_stage0_the_projection_has_no_bars(
+    pool, seeded: Path, tmp_path: Path, monkeypatch
+) -> None:
+    """A letters book whose plan has no letters-only rate for a group: no scenario to fall
+    back on, so no lines to each bar, and ``missing`` says why (not 0 wrong lines)."""
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    stage0 = {"consensus": LETTERS["stage0"]["consensus"], "flagged": STAGE0["flagged"]}
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, release_bar=LETTERS["release_bar"],
+                                     stage0=stage0))
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    shutil.copy(tmp_path / "plan.json", folder / "review-2026-cycle1.json")
+    admin = _admin(_app(pool, seeded, folder))
+    proj = admin["projection"]
+    assert proj["bars"] == [] and proj["inputs"]["flagged_after_b"] is None
+    assert any("no letters-only stage-0 rate for flagged lines" in m for m in admin["missing"])
+
+
+def test_the_admin_stats_keep_every_plant_for_a_letters_book(letters_team, pool) -> None:
+    """Each person's catch rate and the plant-miss alert measure contributors: every
+    plant counts, mark-only ones too."""
+    _plants(pool, 3, "missing-full-stop", caught=False)
+    got = _get(letters_team, "/api/admin/catch-rate?alpha=0.05", "carol")
+    assert got["strata"]["multi"]["plants"] == 3
+    src = (Path(accuracy.__file__).parent / "admin.py").read_text()
+    assert "LETTER_TYPES" not in src and "types=" not in src  # the stats' catch rate too
