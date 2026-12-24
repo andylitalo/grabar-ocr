@@ -416,7 +416,8 @@ def lock_person(conn: psycopg.Connection, me: dict) -> None:
 
 def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
     """The next free page of ``book``, locked (never a practice page, nor one with a
-    check drawn for me: ``CHECKED_PAGE``). ``SKIP LOCKED`` passes over pages
+    check drawn for me: ``CHECKED_PAGE``, nor one I released or that was requeued from me:
+    ``labeler.requeue``). ``SKIP LOCKED`` passes over pages
     others are claiming right now; a page whose claim committed after this query's snapshot
     is locked but held, so it is skipped too and the next one tried."""
     skip_books: list[str] = []
@@ -427,7 +428,7 @@ def _next_free(conn: psycopg.Connection, me: dict, book: str) -> int:
                WHERE p.book = %(book)s AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
                                  AND c.pass = %(pass)s AND c.state IN ('active', 'done'))
                  AND NOT EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
-                                 AND c.pass = %(pass)s AND c.state = 'released'
+                                 AND c.pass = %(pass)s AND c.state IN ('released', 'requeued')
                                  AND c.contributor = %(me)s)
                  AND NOT EXISTS (SELECT 1 FROM unnest(%(skip_books)s::text[], %(skip_pages)s::int[])
                                  AS s(book, page) WHERE s.book = p.book AND s.page = p.page)

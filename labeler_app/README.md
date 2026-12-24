@@ -47,7 +47,8 @@ src/labeler/
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
                promote-practice, grow-checks, load-grown, withdraw-grown,
                practice-dispute,
-               remove-practice, add-contributor, trust, export
+               remove-practice, add-contributor, trust, requeue-provisional, export
+  requeue.py   requeue-provisional: the pages a failed provisional check lists, sent back
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
                Firebase sign-in, or the dev stub; marks.js: the changed-span marks both
@@ -339,9 +340,10 @@ plants: they get no known-answer items) decide at the set's bar: 2 of 4 caught m
 to `practice` on the book, releases their page of it, alerts the maintainer
 (`provisional check failed`, its detail listing the pages they finished while
 provisional, `practice.provisional_pages`), and their next set is the full one, as is
-every later set on the book. Those pages are not requeued: the maintainer decides, and
-there is no requeue command yet (docs/backlog/second_book.md, "Order of work", step 5);
-until there is, the remedy is correcting their lines through the admin's reports. Pass-B
+every later set on the book. Those pages are not requeued automatically: the maintainer
+decides, and `requeue-provisional` sends them back (below; docs/backlog/second_book.md,
+"Order of work", step 5); a page others have built on is corrected through the admin's
+reports instead. Pass-B
 pages, once pass B is built, would count toward the bound below and be listed: to be
 decided then. While the check
 is open, once they have finished `PROVISIONAL_PAGES` (6) pages of the book, the
@@ -612,6 +614,28 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   trust on the book (default the Տօնացոյց), as the admin route does. A new contributor
   starts in `practice` on every book; the contributors there when the column arrived were
   made `trained` on the Տօնացոյց.
+- **`requeue-provisional --alert ID | --contributor UID [--book B] --by UID [--note …]
+  [--execute]`** sends back the pages a failed provisional check lists
+  (`labeler.requeue`; docs/backlog/second_book.md, section 4, "Provisional rules", and
+  step 5; maintainer, 2026-12-23): the alert's `detail.pages` (`--alert`, a
+  `provisional check failed` alert's id from the admin page), or those of every failed
+  check of the contributor on `--book` (default the Տօնացոյց). A dry run unless
+  `--execute`. Each page's done claim by the person becomes `requeued`, recorded in
+  `requeue` (the claim, the alert, the admin `--by` names, who must be one, the note,
+  when), and the page goes to the front of its queue, as Can't Finish puts it, never
+  served to that person again. Nothing is deleted: their saves stay in the private
+  export but give no line its text; their plants stay in their own record (the failed
+  check, the miss window) but leave the book's catch rate; the page's audit lines are
+  drawn again from the same audit numbers by its next claim; the adjudication items
+  opened from their saves close (a decider holding one gets 409). A page someone has
+  built on since is refused and listed, with its reasons: a pass-B claim on it, a release
+  that locked it, a decision or a typo verdict on one of its lines; correct it through
+  the admin's reports. A pass-B page is refused too, until pass B is built. It prints one
+  JSON line per page listed, `{alert, page, page_number, pass, claim, outcome}`,
+  `outcome` `to requeue` (dry run; with `open_items`, the items it would close, and
+  `open_reports`, the undecided reports on its lines, which stay open), `requeued`,
+  `already requeued`, `refused` (with `reasons`) or `no done claim`, then
+  `{alerts, contributor, book, executed, counts}`. A second run changes nothing.
 - **`add-contributor`** gives each new contributor a random `public_id` (12 hex digits),
   the only id the public export shows, and `--credit` / `--no-credit` sets whether they
   are named in the release notes' credits (off for a new contributor; an update without
@@ -627,7 +651,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
     {engine, text}, final {text, status}, submissions [{contributor, pass, text,
     raw_text, status, at, seconds}]}`, `successor` and no `final` for a retired region,
     and `group` in the final release. Submissions are those of every claim not in
-    progress (a resumed lapsed or released claim's saves drop out until it is done). The
+    progress (a resumed lapsed or released claim's saves drop out until it is done; a
+    requeued claim's stay, though they give no line its text: `requeue-provisional`). The
     files are written to a folder beside `OUT` and swapped in whole once complete; `OUT`
     may hold nothing else. The final status is `resolved` > `verified` (A = B) > `single` > `machine`;
     a line marked illegible, bad crop or unlisted is `invalid` until resolved, and a
@@ -673,7 +698,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   - to `DIR` (outside this repo: refused inside it), `release.json`, `plants.jsonl`,
     `audit.jsonl` (each package's audit and blank lines), `groups.jsonl` (until the final
     release), `gold.jsonl`, `alerts.jsonl`, `typo_marks.jsonl` (every typo mark on a save
-    of a claim not in progress, released and lapsed claims' too, then every verdict),
+    of a claim not in progress, released, lapsed and requeued claims' too, then every
+    verdict),
     `agreements.jsonl` (one record per acceptance of the contributor agreement,
     `{contributor, first_name, last_name, version, agreed_at}`, names only for those
     credited; its header's `work_before_acceptance` lists each contributor with saves,

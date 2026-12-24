@@ -33,7 +33,8 @@ checked plants in real work on the book since then (``caught`` not null:
 the set's bar: at least half caught. Met at ``VERIFY_PLANTS``, they are ``trained``;
 failed, or out of reach once too many are missed (3 of 4), they are ``practice`` again
 there, the maintainer is alerted (``provisional check failed``, listing the pages they
-finished while provisional: none is requeued, the maintainer decides), and their next
+finished while provisional: none is requeued automatically; the maintainer decides, and
+``labeler.cli requeue-provisional`` sends them back, ``labeler.requeue``), and their next
 set is the full one, as is every later set on the book: after a failed short set, a
 failed check, or the maintainer setting ``practice`` again. While the check is open,
 ``PROVISIONAL_PAGES`` pages finished there alert the maintainer once per person and book
@@ -1610,7 +1611,8 @@ def provisional_pages(conn: psycopg.Connection, contributor: int, book: str) -> 
     ``{page, page_number, pass}``: a page released or lapsed is not finished. Either pass:
     pass-B pages, once pass B is built, would count toward ``PROVISIONAL_PAGES`` and be
     listed, to be decided then. None are requeued on a failed check; the maintainer
-    decides (maintainer, 2026-12-23), and there is no requeue command yet."""
+    decides (maintainer, 2026-12-23), with ``labeler.cli requeue-provisional``
+    (``labeler.requeue``). A requeued page is not done, so it leaves this list."""
     return [
         dict(r)
         for r in conn.execute(
@@ -1666,7 +1668,7 @@ def verify(conn: psycopg.Connection, contributor: int, book: str) -> dict | None
     back to ``practice`` on the book (their active claim there released, as any change
     away from real work), with an alert (``provisional check failed``) that lists the
     pages they finished while provisional (``provisional_pages``: none is requeued, the
-    maintainer decides), and their next set is the full one (``set_size``). Both changes
+    maintainer decides: ``labeler.requeue``), and their next set is the full one (``set_size``). Both changes
     are recorded with source ``verification``. While it is open, once they have finished
     ``PROVISIONAL_PAGES`` pages there, the maintainer is alerted, once per person and
     book (``provisional check open``); nothing else changes. Returns the check
