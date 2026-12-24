@@ -2886,7 +2886,11 @@ Decided 2026-12-07 (maintainer): p497 and p610, taken in that order.
   active.
   `practice check --hires` adds each line's crop cut from the page PDF at the scan's own
   resolution (the practice pages' scans are 600 DPI, 1-bit: twice the render's), for the
-  faded letters the render blurs.
+  faded letters the render blurs. Another book's keys are checked the same way, with
+  `GRABAR_BOOK` naming it: `practice check` reads the book's v4 seed bundle by the
+  labeler's own reader and shows the readers its header names (the Ճաշոց's: one corrector,
+  `carbon`, and the two raw engines), and cuts the hires crops from the page PDFs under
+  the book's data root (the Ճաշոց's are 600 DPI scans too).
 - **Out of the queue and the bound** (maintainer, 2026-12-07): a practice page is never
   served for review, and its keyed lines leave the bound's groups: their final text is
   the key, so they add no wrong line, and since each line's *u* is drawn on its own, the

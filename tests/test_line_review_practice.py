@@ -590,3 +590,120 @@ def test_check_and_validate_say_when_there_is_no_grown_folder(wworld, tmp_path, 
     assert pr.main(["check", "530", "--task", "grown", "--bundle", str(wworld["bundle"]),
                     "--out", str(tmp_path / "out")]) == 2
     assert "no grown/ folder" in capsys.readouterr().err
+
+
+# --- the sheet pinned on the Տօնացոյց's v3 bundle, and another book's v4 -----------------
+
+PINNED_V3 = Path(__file__).with_name("fixtures") / "practice_sheet_v3.md"
+NOW = "2026-12-24T00:00:00+00:00"
+
+
+def _pinned_sheet(mod, world: dict, tmp_path: Path, monkeypatch) -> str:
+    """``mod``'s sheet of p530 on the v3 bundle, with a line not typed, one for attention,
+    a key as stored, a capital, a current and a stale verdict and a poorly printed letter;
+    its clock fixed and the temp dir written ``<tmp>``."""
+    monkeypatch.setattr(mod, "_now", lambda: NOW)
+    type_key({k: v for k, v in KEY_W.items() if k != "p530.001"})
+    mod.record_verdict("p530.002", "agree", short(KEY_W["p530.002"]))
+    mod.record_verdict("p530.004", "key-wrong", short(KEY_W["p530.004"]), "the print: րական")
+    mod.record_worn("p530.003", 3, 1, "Ջ")
+    type_key({"p530.004": "րական դձ. տէրն"})  # the verdict on it is stale now
+    md = mod.sheet(W_PAGE, world["bundle"], tmp_path / "pinned").read_text(encoding="utf-8")
+    return md.replace(str(tmp_path), "<tmp>")
+
+
+def test_the_tonatsoyts_v3_sheet_is_byte_identical(wworld, tmp_path, monkeypatch):
+    # PINNED_V3 was written by this test's _pinned_sheet on main before the sheet read v4
+    # bundles (34e148a): the Տօնացոյց's sheet doesn't change with them
+    assert _pinned_sheet(pr, wworld, tmp_path, monkeypatch) == PINNED_V3.read_text(
+        encoding="utf-8")
+
+
+V4_READERS = ("carbon",), ("tess-calfa-n", "paddle-calfa-tiny")
+
+
+def _v4_bundle(tmp_path: Path, world: dict, header: dict | None = None) -> Path:
+    """The Ճաշոց's seed bundle of the world's p530: v4, its ids prefixed ``ch:``, one
+    corrector (carbon) and the raw engines named in its header."""
+    head = {"format": "labeler-seed", "version": 4, "book": "chashots",
+            "layout": "chashots-2026", "page": W_PAGE, "groups": {"from": "dev"},
+            "engines": list(V4_READERS[0]), "raw": list(V4_READERS[1]), **(header or {})}
+    readings = {"p530.001": "ԿԱՆՈՆ", "p530.002": "Հոգւոյն", "p530.003": "օր ՚ի Զատկէն։",
+                "p530.004": "րական դձ. տէրն"}
+    rows = [head]
+    for lid, text in readings.items():
+        rs = dict.fromkeys(V4_READERS[0] + V4_READERS[1], text)
+        if lid == "p530.003":
+            rs["paddle-calfa-tiny"] = "օր ի Զատկէն"
+        rows.append({"region": f"ch:{world[lid]}", "line_id": f"ch:{lid}", "readings": rs,
+                     "group": "consensus"})
+    folder = tmp_path / "v4"
+    folder.mkdir(exist_ok=True)
+    (folder / f"page_{W_PAGE}.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    return folder
+
+
+def test_a_v4_bundle_is_read_by_the_readers_its_header_names(wworld, tmp_path, monkeypatch):
+    monkeypatch.setenv("GRABAR_BOOK", "chashots")
+    bundle = pr.read_bundle(W_PAGE, _v4_bundle(tmp_path, wworld))
+    assert (bundle.correctors, bundle.engines) == V4_READERS
+    # keyed by the region as the book's layout writes it, without the prefix
+    assert sorted(bundle.lines) == sorted(wworld[f"p530.00{i}"] for i in range(1, 5))
+    c = pr.line_check("օր 'ի Զատկէն:", bundle.lines[wworld["p530.003"]], None,
+                      bundle.correctors, bundle.engines)
+    assert c["agree"] == {"carbon": True, "tess-calfa-n": True, "paddle-calfa-tiny": False}
+    assert c["correctors_agree"] and c["key_is_consensus"] and not c["attention"]
+
+
+def test_check_verdict_worn_and_validate_on_another_books_v4_bundle(wworld, tmp_path,
+                                                                     monkeypatch, capsys):
+    monkeypatch.setenv("GRABAR_BOOK", "chashots")
+    folder = _v4_bundle(tmp_path, wworld)
+    type_key(KEY_W)
+    out = tmp_path / "out"
+    assert pr.main(["check", "--bundle", str(folder), "--out", str(out)]) == 0
+    md = (out / "review_530.md").read_text(encoding="utf-8")
+    assert "- the key is the corrector's (carbon) reading after the fold on 3 of 4 typed " \
+           "lines" in md
+    assert "marked for attention (1): p530.004" in md
+    assert "| carbon | `ԿԱՆՈՆ` | yes |" in md and "| argon |" not in md
+    assert "| paddle-calfa-tiny | `օր ի Զատկէն` | **no** |" in md
+    assert "- the key is the corrector's (carbon) reading: **no**; seed group: consensus" in md
+    assert "correctors agree with each other" not in md
+    for lid, text in KEY_W.items():
+        assert pr.main(["verdict", lid, "agree", "--key", short(text)]) == 0
+    assert pr.main(["worn", "p530.004", "--word", "1", "--letter", "2", "--looks", "ա"]) == 0
+    capsys.readouterr()
+    assert pr.main(["validate"]) == 0
+    assert capsys.readouterr().out == (
+        "p530: ready: all 4 lines typed and marked agree; 1 poorly printed letter recorded\n")
+    md = pr.sheet(W_PAGE, folder, tmp_path / "again").read_text(encoding="utf-8")
+    assert "verified (typed, and agree at the current key): 4 of 4 lines" in md
+    assert "- poorly printed: `ո` at 1 looks like `ա` (current)" in md
+
+
+@pytest.mark.parametrize(
+    "book, header, error",
+    [
+        ("tonatsoyts", {}, "the chashots bundle, not the tonatsoyts one"),
+        ("chashots", {"raw": ["carbon"]}, "each once and none in both"),
+        ("chashots", {"version": 5}, "not a labeler-seed v3 or v4 bundle"),
+    ],
+)
+def test_a_bundle_the_labeler_refuses_or_of_another_book_is_refused(
+        wworld, tmp_path, monkeypatch, capsys, book, header, error):
+    monkeypatch.setenv("GRABAR_BOOK", book)
+    type_key(KEY_W)
+    folder = _v4_bundle(tmp_path, wworld, header)
+    assert pr.main(["check", "--bundle", str(folder), "--out", str(tmp_path / "out")]) == 2
+    assert error in capsys.readouterr().err
+
+
+def test_check_refuses_out_inside_the_books_data_root(wworld, tmp_path, monkeypatch, capsys):
+    root = tmp_path / "book-root"
+    monkeypatch.setattr(tr, "REPO_ROOT", root)  # another book's root, beside this repo
+    assert pr.main(["check", "--bundle", str(wworld["bundle"]),
+                    "--out", str(root / "runs" / "practice")]) == 2
+    assert "inside the book's data root" in capsys.readouterr().err
+    assert not (root / "runs").exists()

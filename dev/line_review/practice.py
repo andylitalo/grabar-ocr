@@ -20,15 +20,18 @@ the pages default to every page with a ``grown/`` file. ``labeler.cli load-grown
 them once every line is marked ``agree``.
 
 - ``check`` writes a review sheet per page (``review_<N>.md``, with each line's crop and
-  the page around it): the key, the three correctors' and the two engines' readings from
-  the cycle1 seed bundle (``runs/labeler_seed/cycle1``, read only), whether each agrees
-  with the key after the fold (``grabar_shared.text.fold``), the key's text-rule flags,
-  the capital check on a drop-cap line, and the line's verdict so far. The sheet holds
-  answers, so it goes to a new scratch directory outside this repo unless ``--out``
-  names one. With ``--hires`` it also cuts each line from the page PDF
-  (``data/pages/<N>.pdf``, or ``--pdfs DIR``) rendered at the scan's own resolution, at
-  least twice the render's (``hires_page``), with the same polygon scaled: the 300-DPI
-  render blurs the faded letters that tell ղ from զ or գ from դ.
+  the page around it): the key, the correctors' and the raw engines' readings from the
+  cycle1 seed bundle (``runs/labeler_seed/cycle1`` under the book's data root, read only,
+  through the labeler's own reader, ``labeler.bundle.read_page``: the Տօնացոյց's v3 has
+  the trio and the two Calfa engines, another book's v4 names its own in its header),
+  whether each agrees with the key after the fold (``grabar_shared.text.fold``), the
+  key's text-rule flags, the capital check on a drop-cap line, and the line's verdict so
+  far. The sheet holds answers, so it goes to a new scratch directory outside this repo
+  unless ``--out`` names one, outside the book's data root too. With ``--hires`` it also
+  cuts each line from the page PDF (``data/pages/<N>.pdf`` under the book's data root, or
+  ``--pdfs DIR``) rendered at the scan's own resolution, at least twice the render's
+  (``hires_page``), with the same polygon scaled: the 300-DPI render blurs the faded
+  letters that tell ղ from զ or գ from դ.
 - A Claude Code session works through the sheet, compares every key line with its crop,
   and records each verdict with ``verdict``: it appends to
   ``<private>/transcriptions/practice/verify_<N>.jsonl`` (format:
@@ -55,7 +58,6 @@ them once every line is marked ``agree``.
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import re
 import sys
@@ -64,8 +66,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import books
 import fitz  # PyMuPDF, as data_prep.pdf_slicer
 from grabar_shared import capitals as caps
+from grabar_shared import ids
 from grabar_shared import practice as pv
 from grabar_shared import text as tx
 from PIL import Image
@@ -75,9 +79,10 @@ from data_prep.pdf_slicer import pdf_to_images
 from . import crops, jsonfmt, layout, storage
 from . import transcribe as tr
 
-BUNDLE_DIR = tr.REPO_ROOT / "runs" / "labeler_seed" / "cycle1"
+BUNDLE_DIR = tr.REPO_ROOT / "runs" / "labeler_seed" / "cycle1"  # the chosen book's
 PDF_DIR = tr.REPO_ROOT / "data" / "pages"  # <N>.pdf, one page each (gitignored)
-BUNDLE_FORMAT = ("labeler-seed", 3)  # labeler_app/src/labeler/bundle.py
+# A v3 bundle's readers (the Տօնացոյց's: the trio, then the raw Calfa engines); a v4
+# header names its own (``engines``, ``raw``: labeler_app/src/labeler/bundle.py)
 CORRECTORS = ("argon", "opus", "gpt")
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 GROWN = "grown"  # the grown checks' task (labeler.grown; Phase 12, "R1 design", Part 3)
@@ -126,15 +131,41 @@ def key_texts(page: int, lines: list[dict] | None = None,
     return key, untyped
 
 
-def read_bundle(page: int, bundle_dir: Path) -> dict[str, dict]:
-    """The seed bundle's lines of the page, by region (read only)."""
+@dataclass(frozen=True)
+class Bundle:
+    """A seed bundle page: its lines by region, and the readers their ``readings`` are
+    keyed by, the correctors and then the raw engines."""
+
+    lines: dict[str, dict]
+    correctors: tuple[str, ...] = CORRECTORS
+    engines: tuple[str, ...] = ENGINES
+
+
+def read_bundle(page: int, bundle_dir: Path) -> Bundle:
+    """The seed bundle's page (read only), by the labeler's own reader
+    (``labeler.bundle.read_page``: v3 or v4, its header checked). A v3 bundle is the
+    Տօնացոյց's, read by ``CORRECTORS`` and ``ENGINES``; a v4 header names its book and its
+    readers; its lines are keyed by their regions as the book's layout writes them.
+    Refuses a bundle of another book than the chosen one (``GRABAR_BOOK``)."""
+    from labeler import bundle as seed  # the labeler's (the dev extra), as audit_plan does
+
     path = bundle_dir / f"page_{page}.jsonl"
     if not path.exists():
         raise PracticeError(f"no seed bundle page {path}: pass --bundle DIR")
-    header, *lines = (json.loads(s) for s in path.read_text(encoding="utf-8").splitlines() if s)
-    if (header.get("format"), header.get("version")) != BUNDLE_FORMAT:
-        raise PracticeError(f"{path}: not a {BUNDLE_FORMAT[0]} v{BUNDLE_FORMAT[1]} bundle")
-    return {ln["region"]: ln for ln in lines}
+    try:
+        header, lines = seed.read_page(path)
+    except seed.SeedError as e:
+        raise PracticeError(str(e)) from e
+    chosen = books.current().id
+    if seed.book(header) != chosen:
+        raise PracticeError(f"{path}: the {seed.book(header)} bundle, not the {chosen} one: "
+                            "pass the chosen book's --bundle, or set GRABAR_BOOK")
+    # by the region as the layout writes it: another book's bundle prefixes its ids
+    # (``ch:p101/…``), its layout doesn't (``grabar_shared.ids.own``)
+    lines_by_region = {ids.own(ln["region"])[1]: ln for ln in lines}
+    if header["version"] == 3:
+        return Bundle(lines_by_region)
+    return Bundle(lines_by_region, tuple(header["engines"]), tuple(header["raw"]))
 
 
 def verify_path(page: int, task: str = tr.PRACTICE) -> Path:
@@ -269,25 +300,28 @@ def capital_check(key: str, bundle_line: dict | None, initial: str | None) -> di
             "agree": key_letter is not None and all(v == key_letter for v in letters.values())}
 
 
-def line_check(key: str, bundle_line: dict | None, initial: str | None = None) -> dict:
-    """Everything the sheet says about one key line."""
+def line_check(key: str, bundle_line: dict | None, initial: str | None = None,
+               correctors: tuple[str, ...] = CORRECTORS,
+               engines: tuple[str, ...] = ENGINES) -> dict:
+    """Everything the sheet says about one key line, against its bundle's readers
+    (``Bundle.correctors`` and ``Bundle.engines``)."""
     readings = (bundle_line or {}).get("readings", {})
     folded = tx.fold(key)
-    agree = {r: tx.fold(readings[r]) == folded for r in (*CORRECTORS, *ENGINES) if r in readings}
-    correctors = [tx.fold(readings[r]) for r in CORRECTORS if r in readings]
+    agree = {r: tx.fold(readings[r]) == folded for r in (*correctors, *engines) if r in readings}
+    read = [tx.fold(readings[r]) for r in correctors if r in readings]
     cap = capital_check(key, bundle_line, initial)
     flags = key_flags(key)
     return {
         "version": pv.key_version(key),
         "stored": tx.normalize(key),
-        "readings": {r: readings.get(r) for r in (*CORRECTORS, *ENGINES)},
+        "readings": {r: readings.get(r) for r in (*correctors, *engines)},
         "agree": agree,
-        "correctors_agree": len(correctors) == len(CORRECTORS) and len(set(correctors)) == 1,
-        "key_is_consensus": all(agree.get(r) for r in CORRECTORS),
+        "correctors_agree": len(read) == len(correctors) and len(set(read)) == 1,
+        "key_is_consensus": all(agree.get(r) for r in correctors),
         "group": (bundle_line or {}).get("group"),
         "flags": flags,
         "capital": cap,
-        "attention": bundle_line is None or not all(agree.get(r) for r in CORRECTORS)
+        "attention": bundle_line is None or not all(agree.get(r) for r in correctors)
         or bool(flags) or (cap is not None and not cap["agree"]),
     }
 
@@ -336,6 +370,14 @@ def _code(s: str | None) -> str:
     return "`" + s.replace("`", "ˋ").replace("|", "\\|") + "`"
 
 
+def _whose(correctors: tuple[str, ...]) -> str:
+    """The sheet's name for the correctors' reading: ``the three correctors'`` for the
+    Տօնացոյց's trio, ``the corrector's (carbon)`` for one."""
+    if len(correctors) == 1:
+        return f"the corrector's ({correctors[0]})"
+    return f"the {({2: 'two', 3: 'three'}).get(len(correctors), len(correctors))} correctors'"
+
+
 def _verdict_cell(rec: dict | None, version: str | None) -> str:
     if rec is None:
         return "none yet"
@@ -382,7 +424,8 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
                      "The key has no `done` text for this line: type it in "
                      "`/transcribe?set=practice`, then rerun `check`.", ""]
             continue
-        c = line_check(text, bundle.get(region), ln.get("initial"))
+        c = line_check(text, bundle.lines.get(region), ln.get("initial"), bundle.correctors,
+                       bundle.engines)
         if c["attention"]:
             attention.append(lid)
         consensus += c["key_is_consensus"]
@@ -397,10 +440,13 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
         for r, reading in c["readings"].items():
             same = "" if reading is None else ("yes" if c["agree"][r] else "**no**")
             body.append(f"| {r} | {_code(reading)} | {same} |")
+        is_key = "yes" if c["key_is_consensus"] else "**no**"
+        group = f"seed group: {c['group'] or 'not in the bundle'}"
         body += ["",
                  f"- correctors agree with each other: {'yes' if c['correctors_agree'] else 'no'};"
-                 f" the key is their reading: {'yes' if c['key_is_consensus'] else '**no**'};"
-                 f" seed group: {c['group'] or 'not in the bundle'}",
+                 f" the key is their reading: {is_key}; {group}"
+                 if len(bundle.correctors) > 1 else
+                 f"- the key is {_whose(bundle.correctors)} reading: {is_key}; {group}",
                  f"- key flags: {'; '.join(c['flags']) if c['flags'] else 'none'}"]
         if c["capital"]:
             cap = c["capital"]
@@ -430,7 +476,7 @@ def sheet(page: int, bundle_dir: Path, out: Path, pdf_dir: Path | None = None,
             "## Summary", "",
             f"- lines: {len(lines)}; typed: {len(key)}; not typed: {len(untyped)}"
             + (f" ({', '.join(untyped)})" if untyped else ""),
-            f"- the key is the three correctors' reading after the fold on {consensus} "
+            f"- the key is {_whose(bundle.correctors)} reading after the fold on {consensus} "
             f"of {len(key)} typed lines",
             f"- marked for attention ({len(attention)}): {', '.join(attention) or 'none'}",
             f"- verified (typed, and agree at the current key): {verified}",
@@ -603,6 +649,17 @@ def _letters(n: int) -> str:
     return f"{n} poorly printed letter{'' if n == 1 else 's'}"
 
 
+def _inside(out: Path) -> str | None:
+    """What ``--out`` is inside that a sheet must not be written to: this repo, or the
+    chosen book's data root (the Ճաշոց's is its own repo); None for neither."""
+    out = out.resolve()
+    if out.is_relative_to(books.CODE_ROOT):
+        return "this repo"
+    if out.is_relative_to(tr.REPO_ROOT):
+        return f"the book's data root {tr.REPO_ROOT}"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m dev.line_review.practice",
                                  description=__doc__.split("\n\n")[0])
@@ -645,8 +702,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "check":
-            if args.out is not None and args.out.resolve().is_relative_to(tr.REPO_ROOT):
-                raise PracticeError(f"--out {args.out} is inside this repo: the sheet holds "
+            where = _inside(args.out) if args.out is not None else None
+            if where:
+                raise PracticeError(f"--out {args.out} is inside {where}: the sheet holds "
                                     "answers, so write it outside (or omit --out)")
             out = args.out or Path(tempfile.mkdtemp(prefix="practice-check-"))
             default = task_pages(args.task)  # refuses a missing grown/ folder
