@@ -1,7 +1,8 @@
 # Ճաշոց: can a passage-aware Claude pass lower the machine text's letter errors? (an offline test)
 
-**Status: planned 2026-12-24; nothing built or run.** Budget for the run: **under $12 in
-all, retries included** (maintainer, 2026-12-24). Writing this plan made no paid call and
+**Status: decided 2026-12-24 (all 10 decisions as recommended); the runner, guard and
+scorer are built (`experiments/chashots_context/`), and no request has been sent.** Budget
+for the run: **under $12 in all, retries included** (maintainer, 2026-12-24). Writing this plan made no paid call and
 downloaded nothing. Its figures come from logged runs and from a free local count on files
 already on disk (below, "What is known already").
 
@@ -65,7 +66,7 @@ p.520's key is finished, the set is about **299 lines** on the same 10 pages.
 
 **Which count.** A line counts once its record is `done` in a **committed** revision of
 `grabar-ocr-private`. The runner reads a commit the maintainer names and records its sha.
-Left out: bad crops (`bad-crop`, and any a later check marks), lines whose region is no
+Left out: bad crops (`bad-crop`, and any a later check marks), lines typed `illegible`, lines whose region is no
 longer in the layout (reported as a count), and lines typed `done` only in a working copy.
 
 **The group** of each line is its cycle-1 group from the freeze file: `consensus` (Gemini
@@ -105,8 +106,10 @@ One request a page, built as the Ճաշոց's `jv4-all` is (`books/chashots.py`,
   `scaled` crops (`--drop-caps`, as the book-wide run);
 - **text:** each line numbered in reading order with its current reading, and the two
   engines' readings where they differ from it:
-  `<n>\tG: <current> ‖ T: <tesseract> ‖ P: <paddle>`. The engines' readings get the book's
-  rules (`engines_ruled`), so the abbreviation mark reads `՛՛` throughout;
+  `<n>\t<current> ‖ A: <tesseract> ‖ B: <paddle>`, or `<n>\t<current>` where both equal it
+  (`typed.same` after the `՚ի` rule). This is `correct.py`'s label form, so its echo check
+  and label stripping apply. The engines' readings get the book's rules (`engines_ruled`),
+  so the abbreviation mark reads `՛՛` throughout;
 - **the task:** return every line corrected to exactly what is printed:
   - keep pativ `՟`, and every abbreviation as printed with its mark; never expand one;
   - no spelling fixes, no standard or modern forms;
@@ -122,8 +125,9 @@ between its neighbours) didn't help on the Տօնացոյց.
 
 The answer is parsed and aligned as `correct.py` does (`parse`, `align_rows`, `patterns`,
 one second ask of a misaligned page, `reask` of the lines still misaligned). The drift
-guard (`drifted`) is widened to the three readings, so a line near the current reading
-isn't rejected. A line that falls back keeps A's reading and is counted apart.
+guard (`drifted`) is widened to the current reading: a line `parse_reasons` judges too far,
+shifted or swapped from the engines is taken when it is within `drifted`'s bound of its own
+current reading and no nearer a neighbour's (`run.judge`). A line that falls back keeps A's reading and is counted apart.
 
 ### C: B plus the printed passage
 
@@ -157,7 +161,7 @@ never from the typed answers:
    machine text) and marked so.
 
 The windows are written to a file (`passages.jsonl`: page, verse ranges, how each was
-found, fit distance) before any call, and the run records its sha256. Each page's
+found and from which citation, and which lines each range covers) before any call, and the run records its sha256. Each page's
 reference is fixed before the call and can be checked. On pages with no passage, C's
 request equals B's, and the report gives coverage: the share of scored lines inside a
 window.
@@ -188,8 +192,10 @@ modern Armenian, so it is out. The candidates:
 
 **The risk: the familiar text written over the print.** C sees a text that is usually
 right, so it may copy it where this printing differs. Opus may also write the Bible it
-remembers with no reference shown, so B is the control. For each scored line inside a
-window, with every comparison on `letters`:
+remembers with no reference shown, so B is the control. For each scored line on a
+page C was shown a passage for (fitted to its own window, or to the whole passage when no
+window holds it; the lines a window holds are reported apart from the rest, which include
+headings and rubrics), with every comparison on `letters`:
 
 - *ref* is the reference window. *d(x)* is the edit distance from *x* to its best-fitting
   stretch of *ref* (`fit`, free ends);
@@ -313,9 +319,11 @@ costs its central estimate, and 9 at its upper.
 **The cost guard,** in the runner, stops spending before $12:
 
 - **A hard cap of $11.00** (`CAP`), with the prices in one table (`PRICES`).
-- **A ledger across runs and stages,** append-only (`ledger.jsonl` in the test's run
-  root). A *reservation* is written before each request and *settled* with its usage
-  after. Every start reads the ledger: the spend is the settled costs plus every open
+- **A ledger across runs and stages,** append-only, at one fixed path apart from every
+  checkout and data root (`~/.config/grabar-ocr/context_test/ledger.jsonl`; maintainer,
+  2026-12-24), so no moved root, scratch copy or `git clean` starts a fresh cap. A paid
+  run refuses `GRABAR_BOOK_ROOT`, and a book root other than the registry's. A
+  *reservation* is written before each request and *settled* with its usage after. Every start reads the ledger: the spend is the settled costs plus every open
   reservation, so a run killed mid-call still counts that call in full.
 - **Before each request,** its input tokens are counted: the exact request, by
   Anthropic's token-counting endpoint, which isn't billed. The reservation is input × $4/M
@@ -323,14 +331,23 @@ costs its central estimate, and 9 at its upper.
   so a reservation is at most about $0.44. **If spend + reservation > CAP, nothing is
   sent**: the run stops and prints what was done and what's left.
 - **After each request,** the reservation is settled with the reply's input and output
-  tokens. A refused request, or one answered by a fallback model (`Declined`), is settled
-  with its usage. A timeout with no usage stays at its full reservation. A page that hits
+  tokens. The test asks for no server-side fallback (a fallback's answer is no vote, and its
+  usage would leave the refused attempt out) and turns off the SDK's own retries, so every
+  send is reserved first. A refused request (`Declined`) is settled with its usage; one
+  rejected before answering (a 4xx) at nothing, and only a 429 is sent again. A timeout, a
+  dropped connection or a 5xx stays at its full reservation until settled by hand from the
+  Console's figures (`run ledger --open`, `run ledger --settle <id> --usd <x> --note <why>`;
+  below the reservation's own amount only with `--below-reservation`). Once a page's first
+  answer is in, a later ask that is refused, rejected, fails after its retries or would pass
+  the cap keeps that answer, skips the page's remaining asks and marks it `incomplete`. A page that hits
   `max_tokens` is a misaligned page, and its second ask goes through the guard like any
   request.
 - **One request at a time,** so no two reservations race.
-- **A dry run** (`--dry-run`) builds and counts every planned request, prints the central
+- **A dry run** (the default; `--execute` sends) builds every planned request, estimates
+  its tokens offline (`--count-tokens`: counted by the free endpoint), prints the central
   and worst-case cost, and sends nothing. The real run refuses to start when the worst
-  case of what it plans exceeds what the cap leaves.
+  case of its first asks exceeds what the cap leaves. The offline dry run on 2026-12-24:
+  20 first asks, $3.68 central, $7.94 at most.
 - **A second wall,** outside the code (decision 5): a key of its own for the test, with a
   spend limit of $12 on its workspace in the Anthropic Console, if the account offers one.
 
@@ -339,46 +356,51 @@ costs its central estimate, and 9 at its upper.
 **Reused:**
 
 - `dev/ocr_eval/correct.py`:
-  - `call_anthropic`: streaming, effort, the server-side fallback, and `Declined` for
-    refusals and fallback answers;
-  - `Meter`;
-  - `page_images`, with `common.drop_cap_crops` for the `scaled` crops;
-  - `page_prompt`, extended with the current reading;
-  - `parse`, `align_rows`, `patterns`, `drifted` (widened to three readings),
-    `correct_page`'s second ask and `reask`;
-  - `save_reply` and `replay`: every raw answer is kept, so a parser fix replays for free;
-  - `with_retries`.
-- `books/chashots.py`: `corrector_prompts`, `jv4-all`'s base.
-- `dev/ocr_eval/gemini_engine.py`: `CORRECTOR`, `ruled`, `engines_ruled`, and `read` for
-  the groups.
+  - `call_anthropic` (streaming, effort, `Declined` for refusals), given three optional
+    arguments: `max_tokens`, `fallbacks` (none for this test) and `max_retries` (0 here);
+    its request content, factored out as `anthropic_content`, which the token count shares;
+  - `page_images` with every line imaged, and `common.drop_cap_crops` for the `scaled` crops;
+  - `parse_reasons` (`keep_answer`), with `align_rows` and `patterns` inside it,
+    `misaligned`, `reask_windows` with `REASK_CONTEXT`, and `drifted`'s bounds
+    (`MAX_CHANGE`, `SHIFT_REACH`) for the widened guard;
+  - `save_reply`, given an optional `extra` (what was asked, the arm, the settings' hash
+    and the code commit), so the runner's own `replay` rebuilds a run's predictions;
+  - `layout_lines`, `ENGINES`, `CALL_SETTINGS`' effort, `HTTP_TIMEOUT_S`, `_load_env`.
+- `books/chashots.py`: the book's `DESCRIPTION` (made public). B's prompt is its own, with
+  `jv4-all`'s look-alike-letter guidance, not `corrector_prompts`' text.
+- `dev/ocr_eval/gemini_engine.py`: `CORRECTOR`, `ENGINES`, `load_inputs` (so `ruled` and
+  `engines_ruled`), `ruled` for the arms' answers, `RULES`, and `read` for the groups.
+- `dev/ocr_eval/common.py`: `use_set`, `drop_caps_settings`, and `hold` for the run's lock.
 - `grabar_shared.text.letters` and `apostrophe_i`; `dev/ocr_eval/typed.same`;
-  `dev/ocr_eval/score.edits`; `grabar_shared.stats`; the bootstrap of `ceiling.py`
-  (`_resamples`).
-- `experiments/chashots_pilot/bible_check.py`: `load_bible` (through `parse_arak29`), its
-  `letters`, `fit`, `locate`, `MATCH_SHARE` and `MIN_LETTERS`. `score_typed.py`'s report,
-  exact and letters side by side.
+  `dev/ocr_eval/score.edits` and `normalize`; `grabar_shared.stats`' Clopper–Pearson
+  bounds. The bootstraps are the scorer's own, seeded.
+- `experiments/chashots_pilot/bible_check.py`: `letters`, `fit`, `MATCH_SHARE` and
+  `MIN_LETTERS`. The cache is read through `parse_arak29` directly, and lines are placed by
+  word pairs as `locate` does, within the cited book.
 - The answers through `transcribe.transcriptions_dir()`, which refuses without the private
-  checkout.
+  checkout, read at a commit with `git show`; the rows under `transcribe.PRIVATE_ROOT`.
 - The letter-numeral parser of `armenian-lectionary` (`dev/volume_one_readings.py`,
   `arm_to_int`), copied with a note of its source, as `bible_verse_lookup.md`'s decision 7
   recommends.
 
-**New, in a later code PR** (not this one), under `experiments/chashots_context/`:
+**New,** under `experiments/chashots_context/` (built 2026-12-24; `book.py` holds what it
+reads from the book, `guard.py` the cap and ledger):
 
 - `passages.py`: the citations from the machine text, the table from book names to the
-  source's codes (checked book by book), the windows, and `passages.jsonl`;
-- `run.py`: the two prompts (`ctx-b`, `ctx-c`), the guard and its ledger, and the page loop.
-  It writes predictions files (`ctx-opus-5.5-b`, `ctx-opus-5.5-c`) and raw answers under
-  `grabar-chashots/runs/context_test/` (gitignored). It never imports the answers;
-- `score.py`: the measures, intervals, pairs, worse lines and overwrites. It prints counts
-  and writes per-line rows to `grabar-ocr-private/books/chashots/context_test/`;
-- tests, with a fake client and no paid call:
-  - the guard stops before a request that would cross the cap; a restart reads the
-    ledger; an open reservation and a timeout count in full;
-  - a request holds only layout, image and prediction content, and `run.py` imports no
-    answer reader;
-  - the scorer and the overwrite counts on synthetic lines, and a window on a synthetic
-    Bible;
+  source's codes (checked book by book), the windows, `passages.jsonl`, and the chapter
+  hashes that pin the cache (`check`);
+- `run.py`: the two prompts (B's, and C's with the reference rules), the page loop, every
+  request through the guard, and `replay`. Each arm's settings pin the system prompt and a
+  sample request's hash; each page records the code commit and, for C, its passage's
+  sha256. It writes predictions files (`ctx-opus-5.5-b`, `ctx-opus-5.5-c`) and raw answers
+  under `grabar-chashots/runs/context_test/` (gitignored). It never imports the answers;
+- `score.py`: the measures, intervals, pairs, worse lines, overwrites and bars. It refuses
+  C's predictions unless the passages file and each page's passage are the ones C was
+  sent. It prints counts and writes per-line rows to
+  `grabar-ocr-private/books/chashots/context_test/<commit[:12]>/`;
+- tests, with fake clients and no paid call: the guard and ledger, every error path of a
+  send and of a page's later asks, the run's lock and refusals, `replay`, the passage
+  windows on a made-up Bible, the pins, and the scorer on synthetic lines;
 - a README: how to run, and the results as counts.
 
 **Privacy.** No typed text, line text or reference text goes into this public repo: the
@@ -445,6 +467,17 @@ In no case does C's reference text become the text of a line that skips review.
 10. **The smoke page:** p.102, with no typed lines. Parsing, alignment and its passage
     windows are checked there by eye, and no prompt changes after a scored line is seen.
     **Recommend as written.**
+
+**Decided with the runner** (maintainer, 2026-12-24):
+
+- **Bar 4's overwrites** are counted over every line of a page C was shown a passage for,
+  the lines a window holds reported apart from the rest (headings and rubrics among them),
+  since C sees the whole passage. Bar 4 uses the totals.
+- **Bar 2's exact-line route** holds only with no letter line broken (the strict reading
+  of "no letters harm").
+- **Lines typed illegible** are left out of the scored set, as bad crops are.
+- **The ledger** is kept at `~/.config/grabar-ocr/context_test/ledger.jsonl`, apart from
+  every checkout and data root.
 
 ## Order of work
 

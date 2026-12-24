@@ -364,24 +364,40 @@ class Meter:
         return text, usage
 
 
-def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
-    import anthropic
-
+def anthropic_content(user: str, images: Images = ()) -> list[dict]:
+    """A request's user content: the text, then each image after its ``Line <n>`` label."""
     content: list[dict] = [{"type": "text", "text": user}]
     for n, png in images:
         content += [{"type": "text", "text": f"Line {n}"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                  "data": base64.b64encode(png).decode()}}]
+    return content
 
+
+_DEFAULT = object()
+
+
+def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = (), *,
+                   max_tokens: int | None = None, fallbacks: object = _DEFAULT,
+                   max_retries: int | None = None) -> tuple[str, dict]:
+    """One request. ``max_tokens``: the answer's cap (default ``CALL_SETTINGS``').
+    ``fallbacks``: the server-side refusal fallback (default ``CALL_SETTINGS``'; None sends
+    none). ``max_retries``: the SDK's own retries (default the SDK's)."""
+    import anthropic
+
+    content = anthropic_content(user, images)
     cfg = CALL_SETTINGS["anthropic"]
-    client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S)
+    fallbacks = cfg["fallbacks"] if fallbacks is _DEFAULT else fallbacks
+    client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S,
+                                 **({} if max_retries is None else {"max_retries": max_retries}))
+    beta = {"betas": ["server-side-fallback-2026-07-01"], "extra_body": {"fallbacks": fallbacks}}
     # Opus 5.5: thinking is always on (effort controls depth; default medium). Streaming
     # because a page plus thinking can run long. Server-side refusal fallback on by default.
     with client.beta.messages.stream(
-        model=model, max_tokens=cfg["max_tokens"], system=system,
+        model=model, max_tokens=max_tokens or cfg["max_tokens"], system=system,
         output_config={"effort": cfg["effort"]},
         # `fallbacks` via extra_body: the repo's SDK (0.107) predates the typed parameter.
-        betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": cfg["fallbacks"]},
+        **(beta if fallbacks is not None else {}),
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
@@ -866,15 +882,16 @@ def layout_lines(page: int) -> list[dict]:
 
 
 def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict,
-               ids: list[str] | None = None) -> None:
+               ids: list[str] | None = None, extra: dict | None = None) -> None:
     """Keep a model's raw answer (``runs/``, git-ignored), so a changed parser or drift
     check can be replayed over a run without paying for it again. ``keys``: the asked
     lines' regions, in the answer's row order; ``ids``: their line ids in the layout. (Raw
-    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)"""
+    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)
+    ``extra``: more fields for the record, e.g. what the request was."""
     run_dir.mkdir(parents=True, exist_ok=True)
     rec = {"page": page, "keys": keys, **({"layout": layout.LAYOUT_ID, "ids": ids} if ids else {}),
            "usage": usage, "text": text,
-           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **(extra or {})}
     (run_dir / f"p{page}-{next(seq):05d}.json").write_text(
         json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
