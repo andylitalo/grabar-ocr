@@ -78,7 +78,7 @@ def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> di
         **parts_of(book),  # a printed number's part, for a book with two paginations
         # the books an admin may choose: the admin page names the book when there are two
         "books": served_books(conn, admin=True),
-        # pages of books the registry doesn't name: served to no one (decision 8)
+        # pages of books the registry doesn't name: served to no one (BA-11)
         "unregistered": unregistered_books(conn),
         "alpha": alpha,
         "alpha_from": source,
