@@ -283,7 +283,7 @@ def create_app(
     def pages(c: Conn, who: Me, q: str = "", book: str | None = None) -> list[dict]:
         """``book``'s pages (default: my chosen book) by PDF page, printed number or
         section title (``claims.search_pages``)."""
-        return claims.search_pages(c, claims.book_named(c, who, book), q)
+        return claims.search_pages(c, who, claims.book_named(c, who, book), q)
 
     @app.post("/api/claims")
     def post_claim(req: ClaimRequest, c: Conn, who: Me) -> dict:

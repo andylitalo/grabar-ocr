@@ -84,9 +84,10 @@ _RNG = random.SystemRandom()
 
 def _current(conn: psycopg.Connection, region: str) -> str | None:
     """A line's current text: its latest decision, as the export's final text takes it
-    (``export.final``); else its latest done save with a missed plant taken out, as the
-    export takes it out (``plants.unplant``: the plant judged again on the save as
-    given); else the machine text; as read (``saved_text``, ``machine``)."""
+    (``export.final``); else its latest done save on a done claim (as ``export.latest``
+    takes it: never a requeued, released, lapsed or active claim's) with a missed plant
+    taken out, as the export takes it out (``plants.unplant``: the plant judged again on
+    the save as given); else the machine text; as read (``saved_text``, ``machine``)."""
     d = conn.execute(
         "SELECT raw_text FROM decision WHERE region = %s ORDER BY id DESC LIMIT 1", (region,)
     ).fetchone()
@@ -96,8 +97,10 @@ def _current(conn: psycopg.Connection, region: str) -> str | None:
         """SELECT r.prefill, s.raw_text, s.pick, cl.options, p.type AS plant_type,
                   p.original, p.planted, p.at AS plant_at, p.shown, p.shown_pos
            FROM region r
-           LEFT JOIN LATERAL (SELECT * FROM submission s WHERE s.region = r.region
-                              AND s.status = 'done' ORDER BY s.id DESC LIMIT 1) s ON true
+           LEFT JOIN LATERAL (SELECT s.* FROM submission s
+                              JOIN claim c ON c.id = s.claim AND c.state = 'done'
+                              WHERE s.region = r.region AND s.status = 'done'
+                              ORDER BY s.id DESC LIMIT 1) s ON true
            LEFT JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
            LEFT JOIN plant p ON p.claim = s.claim AND p.region = s.region
            WHERE r.region = %(r)s""",
@@ -421,7 +424,8 @@ def decide(
 
     My contributor row is locked first (``claims.lock_person``), then the lease, the order
     ``next_item`` takes them in: a retry that waited for the first request finds its
-    decision or answer, and returns it. A decision or an answer is gated by my trust on
+    decision or answer, and returns it. A real item's page is then shared, so a requeue
+    of the page (``labeler.requeue``) and the decision run one after the other. A decision or an answer is gated by my trust on
     the item's book: ``trained`` there (``practice.gate_decide``)."""
     if (key is None) == (text is None):
         raise Invalid("send either key (an option picked) or text (typed)")
@@ -457,6 +461,14 @@ def decide(
         return _decision(row)
     if conn.execute("SELECT 1 FROM decision WHERE item = %s", (lease["item"],)).fetchone():
         raise Conflict("this item is already decided")
+    # the line's page, shared, before its items are read: a requeue locks it for update
+    # (``labeler.requeue``), so either it sees this decision and refuses the page, or this
+    # reads the items after it and finds the item gone
+    conn.execute(
+        "SELECT 1 FROM page p JOIN region r ON r.book = p.book AND r.page = p.page "
+        "WHERE r.region = %s FOR SHARE OF p",
+        (lease["region"],),
+    )
     item = next((it for it in items(conn) if it["item"] == lease["item"]), None)
     if item is None:
         raise Conflict("this item changed since it was shown: take the next one")

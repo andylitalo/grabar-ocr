@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS claim (
     pass            text NOT NULL CHECK (pass IN ('A', 'B')),
     contributor     bigint NOT NULL REFERENCES contributor,
     state           text NOT NULL DEFAULT 'active'
-                    CHECK (state IN ('active', 'done', 'released', 'lapsed')),
+                    CHECK (state IN ('active', 'done', 'released', 'lapsed', 'requeued')),
     claimed_at      timestamptz NOT NULL DEFAULT now(),
     last_active_at  timestamptz NOT NULL DEFAULT now(),
     lease_until     timestamptz NOT NULL,
@@ -821,3 +821,46 @@ CREATE TABLE IF NOT EXISTS grown_item (
 );
 -- the share of checks drawn that are grown, while one is open to the decider
 INSERT INTO config (key, value) VALUES ('grown_share', '0.5') ON CONFLICT (key) DO NOTHING;
+
+-- ------------------------------------------------------------------ requeue
+-- (docs/backlog/second_book.md, section 4, "Provisional rules", and step 5; maintainer,
+-- 2026-12-23.) `labeler.cli requeue-provisional` (labeler.requeue). A claim's state
+-- takes `requeued`: a done claim whose work no longer counts, its page free for its pass
+-- again. Additive: a widened check and a new table, so the revision before it runs on
+-- this schema, and never writes the new state. It doesn't know it either: it would
+-- resume a requeued claim claimed again by number and serve its page back to its person,
+-- so the command is run only once the revision that has it serves all traffic. A fresh
+-- database makes the check with `requeued` (`claim` above); an older one has it replaced
+-- here, only when its definition differs from the one wanted, as the trust checks are,
+-- so a second application scans no table.
+DO $$
+DECLARE
+    have text;
+    want text;
+BEGIN
+    CREATE TEMP TABLE claim_want (LIKE claim) ON COMMIT DROP;
+    ALTER TABLE claim_want ADD CONSTRAINT want
+        CHECK (state IN ('active', 'done', 'released', 'lapsed', 'requeued'));
+    SELECT pg_get_constraintdef(oid) INTO want FROM pg_constraint
+     WHERE conrelid = 'claim_want'::regclass AND conname = 'want';
+    DROP TABLE claim_want;
+    SELECT pg_get_constraintdef(oid) INTO have FROM pg_constraint
+     WHERE conrelid = 'claim'::regclass AND conname = 'claim_state_check';
+    IF have IS DISTINCT FROM want THEN
+        ALTER TABLE claim DROP CONSTRAINT IF EXISTS claim_state_check;
+        ALTER TABLE claim ADD CONSTRAINT claim_state_check
+            CHECK (state IN ('active', 'done', 'released', 'lapsed', 'requeued'));
+    END IF;
+END $$;
+
+-- Every claim requeued: the failed check's alert that listed its page, the admin who
+-- ran the command (`--by`), their note, and when. One row per claim: a second run
+-- finds the claim requeued and writes nothing.
+CREATE TABLE IF NOT EXISTS requeue (
+    id     bigserial PRIMARY KEY,
+    claim  bigint NOT NULL UNIQUE REFERENCES claim,
+    alert  bigint NOT NULL REFERENCES alert,
+    admin  bigint NOT NULL REFERENCES contributor,
+    note   text,
+    at     timestamptz NOT NULL DEFAULT now()
+);

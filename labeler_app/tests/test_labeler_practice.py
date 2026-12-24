@@ -1442,6 +1442,11 @@ def test_removing_an_untried_practice_page_returns_it_to_the_review(
     monkeypatch.setenv("LABELER_DATABASE_URL", pg_url)
     cli.main(["remove-practice", str(PAGE)])
     assert json.loads(capsys.readouterr().out) == {"page": PAGE, "keys": len(LINES)}
+    # an ordinary page again: its lines are consensus with no audit number, so it has no
+    # line to check this round (closed to a claim by number) until one is flagged
+    assert states()[PAGE] == "closed"
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'flagged' WHERE page = %s", (PAGE,))
     assert states()[PAGE] == "free"
     with pool.connection() as c:
         assert practice.pages(c, TON) == []

@@ -965,7 +965,10 @@ async function claim(page, error = "home-error", book = null) {
 }
 
 // a page's state in the search (claims.search_pages), as Open a page shows it
-const PAGE_STATES = { claimed: "being labeled", done: "done", practice: "a practice page" };
+const PAGE_STATES = {
+  claimed: "being labeled", done: "done", practice: "a practice page",
+  closed: "not open to you", // why is never said (claims.search_pages)
+};
 const OPEN_SHOWN = 20; // matches listed, at most
 
 async function findPages(e) {

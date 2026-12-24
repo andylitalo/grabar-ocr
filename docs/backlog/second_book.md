@@ -442,10 +442,22 @@ dev database, nothing live:
       is alerted once per person and book (`provisional check open`, with the pages,
       checked and caught counts). Nothing changes automatically.
     - *Pages finished while provisional.* A failed check's alert lists them
-      (`practice.provisional_pages`: page, printed number and pass). None is requeued:
-      the maintainer decides. No requeue command exists yet: until one is built
-      (Order of work, step 5), the remedy is correcting lines one by one through the
-      admin's reports (#164).
+      (`practice.provisional_pages`: page, printed number and pass). None is requeued
+      automatically: the maintainer decides, and `labeler.cli requeue-provisional`
+      (`labeler.requeue`; Order of work, step 5) sends back the pages of an alert, or of
+      every failed check of a contributor on a book. A dry run unless `--execute`. Each
+      page's done claim by the person becomes `requeued`, recorded in `requeue` with the
+      alert, the admin who ran it and a note, and the page goes to the front of its
+      queue, never given to that person again, served or by number. Nothing is
+      deleted. Their saves give no line its text; they leave the public page files and
+      stay in the private export (maintainer, 2026-12-23). Their plants stay in their
+      own record but leave the book's catch rate. The page's audit lines are drawn
+      again from the same audit numbers. The adjudication items opened from their saves
+      close. A page someone has built on since (a pass-B claim, a release that locked
+      it, a decision or a typo verdict on a line) is refused and listed: its lines are
+      corrected through the admin's reports (#164). The rule stays strict, so the
+      requeue is run before the person's lines are corrected through reports: a decided
+      report refuses the page. A second run changes nothing.
     - *Pass B,* once built: its pages would count toward the 6 and be listed with a failed
       check, as `provisional_pages` takes every done claim of the book, either pass.
       Whether they should is to be decided when pass B is built.
@@ -562,9 +574,12 @@ their permission or the reason none is needed:
    `data/drop_caps/chashots-2026.jsonl` (renamed 2026-12-23, bytes kept, so its header
    still says `"layout": "review-2026"` and the drop-cap runs' settings ids hold).
 5. **Live** (the licensing gate passed 2026-12-23). Before the Ճաշոց opens to
-   contributors trained on the Տօնացոյց, a **requeue command** for the pages a failed check lists (section 4,
-   "Provisional rules"): until then, the only remedy is correcting their lines one by
-   one through the admin's reports (#164).
+   contributors trained on the Տօնացոյց, a **requeue command** for the pages a failed
+   check lists (section 4, "Provisional rules"): **built** (2026-12-23),
+   `labeler.cli requeue-provisional`. Its schema change widens the claim's states and
+   adds the `requeue` table; it is live once deployed. Run it with `--execute` only once
+   the new revision serves all traffic: the one before would resume a requeued claim
+   claimed again by number, and serve the page back to its person.
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run
 don't change.

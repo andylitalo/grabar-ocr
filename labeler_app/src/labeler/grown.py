@@ -415,11 +415,16 @@ def load(conn: psycopg.Connection, transcriptions: Path, repo: Path, book: str) 
 
 
 # The line's final text is still its answer's save: its latest save is the one the answer
-# grew from, and no decision is on the line. A condition on ``grown_answer g``. A line
-# that fails it is left until ``load-grown`` withdraws it as ``changed``.
+# grew from, on a claim still done (not requeued: ``labeler.requeue``), and no decision is
+# on the line. A condition on ``grown_answer g``. A line that fails it is left until
+# ``load-grown`` withdraws it as ``changed``. Its latest save of any claim, not only of a
+# done one: a later save, even in a claim in progress, is stricter, and only holds a
+# check back.
 UNCHANGED = """NOT EXISTS (SELECT 1 FROM decision d WHERE d.region = g.region)
               AND g.submission = (SELECT s.id FROM submission s WHERE s.region = g.region
-                                  ORDER BY s.id DESC LIMIT 1)"""
+                                  ORDER BY s.id DESC LIMIT 1)
+              AND EXISTS (SELECT 1 FROM submission s JOIN claim c ON c.id = s.claim
+                          WHERE s.id = g.submission AND c.state = 'done')"""
 
 
 def share(conn: psycopg.Connection) -> float:

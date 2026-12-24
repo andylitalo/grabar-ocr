@@ -13,7 +13,8 @@ page, a header and then one record per region of the page, retired ones included
 the header names the region store's page file (``data/regions/page_<N>.json``). A retired
 region (a bad-crop fix) carries ``successor`` and no ``final``. The final release adds
 each line's ``group``. Submissions are every save on a claim that isn't active (a page
-being labeled is left for the next export). ``certainty.json`` beside them holds the
+being labeled is left for the next export) or requeued (``labeler.requeue``: the private
+export keeps those). ``certainty.json`` beside them holds the
 counts per status and the estimate per group (``certainty``). Lines with a practice key
 are in no group: their final text is the key, so they add no wrong line; ``practice``
 counts them (maintainer, 2026-12-07).
@@ -40,7 +41,8 @@ answers are folded again the same way (``claims.machine``), and compared so.
 **Private** (``--private DIR``, e.g. ``../grabar-ocr-private/labeler/<release>/``):
 plants, the audit and blank lines of every package, each line's group (until the final
 release), gold answers, alerts, the map from public id to credit name, the practice
-keys and the practice attempts (internal analysis only), and who accepted which version
+keys and the practice attempts (internal analysis only), the requeues and the saves of
+the claims requeued (``requeue.jsonl``, ``requeued_saves.jsonl``), and who accepted which version
 of the contributor agreement (``agreements.jsonl``; maintainer, 2026-12-15), the licence's
 provenance outside the database. It never writes the audit seed or an email (the labeler
 stores none). The certainty score isn't built yet.
@@ -175,6 +177,8 @@ PRIVATE_FILES = (
     "practice_keys.jsonl",
     "practice.jsonl",
     "typo_marks.jsonl",
+    "requeue.jsonl",
+    "requeued_saves.jsonl",
     AGREEMENTS_FILE,
 )
 AGREEMENTS_NOTE = (
@@ -320,7 +324,7 @@ class State:
     config: dict
     pages: list[dict]
     regions: list[dict]
-    subs: dict[str, list[dict]]  # region -> submissions on claims not active, by id
+    subs: dict[str, list[dict]]  # region -> submissions on claims not active or requeued, by id
     decisions: dict[str, list[dict]]  # region -> decisions, by id
     package: dict[str, dict]  # region -> its line in its latest done pass-A claim, with
     # that claim's id and ended_at
@@ -375,7 +379,7 @@ def read_state(conn: psycopg.Connection, book: str | None = None) -> State:
            JOIN contributor k ON k.id = s.contributor
            LEFT JOIN claim_line cl ON cl.claim = s.claim AND cl.region = s.region
            LEFT JOIN plant p ON p.claim = s.claim AND p.region = s.region
-           WHERE c.state <> 'active' AND c.book = %s
+           WHERE c.state NOT IN ('active', 'requeued') AND c.book = %s
            ORDER BY s.id""",
         (book,),
     ):
@@ -1228,9 +1232,10 @@ def _private(
             "planted": p["planted"],
             "caught": p["caught"],
             "scored_at": None if p["scored_at"] is None else _iso(p["scored_at"]),
+            "state": p["state"],
         }
         for p in conn.execute(
-            "SELECT p.*, c.page, c.pass, c.contributor FROM plant p "
+            "SELECT p.*, c.page, c.pass, c.contributor, c.state FROM plant p "
             "JOIN claim c ON c.id = p.claim WHERE c.book = %s ORDER BY p.claim, p.region",
             (st.book,),
         )
@@ -1245,9 +1250,11 @@ def _private(
             "pass": r["pass"],
             "kind": r["kind"],
             "blank": r["blank"],
+            "state": r["state"],
         }
         for r in conn.execute(
-            "SELECT cl.region, cl.claim, cl.kind, cl.blank, c.page, c.pass FROM claim_line cl "
+            "SELECT cl.region, cl.claim, cl.kind, cl.blank, c.page, c.pass, c.state "
+            "FROM claim_line cl "
             "JOIN claim c ON c.id = cl.claim WHERE c.book = %s "
             "AND (cl.kind IN ('audit', 'flagged-audit') OR cl.blank) ORDER BY cl.claim, cl.ord",
             (st.book,),
@@ -1319,6 +1326,56 @@ def _private(
         private / "typo_marks.jsonl",
         {**head, "what": "typo marks on saves, and the maintainer's verdicts"},
         typos.private_rows(conn, line_id, public, _iso),
+    )
+    _write_jsonl(
+        private / "requeue.jsonl",
+        {**head, "what": "claims requeued after a failed provisional check (labeler.requeue)"},
+        [
+            {
+                "id": q["id"],
+                "claim": q["claim"],
+                "page": q["page"],
+                "pass": q["pass"],
+                "contributor": public[q["contributor"]],
+                "alert": q["alert"],
+                "admin": public[q["admin"]],
+                "note": q["note"],
+                "at": _iso(q["at"]),
+            }
+            for q in conn.execute(
+                "SELECT q.*, c.page, c.pass, c.contributor FROM requeue q "
+                "JOIN claim c ON c.id = q.claim WHERE c.book = %s ORDER BY q.id",
+                (st.book,),
+            )
+        ],
+    )
+    _write_jsonl(
+        private / "requeued_saves.jsonl",
+        {
+            **head,
+            "what": "the saves of the claims requeued, as saved (a missed plant kept: "
+            "plants.jsonl has it); in no public file, and no line's text",
+        },
+        [
+            {
+                "region": s["region"],
+                "line_id": line_id[s["region"]],
+                "page": s["page"],
+                "claim": s["claim"],
+                "pass": s["pass"],
+                "contributor": public[s["contributor"]],
+                "text": normalize(s["raw_text"]),
+                "raw_text": s["raw_text"],
+                "status": s["status"],
+                "at": _iso(s["at"]),
+                "seconds": s["seconds"],
+            }
+            for s in conn.execute(
+                "SELECT s.*, c.page FROM submission s JOIN claim c ON c.id = s.claim "
+                "WHERE c.state = 'requeued' AND c.book = %s ORDER BY s.id",
+                (st.book,),
+            )
+        ],
     )
     _write_jsonl(
         private / AGREEMENTS_FILE,

@@ -20,6 +20,7 @@
     python -m labeler.cli remove-practice PAGE [--book chashots]
     python -m labeler.cli add-contributor UID FIRST_NAME [--last-name …] [--role admin|contributor] [--credit]
     python -m labeler.cli trust UID practice|trained|paused [--note …] [--book chashots]
+    python -m labeler.cli requeue-provisional --alert ID | --contributor UID [--book chashots] --by UID [--note …] [--execute]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
 
@@ -65,6 +66,13 @@ the practice pages, with its keys (``labeler.practice.remove``).
 ``trust`` sets a contributor's trust on a book (``labeler.practice.set_trust``), recorded
 with the note; a new contributor starts in ``practice`` on every book.
 
+``requeue-provisional`` sends back the pages a failed provisional check lists
+(``labeler.requeue``; docs/backlog/second_book.md, section 4 and step 5): the alert's
+(``--alert``), or every failed check's of a contributor on ``--book`` (``--contributor``).
+Their work on each page stops counting and the page is served again for its pass; a page
+others have built on is refused and listed. A dry run unless ``--execute``; ``--by`` names
+the admin running it, recorded with each page.
+
 ``refold`` folds the loaded prefills, readings and gold answers again after a change to
 the fold (``grabar_shared.text.fold``), from the bundle the database was loaded from; a
 dry run unless ``--apply``, which checks the log ``--log`` names first, writes it before
@@ -73,7 +81,7 @@ rewritten: every read folds them again from their raw text.
 
 ``--book`` (``load``, ``load-gold``, ``load-practice``, ``promote-practice``,
 ``grow-checks``, ``load-grown``, ``withdraw-grown``, ``refold``, ``export``;
-docs/backlog/second_book.md, step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3) names the
+docs/backlog/second_book.md, step 2; and ``practice-dispute``, ``remove-practice`` and ``trust``, step 3; ``requeue-provisional``, step 5) names the
 book a command works on, the Տօնացոյց by default: its pages, its layout
 (``export.LAYOUTS``), its own seed, groups and audit plan in ``config`` (``export.config_key``), and its prefix on the ids read from
 its own files (``grabar_shared.ids.in_book``). A book's audit plan is in its data root,
@@ -111,7 +119,7 @@ from psycopg.rows import dict_row
 
 from . import db
 from . import export as ex
-from . import grown, practice
+from . import grown, practice, requeue
 from .bundle import (
     SeedError,
     groups_made_by,
@@ -1318,6 +1326,20 @@ def main(argv: list[str] | None = None) -> None:
     tr_.add_argument("trust", choices=practice.SETTABLE)
     tr_.add_argument("--note", help="why, kept with the change")
     _book_arg(tr_)
+    rq = sub.add_parser(
+        "requeue-provisional", help="send back the pages a failed provisional check lists"
+    )
+    rq_of = rq.add_mutually_exclusive_group(required=True)
+    rq_of.add_argument("--alert", type=int, help="the failed check's alert id")
+    rq_of.add_argument("--contributor", metavar="UID", help="every failed check of theirs")
+    rq.add_argument(
+        "--book",
+        choices=sorted(LAYOUTS),
+        help="with --contributor: the book (default: %s); with --alert: the alert's" % DEFAULT_BOOK,
+    )
+    rq.add_argument("--by", metavar="UID", required=True, help="the admin running it")
+    rq.add_argument("--note", help="why, kept with each page requeued")
+    rq.add_argument("--execute", action="store_true", help="write (default: a dry run)")
     ac = sub.add_parser("add-contributor", help="add (or update) an invited contributor")
     ac.add_argument("uid")
     ac.add_argument("first_name")
@@ -1462,6 +1484,22 @@ def main(argv: list[str] | None = None) -> None:
                 conn, who["id"], args.trust, "cli", book=args.book, note=args.note
             )
             print(f"contributor {row['id']}: {row['uid']} is now {row['trust']} on {args.book}")
+        elif args.cmd == "requeue-provisional":
+            got = requeue.requeue(
+                conn,
+                by=practice.by_uid(conn, args.by)["id"],
+                alert=args.alert,
+                contributor=None if args.contributor is None
+                else practice.by_uid(conn, args.contributor)["id"],
+                book=args.book or (DEFAULT_BOOK if args.contributor is not None else None),
+                note=args.note,
+                execute=args.execute,
+            )
+            for entry in got.pop("pages"):
+                print(json.dumps(entry, ensure_ascii=False))
+            if not args.execute:
+                got["dry_run"] = "nothing written: --execute to write"
+            print(json.dumps(got, ensure_ascii=False))
         elif args.cmd == "refold":
             if args.apply and args.log is None:
                 raise SeedError("--apply needs --log")
