@@ -219,7 +219,7 @@ def bars(lines: Sequence[Line], pairs: Mapping[tuple[str, str], dict], ow: Mappi
          ) -> dict[str, dict]:
     """Section 3's bars, per arm: each held or not, and the verdict. 1: letters broken ≤ 1
     on consensus lines and broken < fixed; 2: fixes at least half of A's letter-wrong lines,
-    or exact errors lowered at p < 0.05 with bar 1 held; 3: differs from A in letters on at
+    or exact errors lowered at p < 0.05 with no letter line broken; 3: differs from A in letters on at
     most ``FLAG_SHARE`` of the consensus lines A has right; 4 (C): fixes a line B doesn't
     (letters or exact), no strict overwrite, no more broad overwrites than B."""
     a_wrong = sum(ln.let_wrong("a") for ln in lines)
@@ -229,7 +229,8 @@ def bars(lines: Sequence[Line], pairs: Mapping[tuple[str, str], dict], ow: Mappi
         p = pairs[("a", arm)]
         harm = p["letters"]["broken_consensus"] <= 1 and p["letters"]["broken"] < p["letters"]["fixed"]
         gain = (p["letters"]["fixed"] >= math.ceil(a_wrong / 2) and a_wrong > 0) or (
-            p["exact"]["p"] < 0.05 and p["exact"]["fixed"] > p["exact"]["broken"] and harm)
+            p["exact"]["p"] < 0.05 and p["exact"]["fixed"] > p["exact"]["broken"]
+            and p["letters"]["broken"] == 0)
         flags = sum(letters(ln.readings[arm]) != letters(ln.readings["a"]) for ln in cons_right)
         share = flags / len(cons_right) if cons_right else 0.0
         held = {"1 harm": harm, "2 gain": gain, "3 flag share": share <= FLAG_SHARE}
@@ -287,9 +288,26 @@ def print_report(rep: Mapping, head: Mapping) -> None:
 # --- the command line ------------------------------------------------------------------------
 
 
+def check_c(rec: Mapping, passages: Mapping[int, Mapping], bible: ps.Bible,
+            passages_sha: str) -> None:
+    """Refuse C's predictions unless they were asked with this passages file, and each
+    page's passage, rebuilt from the cache, is the text C was sent."""
+    if not rec.get("pages"):
+        return
+    if rec["settings"].get("passages_sha256") != passages_sha:
+        raise SystemExit("C was asked with another passages file than the one on disk")
+    for page, meta in rec["pages"].items():
+        ranges = passages.get(int(page), {}).get("ranges", [])
+        if meta.get("passage_sha256") != ps.text_sha(ps.passage_text(bible, ranges)):
+            raise SystemExit(f"p{page}: C's passage isn't the one the cache gives now")
+
+
 def build(commit: str, transcriptions: Path, arm_files: Mapping[str, Path],
-          passages_file: Path | None, bible: ps.Bible | None) -> tuple[list[Line], dict, dict]:
-    """The scored lines, the references by region, and what was left out."""
+          recs: Mapping[int, Mapping], bible: ps.Bible, passages_sha: str
+          ) -> tuple[list[Line], dict, dict]:
+    """The scored lines, the references by region, and what was left out. ``recs``,
+    ``bible`` and ``passages_sha``: the passages file's records, the cache and the file's
+    sha256 (``run.load_passages``), checked against C's predictions (``check_c``)."""
     group_of = book.groups()
     ans = book.answers(transcriptions, commit)
     typed, left = book.scored(ans, group_of)
@@ -299,9 +317,10 @@ def build(commit: str, transcriptions: Path, arm_files: Mapping[str, Path],
     fell: dict[str, set[str]] = {}
     for arm, path in arm_files.items():
         rec = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"lines": {}}
+        if arm == "c":
+            check_c(rec, recs, bible, passages_sha)
         arms[arm] = ge.ruled(rec["lines"])
         fell[arm] = set(rec.get("fallback", {}))
-    recs = ps.read(passages_file)[1] if passages_file and passages_file.exists() else {}
     lines, refs = [], {}
     for reg, t in sorted(typed.items()):
         if not all(reg in arms[a] for a in ARMS):
@@ -310,7 +329,7 @@ def build(commit: str, transcriptions: Path, arm_files: Mapping[str, Path],
         page = layout.page_of(reg)
         rec = recs.get(page, {})
         idx = rec.get("lines", {}).get(reg)
-        if rec.get("ranges") and bible is not None:  # C saw the passage on this page
+        if rec.get("ranges"):  # C saw the passage on this page
             ranges = [rec["ranges"][idx]] if idx is not None else rec["ranges"]
             refs[reg] = fold(" ".join(v for r in ranges for _, _, v in ps.verses_in(bible, r)))
         lines.append(Line(reg, page, group_of[reg], t, {a: arms[a][reg] for a in ARMS},
@@ -342,8 +361,8 @@ def main(argv: list[str] | None = None, *, emit: Callable[[Mapping, Mapping], No
     if layout.LAYOUT_ID != runner.LAYOUT:
         raise SystemExit(f"this test reads the {runner.LAYOUT} layout: run it with GRABAR_BOOK=chashots")
     files = {arm: runner.PREDICTIONS / f"{runner.ENGINE[arm]}.json" for arm in ("b", "c")}
-    bible = ps.load(a.arak29) if runner.PASSAGES.exists() else None
-    lines, refs, head = build(a.commit, tr.transcriptions_dir(), files, runner.PASSAGES, bible)
+    recs, bible, p_sha = runner.load_passages(a.arak29)  # refuses a missing or changed one
+    lines, refs, head = build(a.commit, tr.transcriptions_dir(), files, recs, bible, p_sha)
     if not lines:
         raise SystemExit(f"no scored lines: {head}")
     rep = report(lines, refs)

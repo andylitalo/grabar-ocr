@@ -45,7 +45,7 @@ _TONATSOYTS = (
     "printed in Bolorgir script, from a 1915 Jerusalem edition of the Tonatsuyts (a liturgical "
     "calendar and lectionary)"
 )
-_DESCRIPTION = (
+DESCRIPTION = (
     "printed in a slanted Armenian book type, from a 1967 Jerusalem edition of the Chashots "
     "(the lectionary: the Scripture readings of the Divine Liturgy through the year, with "
     "short rubrics and headings)"
@@ -76,7 +76,7 @@ def corrector_prompts(base: dict[str, str]) -> dict[str, tuple[str, tuple[str, b
     """The corrector's prompts for this book alone (see ``books/tonatsoyts.py``)."""
     if base["SYSTEM"].count(_TONATSOYTS) != 1:
         raise ValueError("correct.SYSTEM's description of the Tonatsuyts changed")
-    system = base["SYSTEM"].replace(_TONATSOYTS, _DESCRIPTION) + _NOTES
+    system = base["SYSTEM"].replace(_TONATSOYTS, DESCRIPTION) + _NOTES
     return {
         "jv3": (system, None),  # no images: the cheapest arm
         "jv4": (system + base["LINE_IMAGES"], ("line", False)),

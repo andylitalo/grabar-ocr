@@ -9,11 +9,11 @@ Every request the test sends goes through ``Guard``:
 - **after** it, the reservation is *settled* with the reply's usage. A refused request is
   settled with its usage too, and a request the API rejected before answering (a 4xx error)
   at nothing. A call that raised with no usage (a timeout, a dropped connection, a server
-  error) stays open, so it counts at its worst case, until it is settled by hand from the
-  Console's figures (``settle_by_hand``).
+  error) stays open, so it counts at its worst case. ``settle_by_hand`` settles it from the
+  Console's figures, below its reservation only when asked to explicitly.
 
-The ledger is one append-only JSONL file kept across runs and stages, so a restart can't
-reset the spend: ``spend`` is every settled cost plus every open reservation. A run killed
+The ledger is one append-only JSONL file kept across runs and stages, at a fixed path apart
+from any checkout or data root (``run.LEDGER``), so a restart can't reset the spend: ``spend`` is every settled cost plus every open reservation. A run killed
 mid-call leaves its reservation open and counted in full. Stdlib only, and no network.
 """
 
@@ -119,11 +119,18 @@ class Guard:
                             "served_by": usage.get("served_by"), "outcome": outcome})
         return usd
 
-    def settle_by_hand(self, res_id: str, usd: float, note: str) -> None:
-        """Settle an open reservation at ``usd``, as the Console bills it; ``note`` says why."""
-        if res_id not in {e["id"] for e in self.ledger.open_reservations()}:
+    def settle_by_hand(self, res_id: str, usd: float, note: str, *,
+                       below_reservation: bool = False) -> None:
+        """Settle an open reservation at ``usd``, as the Console bills it; ``note`` says why.
+        Below the reservation's own amount only with ``below_reservation``: by default an
+        open request stays counted at its worst case."""
+        res = {e["id"]: e for e in self.ledger.open_reservations()}.get(res_id)
+        if res is None:
             raise ValueError(f"{res_id} is not an open reservation")
         if usd < 0:
             raise ValueError("a cost is never negative")
+        if usd < res["usd"] and not below_reservation:
+            raise ValueError(f"${usd:.4f} is below the reservation's ${res['usd']:.4f}: "
+                             "pass below_reservation to settle it lower")
         self.ledger.append({"kind": "settle", "id": res_id, "at": _now(), "usd": round(usd, 6),
                             "outcome": f"by hand: {note}"})

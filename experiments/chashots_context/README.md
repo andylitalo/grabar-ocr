@@ -25,13 +25,17 @@ GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct -
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --smoke --execute   # p.102, paid
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --execute           # the 10 pages, paid
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger --open   # spend so far, open reservations
-GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger --settle <id> --usd <x> --note <why>  # from the Console
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger --settle <id> --usd <x> --note <why>  # from the Console; --below-reservation to go lower
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run replay     # rebuild predictions from raw/, free
 GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.score --commit <private sha>
 ```
 
-Outputs go to `grabar-chashots/runs/context_test/` (gitignored): `passages.jsonl`,
-`ledger.jsonl`, `predictions/ctx-opus-5.5-{b,c}.json` and `raw/`. The scorer's per-line
-rows go to `grabar-ocr-private/books/chashots/context_test/<commit>/`. Only counts and rates
+The ledger is kept at `~/.config/grabar-ocr/context_test/ledger.jsonl`, apart from every
+checkout and data root, and a paid run refuses `GRABAR_BOOK_ROOT`. The other outputs go to
+`grabar-chashots/runs/context_test/` (gitignored): `passages.jsonl`,
+`predictions/ctx-opus-5.5-{b,c}.json` (`replay` writes `*.replayed.json` beside them) and
+`raw/`. The scorer's per-line rows go to
+`grabar-ocr-private/books/chashots/context_test/<commit[:12]>/`. Only counts and rates
 go in this repo.
 
 ## Results

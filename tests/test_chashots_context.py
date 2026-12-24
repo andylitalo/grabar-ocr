@@ -466,10 +466,12 @@ def test_a_refusal_answered_by_another_model_stays_open_in_full(tmp_path):
 def test_an_open_reservation_is_settled_by_hand_once(tmp_path):
     g = Guard(Ledger(tmp_path / "l.jsonl"))
     res = g.reserve(20_000, 16_000)
-    g.settle_by_hand(res.id, 0.12, "console")
+    with pytest.raises(ValueError, match="below the reservation"):
+        g.settle_by_hand(res.id, 0.12, "console")  # a timeout stays at its worst case ...
+    g.settle_by_hand(res.id, 0.12, "console", below_reservation=True)  # ... unless asked
     assert g.ledger.spend() == pytest.approx(0.12) and g.ledger.open_reservations() == []
     with pytest.raises(ValueError):
-        g.settle_by_hand(res.id, 0.12, "again")
+        g.settle_by_hand(res.id, 0.50, "again")
 
 
 def test_the_real_client_asks_for_no_fallback_and_no_sdk_retries(monkeypatch):
@@ -530,14 +532,12 @@ def test_the_scorer_gives_a_reference_to_every_line_of_a_page_with_a_passage(mon
     monkeypatch.setattr(score.layout, "page_of", lambda reg: int(reg[1]))
     recs = {1: {"ranges": [{"book": "Lk", "from": [1, 1], "to": [1, 1]}],
                 "lines": {"p1/a": 0}}}
-    monkeypatch.setattr(score.ps, "read", lambda path: ({}, recs))
     monkeypatch.setattr(score.ps, "verses_in", lambda bible, r: [(1, 1, "Աբգ")])
     for arm in ("b", "c"):
         (tmp_path / f"{arm}.json").write_text(json.dumps(
             {"lines": dict.fromkeys(regs[:2], "ա") | {"p2/c": "ա"}, "fallback": {"p1/b": "x"}}))
-    (tmp_path / "passages.jsonl").write_text("")
     lines, refs, head = score.build("HEAD", tmp_path, {a: tmp_path / f"{a}.json" for a in "bc"},
-                                    tmp_path / "passages.jsonl", object())
+                                    recs, object(), "sha")
     assert set(refs) == {"p1/a", "p1/b"}  # p1/b: no window holds it, so the whole passage
     assert [ln.window for ln in lines] == [True, False, False]
     assert [sorted(ln.fallback) for ln in lines] == [[], ["b", "c"], []]
@@ -552,13 +552,223 @@ def test_a_page_the_api_rejects_is_skipped_and_the_run_goes_on(tmp_path):
     assert summary["failed"] == [[1, "b"]] and summary["done"] == [[2, "b"]]
 
 
-def test_the_cap_at_a_second_ask_saves_the_page_and_stops(tmp_path):
+@pytest.mark.parametrize("cap, sent", [(0.60, 2), (0.50, 1)])
+def test_the_cap_at_a_later_ask_saves_the_page_and_stops(tmp_path, cap, sent):
+    """0.60: the second ask is sent and the re-ask capped; 0.50: the second ask is capped,
+    and the re-ask after it is skipped, not capped again."""
     paths, files = _files(tmp_path)
     texts = list(CURRENT.values())
     client = FakeClient([_answer([texts[0], texts[2]])] * 5)  # always misaligned
-    g = Guard(Ledger(tmp_path / "l.jsonl"), cap=0.60)  # the page and its second ask; no re-ask
+    g = Guard(Ledger(tmp_path / "l.jsonl"), cap=cap)
     summary = run.run([(1, "b"), (2, "b")], FakeSource(), client, g, files, paths, tmp_path / "raw")
     assert summary["done"] == [[1, "b"]] and summary["stopped"] == [1, "b"]
     saved = json.loads(paths["b"].read_text())
-    assert saved["pages"]["1"]["capped"] is True and saved["fallback"]
-    assert len(client.sent) == 2
+    page = saved["pages"]["1"]
+    assert len(page["incomplete"]) == 1 and "CapReached" in page["incomplete"][0]
+    assert saved["lines"][LINES[0]["key"]] == texts[0]  # the first answer kept
+    assert len(client.sent) == sent
+
+
+@pytest.mark.parametrize("error", [_Status(400), TimeoutError("slow")])
+def test_a_later_ask_that_fails_keeps_the_first_answer_and_the_run_goes_on(tmp_path, error):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    tries = 1 if isinstance(error, _Status) else run.ATTEMPTS  # a 400 isn't sent again
+    answers = [_answer([texts[0], texts[2]])] + [error] * tries + [_answer(texts)]
+    client = FakeClient(answers)
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    summary = run.run([(1, "b"), (2, "b")], FakeSource(), client, g, files, paths,
+                      tmp_path / "raw", sleep=lambda s: None)
+    assert summary["done"] == [[1, "b"], [2, "b"]]
+    saved = json.loads(paths["b"].read_text())
+    assert "retry" in saved["pages"]["1"]["incomplete"][0]
+    assert saved["lines"][LINES[0]["key"]] == texts[0] and "incomplete" not in saved["pages"]["2"]
+
+
+def test_a_bug_in_a_later_ask_is_raised_not_swallowed(tmp_path):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    client = FakeClient([_answer([texts[0], texts[2]]), KeyError("bug")])
+    with pytest.raises(KeyError):
+        run.run([(1, "b")], FakeSource(), client, Guard(Ledger(tmp_path / "l.jsonl")), files,
+                paths, tmp_path / "raw")
+
+
+def test_replay_rebuilds_the_predictions_from_the_raw_answers(tmp_path):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    fixed = [texts[0], "Տէր թագաւորեա՛ց", texts[2]]
+    client = FakeClient([_answer([texts[0], texts[2]]), _answer(fixed), _answer(texts)] * 2)
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    run.run([(1, "b"), (1, "c"), (2, "b")], FakeSource(), client, g, files, paths,
+            tmp_path / "raw")
+    sent = len(client.sent)
+    for arm in run.ARMS:
+        live = json.loads(paths[arm].read_text())
+        again, counts = run.replay(arm, FakeSource(), live["settings"], tmp_path / "raw")
+        assert again["lines"] == live["lines"] and again["fallback"] == live["fallback"]
+        assert set(again["pages"]) == set(live["pages"])
+    assert len(client.sent) == sent  # nothing sent
+    other, counts = run.replay("b", FakeSource(), {"arm": "b", "x": 1}, tmp_path / "raw")
+    assert other["pages"] == {} and counts["answers made with other settings"] > 0
+
+
+# --- after the second review: roots, pins, the command line ---------------------------------
+
+
+def test_the_ledger_is_kept_apart_from_every_root():
+    import books
+
+    assert run.LEDGER == Path.home() / ".config" / "grabar-ocr" / "context_test" / "ledger.jsonl"
+    for root in (books.CODE_ROOT, books.root(), book.OUT):
+        assert not run.LEDGER.is_relative_to(root)
+
+
+def test_a_paid_run_refuses_a_moved_root(monkeypatch):
+    with pytest.raises(SystemExit, match="GRABAR_BOOK_ROOT"):
+        run.check_root({"GRABAR_BOOK_ROOT": "/tmp/x"})
+    monkeypatch.setattr(run.books, "root", lambda: Path("/elsewhere"))
+    with pytest.raises(SystemExit, match="isn't the registry's"):
+        run.check_root({})
+
+
+def test_execute_checks_the_root_and_locks_before_reading_anything(monkeypatch, tmp_path):
+    order = []
+    monkeypatch.setattr(run, "LEDGER", tmp_path / "ledger.jsonl")
+    monkeypatch.setattr(run, "_check_book", lambda: order.append("book"))
+    monkeypatch.setattr(run, "check_root", lambda: order.append("root"))
+    monkeypatch.setattr(run.common, "hold", lambda path: order.append(("hold", path)))
+    monkeypatch.setattr(run, "AnthropicClient", lambda: pytest.fail("a client was made"))
+
+    def prepare(a):
+        order.append("prepare")
+        raise SystemExit("stop")
+
+    monkeypatch.setattr(run, "prepare", prepare)
+    with pytest.raises(SystemExit, match="stop"):
+        run.main(["correct", "--execute"])
+    assert order == ["book", "root", ("hold", tmp_path / "ledger.jsonl"), "prepare"]
+    order.clear()
+    with pytest.raises(SystemExit, match="stop"):
+        run.main(["correct"])  # a dry run: no root check, no lock
+    assert order == ["book", "prepare"]
+
+
+def test_a_run_whose_worst_case_passes_what_the_cap_leaves_is_not_started(tmp_path):
+    paths, files = _files(tmp_path)
+    client = FakeClient([])
+    g = Guard(Ledger(tmp_path / "l.jsonl"), cap=0.70)  # two first asks: $0.80 at worst
+    with pytest.raises(SystemExit, match="not started"):
+        run.start([(1, "b"), (1, "c")], FakeSource(), client, g, files, paths, execute=True)
+    assert client.sent == [] and not (tmp_path / "l.jsonl").exists()
+    assert run.start([(1, "b")], FakeSource(), client, g, files, paths, execute=False) is None
+    assert client.sent == []
+
+
+def test_ledger_settle_from_the_command_line(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(run, "LEDGER", tmp_path / "ledger.jsonl")
+    monkeypatch.setattr(run.common, "hold", lambda path: None)
+    res = Guard(Ledger(run.LEDGER)).reserve(20_000, 16_000)
+    with pytest.raises(SystemExit, match="below the reservation"):
+        run.main(["ledger", "--settle", res.id, "--usd", "0.1", "--note", "console"])
+    with pytest.raises(SystemExit, match="--usd"):
+        run.main(["ledger", "--settle", res.id])
+    run.main(["ledger", "--settle", res.id, "--usd", "0.1", "--note", "console",
+              "--below-reservation"])
+    assert Ledger(run.LEDGER).totals()["open_requests"] == 0
+    assert '"spend": 0.1' in capsys.readouterr().out
+
+
+def test_each_page_records_the_commit_and_cs_passage(tmp_path):
+    paths, files = _files(tmp_path)
+    client = FakeClient([_answer(list(CURRENT.values()))] * 2)
+    run.run([(1, "b"), (1, "c")], FakeSource(), client, Guard(Ledger(tmp_path / "l.jsonl")),
+            files, paths, tmp_path / "raw")
+    b, c = (json.loads(paths[a].read_text())["pages"]["1"] for a in run.ARMS)
+    assert b["commit"] == run.commit() and "passage_sha256" not in b
+    assert c["passage_sha256"] == ps.text_sha(FakeSource().passage(1))
+
+
+def test_the_settings_pin_the_user_text_as_well_as_the_system_prompt(monkeypatch):
+    before = run.request_sha("b")
+    assert before != run.request_sha("c")
+    monkeypatch.setattr(run, "line_row", lambda n, ln: f"{n}: {ln['current']}")
+    assert run.request_sha("b") != before
+
+
+def test_the_book_source_reads_lines_crops_and_passages(monkeypatch):
+    r = book.Readings({"p1/a": "ա"}, {"p1/a": "ա"}, {"p1/a": "բ"}, {})
+    monkeypatch.setattr(run.book, "page_lines", lambda page, rr: [{"key": "p1/a", "id": "x"}])
+    monkeypatch.setattr(run.common, "drop_cap_crops", lambda keys: {"p1/a"})
+    got = {}
+    monkeypatch.setattr(run.correct, "page_images",
+                        lambda page, lines, preds, kind, every, scaled: got.update(
+                            kind=kind, every=every, scaled=scaled) or [(1, b"png")])
+    bible = ps.Bible({"Lk": [(1, 1, "աբգ")]})
+    src = run.BookSource(r, {1: {"ranges": [{"book": "Lk", "from": [1, 1], "to": [1, 1]}]}}, bible)
+    assert src.lines(1) == [{"key": "p1/a", "id": "x"}]
+    assert src.images(1, src.lines(1)) == [(1, b"png")]
+    assert got == {"kind": "line", "every": True, "scaled": {"p1/a"}}
+    assert src.passage(1) == "[Lk 1:1–1:1]\n1:1 աբգ"
+    assert src.preds[correct.ENGINES[1]] == {"p1/a": "բ"}
+    with pytest.raises(SystemExit, match="passages file"):
+        src.passage(2)
+
+
+def test_chapter_hashes_pin_the_cache(tmp_path):
+    f = tmp_path / "tLk_1.htm"
+    f.write_text("one")
+    bible = ps.Bible({"Lk": [(1, 1, "աբգ")]}, {("Lk", 1): f})
+    recs = [{"ranges": [{"book": "Lk", "from": [1, 1], "to": [1, 1]}]}]
+    header = {"chapters": ps.chapter_hashes(bible, recs)}
+    assert list(header["chapters"]) == ["tLk_1.htm"]
+    ps.check(bible, header, recs)
+    f.write_text("two")
+    with pytest.raises(SystemExit, match="cache changed"):
+        ps.check(bible, header, recs)
+
+
+def test_the_scorer_refuses_c_asked_with_another_passage():
+    bible = ps.Bible({"Lk": [(1, 1, "աբգ")]})
+    recs = {1: {"ranges": [{"book": "Lk", "from": [1, 1], "to": [1, 1]}]}}
+    good = ps.text_sha(ps.passage_text(bible, recs[1]["ranges"]))
+    rec = {"settings": {"passages_sha256": "f"}, "pages": {"1": {"passage_sha256": good}}}
+    score.check_c(rec, recs, bible, "f")
+    with pytest.raises(SystemExit, match="another passages file"):
+        score.check_c(rec, recs, bible, "g")
+    rec["pages"]["1"]["passage_sha256"] = "x"
+    with pytest.raises(SystemExit, match="isn't the one"):
+        score.check_c(rec, recs, bible, "f")
+
+
+def test_bar_2s_exact_route_needs_no_letter_line_broken():
+    w = _words(40, 4)
+    lines = [_line(x + ".", x, x + ".", x + ".", region=f"p1/{i}") for i, x in enumerate(w[:8])]
+    lines += [_line(x, x, x, x, region=f"p1/x{i}") for i, x in enumerate(w[8:30])]
+    rep = score.report(lines, {}, resamples=200)
+    assert rep["pairs"]["b-a"]["exact"]["p"] < 0.05 and rep["bars"]["b"]["held"]["2 gain"]
+    broke = lines + [_line("եզէը", "եզէը", "եզէթ", "եզէը", region="p1/y")]
+    assert score.report(broke, {}, resamples=200)["bars"]["b"]["held"]["2 gain"] is False
+
+
+def test_the_scorer_writes_its_rows_to_the_private_checkout_only(monkeypatch, tmp_path, capsys):
+    lines = [_line("աբգդ", "աբգզ", "աբգդ", "աբգդ", region="p1/a")]
+    monkeypatch.setattr(score.layout, "LAYOUT_ID", run.LAYOUT)
+    monkeypatch.setattr(score.tr, "transcriptions_dir", lambda: tmp_path / "t")
+    monkeypatch.setattr(score.tr, "PRIVATE_ROOT", tmp_path / "private")
+    monkeypatch.setattr(score.runner, "load_passages", lambda arak29: ({}, None, "sha"))
+    monkeypatch.setattr(score, "build", lambda *a: (lines, {}, {"commit": "0123456789abcdef",
+                                                               "left_out": {}}))
+    score.main([], emit=lambda rep, head: None)
+    out = tmp_path / "private" / "context_test" / "0123456789ab"
+    rows = [json.loads(s) for s in (out / "lines.jsonl").read_text().splitlines()]
+    assert rows[0]["region"] == "p1/a" and rows[0]["a_letter_edits"] == 1
+    assert json.loads((out / "summary.json").read_text())["commit"] == "0123456789abcdef"
+    assert "per-line rows (private)" in capsys.readouterr().out
+
+
+def test_the_scorer_refuses_without_a_passages_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(score.layout, "LAYOUT_ID", run.LAYOUT)
+    monkeypatch.setattr(run, "PASSAGES", tmp_path / "none.jsonl")
+    with pytest.raises(SystemExit, match="no passages file"):
+        score.main(["--no-rows"])

@@ -882,15 +882,16 @@ def layout_lines(page: int) -> list[dict]:
 
 
 def save_reply(run_dir, seq, page: int, keys: list[str], text: str, usage: dict,
-               ids: list[str] | None = None) -> None:
+               ids: list[str] | None = None, extra: dict | None = None) -> None:
     """Keep a model's raw answer (``runs/``, git-ignored), so a changed parser or drift
     check can be replayed over a run without paying for it again. ``keys``: the asked
     lines' regions, in the answer's row order; ``ids``: their line ids in the layout. (Raw
-    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)"""
+    answers saved before the region migration hold line ids in ``keys`` and no ``ids``.)
+    ``extra``: more fields for the record, e.g. what the request was."""
     run_dir.mkdir(parents=True, exist_ok=True)
     rec = {"page": page, "keys": keys, **({"layout": layout.LAYOUT_ID, "ids": ids} if ids else {}),
            "usage": usage, "text": text,
-           "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+           "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **(extra or {})}
     (run_dir / f"p{page}-{next(seq):05d}.json").write_text(
         json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 

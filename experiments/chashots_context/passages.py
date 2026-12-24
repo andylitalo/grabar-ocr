@@ -177,12 +177,6 @@ class Bible:
             self._streams[code] = stream(self, [code])
         return self._streams[code]
 
-    def verse_text(self, code: str, ch: int, v: int) -> str | None:
-        for c, vv, t in self.books.get(code, ()):
-            if (c, vv) == (ch, v):
-                return t
-        return None
-
 
 def load(arak29: Path) -> Bible:
     """The cache under ``arak29/arak29_raw``, parsed by ``arak29/parse_arak29.py``."""
@@ -359,6 +353,22 @@ def chapter_hashes(bible: Bible, records: Sequence[Mapping]) -> dict[str, str]:
                 if f:
                     out[f.name] = hashlib.sha256(f.read_bytes()).hexdigest()[:16]
     return dict(sorted(out.items()))
+
+
+def check(bible: Bible, header: Mapping, records: Sequence[Mapping]) -> None:
+    """Refuse a passages file whose chapters' files changed in the cache since it was
+    written (``chapter_hashes``): its windows and C's passages would no longer be the same."""
+    now = chapter_hashes(bible, records)
+    if header.get("chapters") != now:
+        changed = sorted(k for k in set(now) | set(header.get("chapters") or {})
+                         if now.get(k) != (header.get("chapters") or {}).get(k))
+        raise SystemExit(f"the arak29 cache changed since the passages file was written "
+                         f"({', '.join(changed[:5])}{'…' if len(changed) > 5 else ''})")
+
+
+def text_sha(text: str) -> str:
+    """sha256 of a page's passage text, as C was sent it."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def dumps(header: Mapping, records: Sequence[Mapping]) -> str:
