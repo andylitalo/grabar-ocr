@@ -181,6 +181,12 @@ class AnthropicClient:
                                       fallbacks=None, max_retries=0)
 
 
+def _rejected(e: BaseException) -> bool:
+    """The API answered with a 4xx: the request was refused before any answer."""
+    status = getattr(e, "status_code", None)
+    return isinstance(status, int) and 400 <= status < 500
+
+
 def guarded(client: Client, guard: Guard, system: str, user: str, images: correct.Images,
             meta: Mapping, sleep: Callable[[float], None] = time.sleep) -> tuple[str, dict]:
     """Send one request through the guard: counted, reserved, sent, settled.
@@ -203,8 +209,8 @@ def guarded(client: Client, guard: Guard, system: str, user: str, images: correc
                 guard.settle(res, e.usage, outcome="declined")
             raise
         except Exception as e:  # noqa: BLE001 - provider error types differ
-            status = getattr(e, "status_code", None)
-            if isinstance(status, int) and 400 <= status < 500:
+            if _rejected(e):
+                status = e.status_code  # type: ignore[attr-defined]
                 guard.settle(res, {"in": 0, "out": 0}, outcome=f"rejected {status}")
                 if status != 429:
                     raise
@@ -394,11 +400,15 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
         files: dict[str, dict], paths: Mapping[str, Path], raw_dir: Path,
         sleep: Callable[[float], None] = time.sleep) -> dict:
     """Ask each ``(page, arm)`` in order, saving each arm's file after each page. Stops at
-    ``CapReached``; a page refused (``Declined``) is skipped, and asked again next run."""
+    ``CapReached``: before a page's first ask, the page isn't saved; at a later ask, the page
+    is saved with its first answer and the lines still misaligned falling back. A page
+    refused (``Declined``) or rejected by the API (a 4xx) is skipped, and asked again next
+    run."""
     seq = itertools.count(1)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     done, failed = [], []
     for page, arm in work:
+        capped: list[str] = []
         lines = src.lines(page)
         current = {ln["key"]: ln.get("current") or "" for ln in lines}
         passage = src.passage(page) if arm == "c" else ""
@@ -409,10 +419,12 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
             try:
                 text, usage = guarded(client, guard, system, user, images,
                                       {"arm": arm, "page": page, "what": what}, sleep)
-            except correct.Declined as e:
-                if what == "page":
+            except (correct.Declined, CapReached) as e:
+                if what == "page" or capped:
                     raise
-                print(f"  p{page} {arm.upper()} {what} declined: {e}", flush=True)
+                if isinstance(e, CapReached):
+                    capped.append(str(e))
+                print(f"  p{page} {arm.upper()} {what}: {e}", flush=True)
                 return ""  # its lines stay misaligned: the page's paid answer is kept
             correct.save_reply(raw_dir / ENGINE[arm] / stamp, seq, page,
                                [ln["key"] for ln in subset], text, usage,
@@ -424,7 +436,9 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
         except CapReached as e:
             print(f"stopped before p{page} {arm.upper()}: {e}", flush=True)
             return {"done": done, "failed": failed, "stopped": [page, arm]}
-        except correct.Declined as e:
+        except Exception as e:  # noqa: BLE001 - provider error types differ
+            if not (isinstance(e, correct.Declined) or _rejected(e)):
+                raise
             print(f"  p{page} {arm.upper()} failed: {e}", flush=True)
             failed.append([page, arm])
             continue
@@ -432,11 +446,15 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
         rec["lines"].update(out)
         rec["fallback"].update(reasons)
         rec["pages"][str(page)] = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                   "lines": len(lines), "fallback": len(reasons)}
+                                   "lines": len(lines), "fallback": len(reasons),
+                                   **({"capped": True} if capped else {})}
         save_file(paths[arm], rec)
         done.append([page, arm])
         print(f"  p{page} {arm.upper()}: {len(lines)} lines, {len(reasons)} fallback; "
               f"spent ${guard.ledger.spend():.2f} of ${guard.cap:.2f}", flush=True)
+        if capped:
+            print(f"stopped after p{page} {arm.upper()}: {capped[0]}", flush=True)
+            return {"done": done, "failed": failed, "stopped": [page, arm]}
     return {"done": done, "failed": failed, "stopped": None}
 
 

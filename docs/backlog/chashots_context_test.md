@@ -194,7 +194,8 @@ modern Armenian, so it is out. The candidates:
 right, so it may copy it where this printing differs. Opus may also write the Bible it
 remembers with no reference shown, so B is the control. For each scored line on a
 page C was shown a passage for (fitted to its own window, or to the whole passage when no
-window holds it), with every comparison on `letters`:
+window holds it; the lines a window holds are reported apart from the rest, which include
+headings and rubrics), with every comparison on `letters`:
 
 - *ref* is the reference window. *d(x)* is the edit distance from *x* to its best-fitting
   stretch of *ref* (`fit`, free ends);

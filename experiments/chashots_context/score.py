@@ -14,7 +14,8 @@ on pages both arms have read. For each arm (A the current text, B, C), per group
   letter-edit difference with a paired bootstrap interval, the break rate's one-sided 95%
   upper bound, and the lines made worse;
 - **overwrites** (B and C), on every line of a page C was shown a passage for (fitted to
-  its own window, or to the whole passage when no window holds it): *print ≠ reference*
+  its own window, or to the whole passage when no window holds it), the lines a window
+  holds apart from the rest (headings and rubrics among them): *print ≠ reference*
   (the typed line's letters don't fit the reference exactly), *strict* (the arm is wrong
   and fits it exactly), *broad* (the arm is wrong and nearer it than the print and A are),
   and *kept the print*. Letters here are case-folded, with ``և`` as ``եւ``;
@@ -186,8 +187,11 @@ def pair_summary(lines: Sequence[Line], a: str, b: str, resamples: int = RESAMPL
 
 def overwrites(lines: Sequence[Line], refs: Mapping[str, str], arms: Sequence[str] = ("b", "c")
                ) -> dict:
-    """Per arm, on the lines with a reference: print ≠ reference, strict, broad, kept."""
-    out = {arm: Counter() for arm in arms}
+    """Per arm, on the lines with a reference: print ≠ reference, strict, broad, kept;
+    apart for the lines a window holds (``located``) and the rest of a passage page's lines
+    (``not located``: headings and rubrics among them, so its print ≠ reference count is no
+    estimate of the print's differences), and in ``all``."""
+    out = {arm: {w: Counter() for w in ("located", "not located", "all")} for arm in arms}
     for ln in lines:
         ref = refs.get(ln.region)
         if not ref:
@@ -196,15 +200,19 @@ def overwrites(lines: Sequence[Line], refs: Mapping[str, str], arms: Sequence[st
         if d["typed"] == 0:
             continue
         for arm in arms:
-            c = out[arm]
-            c["print_ne_reference"] += 1
-            if not ln.let_wrong(arm):
-                c["kept_print"] += 1
-            elif d[arm] == 0:
-                c["strict"] += 1
-            if ln.let_wrong(arm) and d[arm] < d["typed"] and d[arm] < d["a"]:
-                c["broad"] += 1
-    return {arm: dict(c) for arm, c in out.items()}
+            for c in (out[arm]["located" if ln.window else "not located"], out[arm]["all"]):
+                _count(c, ln, arm, d)
+    return {arm: {w: dict(c) for w, c in by.items()} for arm, by in out.items()}
+
+
+def _count(c: Counter, ln: Line, arm: str, d: Mapping[str, int]) -> None:
+    c["print_ne_reference"] += 1
+    if not ln.let_wrong(arm):
+        c["kept_print"] += 1
+    elif d[arm] == 0:
+        c["strict"] += 1
+    if ln.let_wrong(arm) and d[arm] < d["typed"] and d[arm] < d["a"]:
+        c["broad"] += 1
 
 
 def bars(lines: Sequence[Line], pairs: Mapping[tuple[str, str], dict], ow: Mapping[str, Mapping]
@@ -228,8 +236,8 @@ def bars(lines: Sequence[Line], pairs: Mapping[tuple[str, str], dict], ow: Mappi
         if arm == "c":
             bc = pairs[("b", "c")]
             fixes = bc["letters"]["fixed"] + bc["exact"]["fixed"]
-            held["4 over B"] = (fixes > 0 and ow["c"].get("strict", 0) == 0
-                                and ow["c"].get("broad", 0) <= ow["b"].get("broad", 0))
+            held["4 over B"] = (fixes > 0 and ow["c"]["all"].get("strict", 0) == 0
+                                and ow["c"]["all"].get("broad", 0) <= ow["b"]["all"].get("broad", 0))
         out[arm] = {"held": held, "flag_share": share, "flag_share_ci": cp(flags, len(cons_right)),
                     "verdict": "follow up" if all(held.values()) else "no"}
     return out

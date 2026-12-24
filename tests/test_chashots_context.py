@@ -398,8 +398,17 @@ def test_overwrites_count_the_lines_where_an_arm_writes_the_reference_over_the_p
         _line("դեզ էըթ ժիղ", "դեզ էըթ ժիղ", "դեզ էըթ ժիղ", "դեզ էըթ ժիղ", region="p1/3"),  # kept
     ]
     ow = score.overwrites(lines, {ln.region: ref for ln in lines})
-    assert ow["c"] == {"print_ne_reference": 2, "strict": 1, "broad": 1, "kept_print": 1}
-    assert ow["b"] == {"print_ne_reference": 2, "kept_print": 2}
+    assert ow["c"]["all"] == {"print_ne_reference": 2, "strict": 1, "broad": 1, "kept_print": 1}
+    assert ow["b"]["all"] == {"print_ne_reference": 2, "kept_print": 2}
+    assert ow["c"]["located"] == ow["c"]["all"] and ow["c"]["not located"] == {}
+
+
+def test_lines_no_window_holds_are_counted_apart():
+    ref = score.fold("աբգ դեզ էըթ")
+    rubric = score.Line("p1/9", 1, "consensus", "ժիլ խծկ", dict.fromkeys("abc", "ժիլ խծկ"), False)
+    ow = score.overwrites([rubric], {"p1/9": ref})
+    assert ow["c"]["not located"] == {"print_ne_reference": 1, "kept_print": 1}
+    assert ow["c"]["located"] == {}
 
 
 def test_the_bars_need_no_harm_a_gain_few_flags_and_for_c_no_overwrite():
@@ -532,3 +541,24 @@ def test_the_scorer_gives_a_reference_to_every_line_of_a_page_with_a_passage(mon
     assert set(refs) == {"p1/a", "p1/b"}  # p1/b: no window holds it, so the whole passage
     assert [ln.window for ln in lines] == [True, False, False]
     assert [sorted(ln.fallback) for ln in lines] == [[], ["b", "c"], []]
+
+
+def test_a_page_the_api_rejects_is_skipped_and_the_run_goes_on(tmp_path):
+    paths, files = _files(tmp_path)
+    answer = _answer(list(CURRENT.values()))
+    client = FakeClient([_Status(413), answer])
+    g = Guard(Ledger(tmp_path / "l.jsonl"))
+    summary = run.run([(1, "b"), (2, "b")], FakeSource(), client, g, files, paths, tmp_path / "raw")
+    assert summary["failed"] == [[1, "b"]] and summary["done"] == [[2, "b"]]
+
+
+def test_the_cap_at_a_second_ask_saves_the_page_and_stops(tmp_path):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    client = FakeClient([_answer([texts[0], texts[2]])] * 5)  # always misaligned
+    g = Guard(Ledger(tmp_path / "l.jsonl"), cap=0.60)  # the page and its second ask; no re-ask
+    summary = run.run([(1, "b"), (2, "b")], FakeSource(), client, g, files, paths, tmp_path / "raw")
+    assert summary["done"] == [[1, "b"]] and summary["stopped"] == [1, "b"]
+    saved = json.loads(paths["b"].read_text())
+    assert saved["pages"]["1"]["capped"] is True and saved["fallback"]
+    assert len(client.sent) == 2
