@@ -424,8 +424,10 @@ def load(
     book: str = DEFAULT_BOOK,
 ) -> dict:
     """Load a bundle directory of ``book`` with its audit ``seed`` (and copy its audit
-    ``plan`` into ``config``); counts of pages added and pages already there. Refuses a
-    book the registry lists as research only; and refuses while answer files sit in a
+    ``plan`` into ``config``); counts of pages added and pages already there. The book's
+    row in the ``book`` table is added first if it is new (``db.add_books``), so a book
+    added to the registry needs no ``init-db``. Refuses a book the registry lists as
+    research only, or whose prefix differs from its row's; and refuses while answer files sit in a
     checkout's public tree, a page of another book or layout (a v3 bundle is the
     Տօնացոյց's), a seed, groups or a plan other than the ones the book
     was first loaded with (each book has its own: ``export.config_key``), a dev seed or
@@ -435,6 +437,7 @@ def load(
             f"{book} is research only in the registry (books/books.toml): its status must be "
             f"{catalogue.LOADED} or {catalogue.LIVE} before its pages are loaded"
         )
+    db.add_books(conn, [catalogue.book(book)])  # its row in the book table, its prefix's
     if (REPO / "labeler_app").is_dir():
         refuse_public_answers(REPO)
     if seed.label == DEV:
