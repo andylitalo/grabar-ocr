@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS claim (
     pass            text NOT NULL CHECK (pass IN ('A', 'B')),
     contributor     bigint NOT NULL REFERENCES contributor,
     state           text NOT NULL DEFAULT 'active'
-                    CHECK (state IN ('active', 'done', 'released', 'lapsed')),
+                    CHECK (state IN ('active', 'done', 'released', 'lapsed', 'requeued')),
     claimed_at      timestamptz NOT NULL DEFAULT now(),
     last_active_at  timestamptz NOT NULL DEFAULT now(),
     lease_until     timestamptz NOT NULL,
@@ -827,10 +827,12 @@ INSERT INTO config (key, value) VALUES ('grown_share', '0.5') ON CONFLICT (key) 
 -- 2026-12-23.) `labeler.cli requeue-provisional` (labeler.requeue). A claim's state
 -- takes `requeued`: a done claim whose work no longer counts, its page free for its pass
 -- again. Additive: a widened check and a new table, so the revision before it runs on
--- this schema. It never writes the new state, and it would read a requeued claim as it
--- reads a released one: neither active nor done. The check is replaced only when its
--- definition differs from the one wanted, as the trust checks are, so a second
--- application scans no table.
+-- this schema, and never writes the new state. It doesn't know it either: it would
+-- resume a requeued claim claimed again by number and serve its page back to its person,
+-- so the command is run only once the revision that has it serves all traffic. A fresh
+-- database makes the check with `requeued` (`claim` above); an older one has it replaced
+-- here, only when its definition differs from the one wanted, as the trust checks are,
+-- so a second application scans no table.
 DO $$
 DECLARE
     have text;

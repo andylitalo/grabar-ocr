@@ -144,7 +144,9 @@ def claim(
     free page of my chosen book, for pass A; my active claim if I already hold that page,
     or if I name no page. One page at a time per person, across books. Returning to my own lapsed or
     released page that nobody has claimed since resumes my claim, lines and all;
-    otherwise a claim starts fresh from the prefill. My contributor row is locked first
+    otherwise a claim starts fresh from the prefill. A page named is refused, as the next
+    free page never is one, when it was requeued from me (``labeler.requeue``) or has a
+    check drawn for me (``CHECKED_PAGE``). My contributor row is locked first
     (``lock_person``), so a claim never runs beside my pick screen's next item, which
     draws a check only off the pages I have claimed (``known.draw``)."""
     lock_person(conn, me)
@@ -169,6 +171,19 @@ def claim(
         held = _held(conn, book, page)
         if held:
             raise Conflict(f"page {page} is {'being labeled' if held == 'active' else 'done'}")
+        if conn.execute(
+            "SELECT 1 FROM claim WHERE book = %s AND page = %s AND pass = %s "
+            "AND contributor = %s AND state = 'requeued'",
+            (book, page, PASS_A, me["id"]),
+        ).fetchone():
+            raise Conflict(f"page {page} was sent back from you: it goes to someone else")
+        # worded as any page not open to me: it never says a check was drawn there
+        if conn.execute(
+            f"SELECT 1 FROM page p WHERE p.book = %(book)s AND p.page = %(page)s "
+            f"AND {CHECKED_PAGE}",
+            {"book": book, "page": page, "me": me["id"]},
+        ).fetchone():
+            raise Conflict(f"page {page} isn't open to you")
         if not _gold_ready(conn, book, page):
             raise Conflict(f"page {page} isn't ready yet")
         if not _has_package(conn, book, page):
@@ -177,7 +192,8 @@ def claim(
         "SELECT * FROM claim WHERE book = %s AND page = %s AND pass = %s ORDER BY id DESC LIMIT 1",
         (book, page, PASS_A),
     ).fetchone()
-    if last and last["contributor"] == me["id"]:  # nobody has claimed it since: resume
+    # nobody has claimed it since: resume (never a requeued claim, refused above)
+    if last and last["contributor"] == me["id"] and last["state"] in ("released", "lapsed"):
         conn.execute(
             "UPDATE claim SET state = 'active', ended_at = NULL WHERE id = %s", (last["id"],)
         )
@@ -380,9 +396,9 @@ def _held(conn: psycopg.Connection, book: str, page: int) -> str | None:
 # Parts 1b and 3; orchestrator, 2026-12-11): its line was shown to me with its answer
 # among the readings, or its answer is a save on the page, so the page is never mine to
 # review, in any pass. A condition on ``page p`` with the parameter ``me``. A check is
-# drawn only on a page whose pass A is done (``known.draw``, ``grown.draw``), so pass A
-# never serves it anyway, and a claim by number is refused as done; pass B's serving must
-# use it when it is built.
+# drawn only on a page whose pass A is done (``known.draw``, ``grown.draw``), but a
+# requeue (``labeler.requeue``) frees such a page for pass A again, so both the next free
+# page and a claim by number check it; pass B's serving must use it when it is built.
 CHECKED_PAGE = """(EXISTS (SELECT 1 FROM known_item k JOIN region kr ON kr.region = k.region
                           WHERE kr.book = p.book AND kr.page = p.page
                             AND k.contributor = %(me)s)
@@ -1176,13 +1192,16 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
 def admin_queue(conn: psycopg.Connection, book: str, limit: int = 200) -> list[dict]:
     """Admins: each line of ``book`` whose latest save in a claim needs the maintainer,
     newest first, with why: ``needs-review`` (stored at save: ``grabar_shared.text.needs_review``, a
-    pativ), ``bad-crop`` or ``invalid`` (an unlisted character)."""
+    pativ), ``bad-crop`` or ``invalid`` (an unlisted character). A requeued claim's saves
+    are left out: they never count again (``labeler.requeue``); an active, released or
+    lapsed claim's may, once it is done or resumed."""
     rows = conn.execute(
         """SELECT x.*, r.line_id, r.book, r.page, k.first_name FROM (
                SELECT DISTINCT ON (claim, region) * FROM submission
                WHERE (claim, region) IN (SELECT claim, region FROM submission
                                          WHERE needs_review OR status IN ('bad-crop', 'invalid'))
                ORDER BY claim, region, id DESC) x
+           JOIN claim c ON c.id = x.claim AND c.state <> 'requeued'
            JOIN region r USING (region) JOIN contributor k ON k.id = x.contributor
            WHERE r.book = %s AND (x.needs_review OR x.status IN ('bad-crop', 'invalid'))
            ORDER BY x.at DESC LIMIT %s""",

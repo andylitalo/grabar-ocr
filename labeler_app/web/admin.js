@@ -196,7 +196,9 @@ function people(d) {
       ? el("td", {}, `v${c.agreement.version}`,
         el("span", { class: "role" }, `${when(c.agreement.agreed_at)}, ${c.credit ? "named" : "anonymous"}`))
       : el("td", { class: "bad" }, "not yet");
-    const tr = row(who, trust, agreed, num(c.pages_done), num(c.releases), num(c.lines), num(duration(c.seconds)),
+    // pages requeued after a failed check (labeler.requeue) are no longer done: said beside
+    const done = num(c.requeued ? `${c.pages_done} (${c.requeued} requeued)` : c.pages_done);
+    const tr = row(who, trust, agreed, done, num(c.releases), num(c.lines), num(duration(c.seconds)),
       num(c.plants.scored), num(c.plants.caught), num(c.plants.missed), num(c.plants.not_checked),
       num(pct(c.plants.c)), recent, gold, num(c.decisions), checks, alerts, when(c.last_save));
     NUMBERS.set(c.id, [...tr.cells].slice(1).map((td, i) => [heads[i + 1], cellText(td), td.className]));

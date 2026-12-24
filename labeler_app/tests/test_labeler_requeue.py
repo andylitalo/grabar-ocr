@@ -15,9 +15,12 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from grabar_shared.text import fold
 from labeler_fixtures import as_
-from test_labeler_export import done_page_520, plan_file
+from test_labeler_book_cli import plan_file
+from test_labeler_export import done_page_520
 from test_labeler_trust_per_book import (  # noqa: F401 (books: a fixture)
+    AGREED,
     CH,
     TON,
     _id,
@@ -29,11 +32,12 @@ from test_labeler_trust_per_book import (  # noqa: F401 (books: a fixture)
     work,
 )
 
-from labeler import adjudicate, cli, db, requeue
+from labeler import admin, adjudicate, claims, cli, db, grown, practice, requeue
 from labeler import export as ex
 from labeler.errors import Invalid, NotFound
 
 REPO = Path(__file__).resolve().parents[2]
+TYPED = "Չորս տէրն։"  # a change of Dora's on p540's first line
 
 
 @pytest.fixture
@@ -164,28 +168,233 @@ def test_after_a_requeue_the_page_is_free_and_her_work_counts_nowhere(
     client, pool, failed, pg_url, monkeypatch, capsys
 ) -> None:
     """Her lines read as the machine's again, her plants leave the book's catch rate but
-    stay in her own record, and the page is served first, to someone else."""
+    stay in her own record (``PERSON_PLANTS``, the plant-miss window), and the page is
+    served first, to someone else."""
+    dora = _id(pool, "dora")
+    person = (f"SELECT w.* FROM {claims.PERSON_PLANTS} w WHERE w.contributor = %s "
+              "ORDER BY w.claim, w.region")
     assert {s for s, _ in finals(pool, 540)} == {"single"}
     with pool.connection() as c:
         rate = adjudicate.plant_counts(c, book=CH)
-        mine = c.execute("SELECT count(*) AS n FROM plant p JOIN claim c ON c.id = p.claim "
-                         "WHERE c.contributor = %s", (_id(pool, "dora"),)).fetchone()["n"]
+        mine = c.execute(person, (dora,)).fetchall()
+        window = claims.recent_plants(c, dora)
     assert sum(n for _, n in rate.values()) == 4
+    assert len(mine) == 4 and sorted(window) == [False, False, False, True]
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
     for page in (540, 541):
         assert {s for s, _ in finals(pool, page)} == {"machine"}
     with pool.connection() as c:
         st = ex.read_state(c, CH)
-        assert {s["claim_state"] for s in st.subs[ch(540, 1)]} == {"requeued"}  # still read
-        assert not {ch(p, n) for p in (540, 541) for n in (1, 2)} & set(st.package)
+        assert not {ch(p, n) for p in (540, 541) for n in (1, 2)} & (set(st.subs) | set(st.package))
         assert sum(n for _, n in adjudicate.plant_counts(c, book=CH).values()) == 0
-        assert c.execute(
-            "SELECT count(*) AS n FROM (SELECT * FROM plant) w JOIN claim c ON c.id = w.claim "
-            "WHERE c.contributor = %s", (_id(pool, "dora"),)
-        ).fetchone()["n"] == mine
+        assert c.execute(person, (dora,)).fetchall() == mine  # her own record keeps them
+        assert claims.recent_plants(c, dora) == window
     choose(client, "alice", CH)
     r = client.post("/api/claims", json={}, headers=as_("alice"))
     assert r.status_code == 200 and r.json()["claim"]["page"] == 540, r.text
+    assert r.json()["claim"]["id"] not in {q for q in _requeued(pool)}  # a fresh claim
+
+
+def _requeued(pool) -> list[int]:
+    with pool.connection() as c:
+        return [r["claim"] for r in c.execute("SELECT claim FROM requeue ORDER BY claim")]
+
+
+def _trained(pool, uid: str = "dora") -> None:
+    with pool.connection() as c:
+        practice.set_trust(c, _id(pool, uid), "trained", "cli", book=CH)
+
+
+def test_the_person_never_gets_a_requeued_page_back(client, pool, failed, pg_url,
+                                                    monkeypatch, capsys) -> None:
+    """Trained again, Dora is refused p540 by number (it would resume her requeued claim
+    and count her work again), and her next free page is another; a second run is
+    still a no-op."""
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    _trained(pool)
+    choose(client, "dora", CH)
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("dora"))
+    assert r.status_code == 409 and "sent back from you" in r.json()["detail"], r.text
+    assert states(pool) == {540: "requeued", 541: "requeued"}
+    r = client.post("/api/claims", json={}, headers=as_("dora"))
+    assert r.status_code == 200 and r.json()["claim"]["page"] not in (540, 541), r.text
+    pages, _ = run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy",
+                   "--execute")
+    assert [p["outcome"] for p in pages] == ["already requeued"] * 2
+
+
+def test_a_page_with_my_check_on_it_is_refused_by_number(client, pool, failed, pg_url,
+                                                         monkeypatch, capsys) -> None:
+    """A requeue frees a page with Alice's known-answer item on it: neither the next free
+    page nor a claim by number gives it to her (``claims.CHECKED_PAGE``)."""
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO known_item (region, contributor, type, at, original, planted, "
+            "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
+            (ch(540, 1), _id(pool, "alice")),
+        )
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    choose(client, "alice", CH)
+    r = client.post("/api/claims", json={}, headers=as_("alice"))
+    assert r.status_code == 200 and r.json()["claim"]["page"] == 541, r.text
+    client.post(f"/api/claims/{r.json()['claim']['id']}/release", headers=as_("alice"))
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("alice"))
+    assert r.status_code == 409 and r.json()["detail"] == "page 540 isn't open to you", r.text
+    choose(client, "bob", CH)
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("bob"))
+    assert r.status_code == 200, r.text  # someone else
+
+
+def test_the_current_text_is_never_a_requeued_or_released_save(
+    client, pool, books, pg_url, monkeypatch, capsys  # noqa: F811
+) -> None:
+    """``adjudicate._current`` (what a report or a decider's "current" option reads) takes
+    only done claims' saves: after the requeue, p540's first line is the machine's again,
+    so reporting Dora's text back is a real correction; a released claim's save (Alice's,
+    on p541, one line of two saved) was never current either."""
+    provisional(client)
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("dora"))
+    cid = r.json()["claim"]["id"]
+    for ln in r.json()["lines"]:
+        body = {"text": TYPED} if ln["region"] == ch(540, 1) else {
+            "key": ln["options"][0]["key"]}
+        r = client.put(f"/api/claims/{cid}/lines/{ln['region']}", headers=as_("dora"),
+                       json={**body, "client_id": str(uuid.uuid4())})
+        assert r.status_code == 200, r.text
+    work(client, "dora", 541, caught=0)
+    (a,) = alerts(pool, requeue.FAILED)
+    with pool.connection() as c:
+        assert adjudicate._current(c, ch(540, 1)) == fold(TYPED)
+    run(monkeypatch, pg_url, capsys, "--alert", str(a["id"]), "--by", "andy", "--execute")
+    with pool.connection() as c:
+        assert adjudicate._current(c, ch(540, 1)) == claims.machine(AGREED)
+        # a report of her text is a real correction, not "the line's text already" (the
+        # admin's route refuses a page not done, as a requeued one is: _file directly)
+        andy = c.execute("SELECT * FROM contributor WHERE uid = 'andy'").fetchone()
+        assert adjudicate._file(c, andy, cid, ch(540, 1), TYPED)["text"] == fold(TYPED)
+    choose(client, "alice", CH)
+    r = client.post("/api/claims", json={"page": 541}, headers=as_("alice"))
+    ln = r.json()["lines"][0]
+    r2 = client.put(f"/api/claims/{r.json()['claim']['id']}/lines/{ln['region']}",
+                    headers=as_("alice"), json={"text": TYPED, "client_id": str(uuid.uuid4())})
+    assert r2.status_code == 200, r2.text
+    rel = client.post(f"/api/claims/{r.json()['claim']['id']}/release", headers=as_("alice"))
+    assert rel.status_code == 200, rel.text
+    with pool.connection() as c:
+        assert adjudicate._current(c, ln["region"]) == claims.machine(AGREED)
+
+
+def test_a_typo_verdict_refuses_and_a_decision_before_the_claim_does_not(
+    client, pool, failed
+) -> None:
+    andy = _id(pool, "andy")
+    with pool.connection() as c:
+        c.execute("INSERT INTO typo_verdict (region, text, word, count, printed, intended, "
+                  "verdict, class, admin) VALUES (%s, 'x', 0, 1, 'a', 'b', 'typo', "
+                  "'inconsequential', %s)", (ch(541, 1), andy))
+        c.execute(
+            "INSERT INTO decision (client_id, item, region, contributor, choice, text, "
+            "raw_text, fix, at) VALUES (%s, 'report:0', %s, %s, 'typed', 'x', 'x', false, "
+            "now() - interval '1 day')", (str(uuid.uuid4()), ch(540, 1), andy))
+        got = requeue.requeue(c, by=andy, alert=failed)
+    assert [(p["outcome"], p.get("reasons")) for p in got["pages"]] == [
+        ("to requeue", None), ("refused", ["1 typo verdict on its lines"]),
+    ]
+
+
+def test_a_held_item_of_hers_is_refused_once_requeued(
+    client, pool, books, pg_url, monkeypatch, capsys  # noqa: F811
+) -> None:
+    """Alice holds the item opened from Dora's change on an audit line; once the page is
+    requeued, her decision is refused (409) and nothing is decided."""
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0 WHERE region = %s",
+                  (ch(540, 1),))
+        c.execute("UPDATE config SET value = '0' WHERE key IN ('known_rate', 'grown_share')")
+        c.execute("UPDATE contributor SET role = 'trusted' WHERE uid = 'alice'")
+    provisional(client)
+    r = client.post("/api/claims", json={"page": 540}, headers=as_("dora"))
+    cid = r.json()["claim"]["id"]
+    for ln in r.json()["lines"]:
+        body = {"text": TYPED} if ln["region"] == ch(540, 1) else {
+            "key": ln["options"][0]["key"]}
+        client.put(f"/api/claims/{cid}/lines/{ln['region']}", headers=as_("dora"),
+                   json={**body, "client_id": str(uuid.uuid4())})
+    work(client, "dora", 541, caught=0)
+    (a,) = alerts(pool, requeue.FAILED)
+    choose(client, "alice", CH)
+    item = client.get("/api/pick/next", headers=as_("alice")).json()["item"]
+    assert item is not None
+    run(monkeypatch, pg_url, capsys, "--alert", str(a["id"]), "--by", "andy", "--execute")
+    r = client.post(f"/api/pick/{item['id']}", headers=as_("alice"),
+                    json={"key": item["options"][0]["key"], "client_id": str(uuid.uuid4())})
+    assert r.status_code == 409 and "changed since it was shown" in r.json()["detail"], r.text
+    with pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM decision").fetchone()["n"] == 0
+
+
+def test_the_admin_counts_and_queue_after_a_requeue(client, pool, failed, pg_url,
+                                                    monkeypatch, capsys) -> None:
+    """Dora's row counts her pages requeued, no longer done; a save of hers marked bad
+    crop leaves the admin's queue, and a grown answer from a requeued save stops being
+    its line's text (``grown.UNCHANGED``)."""
+    dora = _id(pool, "dora")
+    with pool.connection() as c:
+        sub = c.execute(
+            "SELECT s.id FROM submission s JOIN claim c ON c.id = s.claim WHERE c.page = 540 "
+            "AND c.book = %s AND s.region = %s ORDER BY s.id DESC LIMIT 1", (CH, ch(540, 1)),
+        ).fetchone()["id"]
+        c.execute("UPDATE submission SET status = 'bad-crop' WHERE id = %s", (sub,))
+        c.execute(
+            "INSERT INTO grown_answer (region, book, page, answer, raw, submission, source, "
+            "verified) VALUES (%s, %s, 540, 'x', 'x', %s, 't', '{}')", (ch(540, 1), CH, sub),
+        )
+        unchanged = f"SELECT count(*) AS n FROM grown_answer g WHERE {grown.UNCHANGED}"
+        assert c.execute(unchanged).fetchone()["n"] == 1
+        assert [q["region"] for q in claims.admin_queue(c, CH)] == [ch(540, 1)]
+        row = next(k for k in admin.contributors(c, [], CH) if k["id"] == dora)
+        assert (row["pages_done"], row["requeued"]) == (2, 0)
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
+    with pool.connection() as c:
+        row = next(k for k in admin.contributors(c, [], CH) if k["id"] == dora)
+        assert (row["pages_done"], row["requeued"]) == (0, 2)
+        assert claims.admin_queue(c, CH) == []
+        assert c.execute(unchanged).fetchone()["n"] == 0
+
+
+def test_the_chashots_export_keeps_her_saves_private(client, pool, failed, tmp_path: Path,
+                                                     pg_url, monkeypatch, capsys) -> None:
+    """After the requeue, the Ճաշոց's public page files hold none of Dora's saves; the
+    private export has them (``requeued_saves.jsonl``), the requeues (``requeue.jsonl``)
+    and each plant's and audit line's claim state."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path / "plan.json", "chashots-2026"), CH)
+    run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--note", "n",
+        "--execute")
+    out, private = tmp_path / "out", tmp_path / "private"
+    with pool.connection() as c:
+        ex.export(c, out, private, tmp_path / "plan.json", repo=REPO, book=CH)
+        public = c.execute("SELECT public_id FROM contributor WHERE uid = 'dora'").fetchone()
+    for page in (540, 541):
+        _, *rows = jsonl(out / f"page_{page}.jsonl")
+        assert [r["submissions"] for r in rows] == [[], []]
+        assert {r["final"]["status"] for r in rows} == {"machine"}
+    _, *saves = jsonl(private / "requeued_saves.jsonl")
+    assert [(s["page"], s["contributor"]) for s in saves] == (
+        [(540, public["public_id"])] * 2 + [(541, public["public_id"])] * 2
+    )
+    _, *rq = jsonl(private / "requeue.jsonl")
+    assert [(q["page"], q["pass"], q["alert"], q["note"]) for q in rq] == [
+        (540, "A", failed, "n"), (541, "A", failed, "n"),
+    ]
+    _, *planted = jsonl(private / "plants.jsonl")
+    assert {p["state"] for p in planted if p["page"] in (540, 541)} == {"requeued"}
+    _, *audit = jsonl(private / "audit.jsonl")
+    assert all(r["state"] in ("done", "requeued", "released") for r in audit)
+
+
+def jsonl(path: Path) -> list[dict]:
+    return [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines()]
 
 
 def test_the_tonatsoyts_export_is_unchanged(client, pool, failed, tmp_path: Path, pg_url,
@@ -194,7 +403,7 @@ def test_the_tonatsoyts_export_is_unchanged(client, pool, failed, tmp_path: Path
     bytes, file by file."""
     done_page_520(client, pool)
     with pool.connection() as c:
-        cli.record_plan(c, plan_file(tmp_path))
+        cli.record_plan(c, plan_file(tmp_path / "plan.json"))
 
     def export(name: str) -> dict[str, bytes]:
         out, private = tmp_path / name / "out", tmp_path / name / "private"
@@ -207,6 +416,8 @@ def test_the_tonatsoyts_export_is_unchanged(client, pool, failed, tmp_path: Path
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
     after = export("after")
     assert after == before and any(k.startswith("out/page_520") for k in before)
+    for name in ("requeue.jsonl", "requeued_saves.jsonl"):  # a header, no record
+        assert len(after[f"private/{name}"].splitlines()) == 1
 
 
 def test_what_is_refused_before_anything_is_read(client, pool, failed) -> None:
@@ -261,7 +472,7 @@ def test_the_items_opened_from_her_saves_close(
     r = client.post("/api/claims", json={"page": 540}, headers=as_("dora"))
     cid = r.json()["claim"]["id"]
     for i, ln in enumerate(r.json()["lines"]):
-        body = {"text": "Չորս տէրն։"} if ln["region"] == ch(540, 1) else {
+        body = {"text": TYPED} if ln["region"] == ch(540, 1) else {
             "key": ln["options"][0]["key"]}
         r = client.put(f"/api/claims/{cid}/lines/{ln['region']}", headers=as_("dora"),
                        json={**body, "client_id": str(uuid.uuid4())})

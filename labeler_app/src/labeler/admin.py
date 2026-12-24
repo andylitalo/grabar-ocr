@@ -104,7 +104,8 @@ def catch_rate(conn: psycopg.Connection, alpha: float, book: str) -> dict:
 def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> list[dict]:
     """Each contributor, with their numbers on ``book`` (the plant-miss window is the
     alert's own, across books): their role, trust on the book and when it was set
-    (``labeler.practice.trust_of``), done claims (``pages_done``),
+    (``labeler.practice.trust_of``), done claims (``pages_done``), claims requeued
+    (``requeued``: ``labeler.requeue``, no longer done),
     Can't Finish count, the lines saved (distinct lines per claim), the time of every save, their
     plants of every source (claims', known-answer items' and practice pages') scored, caught,
     missed and not checked, *c* = caught ÷ (caught + missed), the plant-miss alert's window
@@ -132,6 +133,7 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> li
         r["contributor"]: r
         for r in conn.execute(
             """SELECT contributor, count(*) FILTER (WHERE state = 'done') AS pages_done,
+                      count(*) FILTER (WHERE state = 'requeued') AS requeued,
                       sum(releases)::int AS releases
                FROM claim WHERE book = %s GROUP BY contributor""",
             (book,),
@@ -208,6 +210,7 @@ def contributors(conn: psycopg.Connection, alerts_: list[dict], book: str) -> li
                 ),
                 "credit": r["credit"],
                 "pages_done": k.get("pages_done", 0),
+                "requeued": k.get("requeued", 0),
                 "releases": k.get("releases", 0),
                 "lines": sv.get("lines", 0),
                 "seconds": sv.get("seconds", 0),

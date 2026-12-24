@@ -448,13 +448,16 @@ dev database, nothing live:
       every failed check of a contributor on a book. A dry run unless `--execute`. Each
       page's done claim by the person becomes `requeued`, recorded in `requeue` with the
       alert, the admin who ran it and a note, and the page goes to the front of its
-      queue, never served to that person again. Nothing is deleted. Their saves stay
-      recorded but give no line its text, as a released claim's; their plants stay in
-      their own record but leave the book's catch rate; the page's audit lines are drawn
-      again from the same audit numbers; the adjudication items opened from their saves
+      queue, never given to that person again, served or by number. Nothing is
+      deleted. Their saves give no line its text; they leave the public page files and
+      stay in the private export (maintainer, 2026-12-23). Their plants stay in their
+      own record but leave the book's catch rate. The page's audit lines are drawn
+      again from the same audit numbers. The adjudication items opened from their saves
       close. A page someone has built on since (a pass-B claim, a release that locked
       it, a decision or a typo verdict on a line) is refused and listed: its lines are
-      corrected through the admin's reports (#164). A second run changes nothing.
+      corrected through the admin's reports (#164). The rule stays strict, so the
+      requeue is run before the person's lines are corrected through reports: a decided
+      report refuses the page. A second run changes nothing.
     - *Pass B,* once built: its pages would count toward the 6 and be listed with a failed
       check, as `provisional_pages` takes every done claim of the book, either pass.
       Whether they should is to be decided when pass B is built.
@@ -574,7 +577,9 @@ their permission or the reason none is needed:
    contributors trained on the Տօնացոյց, a **requeue command** for the pages a failed
    check lists (section 4, "Provisional rules"): **built** (2026-12-23),
    `labeler.cli requeue-provisional`. Its schema change widens the claim's states and
-   adds the `requeue` table; it is live once deployed.
+   adds the `requeue` table; it is live once deployed. Run it with `--execute` only once
+   the new revision serves all traffic: the one before would resume a requeued claim
+   claimed again by number, and serve the page back to its person.
 
 Running costs: the images add a few cents a month to the bucket. Cloud SQL and Cloud Run
 don't change.

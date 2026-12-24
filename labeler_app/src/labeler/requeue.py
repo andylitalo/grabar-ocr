@@ -8,19 +8,22 @@ book (``detail.pages``: page, printed number and pass). The command takes one al
 id, or a contributor and a book, which takes every failed check's alert of theirs on the
 book. Each page listed is mapped to the person's claim of it in that pass, done or
 requeued: a done claim holds its page and pass, and a requeued page is never served to
-its person again, so there is at most one.
+its person again, nor claimed by them by number (``claims.claim``), so there is at most
+one.
 
 **What a requeue does** to a page's done claim: its state becomes ``requeued``, a
 ``requeue`` row records it (the claim, the alert, the admin who ran it, the note, when),
 and the page goes to the front of its queue (``page.requeued_at``, as Can't Finish puts
-it). Nothing else is written: no save, plant or line is changed or deleted. Every read
-that takes a page's work takes only done claims, so a requeued claim's work stops
-counting where a released one's never did:
+it). Nothing else is written: no save, plant or line is changed or deleted. The reads
+that take a page's work (its text, its audit, its items, the catch rate) take only done
+claims, so a requeued claim's work stops counting where a released one's never did; the
+reads of a person's own record (saves, time, plants) keep it:
 
-- its saves stay recorded (the private export lists them, as a released claim's) but
-  give no line its text (``export.latest``), and their typo marks leave the public list;
+- its saves stay recorded, in the private export's ``requeued_saves.jsonl`` and not in
+  the public page files (maintainer, 2026-12-23), and give no line its text
+  (``export.latest``, ``adjudicate._current``); their typo marks leave the public list;
 - the page is free for its pass again (``claims._next_free``: no active or done claim),
-  served first, and never to the person requeued;
+  served first, and never to the person requeued, by number neither;
 - its plants stay in the person's record (``claims.PERSON_PLANTS``: the failed check
   and the miss window keep them) but leave the book's catch rate
   (``adjudicate.counted_plants``: done claims only);
@@ -39,7 +42,17 @@ is built. Reports on its lines that no one has decided stay open, now against th
 text without the person's work.
 
 **A dry run by default.** ``execute`` False writes nothing and says what would be done;
-a second run changes nothing (a requeued claim is reported as such)."""
+a second run changes nothing (a requeued claim is reported as such).
+
+**Locks.** The person's contributor row first (``claims.lock_person``: their claims and
+saves wait), then each page row, for update, before its claim and what was built on it
+are read: a decision takes the page shared before it reads its items
+(``adjudicate.decide``), so either the requeue sees the decision and refuses the page, or
+the decision finds its item gone (409).
+
+**Run it once the revision that has it serves all traffic.** The revision before it
+doesn't know the state: its ``claims.claim`` would resume a requeued claim by number,
+and its next free page would serve the page back to the person requeued."""
 
 from __future__ import annotations
 
@@ -139,6 +152,7 @@ def requeue(
         raise Invalid("a requeue is run by an admin (--by)")
     found = _alerts(conn, alert, contributor, book)
     who, of = found[0]["contributor"], found[0]["book"]
+    claims.lock_person(conn, {"id": who})
     items = None  # the open adjudication items, read once if a page is to be requeued
     pages, seen = [], set()
     for a in found:
@@ -149,6 +163,9 @@ def requeue(
                 continue
             seen.add(key)
             pages.append(entry)
+            conn.execute(
+                "SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (of, p["page"])
+            )
             c = conn.execute(
                 "SELECT * FROM claim WHERE contributor = %s AND book = %s AND page = %s "
                 "AND pass = %s AND state IN ('done', 'requeued') FOR UPDATE",
