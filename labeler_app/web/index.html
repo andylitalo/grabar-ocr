@@ -218,15 +218,16 @@
        I may see, searched and paged on the client, 12 cards to a page -->
   <section id="books" hidden>
     <h1 id="books-title">Books</h1>
-    <p id="books-unregistered" class="notice" role="alert" hidden></p>
+    <p id="books-unregistered" class="notice" role="status" hidden></p>
     <div class="books-bar">
       <label class="books-search"><span class="sr-only">Search the books</span>
         <input id="books-q" type="search" autocomplete="off"
           placeholder="Search titles, descriptions, editions …"></label>
       <div id="books-pager"></div>
     </div>
-    <p id="books-msg" class="error" aria-live="polite"></p>
-    <p id="books-none" class="empty" hidden>No book matches your search.</p>
+    <p id="books-msg" class="books-error" aria-live="polite"></p>
+    <!-- a live region kept in the page, so a search that finds nothing is announced -->
+    <p id="books-none" class="books-none" role="status"></p>
     <ul id="book-cards" class="book-cards"></ul>
   </section>
 

@@ -136,7 +136,7 @@ def test_the_catalogue_is_a_view_of_the_labeling_screen() -> None:
     assert '"signin", "agreement", "home", "books", "label", "done"' in _function(js, "show")
     assert 'location.hash === "#books"' in _function(js, "start")
     assert 'window.addEventListener("hashchange"' in js
-    assert 'history.replaceState(null, "", location.pathname)' in _function(js, "toHome")
+    assert 'location.hash === "#books"' in _function(js, "show")  # leaving it clears it
 
 
 def test_the_catalogue_is_searched_and_paged_on_the_client() -> None:
@@ -168,5 +168,48 @@ def test_a_card_offers_the_book_unless_it_is_current_or_not_served() -> None:
     assert 'admin && b.status' in card
     choose = _function(js, "chooseBook")
     assert '"/api/me/book"' in choose and "goHome();" in choose
+    # an admin's own trust says nothing: "admin" instead
+    assert '`You: ${admin ? "admin" : TRUST_SHOWN[b.trust] || b.trust}`' in card
+    # the button's name starts with its words (label in name)
+    assert 'go.setAttribute("aria-label", `Work on this book: ${b.title}`);' in card
     css = (WEB / "app.css").read_text()
-    assert ".book-card.research { opacity: .55; }" in css
+    # greyed by its frame, not by opacity, so its text keeps its contrast; and a badge
+    assert ".book-card.research { background: transparent; border-style: dashed; }" in css
+    assert "opacity" not in css.split(".book-card.research")[1].split("}")[0]
+    assert 'chip("not served", "badge-off")' in card
+
+
+def test_leaving_the_catalogue_clears_its_hash() -> None:
+    """Any screen but the catalogue leaves ``#books`` (home by the account menu's
+    Agreement and credit, the label screen, …), so the Books link and "Change book" open
+    it again: a hashchange needs the hash to change."""
+    js = (WEB / "app.js").read_text()
+    show = _function(js, "show")
+    assert 'if (id !== "books" && location.hash === "#books")' in show
+    assert 'history.replaceState(null, "", location.pathname + location.search);' in show
+    for screen in ("home", "agreementScreen"):
+        assert 'show("' in _function(js, screen), screen  # each goes through show()
+
+
+def test_the_catalogue_opens_at_its_heading_and_announces_what_it_finds() -> None:
+    js = (WEB / "app.js").read_text()
+    screen = _function(js, "booksScreen")
+    assert "window.scrollTo(0, 0);" in screen
+    assert '$("books-title").focus({ preventScroll: true });' in screen
+    html = (WEB / "index.html").read_text()
+    books = html.split('<section id="books"')[1].split("</section>")[0]
+    assert '<p id="books-none" class="books-none" role="status"></p>' in books
+    assert '<p id="books-unregistered" class="notice" role="status" hidden></p>' in books
+    assert '<p id="books-msg" class="books-error" aria-live="polite"></p>' in books
+    css = (WEB / "app.css").read_text()
+    assert ".books-error { color: var(--danger-text);" in css
+    assert "#books-title { scroll-margin-top: var(--topbar-h); }" in css
+    assert 'plural(u.loaded, "page")' in screen
+
+
+def test_the_admin_pages_top_bar_has_books_too() -> None:
+    """The top bar is the same on both pages: the admin page's has Books (to /#books)."""
+    admin = (WEB / "admin.html").read_text()
+    nav = admin.split('<nav id="nav"')[1].split("</nav>")[0]
+    assert '<a href="/#books">Books</a>' in nav
+    assert nav.index('href="/"') < nav.index('href="/#books"') < nav.index('id="nav-admin"')

@@ -36,7 +36,8 @@ import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
 import { LINE_MAX } from "./limits.js";
 import { cutLine, loadImage, outline, viewFor } from "./lines.js";
-import { Pager, adminBadge, ago, attentionCount, el, rememberAll, wireTopbar } from "./chrome.js";
+import { Pager, adminBadge, ago, attentionCount, el, plural, rememberAll, wireTopbar }
+  from "./chrome.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -271,6 +272,10 @@ function show(id) {
     $(s).hidden = s !== id;
     document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
   }
+  // any other screen leaves #books, so the Books link and "Change book" open it again
+  if (id !== "books" && location.hash === "#books") {
+    history.replaceState(null, "", location.pathname + location.search);
+  }
 }
 
 function banner(text) {
@@ -436,8 +441,6 @@ function home(me) {
   ]) {
     $(id).hidden = true;
   }
-  // the top bar's Labeling | Books | Admin (workingOn): Admin for admins only, whose
-  // routes refuse anyone else
   // admins: open a chosen page (the server takes `page` from any worker; only admins get
   // the control)
   $("open-card").hidden = me.role !== "admin";
@@ -517,6 +520,9 @@ async function booksScreen() {
   show("books");
   S.mode = "label";
   current("nav-books");
+  window.scrollTo(0, 0);
+  $("books-title").setAttribute("tabindex", "-1");
+  $("books-title").focus({ preventScroll: true });
   $("books-msg").textContent = "";
   let r;
   try {
@@ -534,7 +540,7 @@ async function booksScreen() {
   // admins: books with pages that the registry doesn't name, served to no one (BA-11)
   $("books-unregistered").hidden = !gone.length;
   $("books-unregistered").textContent = gone.length
-    ? `Unregistered, served to no one: ${gone.map((u) => `${u.id} (${u.loaded} pages)`)
+    ? `Unregistered, served to no one: ${gone.map((u) => `${u.id} (${plural(u.loaded, "page")})`)
       .join(", ")}. Their pages are loaded, but books/books.toml has no entry for them.`
     : "";
   if (!SHELF_PAGER) {
@@ -550,7 +556,8 @@ function filterShelf() {
   if (!SHELF) return;
   const q = foldSearch($("books-q").value.trim());
   const rows = SHELF.books.filter((b) => !q || bookText(b).includes(q));
-  $("books-none").hidden = !!rows.length || !SHELF.books.length;
+  $("books-none").textContent = rows.length || !SHELF.books.length ? ""
+    : "No book matches your search.";
   SHELF_PAGER.set(rows);
 }
 
@@ -571,6 +578,7 @@ function bookCard(b) {
   if (b.parts.length) chips.push(chip(`${b.parts.length} parts`));
   chips.push(chip(b.script));
   if (admin && b.status) chips.push(chip(STATUS_SHOWN[b.status] || b.status, `status-${b.status}`));
+  if (b.status === "research") chips.push(chip("not served", "badge-off"));
   let done;
   if (b.progress && b.progress.pages) {
     const bar = el("progress", { max: b.progress.pages, value: b.progress.pages_done });
@@ -588,7 +596,7 @@ function bookCard(b) {
       "aria-current": "true" }, "Current"));
   } else if (b.served) {
     const go = el("button", { type: "button", class: "primary round" }, "Work on this book");
-    go.setAttribute("aria-label", `Work on ${b.title}`);
+    go.setAttribute("aria-label", `Work on this book: ${b.title}`);
     go.onclick = () => chooseBook(b, go);
     foot.append(go);
   }
@@ -600,7 +608,9 @@ function bookCard(b) {
     el("p", { class: "book-desc" }, b.description),
     el("p", { class: "chips" }, ...chips),
     done,
-    el("p", { class: "book-trust hint" }, `You: ${TRUST_SHOWN[b.trust] || b.trust}`),
+    // an admin's trust says nothing (practice.gate lets admins through)
+    el("p", { class: "book-trust hint" },
+      `You: ${admin ? "admin" : TRUST_SHOWN[b.trust] || b.trust}`),
     foot);
 }
 
@@ -1085,7 +1095,6 @@ function toHome() {
   // The label screen's Home button, and the header's title on any screen (maintainer,
   // 2026-12-15): saves still queued stay queued, and are sent from home as from anywhere.
   if (!S.uid) return;
-  if (location.hash) history.replaceState(null, "", location.pathname); // off #books
   S.mode = "label";
   goHome();
 }
