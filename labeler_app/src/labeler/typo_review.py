@@ -180,6 +180,14 @@ def judge(
         raise Invalid("a typo has a class, and only a typo")
     if typo_class is not None and typo_class not in ty.CLASSES:
         raise Invalid(f"unknown class {typo_class!r}; expected one of {ty.CLASSES}")
+    # the line's page first, shared, as a decision takes it (``adjudicate.decide``): a
+    # requeue locks it (``labeler.requeue``), so either it sees this verdict and refuses
+    # the page, or this reads the line's text after it
+    conn.execute(
+        "SELECT 1 FROM page p JOIN region r ON r.book = p.book AND r.page = p.page "
+        "WHERE r.line_id = %s AND r.state = 'live' FOR SHARE OF p",
+        (line_id,),
+    )
     # serialized with saves on the line (they take its row FOR SHARE) and with a retire
     r = conn.execute(
         "SELECT * FROM region WHERE line_id = %s AND state = 'live' FOR UPDATE", (line_id,)

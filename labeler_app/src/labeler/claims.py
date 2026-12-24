@@ -177,14 +177,12 @@ def claim(
             (book, page, PASS_A, me["id"]),
         ).fetchone():
             raise Conflict(f"page {page} was sent back from you: it goes to someone else")
-        # worded as any page not open to me: it never says a check was drawn there
-        if conn.execute(
+        # worded as a page whose gold isn't typed: it never says a check was drawn there
+        if not _gold_ready(conn, book, page) or conn.execute(
             f"SELECT 1 FROM page p WHERE p.book = %(book)s AND p.page = %(page)s "
             f"AND {CHECKED_PAGE}",
             {"book": book, "page": page, "me": me["id"]},
         ).fetchone():
-            raise Conflict(f"page {page} isn't open to you")
-        if not _gold_ready(conn, book, page):
             raise Conflict(f"page {page} isn't ready yet")
         if not _has_package(conn, book, page):
             raise Conflict(f"page {page} has no lines to check in this round")
@@ -729,7 +727,8 @@ def alert_summary(
         return (
             f"{who} failed the check on {detail['book']} ({detail['caught']} of "
             f"{_count(detail['checked'], 'plant')} found); full set next; "
-            f"{_count(done, 'page')} done while provisional, none requeued"
+            f"{_count(done, 'page')} done while provisional, none requeued automatically; "
+            "see requeue-provisional"
         )
     if kind == "provisional check open":
         return (
@@ -1275,23 +1274,37 @@ def retire_region(conn: psycopg.Connection, region: str, successor: str | None =
 
 
 def search_pages(
-    conn: psycopg.Connection, book: str, q: str = "", limit: int = 50
+    conn: psycopg.Connection, me: dict, book: str, q: str = "", limit: int = 50
 ) -> list[dict]:
     """``book``'s pages by PDF page, printed page number or section title, with whether
-    each is free for pass A (``practice``: a practice page, never served for review)."""
+    each is free for pass A (``practice``: a practice page, never served for review).
+    ``closed``: no claim holds it, but a claim of it by me would be refused, for any of
+    the reasons ``claim`` gives without saying which: its gold not typed, no line to
+    check this round, requeued from me (``labeler.requeue``), or a check drawn for me
+    there (``CHECKED_PAGE``), which it never tells apart."""
     q = q.strip()
     rows = conn.execute(
-        """SELECT p.book, p.page, p.page_number, p.section_titles,
+        f"""SELECT p.book, p.page, p.page_number, p.section_titles,
                   (SELECT c.state FROM claim c WHERE c.book = p.book AND c.page = p.page
                    AND c.pass = %(pass)s AND c.state IN ('active', 'done') LIMIT 1) AS held,
                   EXISTS (SELECT 1 FROM practice_page pp
-                          WHERE pp.book = p.book AND pp.page = p.page) AS practice
+                          WHERE pp.book = p.book AND pp.page = p.page) AS practice,
+                  (EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book AND c.page = p.page
+                           AND c.pass = %(pass)s AND c.state = 'requeued'
+                           AND c.contributor = %(me)s)
+                   OR {CHECKED_PAGE}
+                   OR EXISTS (SELECT 1 FROM gold g JOIN region r USING (region)
+                              WHERE r.book = p.book AND r.page = p.page AND g.answer IS NULL)
+                   OR NOT EXISTS (SELECT 1 FROM region r WHERE r.book = p.book
+                                  AND r.page = p.page AND r.state = 'live'
+                                  AND (r.grp = 'flagged' OR r.u_audit < %(share)s))) AS closed
            FROM page p
            WHERE p.book = %(book)s
              AND (%(q)s = '' OR p.page::text = %(q)s OR p.page_number = %(q)s
                   OR p.section_titles::text ILIKE '%%' || %(q)s || '%%')
            ORDER BY p.page LIMIT %(limit)s""",
-        {"book": book, "q": q, "pass": PASS_A, "limit": limit},
+        {"book": book, "q": q, "pass": PASS_A, "limit": limit, "me": me["id"],
+         "share": audit_share(conn, book)},
     ).fetchall()
     return [
         {
@@ -1301,7 +1314,9 @@ def search_pages(
             "section_titles": r["section_titles"],
             "state": "practice"
             if r["practice"]
-            else {"active": "claimed", "done": "done"}.get(r["held"], "free"),
+            else {"active": "claimed", "done": "done"}.get(
+                r["held"], "closed" if r["closed"] else "free"
+            ),
         }
         for r in rows
     ]

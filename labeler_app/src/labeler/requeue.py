@@ -45,10 +45,11 @@ text without the person's work.
 a second run changes nothing (a requeued claim is reported as such).
 
 **Locks.** The person's contributor row first (``claims.lock_person``: their claims and
-saves wait), then each page row, for update, before its claim and what was built on it
-are read: a decision takes the page shared before it reads its items
-(``adjudicate.decide``), so either the requeue sees the decision and refuses the page, or
-the decision finds its item gone (409).
+saves wait), then each page row (``FOR NO KEY UPDATE``), before its claim and what was
+built on it are read: a decision and a typo verdict take the page shared first
+(``adjudicate.decide``, ``typo_review.judge``), so either the requeue sees them and
+refuses the page, or they read the page after it (a decision finds its item gone, 409).
+A dry run takes the same locks, held until its transaction ends.
 
 **Run it once the revision that has it serves all traffic.** The revision before it
 doesn't know the state: its ``claims.claim`` would resume a requeued claim by number,
@@ -164,7 +165,8 @@ def requeue(
             seen.add(key)
             pages.append(entry)
             conn.execute(
-                "SELECT 1 FROM page WHERE book = %s AND page = %s FOR UPDATE", (of, p["page"])
+                "SELECT 1 FROM page WHERE book = %s AND page = %s FOR NO KEY UPDATE",
+                (of, p["page"]),
             )
             c = conn.execute(
                 "SELECT * FROM claim WHERE contributor = %s AND book = %s AND page = %s "

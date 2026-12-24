@@ -15,6 +15,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 from grabar_shared.text import fold
 from labeler_fixtures import as_
 from test_labeler_book_cli import plan_file
@@ -32,7 +33,7 @@ from test_labeler_trust_per_book import (  # noqa: F401 (books: a fixture)
     work,
 )
 
-from labeler import admin, adjudicate, claims, cli, db, grown, practice, requeue
+from labeler import admin, adjudicate, claims, cli, db, grown, practice, requeue, typo_review
 from labeler import export as ex
 from labeler.errors import Invalid, NotFound
 
@@ -216,6 +217,8 @@ def test_the_person_never_gets_a_requeued_page_back(client, pool, failed, pg_url
     r = client.post("/api/claims", json={"page": 540}, headers=as_("dora"))
     assert r.status_code == 409 and "sent back from you" in r.json()["detail"], r.text
     assert states(pool) == {540: "requeued", 541: "requeued"}
+    assert page_states(client, "dora") == {540: "closed", 541: "closed", 542: "free",
+                                           543: "free"}
     r = client.post("/api/claims", json={}, headers=as_("dora"))
     assert r.status_code == 200 and r.json()["claim"]["page"] not in (540, 541), r.text
     pages, _ = run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy",
@@ -226,23 +229,36 @@ def test_the_person_never_gets_a_requeued_page_back(client, pool, failed, pg_url
 def test_a_page_with_my_check_on_it_is_refused_by_number(client, pool, failed, pg_url,
                                                          monkeypatch, capsys) -> None:
     """A requeue frees a page with Alice's known-answer item on it: neither the next free
-    page nor a claim by number gives it to her (``claims.CHECKED_PAGE``)."""
+    page nor a claim by number gives it to her (``claims.CHECKED_PAGE``), and neither
+    says why: the refusal is a page with gold not typed yet's (p543's here), and the page
+    search shows both as ``closed`` to her, free to Bob."""
     with pool.connection() as c:
         c.execute(
             "INSERT INTO known_item (region, contributor, type, at, original, planted, "
             "answered_at) VALUES (%s, %s, 'x', '{}', 'a', 'b', now())",
             (ch(540, 1), _id(pool, "alice")),
         )
+        c.execute("INSERT INTO gold (region, answer) VALUES (%s, NULL)", (ch(543, 1),))
     run(monkeypatch, pg_url, capsys, "--alert", str(failed), "--by", "andy", "--execute")
     choose(client, "alice", CH)
     r = client.post("/api/claims", json={}, headers=as_("alice"))
     assert r.status_code == 200 and r.json()["claim"]["page"] == 541, r.text
     client.post(f"/api/claims/{r.json()['claim']['id']}/release", headers=as_("alice"))
-    r = client.post("/api/claims", json={"page": 540}, headers=as_("alice"))
-    assert r.status_code == 409 and r.json()["detail"] == "page 540 isn't open to you", r.text
+    for page in (540, 543):
+        r = client.post("/api/claims", json={"page": page}, headers=as_("alice"))
+        assert r.status_code == 409 and r.json()["detail"] == f"page {page} isn't ready yet", r.text
+    assert page_states(client, "alice") == {540: "closed", 541: "free", 542: "free",
+                                            543: "closed"}
     choose(client, "bob", CH)
+    assert page_states(client, "bob") == {540: "free", 541: "free", 542: "free", 543: "closed"}
     r = client.post("/api/claims", json={"page": 540}, headers=as_("bob"))
     assert r.status_code == 200, r.text  # someone else
+
+
+def page_states(client, who: str) -> dict[int, str]:
+    """The Ճաշոց's real pages as ``who``'s page search shows them."""
+    return {p["page"]: p["state"] for p in client.get("/api/pages", headers=as_(who)).json()
+            if p["page"] in (540, 541, 542, 543)}
 
 
 def test_the_current_text_is_never_a_requeued_or_released_save(
@@ -486,3 +502,26 @@ def test_the_items_opened_from_her_saves_close(
     run(monkeypatch, pg_url, capsys, "--alert", str(a["id"]), "--by", "andy", "--execute")
     with pool.connection() as c:
         assert [it for it in adjudicate.items(c) if it["book"] == CH] == []
+
+
+def test_a_typo_verdict_in_flight_holds_the_requeue(client, pool, failed, pg_url) -> None:
+    """A verdict on p541's line takes its page shared (``typo_review.judge``): a requeue
+    waits for it (here: times out), and once it is committed, refuses the page."""
+    andy = {"id": _id(pool, "andy")}
+    with pool.connection() as c:  # the line id, as the typo queue names it
+        line = c.execute("SELECT line_id FROM region WHERE region = %s",
+                         (ch(541, 1),)).fetchone()["line_id"]
+    with psycopg.connect(pg_url, row_factory=dict_row) as judging:
+        typo_review.judge(judging, andy, line_id=line, text=fold(AGREED), word=0,
+                          printed=fold(AGREED).split()[0], intended="Չորք",
+                          verdict="not-typo")
+        with psycopg.connect(pg_url, row_factory=dict_row) as c:
+            c.execute("SET lock_timeout = '300ms'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                requeue.requeue(c, by=andy["id"], alert=failed)
+        judging.commit()
+    with pool.connection() as c:
+        got = requeue.requeue(c, by=andy["id"], alert=failed)
+    assert [(p["outcome"], p.get("reasons")) for p in got["pages"]] == [
+        ("to requeue", None), ("refused", ["1 typo verdict on its lines"]),
+    ]
