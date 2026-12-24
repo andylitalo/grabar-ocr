@@ -96,10 +96,11 @@ app would read), and status in the database alone (no history).
   keyed by `(book, page)` already reach `book` through `page`.
 - **A new book** is then one `book` row, which `load` writes. It needs no DDL.
 - **The fallback** is a `BEFORE INSERT OR UPDATE` trigger instead of the generated column.
-  Take it if the dry run (decision 4) shows the generated column's `ALTER` holding
-  `region`'s lock for more than 30 s on the copy. The PR0 review measured 0.5 s on 88k
-  synthetic rows, but those rows were narrow, with no jsonb columns; live rows are wider,
-  so the dry run's time is the one that counts.
+  Take it if the dry run (decision 4) takes more than 5 s to apply the schema on the
+  local copy (maintainer, 2026-12-24): live's Cloud SQL tier is slower than a fresh local
+  copy, so the bound is well under what live could bear. The PR0 review measured 0.5 s on
+  88k narrow synthetic rows with no jsonb columns, and the PR2 review 1.6 s on 87k rows as
+  wide as live's; the dry run's time on the copy is the one that counts.
 
 The revision before runs on the new schema unchanged. It reads `region`'s columns by
 name (its one `SELECT *`, `typo_review.py`'s, takes an extra column), it inserts into
@@ -135,7 +136,7 @@ A committed format change to `books/books.toml`:
 | field | what | read by |
 |---|---|---|
 | `title` | the title as printed, in Armenian (`Ճաշոց Գիրք`: the place and year moved out) | catalogue, screen, admin, practice sheet |
-| `title_en` | its title in English: a rendering, with the transliteration after it (`Calendar of Feasts (Tonatsuyts)`) | catalogue, search |
+| `title_en` | its title in English: a rendering, with the transliteration after it (`Calendar of Feasts (Tonatsuyts)`; maintainer, 2026-12-24) | catalogue, search |
 | `description` | English, at most 300 characters | catalogue, search |
 | `prefix` | its ids' prefix: lowercase letters, unique, never changed once ids carry it; `""` only for the Տօնացոյց | `ids`, the `book` table |
 | `root`, `layout` | as before | `books/`, cli, export |
