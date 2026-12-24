@@ -226,8 +226,8 @@ def create_app(
         ``{id, title}``: home shows the book picker only when there are two or more."""
         return {
             "book": claims.chosen_book(c, who),
-            "books": [{"id": b, "title": ex.TITLES[b], **ex.parts_of(b)}
-                      for b in claims.served_books(c)],
+            "books": [{"id": b, "title": ex.title_of(b), **ex.parts_of(b)}
+                      for b in claims.served_books(c, admin=claims.is_admin(who))],
         }
 
     @app.get("/api/me")
@@ -590,7 +590,7 @@ def create_app(
         book = claims.book_named(c, who, book)
         return {
             **practice.report(c, contributor, book),
-            "book_title": ex.TITLES[book],
+            "book_title": ex.title_of(book),
             **admin_stats.role_report(c, contributor),
         }
 

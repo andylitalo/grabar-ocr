@@ -18,8 +18,9 @@ docs/backlog/second_book.md, step 1), and the Տօնացոյց's bundle stays v3
 
 v4 (docs/backlog/second_book.md, step 2), another book's: v3's fields, and
 
-- ``book``: the book (``grabar_shared.ids.BOOKS``); its pages' region and line ids carry
-  its prefix (``labeler.cli.load_page`` refuses a line that names another book or page);
+- ``book``: the book, one the registry names (``grabar_shared.catalogue``); its pages'
+  region and line ids carry its prefix (``labeler.cli.load_page`` refuses a line that
+  names another book or page);
 - ``layout``: the book's layout (``chashots-2026``);
 - ``groups``: ``{"from": rule, "file": path, "sha256", "seed_sha256"}``, the rule that
   made the groups (``GROUP_RULES``: ``freeze``, the book-wide run's frozen trio, or
@@ -37,7 +38,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from grabar_shared import ids
+from grabar_shared import catalogue
 from grabar_shared.ids import DEFAULT_BOOK  # the book of a header that names none (v3)
 
 # v3 (2026-12-04): raw engine readings, capitals; the Տօնացոյց's writer's (seed/build.py)
@@ -77,8 +78,9 @@ def header_problem(header: dict) -> str | None:
         if "book" in header:
             return "a v3 header names no book (every v3 bundle is the Տօնացոյց's): make it v4"
         return None
-    if header.get("book") not in ids.PREFIXES:
-        return f"book {header.get('book')!r} is not one of {', '.join(sorted(ids.PREFIXES))}"
+    registered = catalogue.books()
+    if header.get("book") not in registered:
+        return f"book {header.get('book')!r} is not one of {', '.join(sorted(registered))}"
     if not isinstance(header.get("layout"), str) or not header["layout"]:
         return "no layout"
     g = header.get("groups")

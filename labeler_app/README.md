@@ -88,7 +88,7 @@ book (the Տօնացոյց alone) works as it did.
 |---|---|
 | `GET /api/health` | the database answers |
 | `GET /api/text-rules` | `CHAR_MAP` and the allowlist, for the browser; the server's fold is authoritative |
-| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title, parts?}]`, the books with pages loaded; home shows the book picker for two or more; `parts`, `[[first, last, name]]` PDF pages, for a book with two paginations, the Ճաշոց's, whose printed number the screen names with its part: `export.PARTS`), `trust` (on my chosen book), `practice` (for a contributor in practice there: `{book, state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, short, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `short` a one-page set; `last` the latest set judged; else null), `verification` (provisional there: `{book}`, a check under way after a one-page set, without its counts, which the admin report has; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
+| `GET /api/me` | name, role, `book` (my chosen book) and `books` (`[{id, title, parts?}]`, the books served to me: those with pages loaded whose registry status is `live`, and for an admin `loaded` too (`claims.served_books`; `docs/backlog/book_catalogue.md`); home shows the book picker for two or more; `title` the registry's, as printed; `parts`, `[[first, last, name]]` PDF pages, for a book with two paginations, the Ճաշոց's, whose printed number the screen names with its part: the registry's `parts`), `trust` (on my chosen book), `practice` (for a contributor in practice there: `{book, state: todo\|active\|pending\|waiting\|blocked\|passed\|none, attempt, next, set: {id, n}\|null, pages: [{page, page_number, done}], failed_sets, max_sets, set_pages, short, plants, last: {n, state, new_errors, plants, caught, pages}\|null}`: `pages` the open set's, or the next set's; `short` a one-page set; `last` the latest set judged; else null), `verification` (provisional there: `{book}`, a check under way after a one-page set, without its counts, which the admin report has; else null), my active claim, a notice if my lapsed page was taken over, and `agreement` `{version, date, accepted, agreed_at, agreed, credit}` (the current agreement's version, the latest I accepted and when, whether that is the current one, my credit choice). Answers before the agreement is accepted. My finished pages, and which I can still correct, are in `GET /api/progress` (`finished`) |
 | `POST /api/me/book` `{book}` | choose the book I work on (`claims.choose`): 404 for a book not loaded, 409 while I hold a page of another, or have a practice page of another open; returns `{book, books}` |
 | `GET /api/agreement` | the contributor agreement and privacy note (`docs/labeler/`, as committed) as HTML, `agreement_html` and `privacy_html`, with `{contact_email}` filled in from `LABELER_CONTACT_EMAIL`; `GET /api/me`'s `agreement` fields, and `credit_name` (my name as the credits list would show it). Signed in, agreement or not (`agreement.py`; maintainer, 2026-12-15) |
 | `POST /api/agreement` `{version, credit}` | I accept the agreement's version the screen showed, with my credit choice (`contributor.credit`): a row of `agreement_acceptance` and one log line `{agreement, contributor, first_name}`. Again later, it keeps the first time and only sets the credit choice. 409 if `version` isn't the current one (the text changed: reload). Returns `GET /api/me`'s `agreement` |
@@ -436,7 +436,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
 - **`--book BOOK`** (`load`, `load-gold`, `load-practice`, `promote-practice`,
   `grow-checks`, `load-grown`, `refold`, `export`; `docs/backlog/second_book.md`, step 2)
   names the book a command works on, the Տօնացոյց (`tonatsoyts`) by default; the app serves one book until step 3. Each book has
-  its layout (`export.LAYOUTS`, a copy of `books/books.toml`'s), its own audit seed,
+  its layout (the registry's, `books/books.toml`, which the image carries:
+  `grabar_shared.catalogue`, `export.layout_of`), its own audit seed,
   groups and plan in `config` (the Տօնացոյց's keys as they were, another's as
   `chashots:seed`; `export.config_key`), and another book's audit plan is named with
   `--plan`; `load` and `export` refuse a plan for another layout. The bundle of another book is v4
@@ -451,6 +452,12 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   and the work done before accepting the agreement); contributors and their acceptances
   are the database's. A database holding the
   Տօնացոյց alone exports as before, byte for byte.
+- **Adding a book** is its entry in `books/books.toml` (`docs/backlog/book_catalogue.md`):
+  its prefix, layout, status and catalogue fields, which `grabar_shared.catalogue` checks.
+  `--book` takes any book there. A book whose status is `research` isn't loaded (`load`
+  refuses it); once `loaded` it is served to admins alone, and once `live` to contributors.
+  The image carries the registry, so an entry reaches the app with `$D app`, before the
+  book's first `load`.
 - **`load`** adds a bundle's pages. A page already loaded is left alone if it matches the
   bundle (its fields, and each seeded region's line id, order, prefill, group, readings
   and capital), and refused

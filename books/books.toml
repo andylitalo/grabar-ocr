@@ -1,15 +1,79 @@
-# The books grabar-ocr reads (docs/backlog/multi_book_repo.md). `root` is the book's data
-# root: data/, runs/ and the render folder sit under it as they do in this repo. A relative
-# root is taken from this checkout. `layout` names the book's layout (dev/line_review/
-# layout.py), which its outputs, audit plan and labeler bundle carry. Choose a book with GRABAR_BOOK; GRABAR_BOOK_ROOT points
-# the chosen book somewhere else (another clone, a scratch copy).
+# The books grabar-ocr reads, one entry each (docs/backlog/multi_book_repo.md). Adding a book
+# is an entry here, plus books/<id>.py for its rules; the labeler reads its id prefix,
+# layout, status and catalogue fields from here, never from a copy
+# (docs/backlog/book_catalogue.md, "What a registry entry says", for every field).
+#
+# - `root`: the book's data root (data/, runs/ and the render folder sit under it as they do
+#   in this repo); a relative root is taken from this checkout. GRABAR_BOOK chooses a book;
+#   GRABAR_BOOK_ROOT points the chosen book somewhere else (another clone, a scratch copy).
+# - `layout`: the book's layout (dev/line_review/layout.py), which its outputs, audit plan
+#   and labeler bundle carry.
+# - `prefix`: its ids' prefix where books mix (grabar_shared.ids): lowercase letters, never
+#   changed once ids carry it; "" for the Տօնացոյց alone.
+# - `status`: research (the pipeline only), loaded (in the labeler for admins), live (for
+#   contributors; its licence must be cleared).
+# - `pages`: the PDF pages the text runs on; `parts`: each pagination's first and last PDF
+#   page and its name, for a book whose numbering restarts (books/<id>.py has the numbering).
+# - `published`: folders where its answers were published with bare ids (gold leaves them out).
+# The labeler's image carries this file (GRABAR_BOOKS_REGISTRY), so a change reaches the
+# labeler with a deploy.
 
 [tonatsoyts]
 title = "Տօնացոյց"
+title_en = "Tonatsuyts (the liturgical calendar and lectionary)"
+description = """The calendar of the Armenian Church's feasts and fasts, with each day's \
+hymns and Scripture readings: the 4th Jerusalem printing of Catholicos Simeon of Yerevan's \
+arrangement, first printed at Etchmiadzin in 1774–75."""
+prefix = ""
 root = "."
 layout = "review-2026"
+status = "live"
+language = "Classical Armenian (Grabar)"
+script = "Bolorgir"
+pages = [453, 643]
+keywords = ["Tonatsuyts", "Tonatsoyts", "calendar", "lectionary", "Simeon of Yerevan"]
+
+[tonatsoyts.edition]
+place = "Jerusalem"
+year = 1915
+
+[tonatsoyts.scan]
+pdf = "Ժամագիրք ԱՏԵՆԻ.pdf"  # the volume it is bound in, which opens with the Ժամագիրք
+
+[tonatsoyts.licence]
+state = "cleared"
+terms = "CC BY-NC 4.0"
+basis = """The printed text is in the public domain; the digitization takes the terms of \
+Calfa's hye-calfa-n, CC BY-NC 4.0 (corpus/README.md, "License"; \
+docs/phase_12_hosted_labeler.md, "Accounts and licence")."""
 
 [chashots]
-title = "Ճաշոց Գիրք (Jerusalem, 1967)"
+title = "Ճաշոց Գիրք"
+title_en = "Chashots (the lectionary)"
+description = """The Scripture readings of the Divine Liturgy through the year, with short \
+rubrics and headings, printed by order of Patriarch Yeghishe of Jerusalem. In two parts, \
+each numbered from 1."""
+prefix = "ch"
 root = "../grabar-chashots"
 layout = "chashots-2026"
+status = "live"
+language = "Classical Armenian (Grabar)"
+script = "Slanted Armenian book type"
+pages = [7, 824]
+parts = [[7, 424, "Part 1"], [427, 824, "Part 2"]]
+published = ["experiments/chashots_pilot"]
+keywords = ["Chashots", "Jashots", "lectionary", "Divine Liturgy", "St. James"]
+
+[chashots.edition]
+place = "Jerusalem"
+press = "St. James press"
+year = 1967
+
+[chashots.scan]
+pdf = "Ճաշոց Գիրք.pdf"
+
+[chashots.licence]
+state = "cleared"
+terms = "CC BY-NC 4.0"
+basis = """The text is the church's liturgical text, in the public domain, and the scan's \
+use is permitted (docs/backlog/second_book.md, "Licensing gate", passed 2026-12-23)."""

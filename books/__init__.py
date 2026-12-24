@@ -11,6 +11,10 @@ book's is its own repo cloned beside this one (``docs/backlog/multi_book_repo.md
 Without ``GRABAR_BOOK``, the book is the Տօնացոյց. Paths to the code itself (tessdata,
 ``.env``, the git commit a run records) come from ``CODE_ROOT``, never from a book.
 
+This reads the registry's pipeline fields (title, root, layout). The labeler, ``ids`` and
+the edition read the same file through ``grabar_shared.catalogue``, which checks every
+field (docs/backlog/book_catalogue.md); ``tests/test_book_ids.py`` checks the two agree.
+
 Stdlib only: the engine venvs import it, and they don't have ``grabar_shared``.
 """
 

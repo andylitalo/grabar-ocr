@@ -36,7 +36,7 @@ from .claims import (
     typo_on_plant,
 )
 from .errors import Conflict, Invalid, NotFound
-from .export import TITLES, parts_of, plan_alpha
+from .export import parts_of, plan_alpha, title_of
 from .practice import TRUST_AT_SQL, TRUST_SQL
 
 log = logging.getLogger("labeler")
@@ -73,9 +73,10 @@ def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> di
     cr = catch_rate(conn, alpha, book)
     return {
         "book": book,
-        "title": TITLES[book],
+        "title": title_of(book),
         **parts_of(book),  # a printed number's part, for a book with two paginations
-        "books": served_books(conn),  # the admin page names the book when there are two
+        # the books an admin may choose: the admin page names the book when there are two
+        "books": served_books(conn, admin=True),
         "alpha": alpha,
         "alpha_from": source,
         "catch_rate": cr,

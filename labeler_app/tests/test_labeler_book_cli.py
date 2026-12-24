@@ -185,6 +185,31 @@ def test_load_takes_one_books_pages_with_its_own_seed_and_groups(
             cli.load(c, other, cli.Seed.dev(), book=CH)
 
 
+def test_a_research_book_is_not_loaded(pool, seeded, tmp_path: Path, monkeypatch) -> None:
+    """``load`` refuses a book the registry lists as research only, before any page
+    (docs/backlog/book_catalogue.md, decision 5); as ``loaded``, it loads."""
+    from grabar_shared import catalogue
+
+    monkeypatch.setenv("LABELER_AUTH", "dev")
+    folder = write_bundle(tmp_path / "b", v4_header(101), v4_lines(101))
+    text = catalogue.CHECKOUT_REGISTRY.read_text(encoding="utf-8")
+    head, _, rest = text.partition("[chashots]")
+    registry = tmp_path / "books.toml"
+    monkeypatch.setenv(catalogue.ENV, str(registry))
+    for status, loads in (("research", False), ("loaded", True)):
+        registry.write_text(
+            head + "[chashots]" + rest.replace('status = "live"', f'status = "{status}"', 1),
+            encoding="utf-8",
+        )
+        with pool.connection() as c:
+            if loads:
+                assert cli.load(c, folder, cli.Seed.dev(), book=CH)["added"] == 1
+            else:
+                with pytest.raises(SeedError, match="chashots is research only"):
+                    cli.load(c, folder, cli.Seed.dev(), book=CH)
+                assert not c.execute("SELECT 1 FROM page WHERE book = %s", (CH,)).fetchone()
+
+
 def test_each_book_pins_its_own_plan(pool, seeded, tmp_path: Path) -> None:
     """Each book's plan under its own key, for its own layout: ``record_plan`` and the
     export (``export.pin_plan``) refuse a plan for another book's."""

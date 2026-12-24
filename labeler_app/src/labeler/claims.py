@@ -35,6 +35,7 @@ from datetime import timedelta
 
 import psycopg
 from grabar_shared import text as tx
+from grabar_shared import catalogue
 from grabar_shared.ids import DEFAULT_BOOK
 
 from . import plants
@@ -173,9 +174,9 @@ def claim(
             {"book": book, "page": page, "pass": PASS_A, "me": me["id"],
              "share": audit_share(conn, book)},
         ).fetchone()
-        state, why = page_state(flags, _is_admin(me))
+        state, why = page_state(flags, is_admin(me))
         if state != "free":
-            raise Conflict(refusal(page, state, why, _is_admin(me)))
+            raise Conflict(refusal(page, state, why, is_admin(me)))
     last = conn.execute(
         "SELECT * FROM claim WHERE book = %s AND page = %s AND pass = %s ORDER BY id DESC LIMIT 1",
         (book, page, PASS_A),
@@ -207,27 +208,36 @@ def claim(
 # names none (the Տօնացոյց-only screen, or one cached from before) works as it did.
 
 
-def served_books(conn: psycopg.Connection) -> list[str]:
-    """The books with a page loaded, the Տօնացոյց first: the ones a contributor may
-    choose. A book with none is never offered."""
-    books = [r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")]
-    return sorted(books, key=lambda b: (b != DEFAULT_BOOK, b))
+def served_books(conn: psycopg.Connection, admin: bool = False) -> list[str]:
+    """The books I may choose: those with a page loaded whose registry status serves them
+    (``catalogue.shown``: ``live``, and for an ``admin`` ``loaded`` too;
+    docs/backlog/book_catalogue.md), the Տօնացոյց first, then in the registry's order. A
+    book with no page, or that the registry doesn't name, is never offered."""
+    loaded = {r["book"] for r in conn.execute("SELECT DISTINCT book FROM page")}
+    shown = catalogue.shown(admin)
+    books = [b.id for b in catalogue.books().values() if b.id in loaded and b.status in shown]
+    return sorted(books, key=lambda b: b != DEFAULT_BOOK)
+
+
+def is_admin(me: dict) -> bool:
+    return me.get("role") == "admin"
 
 
 def chosen_book(conn: psycopg.Connection, me: dict) -> str:
-    """The book I work on: the one I chose while it is served, else the first served
+    """The book I work on: the one I chose while it is served to me, else the first served
     (the Տօնացոյց while it is loaded)."""
-    books = served_books(conn)
+    books = served_books(conn, is_admin(me))
     if me.get("book") in books:
         return me["book"]
     return books[0] if books else DEFAULT_BOOK
 
 
 def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
-    """The book a request names, which must be served; my chosen one if it names none."""
+    """The book a request names, which must be served to me; my chosen one if it names
+    none."""
     if book is None:
         return chosen_book(conn, me)
-    if book not in served_books(conn):
+    if book not in served_books(conn, is_admin(me)):
         raise NotFound(f"no book {book!r} is loaded")
     return book
 
@@ -1126,7 +1136,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
                      AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
                   (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
         {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen), "me": me["id"],
-         "hide": not _is_admin(me)},
+         "hide": not is_admin(me)},
     ).fetchone()
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
@@ -1269,10 +1279,6 @@ CLOSED_WHY = {
 }
 
 
-def _is_admin(me: dict) -> bool:
-    return me.get("role") == "admin"
-
-
 def page_state(flags: Mapping, admin: bool) -> tuple[str, list[str]]:
     """A page's state to me (``flags``: ``PAGE_FLAGS``) and, when ``closed``, its reasons
     (``CLOSED_WHY``'s keys, in its order): ``practice``; ``done`` with a check drawn for
@@ -1326,7 +1332,7 @@ def search_pages(
         {"book": book, "q": q, "pass": PASS_A, "limit": limit, "me": me["id"],
          "share": audit_share(conn, book)},
     ).fetchall()
-    admin = _is_admin(me)
+    admin = is_admin(me)
     out = []
     for r in rows:
         row = {k: r[k] for k in ("book", "page", "page_number", "section_titles")}

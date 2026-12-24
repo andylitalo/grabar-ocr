@@ -87,6 +87,7 @@ from pathlib import Path
 
 import psycopg
 from grabar_shared import bound
+from grabar_shared import catalogue
 from grabar_shared.ids import DEFAULT_BOOK  # the book of a command that names none
 from grabar_shared.projection import counts_letters
 from grabar_shared.text import letters, normalize
@@ -116,28 +117,38 @@ TYPOS_FILE = "typos.jsonl"
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 PLAN_FORMAT = "grabar-ocr audit plan"
 PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
-# Each book's layout (books/books.toml, which the container doesn't have:
-# tests/test_book_ids.py checks they agree). Its bundle's pages, audit seed and plan name it.
-LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
-# Each book's title (books/books.toml's, which the same test checks), for the book picker.
-TITLES = {DEFAULT_BOOK: "Տօնացոյց", "chashots": "Ճաշոց Գիրք (Jerusalem, 1967)"}
-# a book with two paginations: each part's first and last PDF page and its name, shown
-# beside a printed number, which both parts repeat (the Ճաշոց's: books/chashots.py
-# PARTS; maintainer, 2026-12-23). A book with one pagination has none.
-PARTS = {"chashots": ((7, 424, "Part 1"), (427, 824, "Part 2"))}
+# Each book's layout, title and parts are the registry's (books/books.toml, which the
+# image carries: grabar_shared.catalogue). Its bundle's pages, audit seed and plan name its
+# layout.
+
+
+def layout_of(book: str) -> str:
+    """``book``'s layout (the registry's ``layout``)."""
+    return catalogue.book(book).layout
+
+
+def title_of(book: str) -> str:
+    """``book``'s title as printed (the registry's ``title``), for the book picker."""
+    return catalogue.book(book).title
 
 
 def parts_of(book: str) -> dict:
-    """``{"parts": [[first, last, name], …]}`` for a book with parts, else ``{}``: what the
-    screen and the admin page are sent to name a printed number's part."""
-    return {"parts": [list(p) for p in PARTS[book]]} if book in PARTS else {}
+    """``{"parts": [[first, last, name], …]}`` for a book with parts (the registry's
+    ``parts``: a book with two paginations, each part's first and last PDF page and its
+    name, shown beside a printed number, which both parts repeat; maintainer, 2026-12-23),
+    else ``{}``: what the screen and the admin page are sent to name a printed number's
+    part."""
+    parts = catalogue.book(book).parts
+    return {"parts": [list(p) for p in parts]} if parts else {}
 
 
 def part_of(book: str, page: int) -> str | None:
     """The name of the part PDF page ``page`` of ``book`` is in, or None for a book with
     one pagination (or a page outside its parts)."""
-    return next((name for first, last, name in PARTS.get(book, ()) if first <= page <= last),
-                None)
+    return next(
+        (name for first, last, name in catalogue.book(book).parts if first <= page <= last),
+        None,
+    )
 # config keys each book has its own of (``config_key``), fixed at its first load: its
 # audit seed, the file its groups came from, its audit plan, and its round's audit share
 # (``claims.audit_share``, its plan's round 1 at first). The rates stay the database's
@@ -283,9 +294,10 @@ def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> 
     ``load``, or the first export), and refuse a plan for another layout than the book's
     or whose fixed inputs differ from the ones copied."""
     fixed, key = plan["fixed"], config_key(book, PLAN_KEY)
-    if fixed["layout"] != LAYOUTS[book]:
+    if fixed["layout"] != layout_of(book):
         raise ExportError(
-            f"{plan['path']}: a plan for layout {fixed['layout']}, not {book}'s {LAYOUTS[book]}"
+            f"{plan['path']}: a plan for layout {fixed['layout']}, not {book}'s "
+            f"{layout_of(book)}"
         )
     have = conn.execute("SELECT value FROM config WHERE key = %s", (key,)).fetchone()
     if have is None:

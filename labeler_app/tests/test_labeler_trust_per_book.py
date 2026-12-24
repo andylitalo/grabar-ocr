@@ -250,7 +250,7 @@ def test_a_trust_change_on_one_book_leaves_the_other(client, pool, books) -> Non
         assert held.fetchone()["state"] == "active"  # her Տօնացոյց page stays hers
     rep = client.get(f"/api/admin/contributors/{dora}/practice?book={CH}",
                      headers=as_("andy")).json()
-    assert (rep["book"], rep["book_title"], rep["trust"]) == (CH, "Ճաշոց Գիրք (Jerusalem, 1967)",
+    assert (rep["book"], rep["book_title"], rep["trust"]) == (CH, "Ճաշոց Գիրք",
                                                              "paused")
     assert [c["note"] for c in rep["changes"]] == ["not this book yet"] and rep["claim"] is None
     rep = client.get(f"/api/admin/contributors/{dora}/practice", headers=as_("andy")).json()

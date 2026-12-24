@@ -83,6 +83,7 @@ CONTEXT_PATHS = (
     "labeler_app/src",
     "data/audit",
     "docs/labeler",
+    "books/books.toml",  # the book registry (grabar_shared.catalogue), read from /books
 )
 # The maintainer's address in the agreement and privacy note: passed from the deploying
 # shell to the service, never committed or printed (labeler.agreement).
