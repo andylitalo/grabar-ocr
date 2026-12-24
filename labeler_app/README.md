@@ -41,10 +41,12 @@ src/labeler/
   typos.py     typo marks: made from a save, anchored by word, carried to the final
                text; the public and private typo lists
   typo_review.py  the maintainer's typo queue and verdicts
-  grown.py     grown checks, G1: the lines whose admin's save matched no reading shown,
-               written to the private transcriptions and loaded once verified
+  grown.py     grown checks: the lines whose admin's save matched no reading shown,
+               written to the private transcriptions and loaded once verified (G1), and
+               served on the pick screen beside the known-answer items (G2)
   cli.py       dev-db, init-db, load (a seed bundle), load-gold, load-practice,
-               promote-practice, grow-checks, load-grown, practice-dispute,
+               promote-practice, grow-checks, load-grown, withdraw-grown,
+               practice-dispute,
                remove-practice, add-contributor, trust, export
 seed/build.py  the seed bundle, built in the root env from the layout and the readings
 web/           the labeling screen (plain JS), the admin page (admin.html); auth.js:
@@ -117,7 +119,7 @@ book (the Տօնացոյց alone) works as it did.
 | `POST /api/practice/{id}/lines/{p530}/{geom}/dispute` | the key looks wrong: flag a line whose first save differs from the key, while its set is my latest and not passed (`practice.dispute`; 422 for a line right on its first save, 409 once a newer set began); alerts the maintainer (`practice key disputed`), judges the set again, and answers with the line's latest save and feedback; again, the same answer |
 | `GET /api/practice/{id}/result` | once the page has ended: lines right on their first save, its `new_errors`, time, its plants, its `set {id, n, state, pages, new_errors, plants, caught, needed}` (`needed`: plants to catch for half the set's), and my trust and practice state now |
 | `GET /api/practice/{id}/image` | the practice page's image, as the claim's image route |
-| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`), with the book's `parts` when it has two paginations (as `/api/me`'s `books`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants and known-answer items included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`: real work only, no practice plants), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares), `decisions` (their decisions on the adjudication queue, `audit:` and `report:` items; a typo verdict's correction is not one), `checks {found, of}` (their known-answer items answered, and the plants undone among them), and alert count; `both_wrong` (`admin.both_wrong`; R1 design, Part 2(a)): pass A's plants on lines shown with several options, among those the catch rate counts (`adjudicate.counted_plants`), checked, and the known-answer items answered, `plants`, `undone`, `kept`, `typed_first` and `picked_first` (how the first done save of an undone plant's line was made; a known-answer item is undone only typed), `kept_pages` of `pages` (done pass-A pages), `known {plants, undone}` (the known-answer items among them), `single {plants, undone}` (one-option lines, outside the rule), and the rule's one-sided 95% Clopper–Pearson `lower` and `upper` with its `reading`: `needed` (upper below 0.90), `not needed` (lower at least 0.75) or `collect more` (`admin.confirm_reading`); every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`, and `typo_marked`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum; a known-answer item has `source` `known`, status `done`, and no claim, attempt, pass or stratum. Plant answers are shown; a gold answer is never shown as one, but a known-answer item's row shows the reading it was scored against with the plant undone, which may be the gold answer: admins can see checks' answers that way (orchestrator, 2026-12-11; revisit if a second admin is added) |
+| `GET /api/admin/stats?alpha=` | admins: the admin page's numbers (`admin.py`), with the book's `parts` when it has two paginations (as `/api/me`'s `books`): the catch rate (`catch-rate`'s strata, plus both pooled with its own lower limit, and `c_lower_min`, the lowest stratum's limit every bound uses) at `alpha`, by default the audit plan's α per look from `config` (`alpha_from` `plan`; 422 without one); each contributor's trust (and when it was set), done pages, Can't Finish count, lines saved, time (every save's seconds), plants of every source (practice plants and known-answer items included) scored, caught, missed and not checked with ĉ, the plant-miss alert's window (`recent {window, plants, misses, alert_at}`: real work only, no practice plants), gold `{lines, agree}` (the latest done save of each gold line per claim against the answer, as the alert compares), `decisions` (their decisions on the adjudication queue, `audit:` and `report:` items; a typo verdict's correction is not one), `checks {found, of}` (their known-answer items answered, and the plants undone among them), and alert count; `both_wrong` (`admin.both_wrong`; R1 design, Part 2(a)): pass A's plants on lines shown with several options, among those the catch rate counts (`adjudicate.counted_plants`), checked, and the known-answer items answered, `plants`, `undone`, `kept`, `typed_first` and `picked_first` (how the first done save of an undone plant's line was made; a known-answer item is undone only typed), `kept_pages` of `pages` (done pass-A pages), `known {plants, undone}` (the known-answer items among them), `single {plants, undone}` (one-option lines, outside the rule), and the rule's one-sided 95% Clopper–Pearson `lower` and `upper` with its `reading`: `needed` (upper below 0.90), `not needed` (lower at least 0.75) or `collect more` (`admin.confirm_reading`); `grown` (`admin.grown`; R1 design, Part 3): real errors on the pick screen, the grown checks answered, `answered` (*n*, leaving out answers withdrawn as `wrong`, counted in `left_out`), `matched` (*k*), the distinct `lines`, *k*'s one-sided 95% Clopper–Pearson `upper` limit (`alpha`), `planted {deciders, checks, undone, c}` (the known-answer items answered and checked by the deciders with a grown check answered, each from when their first was drawn), `pass_a_c` (pass A's pooled ĉ), the `reading`, `collect more` while `answered` is below `target` (14), then `plants easier` (`upper` below `planted.c`) or `not shown`, and `items`, every answer newest first `{at, contributor, first_name, line_id, page, page_number, picked, save, answer, matched, distance, nearest, seconds, withdrawn}`: a grown answer is shown here, as a check's answer is to admins; no bound reads it; every alert newest first, with the person, the printed page and the line id when it names a region; every scored plant newest first, as the reveal shows it (`claims.plant_view`, and `typo_marked`) with who, where, type, stratum, source and pass; a practice plant has `source` `practice` and its `attempt`, and no claim, pass or stratum; a known-answer item has `source` `known`, status `done`, and no claim, attempt, pass or stratum. Plant answers are shown; a gold answer is never shown as one, but a known-answer item's row shows the reading it was scored against with the plant undone, which may be the gold answer: admins can see checks' answers that way (orchestrator, 2026-12-11; revisit if a second admin is added) |
 | `GET /api/admin/accuracy` | admins: the accuracy panel on home (`accuracy.py`; maintainer, 2026-12-08): `as_of`, `lines`, `plan {path, sha256, stage0}`, `certainty` (`export.certainty` on the database as it stands: what `certainty.json` would hold now), `machine {lines, point}` (the machine draft's book estimate: the machine text before review at the stage-0 rates, as its `certainty.json` has it), `categories [{key, group, lines}]` (every live line in one kind: `consensus_machine`, `flagged_machine`, `consensus_audited`, `flagged_reviewed`, `settled`, `waiting`, `practice`), `missing` (why a number isn't there yet, in counts) and `projection {inputs, checked, active, bars [{bar, at_step, lines}]}` (the team's lines to each release bar, `grabar_shared.projection.project_from`). Aggregates only: nothing per line or per contributor. Reused for `accuracy_ttl` seconds (60); read from its own read-only snapshot. Reads the audit plan from `LABELER_AUDIT_PLANS` (in a checkout, `data/audit/`) |
 | `GET /api/accuracy` | trained contributors and admins: the slim accuracy panel on home (`accuracy.team_view`; Phase 12, "Accuracy panel", PR 2): `as_of`, `lines`, `slices {machine, reviewed, practice}` (the book's lines in three kinds, from the admin panel's numbers), and, held from one look to the next in `config` (`team_view_look`, `accuracy.held`: written by the first contributor request at the latest look, from the admin panel's numbers it sees; the admin route never writes it; the same on every instance), `estimate {basis, point, bound, look}`, `catch_rate {plants, caught}` (the look's, pooled over the strata) and `bars [{bar, lines}]` (the team's lines to each release bar, rounded up to 100). Before the first look: the machine draft's rough estimate, `basis: "rough"`, with no bound, and no catch rate or bars. Aggregates only: no contributor is named or counted |
 | `GET /api/admin/snapshot?format=txt\|jsonl` | admins: the working snapshot (`snapshot.py`; Phase 12, "Download a snapshot"; maintainer, 2026-12-15), a download (`Content-Disposition: attachment`, `grabar-ocr-snapshot-<UTC date>.<format>`): every live line's final text as the export reads it (`export.read_state`, `export.finals_of`: missed plants reverted, an audit change waiting for its decision kept back), the practice pages with their keys. `txt`: a header ("Working snapshot as of <UTC time>, not a release, not certified.", and the code: the checkout's commit, else the Cloud Run revision), then each page in printed order under `== Page <N> (printed <n>) ==`, its lines in reading order, one per row. `jsonl`: a header `{format: "grabar-ocr snapshot", version: 1, note, as_of, code}`, then `{page, line_id, text, status}` per line in reading order. One REPEATABLE READ, READ ONLY transaction: no release, no lock, never in a save's way. Reused for 60 s per instance (`snapshot_ttl`, beside `accuracy_ttl`); 422 for another format, after the admin check. Contributors have no snapshot route for now (maintainer, 2026-12-15): their file would point to the plants and give away the known-answer checks' answers |
@@ -247,7 +249,35 @@ a typed line is closest to: a pick keeps the plant, typing the line can undo it,
 a miss. A miss counts in the plant-miss window (`claims.PERSON_PLANTS`) and may alert
 (`plant misses`, detail `known_item`); never in *c*. Home shows "Checks in the queue:
 found X of Y" with Results (`GET /api/pick/checks`); its count of items to decide shows
-real items only.
+real items only. No check, of either kind, is drawn or served on a page a release has
+published (`claims.RELEASED`, `release.pages`): its final texts, the checks' answers among
+them, are public in the export ("R1 design", Part 3).
+
+**Grown checks** (`grown.py`; Phase 12, "R1 design", Part 3, G2; maintainer 2026-12-23). A
+line every reading of which was wrong, its answer an admin's R0 save verified on the crop
+(`grown_answer`, loaded by `load-grown`), served beside the known-answer items: when a
+check is drawn (at `known_rate`, only while a real item is open, at most one unanswered
+of either kind), it is a grown one with probability `grown_share` (`config`, 0.5) if one
+is open to the decider, else a planted one, and a grown one when no planted one can be
+made. It is drawn as a known-answer item is (the chosen book's, a page whose pass A
+someone else did, never a page the decider claimed, a practice page or a released page,
+never a line among their open real items, each line once per decider), on an answer not
+withdrawn whose line's latest save is still the one it grew from, with no decision on
+the line; an unanswered one is never served once its answer is withdrawn, its line
+changes that way, or its page is claimed by the decider, made a practice page or
+released. It shows the line's machine text, as every real item does and the public draft has it,
+and the other wrong reading nearest the answer (`known.wrong_readings`), shuffled, with
+no plant (maintainer, 2026-12-23); a line with no usable machine text or no other wrong
+reading makes no item; its lease (`pick_lease`, item
+`grown:<id>`), payload and response are a real item's. Afterwards the line never comes to
+the decider as a real item and its page is never served to them for review
+(`claims.CHECKED_PAGE` reads both kinds). The answer is stored in `grown_item` (`pick`,
+`raw_text`, `seconds`, `matched`: the save read with today's rules is the answer,
+`distance`: the save's edit distance to the answer, `nearest`: the nearer reading's),
+never in `decision`, so the export and `certainty.json` don't read it. Nothing shows it to
+the person: not home's checks, not Results, not the plant-miss window. A save that isn't
+the answer alerts the maintainer (`grown disagreement`, detail `{grown_item, region}`,
+never a text).
 
 **Typos in the print** (Phase 12, "Typos in the print"; maintainer, 2026-12-08;
 `typos.py`, `typo_review.py`). A true typo is typed as printed, and a save may mark it:
@@ -509,8 +539,8 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   (`grabar_shared.jsonfmt`), and writes nothing to the database. Gold lines get no record
   and a line whose final text is `invalid` keeps the status it was marked: both are left
   out of the key. It refuses a page that is a practice page already, has no done pass-A
-  claim, an active claim, an open adjudication item or an unanswered known-answer item, a
-  line with no final text or with a character outside the allowlist, or a key file typed
+  claim, an active claim, an open adjudication item, an unanswered known-answer item or an
+  unanswered grown check whose answer isn't withdrawn, a line with no final text or with a character outside the allowlist, or a key file typed
   blank. `--check` (every page with a done pass-A claim, by default) prints what each page
   would give and writes nothing. Then the key is rechecked line by line (`uv run python
   -m dev.line_review.practice check N`, its verdicts in `verify_<N>.jsonl`, and the
@@ -528,7 +558,9 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   none of these holds: the save isn't an admin's; the line's final text isn't that save
   (`single`); a report, an open adjudication item or an unanswered known-answer item on
   the line; a character outside the allowlist; gold; a practice page; a typo mark on the
-  save; fewer than two distinct wrong readings to show (`known.wrong_readings`). With
+  save; no item it can make (`grown.item_problems`, as `make` shows one: no machine text,
+  a machine text outside the allowlist or the answer itself, or fewer than two distinct
+  wrong readings, the machine text one of them; `known.wrong_readings`). With
   `--transcriptions` it also writes `grown/page_<N>.json` for each page with a qualifying
   line (those lines only, in the `/transcribe` records' shape with `grown: {submission,
   final_status}`, ids unprefixed, through `grabar_shared.jsonfmt`), and an empty one for
@@ -557,6 +589,15 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   line of another book. The practice tool's `check` and `validate --task grown` exit 2
   when there is no `grown/` folder, and `worn --drop --task grown` on a line a rerun
   dropped removes its records.
+- **`withdraw-grown LINE --wrong [--book B]`** withdraws a loaded grown answer the
+  maintainer found wrong on the crop, after a `grown disagreement` (`grown.withdraw`;
+  Phase 12, "R1 design", Part 3; maintainer, 2026-12-23): `LINE` is the line id as the
+  admin page and the alerts name it. Refused unless the line's answer is loaded (404) and
+  not withdrawn as `wrong` already (409); one withdrawn as `practice` or `changed` becomes
+  `wrong`. It sets `withdrawn_at`, logs one JSON line with the ids (never a text) and
+  prints `{line_id, region, withdrawn, was}`. The checks answered on it leave the admin
+  page's count, and `load-grown` refuses its record from then on. Correct the line too
+  (Correct a line, then decide the report).
 - **`practice-dispute list [--all] [--book B]`** prints the book's practice keys flagged
   as wrong and not yet ruled on (`--all`: every one), with `key_changed` once the key has
   been reloaded; **`practice-dispute rule ID key-right|key-fixed [--note …] [--book B]`**

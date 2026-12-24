@@ -6,6 +6,7 @@ verified. The texts here are made up."""
 from __future__ import annotations
 
 import json
+import random
 import uuid
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def test_which_lines_qualify_and_why_the_rest_dont(client, pool, reviewed) -> No
     assert _candidates(pool) == {
         "p520.001": [],
         "p520.002": ["fewer than two distinct wrong readings"],
-        "p520.003": ["fewer than two distinct wrong readings"],
+        "p520.003": ["no machine text", "fewer than two distinct wrong readings"],
         "p521.001": ["not an admin's save", "fewer than two distinct wrong readings"],
     }  # p521.002 was picked: a reading shown
     _sql(pool, "INSERT INTO gold (region, answer) VALUES (%s, %s)", R1, ANSWER)
@@ -105,6 +106,22 @@ def test_which_lines_qualify_and_why_the_rest_dont(client, pool, reviewed) -> No
          "intended_raw) VALUES (%s, 0, 0, 1, 'Եւ', 'Եվ', 'Եվ')", sub["id"])
     _sql(pool, "INSERT INTO practice_page (book, page, ord) VALUES ('tonatsoyts', 520, 0)")
     assert _candidates(pool)["p520.001"] == ["gold", "on a practice page", "a typo mark"]
+
+
+@pytest.mark.parametrize("prefill, why", [
+    (None, "no machine text"),
+    ("Եւ ասե ցնոսա զայս։ $", "a machine text outside the allowlist"),
+])
+def test_a_line_whose_machine_text_cant_be_shown_doesnt_qualify(
+    client, pool, reviewed, prefill, why
+) -> None:
+    """A grown check shows the machine text (maintainer, 2026-12-23, G2-D4), so a line
+    qualifies only when ``make`` can show it: the same predicate (``item_problems``)."""
+    _sql(pool, "UPDATE region SET prefill = %s WHERE region = %s", prefill, R1)
+    assert _candidates(pool)["p520.001"] == [why]
+    with pool.connection() as c:
+        r = c.execute("SELECT readings FROM region WHERE region = %s", (R1,)).fetchone()
+        assert grown.make(ANSWER, prefill, r["readings"], random.Random(0)) is None
 
 
 def test_grow_checks_check_prints_ids_and_reasons_never_text(

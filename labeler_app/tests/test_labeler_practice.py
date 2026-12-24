@@ -1764,9 +1764,11 @@ def test_the_schema_applies_over_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)
         db.apply_schema(c)  # idempotent
         after = {t: c.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables}
-        # the one row added: R1's known_rate ("R1 design"), seeded where it is missing
-        assert ("known_rate", 0.1) in after["config"]
-        after["config"].remove(("known_rate", 0.1))
+        # the rows added: R1's known_rate and G2's grown_share ("R1 design", Parts 1b
+        # and 3), seeded where they are missing
+        for added in (("known_rate", 0.1), ("grown_share", 0.5)):
+            assert added in after["config"]
+            after["config"].remove(added)
         assert {t: len(v) for t, v in after.items()} == {t: len(v) for t, v in before.items()}
         for t in tables:  # the book key adds a column at the end of page, region and claim
             if t != "contributor":
