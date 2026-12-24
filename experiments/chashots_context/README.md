@@ -1,0 +1,37 @@
+# Ճաշոց: a passage-aware Claude pass (an offline test)
+
+Can Claude Opus 5.5, shown a page's line images and readings (arm B), and also the Bible
+passage the page prints (arm C), lower the letter errors of the Ճաշոց's machine text (arm A)?
+The plan, its bars and its decisions: [`docs/backlog/chashots_context_test.md`](../../docs/backlog/chashots_context_test.md).
+
+- `passages.py`: the citations read from the machine text, the book-name table, and the
+  verse windows each page prints, from the arak29 1895 cache
+  (`church/docs/versification-tools/arak29_raw/`, outside every repo).
+- `guard.py`: the $11.00 cap and the ledger kept across runs.
+- `run.py`: arms B and C, page by page under the guard. A dry run unless `--execute`.
+- `score.py`: the measures, intervals, pairs, overwrites and bars, from the typed lines
+  committed in `grabar-ocr-private`.
+- `book.py`: what the test reads from the book (readings, groups, committed answers).
+
+Run with `GRABAR_BOOK=chashots`, from the main checkout (its `.env`) for a paid run:
+
+```bash
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run passages     # free
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct      # dry run, offline estimate
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --count-tokens  # dry run, counted (free)
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --smoke --execute   # p.102, paid
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run correct --execute           # the 10 pages, paid
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.run ledger       # spend so far
+GRABAR_BOOK=chashots uv run python -m experiments.chashots_context.score --commit <private sha>
+```
+
+Outputs go to `grabar-chashots/runs/context_test/` (gitignored): `passages.jsonl`,
+`ledger.jsonl`, `predictions/ctx-opus-5.5-{b,c}.json` and `raw/`. The scorer's per-line
+rows go to `grabar-ocr-private/books/chashots/context_test/<commit>/`. Only counts and rates
+go in this repo.
+
+## Results
+
+None yet: the runner is built, and no request has been sent. The offline dry run on
+2026-12-24 projects $3.67 central and $7.93 at most for the 10 pages' first asks (retries
+and re-asks extra), under the $11.00 cap.

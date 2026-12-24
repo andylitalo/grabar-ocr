@@ -1,7 +1,8 @@
 # Ճաշոց: can a passage-aware Claude pass lower the machine text's letter errors? (an offline test)
 
-**Status: planned 2026-12-24; nothing built or run.** Budget for the run: **under $12 in
-all, retries included** (maintainer, 2026-12-24). Writing this plan made no paid call and
+**Status: decided 2026-12-24 (all 10 decisions as recommended); the runner, guard and
+scorer are built (`experiments/chashots_context/`), and no request has been sent.** Budget
+for the run: **under $12 in all, retries included** (maintainer, 2026-12-24). Writing this plan made no paid call and
 downloaded nothing. Its figures come from logged runs and from a free local count on files
 already on disk (below, "What is known already").
 
@@ -105,8 +106,10 @@ One request a page, built as the Ճաշոց's `jv4-all` is (`books/chashots.py`,
   `scaled` crops (`--drop-caps`, as the book-wide run);
 - **text:** each line numbered in reading order with its current reading, and the two
   engines' readings where they differ from it:
-  `<n>\tG: <current> ‖ T: <tesseract> ‖ P: <paddle>`. The engines' readings get the book's
-  rules (`engines_ruled`), so the abbreviation mark reads `՛՛` throughout;
+  `<n>\t<current> ‖ A: <tesseract> ‖ B: <paddle>`, or `<n>\t<current>` where both equal it
+  (`typed.same` after the `՚ի` rule). This is `correct.py`'s label form, so its echo check
+  and label stripping apply. The engines' readings get the book's rules (`engines_ruled`),
+  so the abbreviation mark reads `՛՛` throughout;
 - **the task:** return every line corrected to exactly what is printed:
   - keep pativ `՟`, and every abbreviation as printed with its mark; never expand one;
   - no spelling fixes, no standard or modern forms;
@@ -122,8 +125,9 @@ between its neighbours) didn't help on the Տօնացոյց.
 
 The answer is parsed and aligned as `correct.py` does (`parse`, `align_rows`, `patterns`,
 one second ask of a misaligned page, `reask` of the lines still misaligned). The drift
-guard (`drifted`) is widened to the three readings, so a line near the current reading
-isn't rejected. A line that falls back keeps A's reading and is counted apart.
+guard (`drifted`) is widened to the current reading: a line `parse_reasons` judges too far,
+shifted or swapped from the engines is taken when it is within `drifted`'s bound of its own
+current reading and no nearer a neighbour's (`run.judge`). A line that falls back keeps A's reading and is counted apart.
 
 ### C: B plus the printed passage
 
@@ -157,7 +161,7 @@ never from the typed answers:
    machine text) and marked so.
 
 The windows are written to a file (`passages.jsonl`: page, verse ranges, how each was
-found, fit distance) before any call, and the run records its sha256. Each page's
+found and from which citation, and which lines each range covers) before any call, and the run records its sha256. Each page's
 reference is fixed before the call and can be checked. On pages with no passage, C's
 request equals B's, and the report gives coverage: the share of scored lines inside a
 window.
@@ -328,9 +332,11 @@ costs its central estimate, and 9 at its upper.
   `max_tokens` is a misaligned page, and its second ask goes through the guard like any
   request.
 - **One request at a time,** so no two reservations race.
-- **A dry run** (`--dry-run`) builds and counts every planned request, prints the central
+- **A dry run** (the default; `--execute` sends) builds every planned request, estimates
+  its tokens offline (`--count-tokens`: counted by the free endpoint), prints the central
   and worst-case cost, and sends nothing. The real run refuses to start when the worst
-  case of what it plans exceeds what the cap leaves.
+  case of its first asks exceeds what the cap leaves. The offline dry run on 2026-12-24:
+  20 first asks, $3.67 central, $7.93 at most.
 - **A second wall,** outside the code (decision 5): a key of its own for the test, with a
   spend limit of $12 on its workspace in the Anthropic Console, if the account offers one.
 
@@ -363,11 +369,13 @@ costs its central estimate, and 9 at its upper.
   `arm_to_int`), copied with a note of its source, as `bible_verse_lookup.md`'s decision 7
   recommends.
 
-**New, in a later code PR** (not this one), under `experiments/chashots_context/`:
+**New,** under `experiments/chashots_context/` (built 2026-12-24; `book.py` holds what it
+reads from the book, `guard.py` the cap and ledger):
 
 - `passages.py`: the citations from the machine text, the table from book names to the
   source's codes (checked book by book), the windows, and `passages.jsonl`;
-- `run.py`: the two prompts (`ctx-b`, `ctx-c`), the guard and its ledger, and the page loop.
+- `run.py`: the two prompts (B's, and C's with the reference rules), the page loop, and
+  every request through the guard.
   It writes predictions files (`ctx-opus-5.5-b`, `ctx-opus-5.5-c`) and raw answers under
   `grabar-chashots/runs/context_test/` (gitignored). It never imports the answers;
 - `score.py`: the measures, intervals, pairs, worse lines and overwrites. It prints counts

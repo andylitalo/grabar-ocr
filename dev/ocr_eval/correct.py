@@ -364,21 +364,28 @@ class Meter:
         return text, usage
 
 
-def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = ()) -> tuple[str, dict]:
-    import anthropic
-
+def anthropic_content(user: str, images: Images = ()) -> list[dict]:
+    """A request's user content: the text, then each image after its ``Line <n>`` label."""
     content: list[dict] = [{"type": "text", "text": user}]
     for n, png in images:
         content += [{"type": "text", "text": f"Line {n}"},
                     {"type": "image", "source": {"type": "base64", "media_type": "image/png",
                                                  "data": base64.b64encode(png).decode()}}]
+    return content
 
+
+def call_anthropic(model: str, user: str, system: str = SYSTEM, images: Images = (), *,
+                   max_tokens: int | None = None) -> tuple[str, dict]:
+    """One request. ``max_tokens``: the answer's cap (default ``CALL_SETTINGS``')."""
+    import anthropic
+
+    content = anthropic_content(user, images)
     cfg = CALL_SETTINGS["anthropic"]
     client = anthropic.Anthropic(timeout=HTTP_TIMEOUT_S)
     # Opus 5.5: thinking is always on (effort controls depth; default medium). Streaming
     # because a page plus thinking can run long. Server-side refusal fallback on by default.
     with client.beta.messages.stream(
-        model=model, max_tokens=cfg["max_tokens"], system=system,
+        model=model, max_tokens=max_tokens or cfg["max_tokens"], system=system,
         output_config={"effort": cfg["effort"]},
         # `fallbacks` via extra_body: the repo's SDK (0.107) predates the typed parameter.
         betas=["server-side-fallback-2026-07-01"], extra_body={"fallbacks": cfg["fallbacks"]},
