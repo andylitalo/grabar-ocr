@@ -43,6 +43,16 @@ SCENARIOS = {"A": (203, 10), "B": (56, 6), "C": (22, 3), "D": (10, 2)}
 COUNTED_ON = ("exact", "letters")
 
 
+def stage0_left(n: Mapping[str, float], rate: Mapping[str, float]) -> dict[str, float]:
+    """Each group's wrong lines left after pass B at a stage-0 ``rate``, for a book whose
+    scenarios come from its own stage 0 (not the Տօնացոյց's, ``SCENARIOS``): a consensus
+    line is wrong as it was read (no review before its audit), ``n × rate``; a flagged line
+    is reviewed in pass A and pass B, each catching at ``CATCH``,
+    ``n × rate × (1 − CATCH)²``."""
+    return {"consensus": n["consensus"] * rate["consensus"],
+            "flagged": n["flagged"] * rate["flagged"] * (1 - CATCH) ** 2}
+
+
 def counts_letters(release_bar: object) -> bool:
     """Whether a plan's ``release_bar`` (None when it has none, as the Տօնացոյց's) counts
     letters only: the export and ``audit_plan`` then add the letters-only estimate."""

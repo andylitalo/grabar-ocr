@@ -348,3 +348,86 @@ def test_with_every_plant_missed_it_still_answers(client, team, pool) -> None:
     assert got["catch_rate"] == {"plants": 3, "caught": 0}
     assert got["estimate"]["basis"] == "look" and got["estimate"]["bound"] is None
     assert [b["bar"] for b in got["bars"]] == ["1.0%", "0.5%", "0.1%"]
+
+
+# ------------------------------------------------------------------ counted on letters
+
+LETTERS = {
+    "release_bar": {"bar": 0.005, "counted_on": "letters"},
+    "stage0": {
+        "consensus": {**STAGE0["consensus"], "letters": {"wrong_rate": 0.002, "upper95": 0.02}},
+        "flagged": {**STAGE0["flagged"], "letters": {"wrong_rate": 0.05, "upper95": 0.2}},
+    },
+}
+
+
+@pytest.fixture
+def letters_team(pool, seeded: Path, tmp_path: Path, monkeypatch) -> TestClient:
+    """``team``, with a plan whose release bar counts letters (the Ճաշոց's form)."""
+    monkeypatch.delenv("K_SERVICE", raising=False)
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS))
+        c.execute("UPDATE contributor SET role = 'admin' WHERE uid = 'carol'")
+    folder = tmp_path / "plans"
+    folder.mkdir()
+    shutil.copy(tmp_path / "plan.json", folder / "review-2026-cycle1.json")
+    return _app(pool, seeded, folder)
+
+
+def test_a_letters_book_panels_count_letters_with_the_exact_text_beside(letters_team) -> None:
+    """Before any look: the rough estimate at the letters-only stage-0 rate, the exact one
+    beside it, and the projection's fallback the plan's letters-only stage 0."""
+    admin = _admin(letters_team)
+    cert = admin["certainty"]
+    assert cert["counted_on"] == "letters" and "letters" not in cert
+    assert cert["book"]["point"] == 0.3  # 6 flagged lines × 5%, letters
+    assert cert["exact"]["book"]["point"] == 0.6  # × 10%, the exact text
+    assert set(cert["exact"]) == {"groups", "book", "catch_rate"}
+    assert cert["release_bar"] == {"bar": 0.005, "counted_on": "letters", "passes": None}
+    assert admin["machine"] == {"lines": 6, "point": 0.3, "exact": {"point": 0.6}}
+    proj = admin["projection"]
+    assert proj["inputs"]["wrong_from"]["flagged"] == "plan's stage 0, letters"
+    # 6 flagged lines × 5% × (1 − 90%)², as audit_plan's letters scenario has it
+    assert any("letters-only stage 0 (0)" in m for m in admin["missing"])
+    got = _get(letters_team)
+    assert got["estimate"] == {"basis": "rough", "point": 0.3, "bound": None, "look": None,
+                               "counted_on": "letters",
+                               "exact": {"point": 0.6, "bound": None}}
+
+
+def test_at_a_look_a_letters_book_shows_the_letters_bound_and_the_exact_one(
+    client, letters_team, pool
+) -> None:
+    _look_page(client, pool)
+    cert = _admin(letters_team)["certainty"]
+    got = _get(letters_team)
+    est = got["estimate"]
+    assert est["basis"] == "look" and est["counted_on"] == "letters"
+    assert (est["point"], est["bound"]) == (cert["book"]["point"], cert["book"]["bound"])
+    assert est["exact"] == {"point": cert["exact"]["book"]["point"],
+                            "bound": cert["exact"]["book"]["bound"]}
+    # the letters catch rate, of the letter-changing plants (all of _look_page's)
+    assert got["catch_rate"] == {"plants": 3, "caught": 3}
+
+
+def test_the_tonatsoyts_panels_have_no_measure_keys(client, team, pool) -> None:
+    _look_page(client, pool)
+    admin, got = _admin(team), _get(team)
+    assert "counted_on" not in admin["certainty"] and "exact" not in admin["certainty"]
+    assert set(admin["machine"]) == {"lines", "point"}
+    assert set(got["estimate"]) == {"basis", "point", "bound", "look"}
+    assert admin["projection"]["inputs"]["wrong_from"]["flagged"] in ("estimate",
+                                                                       "plan scenario A")
+
+
+def test_both_panels_say_a_letters_book_is_counted_on_letters() -> None:
+    """The admins' and the contributors' panels name the measure and give the exact text's
+    figure beside it, only for a book whose bar counts letters."""
+    web = Path(__file__).resolve().parents[1] / "web"
+    admin, app = (web / "accuracy.js").read_text(), (web / "app.js").read_text()
+    assert 'if (cert && cert.counted_on === "letters") {' in admin
+    assert 'if (est && est.counted_on === "letters") {' in app
+    for js in (admin, app):
+        assert '", counted on letters"' in js and "; the exact text: about " in js
+        assert "; the exact text: at most " in js
+    assert all('" (the plants that change letters)"' in js for js in (admin, app))

@@ -1003,6 +1003,56 @@ def test_the_flagged_letters_estimate_counts_changes_and_breaks_of_letters(
     assert lett["point"] is not None and lett["point"] < exact["point"]
 
 
+def test_the_letters_catch_rate_counts_only_letter_changing_plants(
+    client, pool, seeded: Path, tmp_path: Path
+) -> None:
+    """A missed missing-full-stop plant lowers the exact catch rate and the exact look's
+    c_L; the letters ones count the confusable plants alone (maintainer, 2026-12-23)."""
+    with pool.connection() as c:
+        cli.record_plan(c, plan_file(tmp_path, **LETTERS_PLAN))
+    _look_page(client, pool)
+    with pool.connection() as c:  # on another done claim, scored before the look
+        other = c.execute(
+            "INSERT INTO claim (book, page, pass, contributor, state, lease_until, ended_at) "
+            "SELECT 'tonatsoyts', 521, 'A', id, 'done', now(), now() - interval '2 days' "
+            "FROM contributor WHERE uid = 'bob' RETURNING id"
+        ).fetchone()["id"]
+        c.execute(
+            "INSERT INTO plant (claim, region, source, stratum, type, at, original, planted, "
+            "caught, scored_at) VALUES (%s, %s, 'rate', 'multi', 'missing-full-stop', '{}', "
+            "'։', '', false, now() - interval '1 day')",
+            (other, region(521, 1)),
+        )
+    cert = _certainty(pool, tmp_path)
+    assert cert["catch_rate"]["multi"]["plants"] == 2 and cert["catch_rate"]["multi"]["caught"] == 1
+    lcr = cert["letters"]["catch_rate"]
+    assert (lcr["multi"]["plants"], lcr["multi"]["caught"]) == (1, 1)
+    assert (lcr["single"]["plants"], lcr["single"]["caught"]) == (2, 2)
+    exact = cert["groups"]["consensus"]["look"]
+    lett = cert["letters"]["groups"]["consensus"]["look"]
+    assert exact["plants"]["multi"] == {"plants": 2, "caught": 1}
+    assert lett["plants"]["multi"] == {"plants": 1, "caught": 1}
+    assert lett["c_lower"] == pytest.approx(C_LOW)  # as before the mark-only plant
+    assert exact["c_lower"] == pytest.approx(bound.c_lower(1, 2, 0.01 / 11))
+
+
+def test_every_letter_type_changes_letters_and_no_other_does() -> None:
+    """``plants.LETTER_TYPES`` is exactly the types whose plants change the letters."""
+    import random
+
+    from grabar_shared.text import letters
+
+    text = fold("ՉԶ բձ․ Եւ ասէ զայն, որ գրեալ է։")
+    seen: dict[str, set[bool]] = {}
+    rng = random.Random(1)
+    for _ in range(500):
+        p = plants.draw(text, rng)
+        seen.setdefault(p.type, set()).add(letters(p.original) != letters(p.planted))
+    assert set(seen) == set(plants.TYPES)
+    assert {t for t, v in seen.items() if v == {True}} == set(plants.LETTER_TYPES)
+    assert all(v == {False} for t, v in seen.items() if t not in plants.LETTER_TYPES)
+
+
 def test_a_change_of_letters_counts_in_both_estimates(
     client, pool, seeded: Path, tmp_path: Path
 ) -> None:

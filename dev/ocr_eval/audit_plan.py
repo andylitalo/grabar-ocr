@@ -84,6 +84,7 @@ from grabar_shared.projection import (  # the projections live in the shared pac
     planted_share,  # noqa: F401  (re-exported)
     planted_shares,
     project,
+    stage0_left,
     stages,  # noqa: F401  (re-exported)
 )
 from grabar_shared.stats import clopper_pearson_upper
@@ -217,20 +218,18 @@ def scenarios(plan: Mapping) -> dict[str, tuple[int, int]]:
     Տօնացոյց's (layout ``review-2026``) are Phase 11's, set by hand (``SCENARIOS``).
     Another book's come from its own stage 0: each group's wrong lines at the stage-0
     rate (``point``) and at its 95% upper bound (``upper``), exact and, when its bar counts
-    letters, letters only. A consensus line is wrong as it was read (no review before its
-    audit): n × rate; a flagged line is reviewed in pass A and pass B, each catching
-    at ``CATCH``: n × rate × (1 − ``CATCH``)²."""
+    letters, letters only (``grabar_shared.projection.stage0_left``)."""
     if plan["layout"] == TONATSOYTS_LAYOUT:
         return dict(SCENARIOS)
     s0 = plan["stage0"]
     kinds = [("exact", lambda s: s)] + (
         [("letters", lambda s: s["letters"])] if counts_letters(plan.get("release_bar")) else [])
+    n = {g: plan["groups"][g]["n"] for g in GROUPS}
     out = {}
     for kind, of in kinds:
         for name, key in (("point", "wrong_rate"), ("upper", "upper95")):
-            c = plan["groups"]["consensus"]["n"] * of(s0["consensus"])[key]
-            f = plan["groups"]["flagged"]["n"] * of(s0["flagged"])[key] * (1 - CATCH) ** 2
-            out[f"{kind} {name}"] = (round(c), round(f))
+            left = stage0_left(n, {g: of(s0[g])[key] for g in GROUPS})
+            out[f"{kind} {name}"] = (round(left["consensus"]), round(left["flagged"]))
     return out
 
 

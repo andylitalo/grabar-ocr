@@ -537,19 +537,26 @@ def certainty(
     **Letters only** (``counts_letters``: a plan whose pinned release bar counts letters, the
     Ճաշոց's): ``letters`` holds the same groups and book estimate with a line counted wrong
     only when its letters differ from the machine text's (``grabar_shared.text.letters``),
-    at the plan's letters-only stage-0 rates, and ``release_bar`` whether the book's
-    letters-only bound passes the plan's bar. The catch rate is the plants' (a plant
-    changes letters or marks alike). A plan without one (the Տօնացոյց's) adds neither."""
+    at the plan's letters-only stage-0 rates, with its own ``catch_rate``, and
+    ``release_bar`` whether the book's letters-only bound passes the plan's bar. The
+    letters catch rate counts only the plants that change letters
+    (``plants.LETTER_TYPES``; maintainer, 2026-12-23): a missing full stop is no letters
+    error, so catching it says nothing of the letters a review catches. The exact bound
+    keeps every plant. A plan without one (the Տօնացոյց's) adds neither."""
     alpha = _looks(plan["fixed"])
-    if machine:
-        cr = {
-            s: {"plants": 0, "caught": 0, "c": None, "c_lower": None}
-            for s in plan["fixed"]["catch_rate"]["strata"]
-        }
-    else:
-        cr = catch_rate(conn, alpha["c"], book=st.book)["strata"]
-    strata = {s: (v["caught"], v["plants"]) for s, v in cr.items()}
-    c_hat = bound.c_hats(strata)
+
+    def rates(types: tuple[str, ...] | None) -> dict:
+        if machine:
+            return {
+                s: {"plants": 0, "caught": 0, "c": None, "c_lower": None}
+                for s in plan["fixed"]["catch_rate"]["strata"]
+            }
+        return catch_rate(conn, alpha["c"], book=st.book, types=types)["strata"]
+
+    def published(cr: dict) -> dict:
+        return {s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()}
+
+    cr = rates(None)
     live = [r for r in st.regions if r["state"] == "live"]
     by_region = {r["region"]: r for r in live}
     # lines with a practice key leave the groups: their final text is known (the key,
@@ -565,8 +572,9 @@ def certainty(
     opened = open_audit(conn) if audit_open is None else audit_open
     n = len(live)
 
-    def estimate(letters_only: bool) -> tuple[dict, dict]:
+    def estimate(letters_only: bool, cr: dict) -> tuple[dict, dict]:
         differs = _differs(letters_only)
+        c_hat = bound.c_hats({s: (v["caught"], v["plants"]) for s, v in cr.items()})
         # confirmed errors: a decision whose text differs from the machine text
         confirmed = {
             reg: ds
@@ -585,6 +593,7 @@ def certainty(
                 opened,
                 looks=not machine,
                 letters_only=letters_only,
+                types=plants.LETTER_TYPES if letters_only else None,
             ),
             "flagged": _flagged(
                 [r for r in grouped if r["grp"] == "flagged"],
@@ -607,13 +616,14 @@ def certainty(
         }
         return groups, book
 
-    groups, book = estimate(False)
+    groups, book = estimate(False, cr)
     extra: dict = {}
     rb = plan["fixed"].get("release_bar")
     if counts_letters(rb):
-        lgroups, lbook = estimate(True)
+        lcr = rates(plants.LETTER_TYPES)
+        lgroups, lbook = estimate(True, lcr)
         extra = {
-            "letters": {"groups": lgroups, "book": lbook},
+            "letters": {"groups": lgroups, "book": lbook, "catch_rate": published(lcr)},
             "release_bar": {
                 "bar": rb["bar"],
                 "counted_on": rb["counted_on"],
@@ -628,9 +638,7 @@ def certainty(
         "practice": {"pages": sorted({r["page"] for r in keyed}), "lines": len(keyed)},
         "book": book,
         **extra,
-        "catch_rate": {
-            s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()
-        },
+        "catch_rate": published(cr),
         "config": {
             "plan": {"path": plan["path"], "sha256": plan["sha256"], "commit": plan["commit"]},
             "alpha": plan["fixed"]["alpha"],
@@ -685,11 +693,13 @@ def _consensus(
     *,
     looks: bool = True,
     letters_only: bool = False,
+    types: tuple[str, ...] | None = None,
 ) -> dict:
     """The consensus group: at its last complete look (``certainty``), its point estimate
     and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
     undecided change on an audit line. ``looks=False``: no look counts (the machine
-    draft). ``letters_only``: a find counts when its letters differ (``certainty``).
+    draft). ``letters_only``: a find counts when its letters differ (``certainty``), and
+    ``types``: the plant types its catch rate counts (all if None).
 
     **The catch rate is pinned at the look** (maintainer, 2026-12-08; Phase 12,
     "Accuracy panel"): ĉ and *c*<sub>L</sub> count only the plants scored by the time the
@@ -738,7 +748,7 @@ def _consensus(
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
     at = look_completed(st, done_due)
-    strata = plant_counts(conn, before=at, book=st.book)
+    strata = plant_counts(conn, before=at, book=st.book, types=types)
     c_hat = bound.c_hats(strata)
     c_low = bound.c_lower_min(strata, alpha["c"])  # all strata, for every bound
     # planted lines count toward c, not the audit: the effective share is the look's share

@@ -250,7 +250,9 @@ dev database, nothing live:
     Gemini's reading and in both engines' (`engines_ruled`), so the groups compare, and
     the screen shows, what a contributor would type. It moves no line between groups;
     21 of Gemini's lines carry it, and of the 48 prefills that failed the text check
-    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged.
+    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged. `"`
+    itself stays one contributors can't type, unless they run into it (maintainer,
+    2026-12-23).
 
   Flagged as well:
   - the 8 lines no engine read (their box moved after the run), shown as an empty box;
@@ -321,6 +323,20 @@ dev database, nothing live:
   only when its letters differ from the prefill's, at the letters-only stage-0 rates)
   and `release_bar` (whether that bound passes the bar). The Տօնացոյց's plan has no
   release bar, and its `certainty.json` is unchanged.
+  - **Its catch rate counts only the plants that change letters** (maintainer,
+    2026-12-23): tone-code, confusable and dropped-letter (`plants.LETTER_TYPES`), not a
+    missing full stop (or the retired dropped `՚`); the exact bound keeps every plant.
+    On the Ճաշոց's bundle, one draw per line gives 88% of the single-option lines' plants
+    and 95% of the multi-option lines' letter-changing. At the 4% plant rate, the first
+    look (pass A and the consensus audit's 10%) expects about 136 single and 530 multi
+    letters plants, against 154 and 558 in all: at a 90% catch rate, *c*<sub>L</sub>
+    0.80 and 0.85, against 0.81 and 0.86. The letters bound doesn't lack plants, and no
+    rate changes.
+  - **The accuracy panels count letters too** (`accuracy.counted`): the admin page's and
+    the contributors' estimate, bound, catch rate and lines to each bar are the letters
+    ones, labelled "counted on letters", with the exact text's figure beside them; the
+    projection's fallback is the plan's letters-only stage 0, not the Տօնացոյց's
+    scenario A. The Տօնացոյց's panels are unchanged.
 - **The part on screen:** the Ճաշոց prints two paginations, each from 1, so its printed
   number is shown with its part ("Page 101 (Part 1, printed 95)"; on the admin page
   "p101 (Part 1, 95)"), from `export.PARTS`, which a test checks against
@@ -331,10 +347,10 @@ dev database, nothing live:
   has its prefill; only the 8 unread lines have none. 16 prefills fail the text check
   (the seeding report: a character outside the allowlist, mostly an ASCII hyphen); they
   are in the bundle with their text, 8 flagged and 8 consensus. The 8 consensus ones
-  are known-bad consensus lines, left in the frozen groups, to be corrected by an admin
-  report after load (maintainer to confirm): `ch:p111.021`, `ch:p377.013`,
-  `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`, `ch:p787.062` and
-  `ch:p811.063`.
+  are known-bad consensus lines, left in the frozen groups; the maintainer corrects them
+  through admin reports after the Ճաշոց's load (maintainer, 2026-12-23): `ch:p111.021`,
+  `ch:p377.013`, `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`,
+  `ch:p787.062` and `ch:p811.063`.
 - **Gold:** `load-gold --book chashots --tasks ceiling` (the book has no test set) loads
   120 lines on the 8 pages. A line the book's practice key names isn't gold (`practice`
   in the counts): the typed lines start the key. That is the 28 lines on p.101 and

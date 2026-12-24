@@ -78,6 +78,10 @@ TYPES = (  # placed on new claims
     "dropped-letter",
 )
 RETIRED = ("dropped-apostrophe",)  # no longer placed; old ones are scored and revealed
+# The types that change a line's letters (``grabar_shared.text.letters``): a book whose
+# release bar counts letters counts only these in its letters bound's catch rate
+# (maintainer, 2026-12-23). A missing full stop and a dropped ``՚`` change marks only.
+LETTER_TYPES = ("tone-code", "confusable", "dropped-letter")
 
 # What the end-of-page reveal says about each type ("what to look for"), retired ones too.
 NOTES = {

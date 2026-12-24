@@ -850,11 +850,23 @@ async function teamAccuracy() {
   $("team-lower-note").textContent = sure
     ? `at most ${num(most)} lines wrong`
     : "not yet: it comes from the audit's complete rounds";
+  // a book whose release bar counts letters (the Ճաշոց's; maintainer, 2026-12-23): the
+  // figures are counted on letters, the exact text's said beside them
+  if (est && est.counted_on === "letters") {
+    $("team-point-label").textContent += ", counted on letters";
+    $("team-point-note").textContent += `; the exact text: about ${num(Math.round(est.exact.point))}`;
+    if (sure && est.exact.bound != null) {
+      $("team-lower-note").textContent += `; the exact text: at most ${num(Math.min(est.exact.bound, d.lines))}`;
+    }
+  }
   const cr = d.catch_rate;
   $("team-catch").textContent = cr && cr.plants ? pct(cr.caught / cr.plants, 0) : "–";
   $("team-catch-note").textContent = cr
     ? `${num(cr.caught)} of ${num(cr.plants)}, by the audit's last complete round`
     : "from the audit's first complete round";
+  if (cr && est && est.counted_on === "letters") {
+    $("team-catch-note").textContent += " (the plants that change letters)";
+  }
 
   // the lines by kind: one bar, and a table naming each kind with its count and share
   const total = d.lines || 1;

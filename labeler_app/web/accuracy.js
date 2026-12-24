@@ -84,6 +84,21 @@ export async function accuracyPanel(api, bookId = null) {
     $("acc-catch-note").textContent = "";
   }
 
+  // a book whose release bar counts letters (the Ճաշոց's; maintainer, 2026-12-23): its
+  // figures, the catch rate's too, are counted on letters, and the exact text's is said beside it
+  if (cert && cert.counted_on === "letters") {
+    const exact = cert.exact.book;
+    const exactPoint = book && book.point != null ? exact.point
+      : rough ? d.machine.exact.point : null;
+    $("acc-point-label").textContent += ", counted on letters";
+    if (exactPoint != null) {
+      $("acc-point-note").textContent += `; the exact text: about ${num(Math.round(exactPoint))}`;
+    }
+    $("acc-lower-note").textContent += exact.bound != null
+      ? `; the exact text: at most ${num(exact.bound)}` : "";
+    if (cr) $("acc-catch-note").textContent += " (the plants that change letters)";
+  }
+
   // the summary: the first tile's number and what it is, and the catch rate
   const sum = [`${$("acc-point").textContent} ${$("acc-point-label").textContent}`];
   if ($("acc-catch").textContent !== "–") sum.push(`${$("acc-catch").textContent} of planted mistakes found`);
