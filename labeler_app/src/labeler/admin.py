@@ -36,7 +36,7 @@ from .claims import (
     typo_on_plant,
 )
 from .errors import Conflict, Invalid, NotFound
-from .export import TITLES, plan_alpha
+from .export import TITLES, parts_of, plan_alpha
 from .practice import TRUST_AT_SQL, TRUST_SQL
 
 log = logging.getLogger("labeler")
@@ -74,6 +74,7 @@ def stats(conn: psycopg.Connection, book: str, alpha: float | None = None) -> di
     return {
         "book": book,
         "title": TITLES[book],
+        **parts_of(book),  # a printed number's part, for a book with two paginations
         "books": served_books(conn),  # the admin page names the book when there are two
         "alpha": alpha,
         "alpha_from": source,

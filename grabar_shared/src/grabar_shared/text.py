@@ -134,6 +134,16 @@ def normalize(raw: str) -> str:
     return apostrophe_i(fold(raw))
 
 
+def letters(text: str) -> str:
+    """``text``'s letters and digits only (NFC), every other mark dropped: punctuation, the
+    accents ``՛ ՜ ՞``, the abbreviation mark, the apostrophe ``՚``, hyphens and spaces;
+    case and spelling still count. So a word divided in the wrong place, or a line-end
+    hyphen lost, is no letters error. The letters-only comparison of the Ճաշոց pilot's scores
+    (``experiments/chashots_pilot/score_typed.py``, ``bare``) and of a book whose release
+    bar counts letters (docs/backlog/second_book.md, step 4)."""
+    return "".join(ch for ch in unicodedata.normalize("NFC", text) if ch.isalnum())
+
+
 def unlisted(text: str) -> list[tuple[int, str]]:
     """``(position, character)`` of every character of ``text`` outside the allowlist,
     in order. A line with any can't be submitted (the error names the character; the

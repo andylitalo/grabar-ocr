@@ -105,6 +105,8 @@ def test_the_admin_routes_read_one_book(pool, seeded, client: TestClient) -> Non
     assert next(p for p in t["contributors"] if p["id"] == 2)["pages_done"] == 0
     ch = get(f"/api/admin/stats?alpha=0.05&book={CH}")
     assert ch["book"] == CH and [a["contributor"] for a in ch["alerts"]] == [2]
+    # the Ճաշոց's two paginations, for the part beside a printed number; none for one
+    assert "parts" not in t and ch["parts"] == [[7, 424, "Part 1"], [427, 824, "Part 2"]]
     bob = next(p for p in ch["contributors"] if p["id"] == 2)
     assert (bob["pages_done"], bob["lines"]) == (1, 2)
     choose(client, "carol", CH)
@@ -170,3 +172,14 @@ def test_the_running_revisions_contributor_writes_still_work(pool, seeded) -> No
             ("trained", dora["id"]),
         ).fetchone()
         assert row["book"] is None and claims.chosen_book(c, row) == "tonatsoyts"
+
+
+def test_the_parts_shown_are_the_books_paginations() -> None:
+    """export.PARTS, what the screen names a printed number's part by, is the book's own
+    pagination (books/chashots.py PARTS: first PDF page, last, PDF − printed)."""
+    from books import chashots
+
+    from labeler import export as ex
+
+    assert [p[:2] for p in ex.PARTS[CH]] == [p[:2] for p in chashots.PARTS]
+    assert all(chashots.printed_page(first) == "1" for first, _, _ in ex.PARTS[CH])

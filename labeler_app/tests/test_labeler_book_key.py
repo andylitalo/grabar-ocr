@@ -419,7 +419,8 @@ def test_a_claim_and_its_package_keep_to_their_book(
     r = client.post("/api/me/book", json={"book": "chashots"}, headers=as_("alice"))
     assert r.json() == {"book": "chashots", "books": [
         {"id": "tonatsoyts", "title": "Տօնացոյց"},
-        {"id": "chashots", "title": "Ճաշոց Գիրք (Jerusalem, 1967)"},
+        {"id": "chashots", "title": "Ճաշոց Գիրք (Jerusalem, 1967)",
+         "parts": [[7, 424, "Part 1"], [427, 824, "Part 2"]]},
     ]}
     pkg = client.post("/api/claims", json={}, headers=as_("alice")).json()
     assert pkg["page"]["book"] == "chashots" and [ln["region"] for ln in pkg["lines"]] == [CH]

@@ -38,6 +38,15 @@ CATCH = 0.90  # the true catch rate the projections assume, in both strata
 # The projections' scenarios: wrong lines left after pass B, (consensus, flagged). A's
 # consensus count is the stage-0 point estimate (1.81% of 11,210).
 SCENARIOS = {"A": (203, 10), "B": (56, 6), "C": (22, 3), "D": (10, 2)}
+# What a plan's release bar may count (``release_bar.counted_on``): the exact text, or its
+# letters only (``grabar_shared.text.letters``; the Ճաշոց's, maintainer, 2026-12-23).
+COUNTED_ON = ("exact", "letters")
+
+
+def counts_letters(release_bar: object) -> bool:
+    """Whether a plan's ``release_bar`` (None when it has none, as the Տօնացոյց's) counts
+    letters only: the export and ``audit_plan`` then add the letters-only estimate."""
+    return isinstance(release_bar, Mapping) and release_bar.get("counted_on") == "letters"
 BARS = (0.01, 0.005, 0.001)  # the release bars, on the book's 95% bound
 # Lines shown per stratum on pass A's pick screen, each group after `load`: counted from
 # the seed bundle of the frozen pages (``dev.ocr_eval.audit_plan.count_strata``; the

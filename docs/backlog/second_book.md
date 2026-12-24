@@ -236,20 +236,30 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   the per-book keys (`export.BOOK_KEYS`) when the Ճաշոց's plan is written (step 4): the
   plan's round-1 share must equal it.
 
-**What step 4 built** (2026-12-23, #192), checked on a dev database, nothing live:
+**What step 4 built** (2026-12-23, #192 and the plan's decisions after it), checked on a
+dev database, nothing live:
 
 - **The groups** (`dev/ocr_eval/gemini_engine.py`): a line is consensus when Gemini's
-  reading equals a raw engine's, with the `՚ի` rule, as the pilot routed it. Gemini's
-  reading is the book-wide run's raw file, with the rule applied as it is read
-  (`apply_rules`), as the Տօնացոյց's correctors' `+rules` readings are, since that text
-  is the prefill. Flagged as well:
+  reading equals a raw engine's, with the book's rules (the header's `rules`), as the
+  pilot routed it. Gemini's reading is the book-wide run's raw file, with the rules
+  applied as it is read (`ruled`), as the Տօնացոյց's correctors' `+rules` readings are,
+  since that text is the prefill. The rules (maintainer, 2026-12-23):
+  - the `՚ի` rule, on Gemini's reading;
+  - **the abbreviation mark:** the book prints it as two raised strokes, which Gemini and
+    Paddle read `"` (a character contributors can't type); it is written `՛՛`, in
+    Gemini's reading and in both engines' (`engines_ruled`), so the groups compare, and
+    the screen shows, what a contributor would type. It moves no line between groups;
+    21 of Gemini's lines carry it, and of the 48 prefills that failed the text check
+    (the bundle's seeding report), those 21 pass it now. Stage 0 is unchanged.
+
+  Flagged as well:
   - the 8 lines no engine read (their box moved after the run), shown as an empty box;
   - the 47 lines whose answer fell back to the OCR, which would agree by construction.
     The Տօնացոյց's trio sends those to the human pass too (`bookwide`, B5).
 
   The file that pins them before any *u* is drawn is
-  `data/freezes/chashots-2026-cycle1.jsonl` in `grabar-chashots`: 60,436 consensus and
-  12,384 flagged, of 72,820 lines on 815 pages. Its header names the raw files' sha256s
+  `data/freezes/chashots-2026-cycle1.jsonl` in `grabar-chashots`: 60,430 consensus and
+  12,373 flagged, of 72,803 lines on 815 pages. Its header names the raw files' sha256s
   (the corrector's is tracked in the book's outputs manifest) and the rule, so no
   derived, time-stamped file is pinned. `check` derives it again. The draft
   (`make_draft.py`) marks the same lines ⚑ and shows the prefill's text.
@@ -263,7 +273,12 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   there).
 - **What the Ճաշոց has instead of the Տօնացոյց's cases:**
   - *Decorations:* the 38 deleted before the run aren't in the layout, so they aren't
-    lines; their readings in the predictions are never read.
+    lines; their readings in the predictions are never read. **The sheet signatures**
+    too (the gathering numbers at the foot of every 8th page, `2*`, `44*`, …; maintainer,
+    2026-12-23: decorations, never typed): the 17 the layout had boxed as lines of their
+    own were deleted the same way (the review's delete op, the other lines keeping their
+    ids). Two printed inside a text line's box (pp.603 and 739) stay; most sheet pages'
+    signatures were never boxed.
   - *Bad crops:* contributors mark them as on the Տօնացոյց, and the region is retired
     with a successor. The pilot's bad-crop answers aren't gold (`load-gold` takes `done`
     lines only).
@@ -277,15 +292,49 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   container imports nothing new and keeps the Տօնացոյց's `PLAN`. `audit_plan.py` reads
   the chosen book's plan and a v4 bundle's ids. An unread flagged line is in its group's
   size but in no stratum, since an empty box takes no plant.
-- **The plan** (`data/audit/chashots-2026-cycle1.json` in `grabar-chashots`) is a draft
-  for the maintainer's decisions. Its counts are:
+- **The plan** (`data/audit/chashots-2026-cycle1.json` in `grabar-chashots`) is decided
+  (maintainer, 2026-12-23):
+  - **the release bar is 0.5%, counted on letters** (`release_bar`, `counted_on:
+    "letters"`; `grabar_shared.text.letters`, the pilot's letters-only comparison), with
+    the exact text's rate reported beside it. The letters measure keeps letters and
+    digits only, so it drops spaces and hyphens with the other marks: **a word divided
+    in the wrong place, or a line-end hyphen lost, doesn't count toward the bar**; the
+    exact rate counts it. `load` pins the bar in `config` with the plan's other fixed
+    inputs (`read_plan`'s `fixed`), so it can't change after *u* is drawn;
+  - the Տօնացոյց's round shares (consensus 10/20/35/50/70/100%, flagged
+    10/25/50/70/100%) and alphas (0.025 consensus, 0.015 flagged, 0.01 the catch rate,
+    0.05 in all);
+  - plants at 4% single and 4% multi, the database's one setting (the live rates are
+    4% on both already: step 5 changes none); known answers 0.10 and blanks 0.03, kept;
   - n and the freeze, from the groups file;
   - the stage-0 estimates, from the book-wide run on the pilot's 148 typed lines.
-    Consensus is 7 of 110 wrong (6.4%, 95% upper 11.6%; letters only, 1 of 110).
-    Flagged is 6 of 38 (15.8%, upper 28.8%).
+    Consensus is 7 of 110 wrong (6.4%, 95% upper 11.6%); letters only, 1 of 110 (0.9%,
+    upper 4.2%). Flagged is 6 of 38 (15.8%, upper 28.8%); letters only, 1 of 38 (2.6%,
+    upper 11.9%).
 
-  Its round shares, alphas and plant rates are the Տօնացոյց's, as recommended. It has no
-  release bar yet (`release_bar: null`).
+  `audit_plan.py`'s report takes its scenarios from the plan's own stage 0 (each
+  group's wrong lines left at the point rate and at the upper bound, exact and letters
+  only; a flagged line reviewed twice at the projections' 90% catch rate), not the
+  Տօնացոյց's A–D, whose report is unchanged.
+- **The letters-only estimate:** with a plan whose bar counts letters, the export's
+  `certainty.json` adds `letters` (the groups and the book's bound, a line counted wrong
+  only when its letters differ from the prefill's, at the letters-only stage-0 rates)
+  and `release_bar` (whether that bound passes the bar). The Տօնացոյց's plan has no
+  release bar, and its `certainty.json` is unchanged.
+- **The part on screen:** the Ճաշոց prints two paginations, each from 1, so its printed
+  number is shown with its part ("Page 101 (Part 1, printed 95)"; on the admin page
+  "p101 (Part 1, 95)"), from `export.PARTS`, which a test checks against
+  `books/chashots.py`. The Տօնացոյց's screens are unchanged.
+- **The audit seed** was drawn after the plan was decided, in
+  `grabar-ocr-private/books/chashots/audit/chashots-2026/cycle1/seed.json`, and the
+  bundle rebuilt with it (`grabar-chashots/runs/labeler_seed/cycle1`). Every read line
+  has its prefill; only the 8 unread lines have none. 16 prefills fail the text check
+  (the seeding report: a character outside the allowlist, mostly an ASCII hyphen); they
+  are in the bundle with their text, 8 flagged and 8 consensus. The 8 consensus ones
+  are known-bad consensus lines, left in the frozen groups, to be corrected by an admin
+  report after load (maintainer to confirm): `ch:p111.021`, `ch:p377.013`,
+  `ch:p388.091`, `ch:p512.005`, `ch:p653.088`, `ch:p694.084`, `ch:p787.062` and
+  `ch:p811.063`.
 - **Gold:** `load-gold --book chashots --tasks ceiling` (the book has no test set) loads
   120 lines on the 8 pages. A line the book's practice key names isn't gold (`practice`
   in the counts): the typed lines start the key. That is the 28 lines on p.101 and
@@ -298,18 +347,15 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
   number, size, section titles, priority and image (its render's bytes), and every live
   line with its ids, order, box, group, prefill and its engine, readings and *u* (from
   the audit seed, `--seed`, unless a dev seed), against the layout, the groups file and
-  the predictions. On a dev database holding the Տօնացոյց's seed beside it: 815 pages
-  and 72,820 lines, no mismatch.
+  the predictions. On a dev database holding the Տօնացոյց's seed beside it, the real
+  bundle and seed: 815 pages and 72,803 lines, no mismatch.
 - **A dev walk:**
   - the picker offers both books;
   - a claim of p.236 gave 35 package lines (23 flagged, 12 audit, one plant), all saved
     done;
   - `export --book chashots` wrote 815 pages.
-- **Left for step 4:** the plan's decisions, then the audit seed
-  (`bookwide seed` with `GRABAR_BOOK=chashots`, in
-  `grabar-ocr-private/books/chashots/audit/`), the bundle rebuilt with it (`--seed`), the
-  images uploaded (`deploy.py images`, from the main checkout, with the maintainer's yes),
-  and the practice keys.
+- **Left for step 4:** the images uploaded (`deploy.py images`, from the main checkout,
+  with the maintainer's yes) and the practice keys.
 
 ### 3. Per-book rules
 
@@ -482,8 +528,9 @@ their permission or the reason none is needed:
 4. **The Ճաշոց's bundle writer, plan file, gold and practice pages,** from its data repo
    (`multi_book_repo.md`, steps 1–3, done first);
    images uploaded; loaded on a dev database and checked page by page. **Built and
-   checked on a dev database** (2026-12-23, #192; section 2, "What step 4 built"). It waits on
-   the plan's decisions, then the audit seed, the image upload and the practice keys. Its data repo
+   checked on a dev database** (2026-12-23, #192; section 2, "What step 4 built"); the
+   plan decided, the audit seed drawn and the bundle rebuilt with it (2026-12-23). It
+   waits on the image upload and the practice keys. Its data repo
    was written before the registry named each book's layout: its drop-cap list is now
    `data/drop_caps/chashots-2026.jsonl` (renamed 2026-12-23, bytes kept, so its header
    still says `"layout": "review-2026"` and the drop-cap runs' settings ids hold).

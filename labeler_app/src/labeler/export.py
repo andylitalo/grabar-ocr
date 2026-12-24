@@ -86,7 +86,8 @@ from pathlib import Path
 import psycopg
 from grabar_shared import bound
 from grabar_shared.ids import DEFAULT_BOOK  # the book of a command that names none
-from grabar_shared.text import normalize
+from grabar_shared.projection import counts_letters
+from grabar_shared.text import letters, normalize
 
 from . import plants
 from . import typos
@@ -118,6 +119,23 @@ PLAN_KEY = "audit_plan"  # config: the audit plan's fixed inputs, copied at load
 LAYOUTS = {DEFAULT_BOOK: "review-2026", "chashots": "chashots-2026"}
 # Each book's title (books/books.toml's, which the same test checks), for the book picker.
 TITLES = {DEFAULT_BOOK: "Տօնացոյց", "chashots": "Ճաշոց Գիրք (Jerusalem, 1967)"}
+# a book with two paginations: each part's first and last PDF page and its name, shown
+# beside a printed number, which both parts repeat (the Ճաշոց's: books/chashots.py
+# PARTS; maintainer, 2026-12-23). A book with one pagination has none.
+PARTS = {"chashots": ((7, 424, "Part 1"), (427, 824, "Part 2"))}
+
+
+def parts_of(book: str) -> dict:
+    """``{"parts": [[first, last, name], …]}`` for a book with parts, else ``{}``: what the
+    screen and the admin page are sent to name a printed number's part."""
+    return {"parts": [list(p) for p in PARTS[book]]} if book in PARTS else {}
+
+
+def part_of(book: str, page: int) -> str | None:
+    """The name of the part PDF page ``page`` of ``book`` is in, or None for a book with
+    one pagination (or a page outside its parts)."""
+    return next((name for first, last, name in PARTS.get(book, ()) if first <= page <= last),
+                None)
 # config keys each book has its own of (``config_key``), fixed at its first load: its
 # audit seed, the file its groups came from, its audit plan, and its round's audit share
 # (``claims.audit_share``, its plan's round 1 at first). The rates stay the database's
@@ -181,11 +199,12 @@ BOUND_USES = "lowest over all strata"
 def read_plan(path: Path, repo: Path | None = None) -> dict:
     """The audit plan (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at the
     book-wide run"): ``fixed``, the inputs fixed before any *u* is drawn (the round shares
-    and α of each group, the catch rate's α, looks and strata), which ``load`` copies into
-    ``config``; the stage-0 estimates; and the file's path and sha256, which the export
-    pins at export time (the file's group sizes and stage-0 estimates may be filled in
-    after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
-    refused, and the commit it was read at is recorded."""
+    and α of each group, the catch rate's α, looks and strata, and the release bar of a
+    plan that has one), which ``load`` copies into ``config``; the stage-0 estimates; and
+    the file's path and sha256, which the export pins at export time (the file's group
+    sizes and stage-0 estimates may be filled in after it lands). Inside the ``repo``
+    checkout, a file with uncommitted changes is refused, and the commit it was read at is
+    recorded."""
     raw = path.read_bytes()
     plan = json.loads(raw)
     if plan.get("format") != PLAN_FORMAT or plan.get("version") != 1:
@@ -209,9 +228,26 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
                 for g, spec in plan["groups"].items()
             },
             "catch_rate": {k: plan["catch_rate"][k] for k in ("alpha", "looks", "strata")},
-        },
+        }
+        # the Ճաշոց's (maintainer, 2026-12-23); the Տօնացոյց's plan has none, and its
+        # config stays as it was loaded
+        | ({"release_bar": plan["release_bar"]} if "release_bar" in plan else {}),
         "stage0": plan["stage0"],
     }
+
+
+def _differs(letters_only: bool):
+    """The comparison of a text with the machine text (or a gold answer): exact, or
+    letters only (``grabar_shared.text.letters``)."""
+    if not letters_only:
+        return lambda a, b: a != b
+    return lambda a, b: (a is None) != (b is None) or (
+        a is not None and letters(a) != letters(b))
+
+
+def _stage0(plan: dict, group: str, letters_only: bool) -> dict | None:
+    s0 = (plan["stage0"] or {}).get(group)
+    return (s0 or {}).get("letters") if letters_only else s0
 
 
 def _committed(repo: Path, rel: Path) -> str:
@@ -252,8 +288,9 @@ def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> 
         conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(fixed)))
     elif have["value"] != fixed:
         raise ExportError(
-            f"{plan['path']}: its round shares, alphas or strata differ from the ones this "
-            f"database was loaded with (config {key}); they are fixed before any u is drawn"
+            f"{plan['path']}: its round shares, alphas, strata or release bar differ from the "
+            f"ones this database was loaded with (config {key}); they are fixed before any u is "
+            "drawn"
         )
 
 
@@ -495,7 +532,14 @@ def certainty(
     estimate (no look yet) uses. ``audit_open``: ``open_audit``'s, when the caller has
     it already. ``plan``:
     ``read_plan``'s, pinned by its sha256. ``machine``: the machine draft's, from the
-    machine text alone: no plant, look or review counts, the stage-0 point estimates."""
+    machine text alone: no plant, look or review counts, the stage-0 point estimates.
+
+    **Letters only** (``counts_letters``: a plan whose pinned release bar counts letters, the
+    Ճաշոց's): ``letters`` holds the same groups and book estimate with a line counted wrong
+    only when its letters differ from the machine text's (``grabar_shared.text.letters``),
+    at the plan's letters-only stage-0 rates, and ``release_bar`` whether the book's
+    letters-only bound passes the plan's bar. The catch rate is the plants' (a plant
+    changes letters or marks alike). A plan without one (the Տօնացոյց's) adds neither."""
     alpha = _looks(plan["fixed"])
     if machine:
         cr = {
@@ -514,47 +558,68 @@ def certainty(
     keyed = [r for r in live if r["region"] in st.keys]
     grouped = [r for r in live if r["region"] not in st.keys]
 
-    # confirmed errors: a decision whose text differs from the machine text
-    confirmed = {
-        reg: ds
-        for reg, ds in st.decisions.items()
-        if reg in by_region and any(d["text"] != by_region[reg]["prefill"] for d in ds)
-    }
     counts = {s: 0 for s in STATUSES}
     for r in live:
         counts[finals[r["region"]]["status"]] += 1
-
-    groups = {
-        "consensus": _consensus(
-            conn,
-            [r for r in grouped if r["grp"] == "consensus"],
-            st,
-            plan,
-            alpha,
-            _planted(conn, st.book),
-            confirmed,
-            open_audit(conn) if audit_open is None else audit_open,
-            looks=not machine,
-        ),
-        "flagged": _flagged(
-            [r for r in grouped if r["grp"] == "flagged"],
-            st,
-            plan,
-            c_hat,
-            confirmed,
-            _broken_rate(conn, st),
-        ),
-    }
+    planted = _planted(conn, st.book)
+    opened = open_audit(conn) if audit_open is None else audit_open
     n = len(live)
-    points = [g["point"] for g in groups.values()]
-    bounds = [g["bound"] for g in groups.values()]
-    book_bound = None if None in bounds else sum(bounds)
-    book = {
-        "lines": n,
-        "point": None if None in points else round(sum(points), 1),
-        "bound": book_bound,
-        "bar": bar(book_bound, n),
-    }
+
+    def estimate(letters_only: bool) -> tuple[dict, dict]:
+        differs = _differs(letters_only)
+        # confirmed errors: a decision whose text differs from the machine text
+        confirmed = {
+            reg: ds
+            for reg, ds in st.decisions.items()
+            if reg in by_region and any(differs(d["text"], by_region[reg]["prefill"]) for d in ds)
+        }
+        groups = {
+            "consensus": _consensus(
+                conn,
+                [r for r in grouped if r["grp"] == "consensus"],
+                st,
+                plan,
+                alpha,
+                planted,
+                confirmed,
+                opened,
+                looks=not machine,
+                letters_only=letters_only,
+            ),
+            "flagged": _flagged(
+                [r for r in grouped if r["grp"] == "flagged"],
+                st,
+                plan,
+                c_hat,
+                confirmed,
+                _broken_rate(conn, st, letters_only),
+                letters_only=letters_only,
+            ),
+        }
+        points = [g["point"] for g in groups.values()]
+        bounds = [g["bound"] for g in groups.values()]
+        book_bound = None if None in bounds else sum(bounds)
+        book = {
+            "lines": n,
+            "point": None if None in points else round(sum(points), 1),
+            "bound": book_bound,
+            "bar": bar(book_bound, n),
+        }
+        return groups, book
+
+    groups, book = estimate(False)
+    extra: dict = {}
+    rb = plan["fixed"].get("release_bar")
+    if counts_letters(rb):
+        lgroups, lbook = estimate(True)
+        extra = {
+            "letters": {"groups": lgroups, "book": lbook},
+            "release_bar": {
+                "bar": rb["bar"],
+                "counted_on": rb["counted_on"],
+                "passes": None if lbook["bound"] is None else lbook["bound"] <= rb["bar"] * n,
+            },
+        }
     return {
         "format": CERTAINTY_FORMAT,
         "version": 1,
@@ -562,6 +627,7 @@ def certainty(
         "groups": groups,
         "practice": {"pages": sorted({r["page"] for r in keyed}), "lines": len(keyed)},
         "book": book,
+        **extra,
         "catch_rate": {
             s: {k: v[k] for k in ("plants", "caught", "c", "c_lower")} for s, v in cr.items()
         },
@@ -618,11 +684,12 @@ def _consensus(
     open_audit: set[str],
     *,
     looks: bool = True,
+    letters_only: bool = False,
 ) -> dict:
     """The consensus group: at its last complete look (``certainty``), its point estimate
     and bound; before any, the stage-0 point estimate. ``open_audit``: lines with an
     undecided change on an audit line. ``looks=False``: no look counts (the machine
-    draft).
+    draft). ``letters_only``: a find counts when its letters differ (``certainty``).
 
     **The catch rate is pinned at the look** (maintainer, 2026-12-08; Phase 12,
     "Accuracy panel"): ĉ and *c*<sub>L</sub> count only the plants scored by the time the
@@ -653,11 +720,12 @@ def _consensus(
         else:
             break
     if look is None:
-        s0 = (plan["stage0"] or {}).get("consensus")
+        s0 = _stage0(plan, "consensus", letters_only)
         if s0 is not None:
             out["point"] = round(max(0.0, s0["wrong_rate"] * len(lines) - found), 1)
         return out
     # audit finds at the look: confirmed changes on its audit lines, not fixes
+    differs = _differs(letters_only)
     k: dict[str, int] = defaultdict(int)
     for r in lines:
         if r["u_audit"] is None or r["u_audit"] >= look:
@@ -665,7 +733,7 @@ def _consensus(
         finds = [
             d
             for d in confirmed.get(r["region"], [])
-            if d["item"].startswith("audit:") and not d["fix"] and d["text"] != r["prefill"]
+            if d["item"].startswith("audit:") and not d["fix"] and differs(d["text"], r["prefill"])
         ]
         if finds:
             k[finds[-1]["stratum"] or bound.NONE] += 1
@@ -745,11 +813,15 @@ def _flagged(
     c_hat: dict,
     confirmed: dict,
     broken_rate: float | None,
+    *,
+    letters_only: bool = False,
 ) -> dict:
     """Before its audit (not built yet), the flagged group has a point estimate only:
     pass A's changes × (1 − ĉ)/ĉ per stratum, plus the lines it broke (the rate at which
     pass A changed gold lines whose prefill was right, times the lines reviewed), plus the
-    unreviewed lines at the stage-0 rate. None while any part is unknown."""
+    unreviewed lines at the stage-0 rate. None while any part is unknown. ``letters_only``:
+    a change counts when its letters differ, at the letters-only stage-0 rate."""
+    differs = _differs(letters_only)
     regs = {r["region"] for r in lines}
     changed: dict[str, int] = defaultdict(int)
     reviewed = 0
@@ -758,7 +830,7 @@ def _flagged(
         if a is None:
             continue
         reviewed += 1
-        if a["status"] == "done" and a["text"] != r["prefill"]:
+        if a["status"] == "done" and differs(a["text"], r["prefill"]):
             changed[_stratum((st.package.get(r["region"]) or {}).get("options"))] += 1
     out = {
         "lines": len(lines),
@@ -784,7 +856,7 @@ def _flagged(
             return out
         point += p
     if reviewed < len(lines):
-        s0 = (plan["stage0"] or {}).get("flagged")
+        s0 = _stage0(plan, "flagged", letters_only)
         if s0 is None:
             return out
         point += s0["wrong_rate"] * (len(lines) - reviewed)
@@ -792,9 +864,13 @@ def _flagged(
     return out
 
 
-def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
+def _broken_rate(
+    conn: psycopg.Connection, st: State, letters_only: bool = False
+) -> float | None:
     """Of the gold lines whose prefill was right and that pass A saved done, the share
-    whose save differs from the answer: pass A's rate of breaking a right line."""
+    whose save differs from the answer: pass A's rate of breaking a right line.
+    ``letters_only``: right and differing by their letters."""
+    differs = _differs(letters_only)
     gold = {  # read as saves are: today's fold and the ``՚ի`` rule
         r["region"]: normalize(r["answer"])
         for r in conn.execute(
@@ -806,13 +882,13 @@ def _broken_rate(conn: psycopg.Connection, st: State) -> float | None:
     right = broken = 0
     for r in st.regions:
         ans = gold.get(r["region"])
-        if r["state"] != "live" or ans is None or r["prefill"] != ans:
+        if r["state"] != "live" or ans is None or differs(r["prefill"], ans):
             continue
         a = latest(st.subs.get(r["region"], []), "A")
         if a is None or a["status"] != "done":
             continue
         right += 1
-        broken += a["text"] != ans
+        broken += differs(a["text"], ans)
     return broken / right if right else None
 
 

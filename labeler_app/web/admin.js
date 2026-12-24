@@ -70,7 +70,12 @@ function duration(seconds) {
 }
 
 function page(p, number) {
-  return p === null || p === undefined ? "–" : `p${p}` + (number ? ` (${number})` : "");
+  // a PDF page of the book shown and its printed number, the number named with its part in
+  // a book with two paginations (GET /api/admin/stats' `parts`: the Ճաշոց's; maintainer,
+  // 2026-12-23): "p101 (Part 1, 95)"
+  if (p === null || p === undefined) return "–";
+  const part = (DATA?.parts || []).find(([first, last]) => first <= p && p <= last);
+  return `p${p}` + (number ? ` (${part ? `${part[2]}, ` : ""}${number})` : "");
 }
 
 function personLink(id, label) {

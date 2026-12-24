@@ -632,8 +632,7 @@ async function dashboard() {
   $("mine-lines").textContent = mine.lines_saved.toLocaleString();
   $("tile-current").hidden = !current;
   if (current) {
-    const printed = current.page_number ? ` (printed ${current.page_number})` : "";
-    $("current-page").textContent = `Page ${current.page}${printed}`;
+    $("current-page").textContent = pageName(current);
     $("current-note").textContent = `${current.saved} of ${current.lines} lines saved`;
     $("current-bar").max = Math.max(1, current.lines);
     $("current-bar").value = current.saved;
@@ -684,7 +683,17 @@ async function checkResults() {
 const FINISHED_SIZE = 10; // rows to a page (D6, phase 1: paged on the client)
 const FIN = { rows: [], sort: "latest", pager: null };
 
-const pageName = (e) => `Page ${e.page}` + (e.page_number ? ` (printed ${e.page_number})` : "");
+function printedAs(e) {
+  // A page's printed number, named with its part in a book with two paginations, whose
+  // parts both start at 1 (GET /api/me's `books[].parts`: the Ճաշոց's; maintainer,
+  // 2026-12-23): "Part 1, printed 95". "" when none is printed.
+  if (!e.page_number) return "";
+  const parts = S.books.find((b) => b.id === e.book)?.parts || [];
+  const part = parts.find(([first, last]) => first <= e.page && e.page <= last);
+  return part ? `${part[2]}, printed ${e.page_number}` : `printed ${e.page_number}`;
+}
+
+const pageName = (e) => `Page ${e.page}` + (e.page_number ? ` (${printedAs(e)})` : "");
 
 function finishedPages(rows, total) {
   // The pages I finished that the server lists (every one I can still correct, and the
@@ -743,7 +752,7 @@ function finishedRow(e) {
   const book = S.books.length > 1 ? S.books.find((b) => b.id === e.book)?.title : null;
   const b = el("button", { type: "button" },
     el("span", { class: "pg" }, `Page ${e.page}`,
-      e.page_number ? el("span", { class: "pr" }, ` · printed ${e.page_number}`) : null,
+      e.page_number ? el("span", { class: "pr" }, ` · ${printedAs(e)}`) : null,
       book ? el("span", { class: "bk" }, ` · ${book}`) : null,
       last ? el("span", { class: "tag" }, "Last finished") : null),
     el("span", { class: "when" }, when),
@@ -971,7 +980,7 @@ async function findPages(e) {
     const li = document.createElement("li");
     const name = document.createElement("span");
     name.className = "id";
-    name.textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
+    name.textContent = pageName(p);
     const title = document.createElement("span");
     title.className = "text";
     // the layout's section titles: each a letter with its box (strings in older seeds)
@@ -1015,7 +1024,7 @@ async function enter(pkg, mode = "label") {
   S.lines = pkg.lines.filter((l) => l.in_package);
   S.typical = typical(pkg.lines);
   const p = pkg.page;
-  $("page-title").textContent = `Page ${p.page}` + (p.page_number ? ` (printed ${p.page_number})` : "");
+  $("page-title").textContent = pageName(p);
   banner(null);
   S.mode = mode;
   S.busy = false;

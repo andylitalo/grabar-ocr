@@ -11,10 +11,19 @@ fallback line of the Տօնացոյց's trio goes to the human pass (``bookwide`
 2026-12-03). The first pass skips the consensus lines but for their audit share.
 
 **Gemini's reading** is the book-wide run's file (``CORRECTOR``, tracked in the book's
-outputs manifest) with the ``՚ի`` rule applied here (``ruled``, ``dev.ocr_eval.rules``'s
-``apply_rules``), as the Տօնացոյց's correctors' ``+rules`` readings are: that text is the
-labeler's prefill, as ``NAME``. Applied in memory, so nothing pinned depends on a
-derived file or its time stamp.
+outputs manifest) with ``RULES`` applied here (``ruled``), as the Տօնացոյց's correctors'
+``+rules`` readings are: that text is the labeler's prefill, as ``NAME``. Applied in
+memory, so nothing pinned depends on a derived file or its time stamp. The rules:
+
+- ``apostrophe-i``, the ``՚ի`` rule (``dev.ocr_eval.rules``'s ``apply_rules``), the
+  Տօնացոյց's. The labeler applies it to the raw engines' readings itself, and the
+  comparison to both sides;
+- ``abbreviation-mark``, the Ճաշոց's own (``abbreviation_mark``; maintainer,
+  2026-12-23): its abbreviation mark is printed as a doubled accent, which the
+  pilot's typed lines write ``՛՛`` (``Ալէ՛՛``), and the readers give as ``"`` (Gemini,
+  and Paddle on about half of the same lines; Tesseract reads one accent). ``"`` is no
+  character the labeler allows, so it becomes ``՛՛`` in Gemini's and the raw engines'
+  readings alike (``engines_ruled``), before they are compared and in the bundle.
 
 **The file** pins the groups before any *u* is drawn, as the Տօնացոյց's freeze pins its
 trio's (``bookwide.freeze``): ``data/freezes/<layout>-cycle1.jsonl`` under the book's
@@ -23,8 +32,8 @@ header names (``groups``: ``{"from": "gemini-engine", "file", "sha256", "seed_sh
 ``labeler_app/seed/build.py``). A header, then one record per page with lines::
 
     {"format": FORMAT, "version": 1, "layout", "cycle", "rule": "gemini-engine",
-     "corrector", "rules": ["apostrophe-i"], "engines", "inputs": {name: sha256}, "pages",
-     "lines",
+     "corrector", "rules": ["apostrophe-i", "abbreviation-mark"], "engines",
+     "inputs": {name: sha256}, "pages", "lines",
      "groups": {"consensus": n, "flagged": n}, "unread": n, "fallback": n}
     {"page": 101, "consensus": [region, …], "flagged": [region, …], "unread": [region, …],
      "fallback": [region, …]}
@@ -61,7 +70,7 @@ RULE = "gemini-engine"
 CYCLE = "cycle1"
 # the Ճաշոց's book-wide run (the pilot README, "The book-wide run")
 CORRECTOR = "corr-gemini-4-carbon-jv4-lowres"
-RULES = ("apostrophe-i",)  # applied to its reading (``ruled``)
+RULES = ("apostrophe-i", "abbreviation-mark")  # applied to its reading (``ruled``)
 NAME = "carbon"  # its reading's name in the labeler's bundle (``readings``, ``engines``)
 ENGINES = ("tess-calfa-n", "paddle-calfa-tiny")
 CONSENSUS, FLAGGED = "consensus", "flagged"
@@ -73,23 +82,35 @@ def agrees(gemini: str, engines: Iterable[str]) -> bool:
     return any(same(apostrophe_i(gemini), apostrophe_i(r)) for r in engines)
 
 
+def abbreviation_mark(text: str) -> str:
+    """``text`` with each ``"`` written ``՛՛``: the Ճաշոց's abbreviation mark (module
+    docstring). Idempotent."""
+    return text.replace('"', "՛՛")
+
+
 def ruled(lines: Mapping[str, str]) -> dict[str, str]:
     """The corrector's lines with ``RULES`` applied: the prefill's text."""
-    return {r: apply_rules(t) for r, t in lines.items()}
+    return {r: abbreviation_mark(apply_rules(t)) for r, t in lines.items()}
+
+
+def engines_ruled(lines: Mapping[str, str | None]) -> dict[str, str | None]:
+    """A raw engine's lines with the book's own rule applied (``abbreviation-mark``); the
+    ``՚ի`` rule is the labeler's, applied as it stores them."""
+    return {r: None if t is None else abbreviation_mark(t) for r, t in lines.items()}
 
 
 def load_inputs(
     predictions: Path, corrector: str = CORRECTOR, engines: Sequence[str] = ENGINES
 ) -> tuple[dict[str, Path], dict[str, dict[str, str]], set[str]]:
-    """The predictions files read, their lines by name (the corrector's ``ruled``), and the
-    corrector's fallback lines."""
+    """The predictions files read, their lines by name (the corrector's ``ruled``, the
+    engines' ``engines_ruled``), and the corrector's fallback lines."""
     files = {n: predictions / f"{n}.json" for n in (corrector, *engines)}
     absent = [str(p) for p in files.values() if not p.is_file()]
     if absent:
         raise SystemExit(f"no predictions at {', '.join(absent)}")
     raw = {n: json.loads(p.read_text(encoding="utf-8")) for n, p in files.items()}
     preds = {n: f["lines"] for n, f in raw.items()}
-    preds[corrector] = ruled(preds[corrector])
+    preds = {n: ruled(ls) if n == corrector else engines_ruled(ls) for n, ls in preds.items()}
     return files, preds, set(raw[corrector].get("fallback", {}))
 
 

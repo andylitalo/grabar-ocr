@@ -63,10 +63,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from grabar_shared import bound, ids
+from grabar_shared.text import letters
 from grabar_shared.projection import (  # the projections live in the shared package
     BARS,
     BLANK_RATE,
     CATCH,
+    COUNTED_ON,
     GROUPS,
     SCENARIOS,
     SHOWN,
@@ -77,6 +79,7 @@ from grabar_shared.projection import (  # the projections live in the shared pac
     audit_shown,
     bar_passed,
     book_lines,
+    counts_letters,
     left,
     planted_share,  # noqa: F401  (re-exported)
     planted_shares,
@@ -85,12 +88,15 @@ from grabar_shared.projection import (  # the projections live in the shared pac
 )
 from grabar_shared.stats import clopper_pearson_upper
 
+import books
 from dev.line_review import layout
 
 from . import common
 
 PLAN = common.REPO_ROOT / "data" / "audit" / f"{layout.LAYOUT_ID}-cycle1.json"
 FORMAT, VERSION = "grabar-ocr audit plan", 1
+# the Տօնացոյց's layout, from the registry: its scenarios are Phase 11's (``scenarios``)
+TONATSOYTS_LAYOUT = books.registry()[books.DEFAULT].layout
 # The catch-rate rule the labeler's export implements (labeler.export.BOUND_USES).
 BOUND_USES = "lowest over all strata"
 C_TABLE = 0.82  # the c_L of "What the rounds buy"
@@ -178,13 +184,53 @@ def problems(plan: Mapping, repo: Path = common.REPO_ROOT) -> list[str]:
     stage0 = plan.get("stage0") or {}
     if set(stage0) != set(GROUPS):
         out.append(f"stage0: need {GROUPS}")
+    def rated(s: Mapping) -> bool:
+        rate, upper = s.get("wrong_rate"), s.get("upper95")
+        return (isinstance(rate, (int, float)) and isinstance(upper, (int, float))
+                and 0 <= rate <= upper <= 1)
+
     for g, s in stage0.items():
         if s is None:
             continue
-        rate, upper = s.get("wrong_rate"), s.get("upper95")
-        if not (isinstance(rate, (int, float)) and isinstance(upper, (int, float))
-                and 0 <= rate <= upper <= 1 and s.get("source")):
+        if not (rated(s) and s.get("source")):
             out.append(f"stage0.{g}: needs 0 <= wrong_rate <= upper95 <= 1 and a source")
+    if "release_bar" in plan:  # the Տօնացոյց's plan has none: its bars are Phase 11's
+        rb = plan["release_bar"]
+        if not (isinstance(rb, Mapping) and _rate(rb.get("bar"))
+                and rb.get("counted_on") in COUNTED_ON):
+            out.append(f"release_bar: a bar in (0, 1), counted_on one of {list(COUNTED_ON)}")
+        elif counts_letters(plan.get("release_bar")):
+            for g, s in stage0.items():
+                lt = (s or {}).get("letters") or {}
+                if s is not None and not rated(lt):
+                    out.append(f"stage0.{g}.letters: needs 0 <= wrong_rate <= upper95 <= 1 "
+                               "(the release bar counts letters)")
+                elif s is not None and rated(s) and not (
+                        lt["wrong_rate"] <= s["wrong_rate"] and lt["upper95"] <= s["upper95"]):
+                    out.append(f"stage0.{g}.letters: a line wrong in letters is wrong, so "
+                               "its rates are at most the exact ones")
+    return out
+
+
+def scenarios(plan: Mapping) -> dict[str, tuple[int, int]]:
+    """The projections' scenarios, wrong lines left after pass B (consensus, flagged). The
+    Տօնացոյց's (layout ``review-2026``) are Phase 11's, set by hand (``SCENARIOS``).
+    Another book's come from its own stage 0: each group's wrong lines at the stage-0
+    rate (``point``) and at its 95% upper bound (``upper``), exact and, when its bar counts
+    letters, letters only. A consensus line is wrong as it was read (no review before its
+    audit): n × rate; a flagged line is reviewed in pass A and pass B, each catching
+    at ``CATCH``: n × rate × (1 − ``CATCH``)²."""
+    if plan["layout"] == TONATSOYTS_LAYOUT:
+        return dict(SCENARIOS)
+    s0 = plan["stage0"]
+    kinds = [("exact", lambda s: s)] + (
+        [("letters", lambda s: s["letters"])] if counts_letters(plan.get("release_bar")) else [])
+    out = {}
+    for kind, of in kinds:
+        for name, key in (("point", "wrong_rate"), ("upper", "upper95")):
+            c = plan["groups"]["consensus"]["n"] * of(s0["consensus"])[key]
+            f = plan["groups"]["flagged"]["n"] * of(s0["flagged"])[key] * (1 - CATCH) ** 2
+            out[f"{kind} {name}"] = (round(c), round(f))
     return out
 
 
@@ -332,6 +378,7 @@ def typed_refs() -> dict[str, str]:
 class Stage0:
     wrong: int
     typed: int
+    letters: int = 0  # of them, wrong in letters (``grabar_shared.text.letters``)
 
     @property
     def rate(self) -> float:
@@ -340,6 +387,14 @@ class Stage0:
     @property
     def upper(self) -> float:
         return clopper_pearson_upper(self.wrong, self.typed, 0.05)
+
+    @property
+    def letters_rate(self) -> float:
+        return self.letters / self.typed
+
+    @property
+    def letters_upper(self) -> float:
+        return clopper_pearson_upper(self.letters, self.typed, 0.05)
 
 
 def bundle_strata(bundle: Path) -> tuple[dict[str, dict[str, int]], dict[str, int], int]:
@@ -370,7 +425,7 @@ def stage0(bundle: Path, refs: Mapping[str, str] | None = None
 
     refs = typed_refs() if refs is None else refs
     typed = Typed(ref=refs, stratum={}, weight={})
-    counts = {g: [0, 0] for g in GROUPS}
+    counts = {g: [0, 0, 0] for g in GROUPS}
     seen = set()
     for path in sorted(bundle.glob("page_*.jsonl")):
         for ln in (json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()[1:]):
@@ -378,26 +433,34 @@ def stage0(bundle: Path, refs: Mapping[str, str] | None = None
             if own not in refs:
                 continue
             seen.add(own)
-            c = counts[group(ln)]
-            c[0] += typed.wrong(own, stored_text(ln["prefill"], ln))
+            c, text = counts[group(ln)], stored_text(ln["prefill"], ln)
+            c[0] += typed.wrong(own, text)
             c[1] += 1
+            c[2] += text is None or letters(text) != letters(refs[own])
     return {g: Stage0(*c) for g, c in counts.items()}, len(set(refs) - seen)
 
 
 def stage0_markdown(plan: Mapping, est: Mapping[str, Stage0]) -> str:
-    """The stage-0 estimates, aggregate counts only, beside the plan's."""
+    """The stage-0 estimates, aggregate counts only, beside the plan's; letters only as
+    well when the plan's release bar counts letters
+    (``grabar_shared.projection.counts_letters``)."""
     out = []
+
+    def agree(rate: float, upper: float, have: Mapping | None) -> str:
+        if have is None:
+            return "; the plan has none"
+        if (round(rate, 4), round(upper, 3)) != (have["wrong_rate"], have["upper95"]):
+            return f"; the plan has {have['wrong_rate']} (upper {have['upper95']})"
+        return "; the plan agrees"
+
     for g in GROUPS:
         e, have = est[g], (plan["stage0"] or {}).get(g)
-        line = (f"stage 0, {g}: {e.wrong} of {e.typed} typed ceiling lines wrong, "
-                f"{e.rate:.4f} (95% upper {e.upper:.3f})")
-        if have is None:
-            line += "; the plan has none"
-        elif (round(e.rate, 4), round(e.upper, 3)) != (have["wrong_rate"], have["upper95"]):
-            line += f"; the plan has {have['wrong_rate']} (upper {have['upper95']})"
-        else:
-            line += "; the plan agrees"
-        out.append(line)
+        out.append(f"stage 0, {g}: {e.wrong} of {e.typed} typed ceiling lines wrong, "
+                   f"{e.rate:.4f} (95% upper {e.upper:.3f})" + agree(e.rate, e.upper, have))
+        if counts_letters(plan.get("release_bar")):
+            out.append(f"stage 0, {g}, letters only: {e.letters} of {e.typed} wrong, "
+                       f"{e.letters_rate:.4f} (95% upper {e.letters_upper:.3f})"
+                       + agree(e.letters_rate, e.letters_upper, (have or {}).get("letters")))
     return "\n".join(out)
 
 
@@ -497,6 +560,8 @@ def report(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
     alpha = alpha_per_look(plan)
     planted = planted_shares(plan, shown)
     lines = book_lines(plan)
+    scs = scenarios(plan)
+    first = next(iter(scs))
     out = [f"Plan: {plan['layout']} {plan['cycle']}, groups after load "
            + ", ".join(f"{g} {_n(plan['groups'][g]['n'])}" for g in GROUPS)
            + f" ({_n(lines)} lines); α per look "
@@ -508,23 +573,23 @@ def report(plan: Mapping, shown: Mapping[str, Mapping[str, float]] = SHOWN,
            + f" (not typed blank, {1 - BLANK_RATE:.2f}, × the plan's rates).", ""]
     for g in GROUPS:
         out += [rounds_markdown(plan, g, planted[g]), ""]
-    steps = project(plan, shown)
+    steps = project(plan, shown, scenarios=scs)
     low = min(steps[0].c_low.values())
     rows = rounds_table(plan, "consensus", planted["consensus"], low)[0]
     out += [f"At the first look (*c*<sub>L</sub> {low:.2f}), the consensus 10% row: "
             + " / ".join(str(b) for b in rows.by_found.values()) + " lines.", ""]
     out += [plant_count_markdown(plan, shown), ""]
     out += ["Projected bounds (consensus / flagged → book; scenarios "
-            + ", ".join(f"{k} {c} / {f}" for k, (c, f) in SCENARIOS.items()) + "):", "",
+            + ", ".join(f"{k} {c} / {f}" for k, (c, f) in scs.items()) + "):", "",
             projection_markdown(plan, steps), ""]
     multi1 = {**plan["plants"]["rates"], "multi": 0.01}
-    alt = project(plan, shown, rates=multi1)
-    out += ["With 1% plants on multi-option lines: scenario A ends at "
-            + f"{sum(alt[-1].bounds['A'].values())} lines "
+    alt = project(plan, shown, rates=multi1, scenarios=scs)
+    out += [f"With 1% plants on multi-option lines: scenario {first} ends at "
+            + f"{sum(alt[-1].bounds[first].values())} lines "
             + f"(c_L {alt[0].c_low['multi']:.2f}–{alt[-1].c_low['multi']:.2f} on multi).", ""]
     if simulate_runs:
         for label, rates in (("plan's rates", None), ("1% on multi", multi1)):
-            sim = simulate(plan, simulate_runs, seed, shown, rates)
+            sim = simulate(plan, simulate_runs, seed, shown, rates, scenarios=scs)
             out.append(f"Simulated, {simulate_runs} runs per scenario (seed {seed}, {label}):")
             out += ["", "| scenario | ≤1% | ≤0.5% | ≤0.1% | median final book bound |",
                     "|---|--:|--:|--:|--:|"]

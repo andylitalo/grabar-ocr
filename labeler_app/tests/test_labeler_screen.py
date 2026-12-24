@@ -1667,3 +1667,39 @@ def test_the_people_tables_header_does_not_stick_inside_its_scroller() -> None:
     assert ".scroll-x th { top: auto; }" in css
     assert ".acc-table:not(.wide) { width: auto; }" in (WEB / "admin.css").read_text()
 
+
+
+def test_a_printed_number_names_its_part_in_a_book_with_two_paginations() -> None:
+    """The Ճաշոց prints two paginations, each from 1 (maintainer, 2026-12-23): its printed
+    number is named with its part, on the screen and the admin page; the Տօնացոյց's isn't
+    (no ``parts``)."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("no node")
+    app, admin = (WEB / "app.js").read_text(), (WEB / "admin.js").read_text()
+    parts = [[7, 424, "Part 1"], [427, 824, "Part 2"]]
+    screen = (
+        f"const S = {{books: [{{id: 'tonatsoyts'}}, {{id: 'chashots', parts: {json.dumps(parts)}}}]}};"
+        + "function printedAs(" + _function(app, "printedAs")
+        + "console.log(JSON.stringify([pageName({book: 'chashots', page: 101, page_number: '95'}), "
+        "pageName({book: 'chashots', page: 520, page_number: '94'}), "
+        "pageName({book: 'chashots', page: 3, page_number: null}), "
+        "pageName({book: 'tonatsoyts', page: 520, page_number: '61'})]));"
+    )
+    out = json.loads(subprocess.run([node, "-e", screen], capture_output=True, text=True,
+                                    check=True).stdout)
+    assert out == ["Page 101 (Part 1, printed 95)", "Page 520 (Part 2, printed 94)", "Page 3",
+                   "Page 520 (printed 61)"]
+    for shown in ("current-page", "page-title"):
+        assert f'$("{shown}").textContent = pageName(' in app
+    assert "printed ${" not in app.replace(_function(app, "printedAs"), "")
+    page = "function page(" + _function(admin, "page")
+    run = "console.log(JSON.stringify([page(101, '95'), page(520, '94'), page(null)]));"
+    for data, want in (
+        ({"book": "chashots", "parts": parts},
+         ["p101 (Part 1, 95)", "p520 (Part 2, 94)", "–"]),
+        ({"book": "tonatsoyts"}, ["p101 (95)", "p520 (94)", "–"]),
+    ):
+        src = f"const DATA = {json.dumps(data)};" + page + run
+        got = subprocess.run([node, "-e", src], capture_output=True, text=True, check=True)
+        assert json.loads(got.stdout) == want
