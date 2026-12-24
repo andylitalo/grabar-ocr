@@ -1,8 +1,8 @@
 # Many books in the labeler: the registry as the one source, and a book catalogue
 
 **Status: decided 2026-12-24** (maintainer: BA-1 to BA-10 as recommended, and BA-11, a
-book not served, as recommended). To be built in three PRs after this plan (below,
-"Order of work").
+book not served, as recommended). Built in four PRs beside this plan, PR1 merged as #203
+(below, "Order of work").
 
 The maintainer, 2026-12-24: "make sure the labeler app is architected to easily add new
 books and make it simple to search and paginate through the books on the UI when we one
@@ -254,27 +254,30 @@ Decided by the maintainer, 2026-12-24, as recommended:
   - it is the same try: its lines, plants and saves are kept, and it counts toward the
     set's verdict only once it is finished;
   - while the book is away, home says the practice on it is paused and the page is kept.
-    Once the book is served again, the practice card offers "Pick up page N where you left
-    it", and that button resumes it; choosing the book alone doesn't;
+    Once it is served again, home says "Choose ‹title› to pick it up", and the book's
+    practice card offers "Pick up page N where you left it"; that button resumes it, and
+    choosing the book alone doesn't;
   - at most one paused page per contributor and book (a partial unique index), so several
     across books;
   - a trust change, a ruling that reopens the set, or the set's verdict stops it, as each
     stops an open page now. It has no expiry: if the book never comes back, it waits.
-- Tests pin each of these (PR1).
+- Tests pin each of these: the serving rules in PR1, the paused page in PRACTICE-PAUSE
+  (#206).
 
 ## Order of work (BA-8; all squash merges)
 
 | PR | branch | base | what | live step |
 |---|---|---|---|---|
-| PR0 | `docs/book-catalogue` | `main` | this plan | none |
-| PR1 | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate and BA-11's serving rules; the registry in the image | a routine deploy |
-| PR2 | `feat/book-table` | PR1's branch | the `book` table, the generated column and the keys; `apply_schema` and `load` write the books; the dry-run script | decision 4, with the maintainer's yes |
-| PRACTICE-PAUSE | `feat/practice-pause` | PR2's branch | BA-11's paused practice page: the `paused` attempt state and its index, the home line, "Pick up page N" | rides PR2's live step: one dry run, one backup, one `init-db` |
-| PR3 | `feat/book-catalogue-ui` | PR1's branch | `GET /api/books`, the `#books` view, the top bar's link, home's line | a routine deploy |
+| PR1, #203 (merged 55d9688) | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate and BA-11's serving rules; the registry in the image | a routine deploy |
+| PR0, #202 | `docs/book-catalogue` | `main` | this plan | none |
+| PR2, #204 | `feat/book-table` | `main` | the `book` table, the generated column and the keys; `apply_schema` and `load` write the books; the dry-run script | decision 4, with the maintainer's yes |
+| PRACTICE-PAUSE, #206 | `feat/practice-pause` | `feat/book-table`, retargeted to `main` after #204 merges | BA-11's paused practice page: the `paused` attempt state and its index, the home line, "Pick up page N" | rides PR2's live step: one dry run, one backup, one `init-db` |
+| PR3, #205 | `feat/book-catalogue-ui` | `main` | `GET /api/books`, the `#books` view, the top bar's link, home's line | a routine deploy |
 
-They land in that order, and no book leaves `live` until PRACTICE-PAUSE is deployed. PR2
-and PR3 are retargeted to `main` once PR1 merges, before its branch is deleted. Registering the Ժամագիրք comes after them (ZH-REG): one registry entry
-(id `zhamagirk`, prefix `zh`: maintainer, 2026-12-24), `status = "research"`, and
+They land in the order of #202's Stack section, and no book leaves `live` until
+PRACTICE-PAUSE is deployed. A stacked PR is retargeted to `main` before its base branch is
+deleted. Registering the Ժամագիրք comes after them (ZH-REG): one registry entry (id
+`zhamagirk`, prefix `zh`: maintainer, 2026-12-24), `status = "research"`, and
 `books/zhamagirk.py`.
 
 ## Considered and not chosen
