@@ -40,6 +40,36 @@ go in this repo.
 
 ## Results
 
-None yet: the runner is built, and no request has been sent. The offline dry run on
-2026-12-24 projects $3.68 central and $7.94 at most for the 10 pages' first asks (retries
-and re-asks extra), under the $11.00 cap.
+Run 2026-12-24 at code commit 09307db (Opus 5.5, `claude-opus-5-5`): the smoke page p.102,
+then the 10 pilot pages, both arms, 22 requests, no fallback, no failed or open request.
+**Spent: $3.20 of the $11.00 cap.** Scored at grabar-ocr-private 18ce167 (the practice keys
+of p.101 and p.520 finished and checked): 298 lines (231 consensus, 67 flagged; 2 left out,
+a bad crop and an illegible line), 221 of them inside a passage window.
+
+| | letters wrong (lines) | exact wrong (lines) | letter edits |
+|---|--:|--:|--:|
+| A, the machine text | 4 | 25 | 4 of 7,387 (0.05%; 95% 0.01–0.11%) |
+| B, Opus with every reading | 4 | 20 | 4 |
+| C, B plus the passage | 4 | 18 | 4 |
+
+- **Letters:** neither arm changes a letter on any scored line: 0 fixed, 0 broken each
+  (break rate under 1.0%, one-sided 95%). The 4 letter-wrong lines stay wrong in all three:
+  two printed misprints the machine text normalises (a doubled letter the print has), one
+  dropped letter, and one ղ-shaped զ read as ղ.
+- **Exact lines:** B fixes 5, breaks 0 (sign test p = 0.062); C fixes 7, breaks 0
+  (p = 0.016); C over B, 2 and 0 (p = 0.5). The fixes are marks, not letters: `՛՛` after
+  an abbreviated Ալէ (4 lines), a `՞` (1), and, in C only, two line-end hyphens.
+- **What the arms leave:** about half of A's 25 exact errors are word spaces (tight word pairs
+  run together, now keyed by word division; maintainer, 2026-12-24), commas against dots,
+  and line-end hyphens; no arm restores them.
+- **Copying the reference:** on the 95 lines whose print differs from the 1895 text, C kept
+  the print on 94; the one other line B changes the same way, so it is not the reference.
+- **Bars** (section 3, fixed before the run): bar 1 fails for both, since an arm must fix
+  more letter lines than it breaks and both fix none; bar 2 holds for C (exact p < 0.05,
+  no letter broken), not for B; bar 3 holds for both (flag share 0%); bar 4 holds for C.
+  **Result: no follow-up** for either arm, by the rule decided before the run.
+- On the smoke page (no typed lines; read by eye, not scored), B changed a ղ-shaped զ to
+  ղ on two lines, and C caught a printed doubled letter the machine text had normalised:
+  the shapes this typeface makes hard are where an arm can help or harm.
+
+The per-line rows are in grabar-ocr-private (`books/chashots/context_test/18ce1672d5fe/`).
