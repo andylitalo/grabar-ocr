@@ -272,8 +272,9 @@ function show(id) {
     $(s).hidden = s !== id;
     document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
   }
-  // any other screen leaves #books, so the Books link and "Change book" open it again
-  if (id !== "books" && location.hash === "#books") {
+  // any other screen leaves #books, so the Books link and "Change book" open it again; the
+  // sign-in keeps it, for start() to open once signed in
+  if (id !== "books" && id !== "signin" && location.hash === "#books") {
     history.replaceState(null, "", location.pathname + location.search);
   }
 }
@@ -291,6 +292,9 @@ function showSignIn(message, forms = true) {
 }
 
 async function start() {
+  // /#books (a reload, a bookmark, the admin page's Books link) opens the catalogue: read
+  // first, since home() shows home, which clears the hash
+  const wantBooks = location.hash === "#books";
   let me;
   try {
     S.rules = (await api("/api/text-rules")).data;
@@ -324,7 +328,7 @@ async function start() {
   if (location.hash === "#agreement") {
     history.replaceState(null, "", location.pathname);
     if (me.data.agreement.agreed) agreementScreen();
-  } else if (location.hash === "#books" && me.data.agreement.agreed) {
+  } else if (wantBooks && me.data.agreement.agreed) {
     booksScreen();
   }
 }
@@ -518,6 +522,9 @@ function bookText(b) {
 async function booksScreen() {
   if (!S.uid || !S.agreed) return;
   show("books");
+  // the view's address, so a reload opens it again (start() showed home first, which
+  // cleared it)
+  if (location.hash !== "#books") history.replaceState(null, "", "#books");
   S.mode = "label";
   current("nav-books");
   window.scrollTo(0, 0);
@@ -577,8 +584,8 @@ function bookCard(b) {
   const chips = [chip(`PDF pp.${b.pages[0]}–${b.pages[1]}`)];
   if (b.parts.length) chips.push(chip(`${b.parts.length} parts`));
   chips.push(chip(b.script));
+  // the status, a badge for admins (a research book's, "research only", with its dashed frame)
   if (admin && b.status) chips.push(chip(STATUS_SHOWN[b.status] || b.status, `status-${b.status}`));
-  if (b.status === "research") chips.push(chip("not served", "badge-off"));
   let done;
   if (b.progress && b.progress.pages) {
     const bar = el("progress", { max: b.progress.pages, value: b.progress.pages_done });

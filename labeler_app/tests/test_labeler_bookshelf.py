@@ -134,7 +134,12 @@ def test_the_catalogue_is_a_view_of_the_labeling_screen() -> None:
         assert part in books, part
     js = (WEB / "app.js").read_text()
     assert '"signin", "agreement", "home", "books", "label", "done"' in _function(js, "show")
-    assert 'location.hash === "#books"' in _function(js, "start")
+    start = _function(js, "start")
+    # /#books is read before home() shows home (which clears it), and opened after
+    assert 'const wantBooks = location.hash === "#books";' in start
+    assert start.index("const wantBooks") < start.index("home(me.data);")
+    assert start.index("home(me.data);") < start.index("booksScreen();")
+    assert "showSignIn" in start and 'id !== "signin"' in _function(js, "show")
     assert 'window.addEventListener("hashchange"' in js
     assert 'location.hash === "#books"' in _function(js, "show")  # leaving it clears it
 
@@ -176,7 +181,8 @@ def test_a_card_offers_the_book_unless_it_is_current_or_not_served() -> None:
     # greyed by its frame, not by opacity, so its text keeps its contrast; and a badge
     assert ".book-card.research { background: transparent; border-style: dashed; }" in css
     assert "opacity" not in css.split(".book-card.research")[1].split("}")[0]
-    assert 'chip("not served", "badge-off")' in card
+    assert '"not served"' not in card  # the status chip, "research only", says it once
+    assert ".chip.status-loaded, .chip.status-research { border-color: currentColor;" in css
 
 
 def test_leaving_the_catalogue_clears_its_hash() -> None:
@@ -185,7 +191,8 @@ def test_leaving_the_catalogue_clears_its_hash() -> None:
     it again: a hashchange needs the hash to change."""
     js = (WEB / "app.js").read_text()
     show = _function(js, "show")
-    assert 'if (id !== "books" && location.hash === "#books")' in show
+    # (the sign-in keeps it, for start() to open once signed in)
+    assert 'if (id !== "books" && id !== "signin" && location.hash === "#books")' in show
     assert 'history.replaceState(null, "", location.pathname + location.search);' in show
     for screen in ("home", "agreementScreen"):
         assert 'show("' in _function(js, screen), screen  # each goes through show()
@@ -194,6 +201,7 @@ def test_leaving_the_catalogue_clears_its_hash() -> None:
 def test_the_catalogue_opens_at_its_heading_and_announces_what_it_finds() -> None:
     js = (WEB / "app.js").read_text()
     screen = _function(js, "booksScreen")
+    assert 'if (location.hash !== "#books") history.replaceState(null, "", "#books");' in screen
     assert "window.scrollTo(0, 0);" in screen
     assert '$("books-title").focus({ preventScroll: true });' in screen
     html = (WEB / "index.html").read_text()

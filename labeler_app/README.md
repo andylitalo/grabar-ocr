@@ -791,7 +791,7 @@ uv run --python 3.12 --extra dev python -m labeler.cli dev-db runs/labeler_db --
   the edition, the description, chips for the PDF pages, the parts and the script, how
   far its pass A is done, my trust on it, and "Work on this book" (`POST /api/me/book`,
   then home) or "Current". Admins see each book's status, `research` books greyed out
-  (a dashed frame and a "not served" badge, the text at full contrast) with no button,
+  (a dashed frame and the "research only" status chip, the text at full contrast) with no button,
   "admin" where a contributor's card has their trust, the current book's Admin view link,
   and a warning naming any unregistered book. The view opens at its heading, with the
   focus there. Back, Labeling or the title go home, and any screen but the catalogue
