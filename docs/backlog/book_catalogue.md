@@ -1,0 +1,241 @@
+# Many books in the labeler: the registry as the one source, and a book catalogue
+
+**Status: decided 2026-12-24** (maintainer: BA-1 to BA-10 as recommended). To be built in
+three PRs after this plan (below, "Order of work").
+
+The maintainer, 2026-12-24: "make sure the labeler app is architected to easily add new
+books and make it simple to search and paginate through the books on the UI when we one
+day have dozens of books, along with a brief description of each book and its metadata.
+Ensure this first, then register the Ժամագիրք."
+
+**The goal:** adding a book takes one entry in `books/books.toml`, plus `books/<id>.py`
+when the book needs its own rules (`multi_book_repo.md`). Adding a book needs no change to
+the labeler's code and no schema migration.
+
+## Where things stand
+
+Two books are in the labeler (`second_book.md`): the Տօնացոյց and the Ճաշոց. Live on
+2026-12-24: the Ճաշոց's 815 pages and 72,803 regions, and the Տօնացոյց's 183 pages and
+14,127 regions. A third book, the Ժամագիրք Ատենի, is bound in the same volume as the
+Տօնացոյց (scan pp.179–452) and is to be registered next (maintainer, 2026-12-24: a
+separate book). Registering it as things stand would mean editing these by hand:
+
+| where | what it lists | from the registry? |
+|---|---|---|
+| `grabar_shared/ids.py` | `BOOKS`, prefix → book; `REGION_SQL`, `REGION_BOOK_SQL` from it | yes: each entry's `prefix` |
+| `labeler/schema.sql` | `region`'s checks name `ch` and `chashots` (the table's own and the migration's) | no book at all: a generic check and a `book` table (decision 3) |
+| `labeler/export.py` | `LAYOUTS`, `TITLES`, `PARTS` | yes |
+| `labeler/cli.py` | `LAYOUT(S)` (the `--book` choices), `OWN_PUBLISHED`, `plan_default` reading `books.toml` by hand | yes |
+| `labeler/claims.py` | `served_books`: every book with a page loaded | yes: its `status`, with its pages |
+| `labeler/app.py`, `admin.py` | titles and parts from `export` | yes |
+| `labeler/bundle.py` | a bundle's book among `ids.PREFIXES` | yes, through `ids` |
+| `deploy/Dockerfile`, `deploy.py` | the image has no `books.toml`, hence the copies above | the registry ships in the image (decision 1) |
+| `web/` | home's book picker, buttons for two or more books | the catalogue (decision 6) |
+| tests | `test_book_ids.py` compares the copies above with the registry | they check the registry itself (decision 7) |
+
+These stay as they are, because they are about the Տօնացոյց as the first book, not a
+list of books:
+
+- the unprefixed ids;
+- its trust on the contributor's row, and `book_trust.book <> 'tonatsoyts'`;
+- v3 bundles;
+- every `DEFAULT_BOOK` default.
+
+Three things are already generic: config keys (`<book>:<key>`, so the Ճաշոց's
+`chashots:seed`, `chashots:audit_plan`, `chashots:audit_share` and `chashots:groups_from`
+are kept exactly as they are), the page images' names (`<book>/page_<N>/render.png`), and
+the bundle builder and `check_loaded` (`books.current()`).
+
+## The decisions (maintainer, 2026-12-24, all as recommended)
+
+### 1. The registry ships in the labeler's image (BA-1)
+
+`books/books.toml` stays where it is. A new stdlib module, `grabar_shared.catalogue`, reads
+it for the labeler, `ids` and the edition. It finds the file from `GRABAR_BOOKS_REGISTRY`
+when that is set, and otherwise from the checkout: `grabar_shared` is installed editable
+there. The deploy's build folder takes `books/books.toml`, and the Dockerfile copies it to
+`/books/books.toml` and sets the variable.
+
+`books/__init__.py` keeps its own reader, for the pipeline's fields (root, layout, rules),
+because the engine venvs don't have `grabar_shared`. A test checks the two readers agree.
+
+Not chosen: moving the file into `grabar_shared` as package data. It would be robust in
+the image, but the file people edit would leave the place every doc points to.
+
+### 2. The registry is the app's one source of status and metadata (BA-2)
+
+The app reads status and metadata from the registry in its image. Making a book live is
+therefore a reviewed PR and a routine deploy, with its history in git. A new book goes
+**register (PR) → deploy → load**: until the deploy, the running revision doesn't know the
+book's prefix and serves none of its pages.
+
+Not chosen: copying the registry into the database with a sync command (two sources the
+app would read), and status in the database alone (no history).
+
+### 3. No book is named in the schema: a `book` table (BA-3)
+
+- **The table:** `book (id text PRIMARY KEY, prefix text NOT NULL UNIQUE CHECK (prefix ~
+  '^[a-z]*$'), added_at)`, with `UNIQUE (id, prefix)`. Its rows come from the registry:
+  `db.schema()` writes them into the schema's text where it marks them, so `init-db`
+  (`db.apply_schema`) adds them in its one transaction, before the keys that need them;
+  `load` adds its book's the same way. The insert is idempotent, and it refuses a book
+  whose prefix differs from the row's, since a prefix never changes once ids carry it. A
+  book that leaves the registry keeps its row.
+- **Region ids:** a stored generated column,
+  `region.prefix = coalesce(substring(region from '^([a-z]+):'), '')`, and a foreign key
+  `(book, prefix) → book (id, prefix)`. The region's checks become the shape alone,
+  `^([a-z]+:)?p[1-9][0-9]*/[0-9a-f]{16}$`, in the table and in the migration. A region
+  whose prefix isn't its row's book's, or no book's, is refused by the key.
+- **Every book column:** a foreign key to `book (id)` on `page`, `book_trust`,
+  `contributor.book`, `trust_change`, `release`, `practice_set` and `alert`. The tables
+  keyed by `(book, page)` already reach `book` through `page`.
+- **A new book** is then one `book` row, which `load` writes. It needs no DDL.
+- **The fallback** is a `BEFORE INSERT OR UPDATE` trigger instead of the generated column.
+  Take it if the dry run (decision 4) shows the region table's rewrite holding its lock
+  too long.
+
+The revision before runs on the new schema unchanged: nothing selects `region.*` or
+inserts into `region` without naming its columns, and every book it names has a row.
+
+### 4. The migration (BA-4)
+
+It is the only change to the live schema, and it is PR2's. Its `init-db` is run by the
+orchestrator, with the maintainer's yes, in this order:
+
+1. A fresh copy of the live database, taken after the Ճաշոց's load (done 2026-12-24).
+2. `init-db` on the copy, timed. Then check:
+   - the constraints as Postgres prints them;
+   - every table's row count unchanged;
+   - the `book` rows exactly `(tonatsoyts, '')` and `(chashots, 'ch')`;
+   - the `config` keys unchanged;
+   - `check_loaded` passing for both books;
+   - a dry-run export of each book byte-identical before and after.
+
+   PR2 carries these as a script.
+3. An on-demand Cloud SQL backup.
+4. `init-db` on the live database.
+5. Deploy.
+
+No data is rewritten. The generated column is computed from each region id; it doesn't
+change it.
+
+### 5. What a registry entry says (BA-5)
+
+A committed format change to `books/books.toml`:
+
+| field | what | read by |
+|---|---|---|
+| `title` | the title as printed, in Armenian (`Ճաշոց Գիրք`: the place and year moved out) | catalogue, screen, admin, practice sheet |
+| `title_en` | its English title | catalogue, search |
+| `description` | English, at most 300 characters | catalogue, search |
+| `prefix` | its ids' prefix: lowercase letters, unique, never changed once ids carry it; `""` only for the Տօնացոյց | `ids`, the `book` table |
+| `root`, `layout` | as before | `books/`, cli, export |
+| `status` | `research` (the pipeline only: `load` refuses it, the labeler never shows it), `loaded` (admins only), `live` (contributors) | claims, cli, catalogue |
+| `language`, `script` | e.g. Classical Armenian (Grabar); Bolorgir | catalogue, search |
+| `pages` | `[first, last]`: the PDF pages its text runs on | catalogue |
+| `edition` | `{place, press, year}` (`press` optional) | catalogue, search |
+| `scan` | `{pdf}`: the PDF's file name. The scanner is never named (`second_book.md`) | catalogue (admins) |
+| `licence` | `{state, terms, basis}`: `pending`, `cleared` or `refused`; `basis` cites where it was decided | catalogue (admins), the check below |
+| `parts` | optional, `[[first, last, "Part 1"], …]`: the paginations, replacing `export.PARTS` | screen, admin |
+| `published` | optional: folders of this repo where the book's answers were published with unprefixed ids, replacing `OWN_PUBLISHED`. Gold leaves them out | `load-gold` |
+| `keywords` | optional: search aliases (`Chashots`, `lectionary`) | search |
+
+`catalogue.load()` refuses:
+
+- a missing or unknown field;
+- a malformed or repeated prefix;
+- any other book with the empty prefix;
+- a status off the list;
+- `live` without `licence.state = "cleared"`;
+- parts that are out of order, overlap, or fall outside `pages`.
+
+Both books in the labeler today are `live` and `cleared`:
+
+- **The Ճաշոց:** `second_book.md`, "Licensing gate", passed 2026-12-23.
+- **The Տօնացոյց:** its printed text is in the public domain, and its digitization takes
+  Calfa's CC BY-NC terms (`corpus/README.md`, "License"; Phase 12, "Accounts and
+  licence").
+
+Books' parts become registry data, a departure from `multi_book_repo.md` ("a book's
+pagination is Python in its module"; BA-10). The pagination itself stays in
+`books/<id>.py`. The registry gives the labeler only the parts' names and ranges, which
+its image can read, and a test checks that `printed_page` restarts at each part's first
+page.
+
+### 6. The catalogue (BA-6)
+
+- **Where:** a `#books` view of the labeling screen, reached from a **Books** link in the
+  shared top bar (the UX redesign, #188). The current book's title sits beside the link.
+  Home loses the row of buttons: one line says "Working on: ‹title› · Change book ›".
+  With one book to show, home is as it is today, with no link and no catalogue.
+- **`GET /api/books`:** every book the person may see, with the registry's fields and
+  their numbers on it: pages loaded, pages finished in pass A, and their trust on the
+  book. `/api/me` keeps `book` and `books` for screens cached from before.
+- **Search and paging on the client:** a case-folded substring match (Armenian folds too)
+  on the titles, description, edition, language, script and keywords. Results are paged
+  with `chrome.js`'s `Pager`, 12 cards to a page, in the registry's order. Paging moves
+  to the server only past about 200 books.
+- **A card:** the Armenian title, the English title, the edition line and the description.
+  Under them, chips for the PDF pages, the parts and the script, a progress bar, and my
+  trust on the book. Its button reads "Work on this book" or "Current". Admins also see
+  the status and an Admin view link.
+- **Who sees what:**
+  - contributors see the `live` books with a page loaded;
+  - admins see every book, `loaded` ones marked as admins-only, `research` ones greyed out
+    with no button.
+
+  Choosing a book stays `POST /api/me/book`.
+
+```text
+┌ Labeling  Books · Ճաշոց Գիրք  Admin ───────────────── Andy ▾ ┐
+│ Books                                                       │
+│ [ search titles, descriptions, editions …   ]   1–12 of 30 ‹ › │
+│ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐          │
+│ │ Տօնացոյց      │ │ Ճաշոց Գիրք    │ │ Ժամագիրք      │          │
+│ │ Tonatsuyts    │ │ Lectionary    │ │ Book of Hours │          │
+│ │ Jerusalem 1915│ │ Jerusalem 1967│ │ Jerusalem 1915│          │
+│ │ description … │ │ description … │ │ description … │          │
+│ │ pp.453–643 ·  │ │ pp.7–824 · 2  │ │ research      │          │
+│ │ ▓▓▓▓░░ 61%    │ │ parts ▓░░ 4%  │ │ (admins only) │          │
+│ │ [ Current ]   │ │ [Work on this]│ │               │          │
+│ └──────────────┘ └──────────────┘ └──────────────┘          │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 7. The tests (BA-7)
+
+- The registry's tests check the registry itself: prefixes unique and well formed, the
+  Տօնացոյց's empty, and the two readers in agreement. `export` and `cli` keep no table of
+  books for a test to compare.
+- The schema's test checks the generic shape and the `(book, prefix)` key as Postgres
+  prints them, and that `schema.sql`'s book section names no book: its rows come from the
+  registry.
+- The labeler's tests add a third book, a fixture registry with `GRABAR_BOOKS_REGISTRY`.
+  Nothing should be per book by accident: the third book is served when `live` and hidden
+  when `loaded` or `research`, its regions are checked by the key, and it shows in the
+  catalogue.
+- A test pins that the Տօնացոյց and the Ճաշոց, both served today, stay served.
+
+## Order of work (BA-8; all squash merges)
+
+| PR | branch | base | what | live step |
+|---|---|---|---|---|
+| PR0 | `docs/book-catalogue` | `main` | this plan | none |
+| PR1 | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate; the registry in the image | a routine deploy |
+| PR2 | `feat/book-table` | PR1's branch | the `book` table, the generated column and the keys; `apply_schema` and `load` write the books; the dry-run script | decision 4, with the maintainer's yes |
+| PR3 | `feat/book-catalogue-ui` | PR1's branch | `GET /api/books`, the `#books` view, the top bar's link, home's line | a routine deploy |
+
+They land in that order. PR2 and PR3 are retargeted to `main` once PR1 merges, before its
+branch is deleted. Registering the Ժամագիրք comes after them (ZH-REG): one registry entry,
+`status = "research"`, and `books/zhamagirk.py`.
+
+## Considered and not chosen
+
+- **A per-book CHECK rendered from `ids` at `init-db`:** no hand edit, but still a DDL
+  change per book, and a scan of `region` under its lock each time.
+- **Only a generic shape check, with the prefix's book checked by the app:** the smallest
+  migration, but the database would no longer refuse a region of the wrong book.
+- **A `part` per page in the bundle and the `page` table:** a bundle format change and a
+  schema change for what is a display name.
+- **Paging on the server:** not needed for dozens of books (about 25 KB for 50); reopened
+  past about 200.
