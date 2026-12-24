@@ -114,8 +114,29 @@ label.check input { margin-top: .3rem; flex-shrink: 0; width: 1.1rem; height: 1.
 #home, #done { max-width: 52rem; margin: 0 auto; }
 #done { text-align: center; }
 #hello { font-size: clamp(1.6rem, 4vw, 2.2rem); margin: .6rem 0 1rem; }
-.book-picker { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1.5rem; }
-.book-picker button[aria-pressed="true"] { font-weight: 600; outline: 2px solid currentColor; }
+/* the book I work on (home), and the book catalogue (#books; book_catalogue.md, BA-6) */
+.working-on { color: var(--muted); margin: 0 0 1.5rem; }
+.working-on strong { color: inherit; font-weight: 600; }
+.books-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.2rem; margin: 0 0 1rem; }
+.books-search { flex: 1 1 18rem; }
+.books-search input { width: 100%; }
+.book-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.book-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+  padding: 1.1rem 1.2rem; display: flex; flex-direction: column; gap: .45rem; }
+.book-card.current { border-color: var(--accent); }
+.book-card.research { opacity: .55; }
+.book-card h2 { margin: 0; font-size: 1.3rem; }
+.book-card p { margin: 0; }
+.book-en, .book-edition { color: var(--muted); font-size: .9rem; }
+.book-desc { font-size: .92rem; }
+.chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.chip { border: 1px solid var(--border); border-radius: 999px; padding: .05rem .55rem; font-size: .78rem; color: var(--muted); }
+.chip.status-loaded, .chip.status-research { border-color: currentColor; }
+.book-done { display: flex; flex-direction: column; gap: .2rem; font-size: .85rem; }
+.book-done progress { width: 100%; }
+.book-foot { display: flex; align-items: center; gap: 1rem; margin-top: auto; padding-top: .4rem; }
+.book-admin { font-size: .9rem; }
 #home > .notice, #home > .card { margin: 0 0 1.2rem; }
 #home > .practice-card { text-align: center; }
 /* the hero: my page in progress and Continue labeling, above the fold on a phone too */

@@ -1133,6 +1133,27 @@ def editable(conn: psycopg.Connection, me: dict) -> list[dict]:
 FINISHED_SHOWN = 50  # home lists my latest closed finished pages, up to this many
 
 
+def book_progress(conn: psycopg.Connection, me: dict, book: str) -> dict:
+    """How far ``book``'s pass A has gone, as home's tile and the catalogue show it:
+    ``pages_done``, its pages whose pass A is done (and, for anyone but an admin, those with
+    a check drawn for me, as ``page_state`` shows them: a requeue that frees one doesn't
+    lower my count), out of ``pages``, its pages that have a package (only those are ever
+    served; never a practice page), and ``total``, every page of it loaded."""
+    return dict(conn.execute(
+        f"""SELECT (SELECT count(*) FROM page p WHERE p.book = %(book)s
+                     AND (p.book, p.page) NOT IN (SELECT book, page FROM practice_page)
+                     AND (EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book
+                                  AND c.page = p.page AND c.pass = %(a)s AND c.state = 'done')
+                          OR (%(hide)s AND {CHECKED_PAGE}))) AS pages_done,
+                  (SELECT count(DISTINCT page) FROM region WHERE book = %(book)s
+                     AND state = 'live' AND (grp = 'flagged' OR u_audit < %(share)s)
+                     AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
+                  (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
+        {"book": book, "a": PASS_A, "share": audit_share(conn, book), "me": me["id"],
+         "hide": not is_admin(me)},
+    ).fetchone())
+
+
 def progress(conn: psycopg.Connection, me: dict) -> dict:
     """The home page's dashboard (maintainer, 2026-12-06): counts the contributor may see, and
     nothing about a line's kind, plants, gold or *u*. ``mine``: my done claims and the lines I have
@@ -1172,19 +1193,7 @@ def progress(conn: psycopg.Connection, me: dict) -> dict:
         now = {"book": claim["book"], "page": claim["page"], "page_number": row["page_number"],
                "saved": row["saved"], "lines": row["lines"]}
     chosen = chosen_book(conn, me)
-    book = conn.execute(
-        f"""SELECT (SELECT count(*) FROM page p WHERE p.book = %(book)s
-                     AND (p.book, p.page) NOT IN (SELECT book, page FROM practice_page)
-                     AND (EXISTS (SELECT 1 FROM claim c WHERE c.book = p.book
-                                  AND c.page = p.page AND c.pass = %(a)s AND c.state = 'done')
-                          OR (%(hide)s AND {CHECKED_PAGE}))) AS pages_done,
-                  (SELECT count(DISTINCT page) FROM region WHERE book = %(book)s
-                     AND state = 'live' AND (grp = 'flagged' OR u_audit < %(share)s)
-                     AND (book, page) NOT IN (SELECT book, page FROM practice_page)) AS pages,
-                  (SELECT count(*) FROM page WHERE book = %(book)s) AS total""",
-        {"book": chosen, "a": PASS_A, "share": audit_share(conn, chosen), "me": me["id"],
-         "hide": not is_admin(me)},
-    ).fetchone()
+    book = book_progress(conn, me, chosen)
     open_ = [c["id"] for c in editable(conn, me)]
     finished = [
         {

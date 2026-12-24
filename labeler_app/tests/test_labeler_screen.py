@@ -632,13 +632,16 @@ def test_home_links_the_admin_page_for_admins_only() -> None:
     header = html.split('<header class="topbar">')[1].split("</header>")[0]
     assert '<nav id="nav" class="nav" aria-label="Main" hidden>' in header
     assert '<a id="nav-label" href="/" aria-current="page">Labeling</a>' in header
-    assert '<a id="nav-admin" href="admin.html">Admin <span id="nav-badge"' in header
+    assert '<a id="nav-admin" href="admin.html" hidden>Admin <span id="nav-badge"' in header
     home = html.split('<section id="home"')[1].split("\n  </section>")[0]
     assert '<div id="admin-strip" class="strip" hidden>' in home and 'href="admin.html"' in home
     for gone in ('id="admin-link"', 'id="attention-card"', 'id="accuracy-card"'):
         assert gone not in html, gone  # moved to the admin page (D3)
     js = (WEB / "app.js").read_text()
-    assert '$("nav").hidden = me.role !== "admin";' in _function(js, "home")
+    assert "workingOn(me);" in _function(js, "home")
+    working = _function(js, "workingOn")
+    assert '$("nav-admin").hidden = !admin;' in working
+    assert '$("nav").hidden = !admin && !many;' in working
     att = js.split("async function attention()")[1].split("\n}\n")[0]
     assert 'api("/api/admin/queue")' in att and "adminBadge(n || 0);" in att
     assert '$("admin-strip").hidden = false;' in att
@@ -673,7 +676,7 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     assert body.index(away) < body.index("practiceHome(me);") < body.index("return;")
     assert body.index("return;") < body.index("dashboard();")
     # the top bar's nav is set before the practice card returns
-    assert body.index('$("nav").hidden') < body.index(away)
+    assert body.index("workingOn(me);") < body.index(away)
     practice_home = _function(js, "practiceHome")
     for state in ('"blocked"', '"active"', '"none"', '"waiting"', '"pending"'):
         assert state in practice_home, state
@@ -1022,9 +1025,10 @@ def test_text_inputs_stop_at_the_servers_caps() -> None:
     html = (WEB / "index.html").read_text()
     # (a checkbox takes no text: the agreement's credit choice)
     ids = re.findall(r'<(?:input|textarea)(?![^>]*type="checkbox")[^>]*\bid="([^"]+)"', html)
-    # (and the finished pages' find box: a filter on the screen, sent nowhere)
+    # (and the finished pages' and the catalogue's find boxes: filters on the screen, sent
+    # nowhere)
     assert sorted(ids) == [
-        "finished-q", "open-q", "signin-email", "signin-password", "signin-uid", "text",
+        "books-q", "finished-q", "open-q", "signin-email", "signin-password", "signin-uid", "text",
         "typo-meant", "typo-printed",
     ], ids
     admin_html = (WEB / "admin.html").read_text()

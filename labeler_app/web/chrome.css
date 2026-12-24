@@ -48,6 +48,7 @@ header.topbar {
   border-bottom: 3px solid transparent; margin-bottom: -1px;
 }
 .topbar .nav a:hover { color: var(--ink); }
+.topbar .nav .nav-book { font-weight: 400; }
 /* where I am: an underline and the brighter text, not colour alone */
 .topbar .nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent-text); }
 .topbar a:focus-visible, .topbar summary:focus-visible, .topbar .menu button:focus-visible {

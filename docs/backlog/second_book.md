@@ -486,7 +486,8 @@ dev database, nothing live:
     page: one page at a time, across books.
   - **The books offered** are those with a page loaded (`claims.served_books`), the
     Տօնացոյց first: the Ճաշոց is never offered before step 4 loads it, and isn't loaded
-    live before step 5. Home shows the picker only for two or more, so the
+    live before step 5. Home shows the picker only for two or more (since
+    `book_catalogue.md`, BA-6: a "Working on" line and the `#books` catalogue), so the
     Տօնացոյց-only screen is unchanged. `/api/me` gives `book` and `books`, each
     `{id, title}`; the titles are the registry's (`export.TITLES` then; read from the
     registry itself since `book_catalogue.md`, which also gates the books offered by
