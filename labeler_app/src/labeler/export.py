@@ -200,9 +200,9 @@ def read_plan(path: Path, repo: Path | None = None) -> dict:
     """The audit plan (``data/audit/<layout>-<cycle>.json``, Phase 11, "Fixed at the
     book-wide run"): ``fixed``, the inputs fixed before any *u* is drawn (the round shares
     and α of each group, the catch rate's α, looks and strata, and the release bar of a
-    plan that has one), which ``load`` copies into ``config``; the stage-0 estimates; and the file's path and sha256, which the export
-    pins at export time (the file's group sizes and stage-0 estimates may be filled in
-    after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
+    plan that has one), which ``load`` copies into ``config``; the stage-0 estimates; and
+    the file's path and sha256, which the export pins at export time (the file's group
+    sizes and stage-0 estimates may be filled in after it lands). Inside the ``repo`` checkout, a file with uncommitted changes is
     refused, and the commit it was read at is recorded."""
     raw = path.read_bytes()
     plan = json.loads(raw)
@@ -287,8 +287,9 @@ def pin_plan(conn: psycopg.Connection, plan: dict, book: str = DEFAULT_BOOK) -> 
         conn.execute("INSERT INTO config (key, value) VALUES (%s, %s)", (key, json.dumps(fixed)))
     elif have["value"] != fixed:
         raise ExportError(
-            f"{plan['path']}: its round shares, alphas, strata or release bar differ from the ones this "
-            f"database was loaded with (config {key}); they are fixed before any u is drawn"
+            f"{plan['path']}: its round shares, alphas, strata or release bar differ from the "
+            f"ones this database was loaded with (config {key}); they are fixed before any u is "
+            "drawn"
         )
 
 
