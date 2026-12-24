@@ -2,19 +2,23 @@
 maintainer, 2026-12-24): one the registry doesn't name is served to no one and named on
 the admin page; one that drops out of ``live`` hands out no new page or practice set, the
 page someone holds stays theirs until its lease runs out, unrenewed, and an open practice
-page pauses, its set kept open."""
+page pauses, kept as it was, its set open, to be picked up once the book is live again."""
 
 from __future__ import annotations
 
+import json
 import uuid
 
+import psycopg
+import pytest
 from fastapi.testclient import TestClient
 from grabar_shared import catalogue
-from labeler_fixtures import as_, registry_with
-from test_labeler_trust_per_book import CH, TON, choose, me, start
+from labeler_fixtures import as_, region, registry_with
+from test_labeler_practice import write_verify
+from test_labeler_trust_per_book import CH, KEYS, TON, _id, choose, me, put, start
 from test_labeler_trust_per_book import books as books  # noqa: F401  (the fixture)
 
-from labeler import claims
+from labeler import claims, cli, practice
 
 
 def _claim(client: TestClient, who: str, **body):
@@ -109,28 +113,108 @@ def test_a_held_page_lapses_as_its_lease_runs_out(
         ] == "lapsed"
 
 
-def test_an_open_practice_page_pauses_and_goes_on_when_the_book_is_live_again(
+def _attempt(pool, aid: int) -> dict:
+    with pool.connection() as c:
+        return c.execute("SELECT * FROM practice_attempt WHERE id = %s", (aid,)).fetchone()
+
+
+def test_an_open_practice_page_pauses_kept_as_it_was_and_is_picked_up_again(
     client: TestClient, pool, books, tmp_path, monkeypatch
 ) -> None:
-    """erin, in practice on the Ճաշոց, has a practice page open when it drops to
-    ``loaded``: the page pauses (its attempt stopped, as no try), so she may choose the
-    Տօնացոյց; her set stays open, never failed, and goes on from that page once the
-    Ճաշոց is live again."""
-    choose(client, "erin", CH)
-    first = start(client, "erin")
+    """dora (trained on the Տօնացոյց, in practice on the Ճաշոց) has its one-page set's page
+    open, one line saved, when the Ճաշոց drops to ``loaded``. Home names the page kept;
+    choosing the Տօնացոյց pauses it, kept as it was (no end, the same try), its set open,
+    and it takes no save. Once the Ճաշոց is live again, home says so; choosing it, the
+    practice card offers to pick the page up, and a start does: the same attempt, its save
+    kept. Finished, its set is judged as any (passed: provisional)."""
+    choose(client, "dora", CH)
+    first = start(client, "dora")
     aid, set_id = first["attempt"]["id"], first["set"]["id"]
+    lines = [x["region"] for x in first["lines"] if x["in_package"]]
+    assert put(client, aid, lines[0], "dora", text=KEYS[lines[0]]).status_code == 200
     registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
-    assert me(client, "erin")["book"] == TON
-    choose(client, "erin", TON)  # no longer held up by the practice page
+    kept = {"book": CH, "title": catalogue.book(CH).title, "page": first["page"]["page"],
+            "page_number": first["page"]["page_number"]}
+    got = me(client, "dora")
+    assert got["book"] == TON and got["paused_practice"] == [{**kept, "served": False}]
+    choose(client, "dora", TON)  # no longer held up by the practice page
+    a = _attempt(pool, aid)
+    assert (a["state"], a["ended_at"], a["n"]) == ("paused", None, 1)
     with pool.connection() as c:
-        assert c.execute("SELECT state FROM practice_attempt WHERE id = %s", (aid,)).fetchone()[
-            "state"
-        ] == "stopped"
         assert c.execute("SELECT state FROM practice_set WHERE id = %s", (set_id,)).fetchone()[
             "state"
         ] == "active"
+    r = put(client, aid, lines[1], "dora", text=KEYS[lines[1]])
+    assert r.status_code == 409 and "paused" in r.json()["detail"]
+    assert me(client, "dora")["paused_practice"] == [{**kept, "served": False}]
     monkeypatch.delenv(catalogue.ENV)
+    assert me(client, "dora")["paused_practice"] == [{**kept, "served": True}]
+    choose(client, "dora", CH)
+    got = me(client, "dora")
+    st = got["practice"]
+    assert (st["state"], st["paused"], st["attempt"], st["next"]) == (
+        "active", True, aid, first["page"]["page"]
+    )
+    assert got["paused_practice"] == []  # the practice card says it
+    again = start(client, "dora")
+    assert (again["attempt"]["id"], again["attempt"]["try"], again["set"]["id"]) == (
+        aid, 1, set_id
+    )
+    assert again["attempt"]["state"] == "active" and _attempt(pool, aid)["state"] == "active"
+    saved = {x["region"]: x.get("saved") for x in again["lines"]}
+    assert saved[lines[0]] is not None and saved[lines[1]] is None
+    assert me(client, "dora")["practice"]["paused"] is False
+    for reg in lines[1:]:
+        assert put(client, aid, reg, "dora", text=KEYS[reg]).status_code == 200
+    assert _attempt(pool, aid)["state"] == "ended"
+    assert me(client, "dora")["trust"] == "provisional"
+
+
+def test_a_paused_practice_page_holds_up_no_practice_on_another_book(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    """erin pauses her Ճաշոց page by choosing the Տօնացոյց while the Ճաշոց is
+    ``loaded``, and practises there; one paused page per person and book. Back on the
+    Ճաշոց once it is live and her Տօնացոյց page is done, she picks hers up."""
+    with pool.connection() as c:
+        folder = tmp_path / "priv" / "transcriptions" / "practice"
+        folder.mkdir(parents=True)
+        recs = {region(522, 1): {"text": "Գ", "status": "done", "prefill": None,
+                                 "typed_as": "p522.001"}}
+        (folder / "page_522.json").write_text(json.dumps(recs, ensure_ascii=False))
+        write_verify(folder, 522, recs)
+        cli.load_practice(c, folder.parent, [522])
     choose(client, "erin", CH)
-    again = start(client, "erin")
-    assert again["set"]["id"] == set_id and again["attempt"]["id"] != aid
-    assert again["page"] == first["page"]  # the paused page, from the start
+    ch_page = start(client, "erin")
+    aid = ch_page["attempt"]["id"]
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
+    choose(client, "erin", TON)
+    ton = start(client, "erin")
+    assert ton["attempt"]["page"] == 522 and _attempt(pool, aid)["state"] == "paused"
+    with pool.connection() as c, pytest.raises(psycopg.errors.UniqueViolation):
+        c.execute(  # a second paused page of the Ճաշոց
+            "INSERT INTO practice_attempt (contributor, book, page, n, set_id, state) "
+            "SELECT contributor, book, 531, 1, set_id, 'paused' FROM practice_attempt "
+            "WHERE id = %s",
+            (aid,),
+        )
+    monkeypatch.delenv(catalogue.ENV)
+    r = client.post("/api/me/book", json={"book": CH}, headers=as_("erin"))
+    assert r.status_code == 409  # her Տօնացոյց practice page is open
+    assert put(client, ton["attempt"]["id"], region(522, 1), "erin", text="Գ").status_code == 200
+    choose(client, "erin", CH)
+    assert start(client, "erin")["attempt"]["id"] == aid
+
+
+def test_a_trust_change_stops_a_paused_practice_page(
+    client: TestClient, pool, books, tmp_path, monkeypatch
+) -> None:
+    choose(client, "erin", CH)
+    aid = start(client, "erin")["attempt"]["id"]
+    registry_with(tmp_path, monkeypatch, CH, catalogue.LOADED)
+    choose(client, "erin", TON)
+    assert _attempt(pool, aid)["state"] == "paused"
+    with pool.connection() as c:
+        practice.set_trust(c, _id(pool, "erin"), "trained", "cli", book=CH)
+    a = _attempt(pool, aid)
+    assert a["state"] == "stopped" and a["ended_at"] is not None

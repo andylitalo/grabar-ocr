@@ -40,6 +40,9 @@ It checks:
   ``book <> 'tonatsoyts'``, and no column default naming one but a book column's
   ``'tonatsoyts'``; the constraints before and after are written to ``--out``
   (``constraints_before.tsv``, ``constraints_after.tsv``);
+- every index kept as it was, and the one PRACTICE-PAUSE adds, which rides this migration
+  (BA-11; maintainer, 2026-12-24): ``practice_attempt_one_paused_per_book``, beside the
+  book table's own; and ``practice_attempt_state_check`` taking ``paused``;
 - the time the schema took to apply: over 5 s on the copy, the plan's trigger fallback is
   taken instead of the generated column (decision 3; maintainer, 2026-12-24);
 - a second apply making nothing again (the same constraints, the same oids) and no row
@@ -89,6 +92,10 @@ GENERIC_CHECK = f"CHECK ((region ~ '{ids.REGION_SQL}'::text))"
 # the one constraint, and the column defaults, that name a book by design
 ALLOWED_CHECK = "CHECK ((book <> 'tonatsoyts'::text))"
 ALLOWED_DEFAULT = "'tonatsoyts'::text"
+# PRACTICE-PAUSE's index and state, applied with the book table (BA-11)
+PAUSED_INDEX = ("CREATE UNIQUE INDEX practice_attempt_one_paused_per_book ON "
+                "public.practice_attempt USING btree (contributor, book) "
+                "WHERE (state = 'paused'::text)")
 SKIPPED = 3  # every check passed, the exports skipped
 # Cloud SQL for PostgreSQL flags (on Cloud SQL, pg_settings lists them; a placeholder set
 # by hand is caught by name)
@@ -245,6 +252,11 @@ def snapshot(c: psycopg.Connection, cols: dict[str, list[str]] | None = None) ->
                 "WHERE k.relnamespace = 'public'::regnamespace"
             )
         },
+        "indexes": {
+            r["indexname"]: r["indexdef"] for r in c.execute(
+                "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
+            )
+        },
         "books": books,
     }
 
@@ -326,6 +338,16 @@ def compare(before: dict, after: dict) -> list[tuple[str, bool, str]]:
                    "; ".join(named)))
     missing = [f"{t}.{n}" for (t, n), d in WANTED.items() if cons.get((t, n)) != d]
     checks.append(("book keys in place", not missing, ", ".join(missing)))
+    lost = sorted(n for n, d in before["indexes"].items() if after["indexes"].get(n) != d)
+    checks.append(("every index kept", not lost, ", ".join(lost)))
+    new_indexes = sorted(set(after["indexes"]) - set(before["indexes"]))
+    checks.append((f"added indexes: {', '.join(new_indexes) or 'none'}",
+                   after["indexes"].get("practice_attempt_one_paused_per_book") == PAUSED_INDEX
+                   and all(n == "practice_attempt_one_paused_per_book" or n.startswith("book_")
+                           for n in new_indexes),
+                   ""))
+    state = cons.get(("practice_attempt", "practice_attempt_state_check"), "")
+    checks.append(("a practice attempt may be paused", "'paused'::text" in state, state))
     return checks
 
 

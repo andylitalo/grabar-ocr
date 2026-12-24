@@ -243,6 +243,11 @@ def create_app(
             "trust": who["trust"],
             "practice": practice.status(c, who, who["trust_book"]),
             "verification": {"book": check["book"]} if check else None,
+            # my practice pages kept on other books (BA-11): home's line for each
+            "paused_practice": [
+                {**p, "title": ex.title_of(p["book"])}
+                for p in practice.paused_elsewhere(c, who, who["trust_book"])
+            ],
             "claim": claims.summary(claim) if claim else None,
             "notice": notice,
             "agreement": agreement.status(c, who, texts),

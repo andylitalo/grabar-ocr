@@ -19,7 +19,7 @@ other change is the maintainer's (``set_trust``: the CLI or the admin route, ``p
 ``trained`` or ``paused``), and each is recorded in ``trust_change`` with its book. A
 change away from real work releases the person's active claim of that book, without
 counting toward "released twice", and lets go any adjudication item of the book they
-hold; any change stops an active practice attempt and an open set of the book
+hold; any change stops an active or paused practice attempt and an open set of the book
 (``stopped``). Setting ``practice`` again starts the book's sets afresh: failed sets
 count from its ``trust_at``. A page someone has practised is never theirs again.
 
@@ -48,7 +48,12 @@ Home shows only that it is under way; the admin report has its counts (maintaine
 in sets of ``SET_PAGES`` (or the short set's one): the first pages in the book's order
 that the contributor has never practised (any attempt with a save, ever), fewer when
 fewer are left. A contributor has at most one open set per book and one open attempt in
-all (``claims.choose`` refuses another book while one is open). A set is judged as one
+all (``claims.choose`` refuses another book while one is open). An open attempt on a book
+that stops being served to them (BA-11) pauses when they choose or practise on another
+book (``claims.pause_unserved_practice``): ``paused``, kept as it was and the same try,
+it takes no saves and holds up nothing, at most one per book; once the book is served
+again, its practice card picks it up (``start``). A trust change, a ruling that reopens
+its set, or its set's verdict stops it, as each stops an open attempt. A set is judged as one
 (``_judge``): it passes with **no new error** in its
 first saves and **at least half its plants caught** (caught × 2 ≥ scored), over all its
 pages. It fails as soon as one of its pages ends with a new error: its pages not yet
@@ -139,6 +144,7 @@ VERIFY_PLANTS = 4  # checked plants in real work that decide a provisional contr
 # maintainer once (``provisional check open``; maintainer, 2026-12-23)
 PROVISIONAL_PAGES = 6
 MAX_SETS = 3  # failed sets since trust_at that block the contributor (no more pages)
+OPEN = ("active", "paused")  # an attempt not yet ended: paused while its book isn't served
 RULINGS = ("key-right", "key-fixed")
 _RNG = random.SystemRandom()
 # An attempt's lines that count (module docstring): live and keyed. ``{t}``: the alias of
@@ -235,8 +241,8 @@ def set_trust(
     """Set a contributor's trust on ``book`` (module docstring, "Trust"): the Տօնացոյց's
     on their row, another book's in ``book_trust``. Record the change; on that book, release
     their active claim and let go any pick item they hold when they leave real work
-    (``WORKING``: ``gate`` refuses them both), and stop an active practice attempt and an
-    open set. ``provisional`` comes only from passing a short set (source ``practice``).
+    (``WORKING``: ``gate`` refuses them both), and stop an active or paused practice
+    attempt and an open set. ``provisional`` comes only from passing a short set (source ``practice``).
     Their contributor row is locked either way (``FOR NO KEY UPDATE``, as
     ``claims.lock_person`` takes it).
     Returns the contributor's row with the book's ``trust``, ``trust_at`` and ``book``."""
@@ -277,7 +283,7 @@ def set_trust(
     )
     conn.execute(
         "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
-        "WHERE contributor = %s AND book = %s AND state = 'active'",
+        "WHERE contributor = %s AND book = %s AND state IN ('active', 'paused')",
         (contributor, book),
     )
     conn.execute(
@@ -368,15 +374,15 @@ def set_size(conn: psycopg.Connection, contributor: int, book: str) -> tuple[int
 
 def _set_pages(conn: psycopg.Connection, s: dict) -> list[int | None]:
     """Set ``s``'s pages as the person takes them now: a page they haven't begun in the
-    set (no save in it, no attempt open) but have practised since, in a newer set (a set
+    set (no save in it, no attempt open or paused) but have practised since, in a newer set (a set
     reopened by a ruling), is swapped for the next page they have never practised, in the
     pages' order; None where none is left (maintainer, 2026-12-15: never a page again)."""
     done = practised(conn, s["contributor"], s["book"])
     mine = {
         r["page"]
         for r in conn.execute(
-            "SELECT a.page FROM practice_attempt a WHERE a.set_id = %s AND (a.state = "
-            "'active' OR EXISTS (SELECT 1 FROM practice_save x WHERE x.attempt = a.id))",
+            "SELECT a.page FROM practice_attempt a WHERE a.set_id = %s AND (a.state IN "
+            "('active', 'paused') OR EXISTS (SELECT 1 FROM practice_save x WHERE x.attempt = a.id))",
             (s["id"],),
         )
     }
@@ -408,7 +414,8 @@ def _numbers(conn: psycopg.Connection, book: str, page_list: list[int]) -> dict[
 def status(conn: psycopg.Connection, me: dict, book: str | None = None) -> dict | None:
     """Where a contributor ``practice`` on ``book`` (default: my chosen book) stands there
     (None for anyone else). ``state``:
-    ``active`` (an attempt open: ``attempt``), ``todo`` (``next`` is the page to start:
+    ``active`` (an attempt open: ``attempt``; ``paused`` when it paused while the book
+    wasn't served to me, BA-11, and a start picks it up again), ``todo`` (``next`` is the page to start:
     in the open set, or the first of the set a start makes), ``pending`` (the open set's
     outcome waits on the maintainer's ruling on a key they flagged), ``waiting`` (no page
     left they haven't practised), ``blocked`` (``MAX_SETS`` sets failed), ``passed`` (a
@@ -446,6 +453,7 @@ def status(conn: psycopg.Connection, me: dict, book: str | None = None) -> dict 
         "book": book,
         "state": "none",
         "attempt": None,
+        "paused": False,
         "next": None,
         "set": None,
         "pages": [],
@@ -474,16 +482,17 @@ def status(conn: psycopg.Connection, me: dict, book: str | None = None) -> dict 
             {
                 "page": p,
                 "page_number": numbers.get(p),
-                "done": p in tries and tries[p]["state"] != "active",
+                "done": p in tries and tries[p]["state"] not in OPEN,
             }
             for p in taken
         ]
-        active = next((a["id"] for a in tries.values() if a["state"] == "active"), None)
+        active = next((a for a in tries.values() if a["state"] in OPEN), None)
         out["next"] = next((p["page"] for p in out["pages"] if not p["done"]), None)
         if open_["state"] == "pending":
             out["state"] = "pending"
         elif active is not None:
-            out["state"], out["attempt"] = "active", active
+            out["state"], out["attempt"] = "active", active["id"]
+            out["paused"] = active["state"] == "paused"
         elif out["next"] is None:  # its page left to take was practised since: none left
             out["state"] = "waiting"
         else:
@@ -504,6 +513,25 @@ def status(conn: psycopg.Connection, me: dict, book: str | None = None) -> dict 
     out["state"], out["next"] = "todo", fresh[0]
     out["pages"] = [{"page": p, "page_number": numbers.get(p), "done": False} for p in fresh]
     return out
+
+
+def paused_elsewhere(conn: psycopg.Connection, me: dict, book: str) -> list[dict]:
+    """My practice pages kept on books other than ``book`` (whose ``status`` says it):
+    those paused (BA-11), and one still open on a book no longer served to me, which
+    pauses as soon as I choose or practise on another. Each ``{book, page, page_number,
+    served}``: ``served``, whether the book is served to me again, so choosing it picks
+    the page up."""
+    served = claims.served_books(conn, claims.is_admin(me))
+    return [
+        {**r, "served": r["book"] in served}
+        for r in conn.execute(
+            "SELECT a.book, a.page, p.page_number FROM practice_attempt a "
+            "LEFT JOIN page p ON p.book = a.book AND p.page = a.page "
+            "WHERE a.contributor = %s AND a.book <> %s AND (a.state = 'paused' "
+            "OR (a.state = 'active' AND NOT (a.book = ANY(%s)))) ORDER BY a.book",
+            (me["id"], book, served),
+        )
+    ]
 
 
 def remove(conn: psycopg.Connection, page: int, book: str) -> dict:
@@ -547,8 +575,9 @@ def remove(conn: psycopg.Connection, page: int, book: str) -> dict:
 
 
 def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) -> dict:
-    """My active attempt (its activity renewed), else a new one on the next page of my
-    open set, or of a new set (module docstring), on my chosen book."""
+    """My active attempt (its activity renewed; a paused one picked up again, as it was),
+    else a new one on the next page of my open set, or of a new set (module docstring),
+    on my chosen book."""
     book = claims.chosen_book(conn, me)
     if me["role"] == "admin" or trust_of(conn, me["id"], book)["trust"] != "practice":
         raise Forbidden("practice is for contributors in practice")
@@ -567,10 +596,14 @@ def start(conn: psycopg.Connection, me: dict, rng: random.Random | None = None) 
     if st is None:  # trained or paused meanwhile
         raise Forbidden("practice is for contributors in practice")
     if st["state"] == "active":
-        a = conn.execute(
-            "UPDATE practice_attempt SET last_active_at = now() WHERE id = %s RETURNING *",
-            (st["attempt"],),
-        ).fetchone()
+        try:  # paused (BA-11): picked up again
+            a = conn.execute(
+                "UPDATE practice_attempt SET state = 'active', last_active_at = now() "
+                "WHERE id = %s RETURNING *",
+                (st["attempt"],),
+            ).fetchone()
+        except psycopg.errors.UniqueViolation:  # a page of another book open meanwhile
+            raise Conflict("you already have a practice page open: reload") from None
         # a bad-crop fix may have retired its last unsaved line: then it ends here
         return _finish(conn, a)
     if st["state"] == "none":
@@ -858,6 +891,8 @@ def save(
         ):
             raise Conflict("client_id already used for another line")
         return _answer(conn, a, first)
+    if a["state"] == "paused":
+        raise Conflict("this practice page is paused: open practice on its book to go on")
     if a["state"] != "active":
         raise Conflict(f"this practice page has {_ENDED.get(a['state'], a['state'])}: reload")
     pl = conn.execute(
@@ -1044,7 +1079,7 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
     counts as failed; failing again alerts again. Passing makes the contributor
     ``trained``; a set failing alerts the maintainer once (``practice set failed``,
     saying whether it blocks them or no page is left). A set that ends stops its pages
-    still open (a ruling can end it while the next page is open). A set passed or stopped
+    still open or paused (a ruling can end it while the next page is open). A set passed or stopped
     (an admin's trust change) stays so. A short set passed makes them ``provisional``
     instead (module docstring, "Trust"). All of it on the set's book."""
     s = conn.execute("SELECT * FROM practice_set WHERE id = %s FOR UPDATE", (set_id,)).fetchone()
@@ -1078,8 +1113,8 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
         # re-scored as if the key had been right: the person carries on with this set,
         # and a newer one they began meanwhile stops (no try), as a pass stops it
         conn.execute(
-            "UPDATE practice_attempt SET state = 'stopped', ended_at = now() WHERE state = "
-            "'active' AND set_id IN (SELECT id FROM practice_set WHERE contributor = %s "
+            "UPDATE practice_attempt SET state = 'stopped', ended_at = now() WHERE state IN "
+            "('active', 'paused') AND set_id IN (SELECT id FROM practice_set WHERE contributor = %s "
             "AND book = %s AND id <> %s AND state IN ('active', 'pending'))",
             (s["contributor"], s["book"], set_id),
         )
@@ -1099,7 +1134,7 @@ def _judge(conn: psycopg.Connection, set_id: int, *, ruled: bool = False) -> dic
     if state in ("passed", "failed"):
         conn.execute(
             "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
-            "WHERE set_id = %s AND state = 'active'",
+            "WHERE set_id = %s AND state IN ('active', 'paused')",
             (set_id,),
         )
     if state == "passed":  # a short set: provisional, until real work decides (``verify``)
@@ -1428,7 +1463,7 @@ def result(conn: psycopg.Connection, me: dict, attempt_id: int) -> dict:
     contributor stands now (``status``, on the attempt's book; None once trained or
     provisional), with ``trust`` there."""
     a = own(conn, me, attempt_id)
-    if a["state"] == "active":
+    if a["state"] in OPEN:
         raise Conflict("the practice page isn't done yet")
     t = conn.execute(
         f"""SELECT count(*) AS lines, count(*) FILTER (WHERE correct) AS n_right,
