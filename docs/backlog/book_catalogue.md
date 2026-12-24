@@ -118,7 +118,11 @@ orchestrator, with the maintainer's yes, in this order:
    - every table's row count unchanged;
    - the `book` rows exactly `(tonatsoyts, '')` and `(chashots, 'ch')`;
    - the `config` keys unchanged;
-   - `check_loaded` passing for both books;
+   - `check_loaded` passing for the Ճաշոց. For the Տօնացոյց, whose groups
+     `check_loaded` can't read (it reads only the Ճաշոց's rule), the per-table row
+     digests (every row of every table, over the columns it had before) and the byte
+     comparison of each book's export stand in for it: they show the migration changed no
+     data (maintainer, 2026-12-24);
    - a dry-run export of each book byte-identical before and after.
 
    PR2 carries these as a script.
@@ -240,9 +244,22 @@ Decided by the maintainer, 2026-12-24, as recommended:
 - **A book that drops out of `live`:** no new pages or practice sets on it are handed out.
   A page someone already holds can still be saved and submitted until its hold lapses, so
   no typing is lost. An open practice set pauses rather than fails: its finished pages and
-  their results are kept; the page open when it paused is stopped (one active attempt per
-  contributor, `schema.sql`'s `practice_attempt_one_active`) and starts again from scratch
-  on resume.
+  their results are kept.
+- **The practice page open when its book left `live`** is paused, kept as it was
+  (maintainer, 2026-12-24; PRACTICE-PAUSE, stacked on PR2):
+  - it pauses when its contributor chooses, or starts practice on, another book. Until
+    then it stays open and can be finished, as a held page can. A paused page takes no
+    saves, and it doesn't count against `practice_attempt_one_active`, so its contributor
+    can practise or label on another book;
+  - it is the same try: its lines, plants and saves are kept, and it counts toward the
+    set's verdict only once it is finished;
+  - while the book is away, home says the practice on it is paused and the page is kept.
+    Once the book is served again, the practice card offers "Pick up page N where you left
+    it", and that button resumes it; choosing the book alone doesn't;
+  - at most one paused page per contributor and book (a partial unique index), so several
+    across books;
+  - a trust change, a ruling that reopens the set, or the set's verdict stops it, as each
+    stops an open page now. It has no expiry: if the book never comes back, it waits.
 - Tests pin each of these (PR1).
 
 ## Order of work (BA-8; all squash merges)
@@ -252,10 +269,11 @@ Decided by the maintainer, 2026-12-24, as recommended:
 | PR0 | `docs/book-catalogue` | `main` | this plan | none |
 | PR1 | `feat/book-catalogue` | `main` | `grabar_shared.catalogue`; the registry's fields for both books; `ids` from the registry; export, cli, claims, app and admin read it; the status gate and BA-11's serving rules; the registry in the image | a routine deploy |
 | PR2 | `feat/book-table` | PR1's branch | the `book` table, the generated column and the keys; `apply_schema` and `load` write the books; the dry-run script | decision 4, with the maintainer's yes |
+| PRACTICE-PAUSE | `feat/practice-pause` | PR2's branch | BA-11's paused practice page: the `paused` attempt state and its index, the home line, "Pick up page N" | rides PR2's live step: one dry run, one backup, one `init-db` |
 | PR3 | `feat/book-catalogue-ui` | PR1's branch | `GET /api/books`, the `#books` view, the top bar's link, home's line | a routine deploy |
 
-They land in that order. PR2 and PR3 are retargeted to `main` once PR1 merges, before its
-branch is deleted. Registering the Ժամագիրք comes after them (ZH-REG): one registry entry
+They land in that order, and no book leaves `live` until PRACTICE-PAUSE is deployed. PR2
+and PR3 are retargeted to `main` once PR1 merges, before its branch is deleted. Registering the Ժամագիրք comes after them (ZH-REG): one registry entry
 (id `zhamagirk`, prefix `zh`: maintainer, 2026-12-24), `status = "research"`, and
 `books/zhamagirk.py`.
 
