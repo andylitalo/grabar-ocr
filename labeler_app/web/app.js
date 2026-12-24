@@ -908,8 +908,9 @@ async function teamAccuracy() {
   // as held at the latest look
   const bars = $("team-bars");
   bars.innerHTML = "";
-  if (!d.bars) {
+  if (!d.bars || !d.bars.length) {
     // held from a look, like the estimate: none before the audit's first complete round
+    // (or none projected: a letters bar with no letters-only stage-0 rate)
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 2;

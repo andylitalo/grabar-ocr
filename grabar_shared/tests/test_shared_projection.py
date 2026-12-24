@@ -109,7 +109,8 @@ def test_a_look_with_no_plant_caught_has_no_bound_and_later_looks_do() -> None:
 def test_a_bound_counted_on_letters_adds_only_the_plants_it_counts() -> None:
     """``counted``: the share of future plants the catch rate counts (a letters bound
     counts the letter-changing ones). All of them is the default; fewer plants give a
-    lower c_L at each look, so no bound is tighter. The planted share stays every
+    lower c_L at each look in expectation (the rounding of the caught count aside), so no
+    bound is tighter. The planted share stays every
     plant's."""
     start = _start("A")
     assert pj.project_from(PLAN, start) == pj.project_from(
