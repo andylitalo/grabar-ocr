@@ -7,10 +7,9 @@ from collections.abc import Iterable
 from importlib import resources
 
 import psycopg
+from grabar_shared import catalogue
 from psycopg.rows import dict_row, tuple_row
 from psycopg_pool import ConnectionPool
-
-from grabar_shared import catalogue
 
 # Where the schema adds the registry's books (its "the book table" section): between the
 # table and the keys that need its rows

@@ -67,10 +67,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import psycopg
-from labeler import db
+from grabar_shared import catalogue, ids
 from psycopg.rows import dict_row, tuple_row
 
-from grabar_shared import catalogue, ids
+from labeler import db
 
 PROXY_PORT = 5434  # deploy.PROXY_PORT: the Cloud SQL proxy to live
 LOCAL = {"", "localhost", "127.0.0.1", "::1"}
@@ -331,14 +331,24 @@ def compare(before: dict, after: dict) -> list[tuple[str, bool, str]]:
 
 def book_literals(cons: dict, defaults: dict) -> list[str]:
     """The constraints and column defaults that name a book (``ch:``, or a registry book's
-    id quoted), but book_trust's ``book <> 'tonatsoyts'`` and a book column's
-    ``'tonatsoyts'`` default, which the plan keeps."""
+    id quoted), and region's checks naming a prefix in a pattern; but book_trust's
+    ``book <> 'tonatsoyts'`` and a book column's ``'tonatsoyts'`` default, which the plan
+    keeps."""
     names = [f"'{b}'" for b in catalogue.books()] + [
         f"'{b.prefix}:" for b in catalogue.books().values() if b.prefix
     ]
     found = [
         f"{t}.{n}: {d}" for (t, n), d in sorted(cons.items())
         if any(x in d for x in names) and not (t == "book_trust" and d == ALLOWED_CHECK)
+    ]
+    # a region check naming a prefix in a pattern, quoted or not (`(ch)`, `ch:`, `ch|`):
+    # an old-shape check left under another name
+    pattern = [re.compile(rf"(?<![a-z]){re.escape(b.prefix)}(?=[:)|])")
+               for b in catalogue.books().values() if b.prefix]
+    found += [
+        f"{t}.{n}: {d}" for (t, n), d in sorted(cons.items())
+        if t == "region" and d.startswith("CHECK") and any(p.search(d) for p in pattern)
+        and f"{t}.{n}: {d}" not in found
     ]
     found += [
         f"{t}.{col} default {d}" for (t, col), d in sorted(defaults.items())
@@ -426,7 +436,9 @@ def pg_bin() -> Path:
 def restore(dump: Path, work: Path) -> str:
     """Restore live's ``dump`` into a new local Postgres under ``work`` (pgserver): its SQL
     from ``pg_restore``, less Cloud SQL's ``pg_attver`` lines, piped into ``psql``, which
-    stops on any other error; no plain-text copy is written. Returns its URL. The server is
+    stops on any other error; no plain-text copy is written. Both tools' messages go to
+    ``WORK/restore.log`` as they come (a pipe read at the end could fill and stall the
+    restore). Returns its URL. The server is
     left running for a look afterwards: ``labeler.cli dev-db WORK/pg --stop`` stops it."""
     import pgserver  # the dev extra's (Python 3.12)
 
@@ -434,27 +446,30 @@ def restore(dump: Path, work: Path) -> str:
     server.psql("CREATE DATABASE labeler_copy;")
     url = server.get_uri("labeler_copy")
     pgbin = pg_bin()
-    dumped = subprocess.Popen(
-        [str(pgbin / "pg_restore"), "--no-owner", "--no-privileges", "-f", "-", str(dump)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
-    )
-    loading = subprocess.Popen(
-        [str(pgbin / "psql"), "-q", "-v", "ON_ERROR_STOP=1", "-d", url, "-f", "-"],
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
-        encoding="utf-8",
-    )
-    try:
-        for line in strip_attver(dumped.stdout):
-            loading.stdin.write(line)
-        loading.stdin.close()
-    except BrokenPipeError:
-        pass  # psql stopped on an error: its message follows
-    dumped.stdout.close()
-    restore_err = dumped.stderr.read()
-    load_err = loading.stderr.read()
-    if dumped.wait() or loading.wait():
-        dumped.kill()
-        raise SystemExit(f"restore failed: {(load_err or restore_err).strip()[-2000:]}")
+    log = work / "restore.log"  # both tools' messages and NOTICEs, written as they come
+    with log.open("w", encoding="utf-8") as messages:
+        dumped = subprocess.Popen(
+            [str(pgbin / "pg_restore"), "--no-owner", "--no-privileges", "-f", "-", str(dump)],
+            stdout=subprocess.PIPE, stderr=messages, text=True, encoding="utf-8",
+        )
+        loading = subprocess.Popen(
+            [str(pgbin / "psql"), "-q", "-v", "ON_ERROR_STOP=1", "-d", url, "-f", "-"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=messages, text=True,
+            encoding="utf-8",
+        )
+        try:
+            for line in strip_attver(dumped.stdout):
+                loading.stdin.write(line)
+            loading.stdin.close()
+        except BrokenPipeError:
+            pass  # psql stopped on an error: the log has it
+        dumped.stdout.close()
+        failed = loading.wait() or dumped.wait()
+        if failed:
+            dumped.kill()
+    if failed:
+        tail = log.read_text(encoding="utf-8").strip()[-2000:]
+        raise SystemExit(f"restore failed (messages in {log}): {tail}")
     print(f"restored {dump} into {url} ({strip_attver.left_out} pg_attver settings left out)")
     return url
 

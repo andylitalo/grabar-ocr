@@ -12,9 +12,8 @@ from urllib.parse import urlparse
 
 import psycopg
 import pytest
-from test_labeler_book_table import LIVE, _live_work
-
 from labeler_app.deploy import book_table_dry_run as dry
+from test_labeler_book_table import LIVE, _live_work
 
 
 @pytest.mark.parametrize(
@@ -91,6 +90,21 @@ def test_a_book_named_in_a_constraint_fails(
     assert dry.run(pg_url, tmp_path, export_too=False) == 1
     out = capsys.readouterr().out
     assert "FAIL  region's checks" in out and "region.region_ch" in out
+
+
+def test_an_old_shape_region_check_under_another_name_fails(
+    pg_url: str, tmp_path: Path, capsys
+) -> None:
+    """A check of the old shape, naming the Ճաշոց's prefix in its pattern, left on region
+    under another name before and after: the set of region's checks is the same, but the
+    search for a book's prefix finds it."""
+    _copy(pg_url)
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("ALTER TABLE region ADD CONSTRAINT region_old CHECK "
+                  "(region ~ '^((ch):)?p[1-9][0-9]*/[0-9a-f]{16}$')")
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  no constraint or default names a book" in out and "region.region_old" in out
 
 
 def test_a_failed_apply_fails(pg_url: str, tmp_path: Path, capsys, monkeypatch) -> None:
@@ -190,6 +204,7 @@ def test_a_dump_is_restored_into_a_new_copy_and_passes(pg_url: str, tmp_path: Pa
     printed = capsys.readouterr().out
     assert "restored" in printed and "FAIL" not in printed
     assert not list(out.glob("*.sql"))  # no plain-text copy of the dump left on disk
+    assert (out / "restore.log").exists()
     with psycopg.connect(pg_url) as c:
         assert c.execute("SELECT to_regclass('public.book')").fetchone()[0] is None
 

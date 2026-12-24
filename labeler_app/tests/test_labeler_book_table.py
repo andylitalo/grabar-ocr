@@ -12,11 +12,11 @@ from pathlib import Path
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from labeler import claims, cli, db
+from grabar_shared import catalogue, ids
 from labeler_fixtures import as_, region
 from test_labeler_book_cli import v4_header, write_bundle
 
-from grabar_shared import catalogue, ids
+from labeler import claims, cli, db
 
 LIVE = Path(__file__).parent / "data" / "schema_f1d2f87.sql"  # live since #196 (f1d2f87)
 HEX = "0123456789abcdef"
