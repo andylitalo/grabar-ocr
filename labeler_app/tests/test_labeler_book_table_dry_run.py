@@ -1,16 +1,20 @@
 """The book table's dry run (``labeler_app/deploy/book_table_dry_run.py``): it refuses
-live, and on a copy of the live schema holding both books' work it passes every check,
-the exports the same after as before; a change that loses a row fails it."""
+live, by its URL and by what the server is, and a copy migrated already; on a copy of the
+live schema holding both books' work it passes every check; a change that loses a row,
+or keeps a book's name in a constraint, fails it. The exports' comparison needs each
+book's real audit plan, so here it is skipped, and the run exits 3, never 0."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from urllib.parse import urlparse
 
 import psycopg
 import pytest
-from labeler_app.deploy import book_table_dry_run as dry
 from test_labeler_book_table import LIVE, _live_work
+
+from labeler_app.deploy import book_table_dry_run as dry
 
 
 @pytest.mark.parametrize(
@@ -40,17 +44,24 @@ def _copy(pg_url: str) -> None:
         _live_work(c)
 
 
-def test_a_copy_of_live_passes(pg_url: str, capsys) -> None:
+def test_a_copy_of_live_passes(pg_url: str, tmp_path: Path, capsys) -> None:
     _copy(pg_url)
-    assert dry.run(pg_url) == 0
+    assert dry.run(pg_url, tmp_path, export_too=False) == dry.SKIPPED
     out = capsys.readouterr().out
     assert "FAIL" not in out and "ok    chashots:* keys kept" in out
     assert "ok    every table's rows kept" in out
     assert "ok    added: tables ['book'], columns ['region.prefix']" in out
     assert "ok    second apply makes nothing again" in out
+    assert "ok    region's checks: as before, the id's shape alone" in out
+    assert "ok    no constraint or default names a book but the two kept" in out
+    assert "SKIP  exports the same after as before (--no-export)" in out
+    before = (tmp_path / "constraints_before.tsv").read_text(encoding="utf-8")
+    after = (tmp_path / "constraints_after.tsv").read_text(encoding="utf-8")
+    assert "region\tregion_book_check\t" in before and "region_book_check" not in after
+    assert "region\tregion_book_prefix_fkey\tFOREIGN KEY (book, prefix)" in after
 
 
-def test_a_lost_row_fails(pg_url: str, capsys, monkeypatch) -> None:
+def test_a_lost_row_fails(pg_url: str, tmp_path: Path, capsys, monkeypatch) -> None:
     _copy(pg_url)
     apply = dry.db.apply_schema
 
@@ -59,18 +70,77 @@ def test_a_lost_row_fails(pg_url: str, capsys, monkeypatch) -> None:
         c.execute("DELETE FROM config WHERE key = 'chashots:seed'")
 
     monkeypatch.setattr(dry.db, "apply_schema", lossy)
-    assert dry.run(pg_url) == 1
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
     out = capsys.readouterr().out
     assert "FAIL  config kept" in out and "FAIL  chashots:* keys kept" in out
     assert "FAIL  every table's rows kept" in out and '"config"' in out  # named by table
 
 
-def test_a_book_the_registry_doesnt_name_stops_it(pg_url: str, capsys) -> None:
+def test_a_book_named_in_a_constraint_fails(
+    pg_url: str, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    _copy(pg_url)
+    apply = dry.db.apply_schema
+
+    def naming(c: psycopg.Connection) -> None:
+        apply(c)
+        if not c.execute("SELECT 1 FROM pg_constraint WHERE conname = 'region_ch'").fetchone():
+            c.execute("ALTER TABLE region ADD CONSTRAINT region_ch CHECK (region <> 'ch:p1/x')")
+
+    monkeypatch.setattr(dry.db, "apply_schema", naming)
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  region's checks" in out and "region.region_ch" in out
+
+
+def test_a_failed_apply_fails(pg_url: str, tmp_path: Path, capsys, monkeypatch) -> None:
+    _copy(pg_url)
+
+    def broken(c: psycopg.Connection) -> None:
+        c.execute("SELECT 1 FROM no_such_table")
+
+    monkeypatch.setattr(dry.db, "apply_schema", broken)
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    assert "FAIL  schema applied: UndefinedTable" in capsys.readouterr().out
+
+
+def test_a_copy_migrated_already_is_refused(pg_url: str, tmp_path: Path) -> None:
+    _copy(pg_url)
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        dry.db.apply_schema(c)
+    with pytest.raises(dry.Refused, match="already has a book table"):
+        dry.run(pg_url, tmp_path, export_too=False)
+
+
+def test_a_cloud_sql_server_is_refused_whatever_its_url(pg_url: str, tmp_path: Path) -> None:
+    """A server with Cloud SQL's role, or one of its settings, is refused once connected,
+    though its URL looked local (a proxy on another port, a PGHOST, a service)."""
+    _copy(pg_url)
+    db_name = urlparse(pg_url).path.lstrip("/") or "postgres"
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute("CREATE ROLE cloudsqlsuperuser")
+    try:
+        with pytest.raises(dry.Refused, match="role cloudsqlsuperuser"):
+            dry.run(pg_url, tmp_path, export_too=False)
+    finally:
+        with psycopg.connect(pg_url, autocommit=True) as c:
+            c.execute("DROP ROLE cloudsqlsuperuser")
+    with psycopg.connect(pg_url, autocommit=True) as c:
+        c.execute(f'ALTER DATABASE "{db_name}" SET cloudsql.iam_authentication = \'on\'')
+    try:
+        with pytest.raises(dry.Refused, match="cloudsql.iam_authentication"):
+            dry.run(pg_url, tmp_path, export_too=False)
+    finally:
+        with psycopg.connect(pg_url, autocommit=True) as c:
+            c.execute(f'ALTER DATABASE "{db_name}" RESET cloudsql.iam_authentication')
+
+
+def test_a_book_the_registry_doesnt_name_stops_it(pg_url: str, tmp_path: Path, capsys) -> None:
     _copy(pg_url)
     with psycopg.connect(pg_url, autocommit=True) as c:
         c.execute("INSERT INTO page (book, page, layout, width, height, image) "
                   "VALUES ('gone', 1, 'x', 1, 1, 'i.png')")
-    assert dry.run(pg_url) == 1
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
     assert "gone" in capsys.readouterr().out
 
 
@@ -92,9 +162,10 @@ def test_the_cloud_sql_column_settings_are_left_out() -> None:
         "ALTER TABLE ONLY public.region ALTER COLUMN readings SET (pg_attver=2);\n"
         "ALTER TABLE ONLY public.t ALTER COLUMN a SET DEFAULT 1;\n"
     )
-    assert dry.ATTVER.sub("", sql) == (
+    assert "".join(dry.strip_attver(sql.splitlines(keepends=True))) == (
         "CREATE TABLE t (a int);\nALTER TABLE ONLY public.t ALTER COLUMN a SET DEFAULT 1;\n"
     )
+    assert dry.strip_attver.left_out == 1
 
 
 def test_a_dump_is_restored_into_a_new_copy_and_passes(pg_url: str, tmp_path: Path,
@@ -112,11 +183,19 @@ def test_a_dump_is_restored_into_a_new_copy_and_passes(pg_url: str, tmp_path: Pa
     out = tmp_path / "run"
     try:
         with pytest.raises(SystemExit) as done:
-            dry.main(["--dump", str(dump), "--out", str(out)])
-        assert done.value.code == 0
+            dry.main(["--dump", str(dump), "--out", str(out), "--no-export"])
+        assert done.value.code == dry.SKIPPED
     finally:
         pgserver.get_server(out / "pg", cleanup_mode="stop").cleanup()
     printed = capsys.readouterr().out
     assert "restored" in printed and "FAIL" not in printed
+    assert not list(out.glob("*.sql"))  # no plain-text copy of the dump left on disk
     with psycopg.connect(pg_url) as c:
         assert c.execute("SELECT to_regclass('public.book')").fetchone()[0] is None
+
+
+def test_it_names_pgservers_own_pg_dump(capsys) -> None:
+    """The dump is taken with pgserver's pg_dump (16.2), whose archives its pg_restore reads."""
+    pytest.importorskip("pgserver")  # the dev extra's, on Python 3.12
+    dry.main(["--pg-bin"])
+    assert (Path(capsys.readouterr().out.strip()) / "pg_dump").exists()

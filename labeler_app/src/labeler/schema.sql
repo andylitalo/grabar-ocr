@@ -566,10 +566,11 @@ CREATE TABLE IF NOT EXISTS practice_dispute (
 -- insert names its book (second_book.md, step 1, "The defaults"; applied only once no
 -- revision from before the book key runs, since its inserts name none). A region's id
 -- carries its book's prefix (`ch:p101/<16 hex>`; the Տօնացոյց's has none:
--- grabar_shared.ids), checked against its row's book, so the tables keyed by region need
--- no book. Every statement is idempotent, and the file runs
--- as one transaction (db.apply_schema: one simple query), so the migration is all or
--- nothing.
+-- grabar_shared.ids), checked against its row's book (by its key to the book table, "the
+-- book table" below), so the tables keyed by region need no book. Every statement is
+-- idempotent, and the file runs as one transaction in three batches (db.apply_schema: the
+-- file up to `-- @books` as one simple query, the registry's books as parameters, then
+-- the rest as one simple query), so the migration is all or nothing.
 
 ALTER TABLE page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE region ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';

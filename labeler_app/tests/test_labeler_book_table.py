@@ -12,11 +12,11 @@ from pathlib import Path
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from grabar_shared import catalogue, ids
+from labeler import claims, cli, db
 from labeler_fixtures import as_, region
 from test_labeler_book_cli import v4_header, write_bundle
 
-from labeler import claims, cli, db
+from grabar_shared import catalogue, ids
 
 LIVE = Path(__file__).parent / "data" / "schema_f1d2f87.sql"  # live since #196 (f1d2f87)
 HEX = "0123456789abcdef"
@@ -242,8 +242,9 @@ def test_a_third_books_status_decides_who_it_is_served_to(
 
 def test_a_changed_prefix_is_refused(pool, tmp_path: Path, monkeypatch) -> None:
     """A prefix never changes once ids carry it: a registry whose prefix differs from the
-    table's row is refused by ``init-db`` and by ``load``, and a prefix another book's row
-    holds is refused by the table's key."""
+    table's row is refused by ``init-db`` (``db.apply_schema``) and by ``db.add_books``
+    (what a book's first ``load`` runs), and a prefix another book's row holds is refused
+    by the table's key."""
     text = catalogue.CHECKOUT_REGISTRY.read_text(encoding="utf-8")
     path = tmp_path / "books.toml"
     path.write_text(text.replace('prefix = "ch"', 'prefix = "cs"'), encoding="utf-8")
