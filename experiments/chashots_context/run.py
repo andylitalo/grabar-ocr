@@ -79,7 +79,7 @@ TRIES = 2  # asks of a page while its answer is misaligned (``correct_page``'s)
 ATTEMPTS = 3  # sends of one request on an error with no answer (``with_retries``')
 ARAK29 = books.CODE_ROOT.parent / "docs" / "versification-tools"  # church/docs (decision 1)
 PASSAGES = book.OUT / "passages.jsonl"
-# Apart from every checkout and data root (pending the maintainer's decision on where).
+# Apart from every checkout and data root (maintainer, 2026-12-24).
 LEDGER = Path.home() / ".config" / "grabar-ocr" / "context_test" / "ledger.jsonl"
 PREDICTIONS = book.OUT / "predictions"
 RAW = book.OUT / "raw"
@@ -516,11 +516,14 @@ def run(work: Sequence[tuple[int, str]], src: Source, client: Client, guard: Gua
     return {"done": done, "failed": failed, "stopped": None}
 
 
-def replay(arm: str, src: Source, want: dict, raw_dir: Path) -> tuple[dict, Counter]:
+def replay(arm: str, src: Source, want: dict, raw_dir: Path, live: Mapping | None = None
+           ) -> tuple[dict, Counter]:
     """An arm's predictions rebuilt from its raw answers under ``raw_dir``, sending nothing:
     each page's answers from its latest run, fed to ``correct_lines`` in the order they were
     asked (an ask with no saved answer gets none, as it did live). Answers saved under
-    other settings than ``want`` are skipped and counted."""
+    other settings than ``want`` are skipped and counted. ``live``: the arm's predictions
+    file, whose pages' ``incomplete`` marks are carried over (a failed ask left no answer
+    to replay)."""
     sha = settings_sha(want)
     counts: Counter = Counter()
     by_page: dict[int, list[tuple[str, str, dict]]] = {}
@@ -547,9 +550,10 @@ def replay(arm: str, src: Source, want: dict, raw_dir: Path) -> tuple[dict, Coun
         counts["answers left unused"] += len(queue)
         out["lines"].update(got)
         out["fallback"].update(reasons)
+        marks = ((live or {}).get("pages", {}).get(str(page)) or {}).get("incomplete", ())
         out["pages"][str(page)] = _page_record(
             lines, reasons, found[-1][2].get("commit", "unknown"), arm,
-            src.passage(page) if arm == "c" else "", (), replayed=last)
+            src.passage(page) if arm == "c" else "", marks, replayed=last)
         counts["pages"] += 1
     return out, counts
 
@@ -676,11 +680,24 @@ def make_client(a: argparse.Namespace) -> Client | None:
     return AnthropicClient() if (a.execute or a.count_tokens) else None
 
 
+def check_replay(rebuilt: Mapping, live: Mapping | None) -> None:
+    """Refuse a replay that rebuilt no page, or misses a page the live file holds: written
+    out, it would quietly drop paid answers."""
+    if not rebuilt["pages"]:
+        raise SystemExit(f"{rebuilt['engine']}: no page rebuilt from the raw answers: not written")
+    missing = sorted(set((live or {}).get("pages", {})) - set(rebuilt["pages"]), key=int)
+    if missing:
+        raise SystemExit(f"{rebuilt['engine']}: {len(missing)} page(s) of the live file not "
+                         f"rebuilt (p{', p'.join(missing)}): not written")
+
+
 def cmd_replay(a: argparse.Namespace) -> None:
     _check_book()
-    arms, src, want, _ = prepare(a)
+    arms, src, want, paths = prepare(a)
     for arm in arms:
-        rec, counts = replay(arm, src, want[arm], RAW)
+        live = json.loads(paths[arm].read_text(encoding="utf-8")) if paths[arm].exists() else None
+        rec, counts = replay(arm, src, want[arm], RAW, live)
+        check_replay(rec, live)
         out = PREDICTIONS / f"{ENGINE[arm]}.replayed.json"
         save_file(out, rec)
         print(f"{arm.upper()}: {dict(counts)} -> {out} (move it into place to use it)")

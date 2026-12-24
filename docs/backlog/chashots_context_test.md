@@ -66,7 +66,7 @@ p.520's key is finished, the set is about **299 lines** on the same 10 pages.
 
 **Which count.** A line counts once its record is `done` in a **committed** revision of
 `grabar-ocr-private`. The runner reads a commit the maintainer names and records its sha.
-Left out: bad crops (`bad-crop`, and any a later check marks), lines whose region is no
+Left out: bad crops (`bad-crop`, and any a later check marks), lines typed `illegible`, lines whose region is no
 longer in the layout (reported as a count), and lines typed `done` only in a working copy.
 
 **The group** of each line is its cycle-1 group from the freeze file: `consensus` (Gemini
@@ -320,10 +320,10 @@ costs its central estimate, and 9 at its upper.
 
 - **A hard cap of $11.00** (`CAP`), with the prices in one table (`PRICES`).
 - **A ledger across runs and stages,** append-only, at one fixed path apart from every
-  checkout and data root (`~/.config/grabar-ocr/context_test/ledger.jsonl`, pending the
-  maintainer's decision), so no moved root, scratch copy or `git clean` starts a fresh cap.
-  A paid run refuses `GRABAR_BOOK_ROOT`, and a book root other than the registry's. A *reservation* is written before each request and *settled* with its usage
-  after. Every start reads the ledger: the spend is the settled costs plus every open
+  checkout and data root (`~/.config/grabar-ocr/context_test/ledger.jsonl`; maintainer,
+  2026-12-24), so no moved root, scratch copy or `git clean` starts a fresh cap. A paid
+  run refuses `GRABAR_BOOK_ROOT`, and a book root other than the registry's. A
+  *reservation* is written before each request and *settled* with its usage after. Every start reads the ledger: the spend is the settled costs plus every open
   reservation, so a run killed mid-call still counts that call in full.
 - **Before each request,** its input tokens are counted: the exact request, by
   Anthropic's token-counting endpoint, which isn't billed. The reservation is input × $4/M
@@ -467,6 +467,17 @@ In no case does C's reference text become the text of a line that skips review.
 10. **The smoke page:** p.102, with no typed lines. Parsing, alignment and its passage
     windows are checked there by eye, and no prompt changes after a scored line is seen.
     **Recommend as written.**
+
+**Decided with the runner** (maintainer, 2026-12-24):
+
+- **Bar 4's overwrites** are counted over every line of a page C was shown a passage for,
+  the lines a window holds reported apart from the rest (headings and rubrics among them),
+  since C sees the whole passage. Bar 4 uses the totals.
+- **Bar 2's exact-line route** holds only with no letter line broken (the strict reading
+  of "no letters harm").
+- **Lines typed illegible** are left out of the scored set, as bad crops are.
+- **The ledger** is kept at `~/.config/grabar-ocr/context_test/ledger.jsonl`, apart from
+  every checkout and data root.
 
 ## Order of work
 

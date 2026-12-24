@@ -772,3 +772,38 @@ def test_the_scorer_refuses_without_a_passages_file(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "PASSAGES", tmp_path / "none.jsonl")
     with pytest.raises(SystemExit, match="no passages file"):
         score.main(["--no-rows"])
+
+
+def test_replay_carries_the_incomplete_mark_over(tmp_path):
+    paths, files = _files(tmp_path)
+    texts = list(CURRENT.values())
+    client = FakeClient([_answer([texts[0], texts[2]]), _Status(400)])
+    run.run([(1, "b")], FakeSource(), client, Guard(Ledger(tmp_path / "l.jsonl")), files, paths,
+            tmp_path / "raw")
+    live = json.loads(paths["b"].read_text())
+    again, _ = run.replay("b", FakeSource(), live["settings"], tmp_path / "raw", live)
+    assert again["pages"]["1"]["incomplete"] == live["pages"]["1"]["incomplete"]
+    assert again["lines"] == live["lines"]
+    run.check_replay(again, live)
+
+
+def test_a_replay_missing_pages_or_with_none_is_refused():
+    live = {"pages": {"1": {}, "2": {}}}
+    with pytest.raises(SystemExit, match="p2"):
+        run.check_replay({"engine": "e", "pages": {"1": {}}}, live)
+    with pytest.raises(SystemExit, match="no page rebuilt"):
+        run.check_replay({"engine": "e", "pages": {}}, None)
+    run.check_replay({"engine": "e", "pages": {"1": {}}}, None)  # no live file: recovery
+
+
+def test_cmd_replay_writes_nothing_when_refused(monkeypatch, tmp_path):
+    paths = {"b": tmp_path / "ctx-opus-5.5-b.json"}
+    run.save_file(paths["b"], {"settings": {"arm": "b"}, "pages": {"1": {}}, "lines": {},
+                               "fallback": {}})
+    monkeypatch.setattr(run, "_check_book", lambda: None)
+    monkeypatch.setattr(run, "prepare", lambda a: (["b"], FakeSource(), {"b": {"arm": "b"}}, paths))
+    monkeypatch.setattr(run, "RAW", tmp_path / "raw")
+    monkeypatch.setattr(run, "PREDICTIONS", tmp_path)
+    with pytest.raises(SystemExit, match="no page rebuilt"):
+        run.main(["replay", "--arms", "b"])
+    assert not (tmp_path / "ctx-opus-5.5-b.replayed.json").exists()
