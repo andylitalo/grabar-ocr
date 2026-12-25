@@ -326,9 +326,10 @@ def next_item(
             (it["item"], me["id"]),
         ).fetchone()
         if stale is not None and _texts(stale["options"]) != _texts(opts):
-            conn.execute(
-                "UPDATE pick_lease SET options = %s WHERE item = %s",
-                (json.dumps(opts), it["item"]),
+            conn.execute(  # checked again: another decider may have taken it meanwhile
+                "UPDATE pick_lease SET options = %s WHERE item = %s "
+                "AND (until IS NULL OR until < now() OR contributor = %s)",
+                (json.dumps(opts), it["item"], me["id"]),
             )
     row = conn.execute(
         """SELECT id, contributor = %(me)s AND until >= now() AS held FROM pick_lease
