@@ -39,7 +39,8 @@ HERE = Path(__file__).resolve().parent
 HITS = HERE / "hits.tsv"
 ENGINES = {"T": "tess-calfa-n", "P": "paddle-calfa-tiny"}
 
-# Class stems (the brief) and the extra words read only in rubrics and headings (ZH-4).
+# Class stems (the brief) and the extra words, read only in rubrics and headings (the
+# maintainer, 2026-12-24).
 CLASSES: dict[str, tuple[str, ...]] = {
     "martyr": ("վկայ", "մարտիրոս", "նահատակ"),
     "patriarch": ("հայրապետ",),
@@ -77,8 +78,8 @@ ELEMENTS: dict[str, tuple[str, ...]] = {
 }
 GROUPS = {"class": CLASSES, "extra": EXTRA, "element": ELEMENTS}
 
-# The engines' look-alike letters on this type (the Ճաշոց pilot's list, the same slanted
-# cursive): a letter of a stem matches any of its set.
+# The engines' look-alike letters (the Ճաշոց pilot's list; this book is set in Bolorgir, the
+# Տօնացոյց's type): a letter of a stem matches any of its set.
 CONFUSE = ("զղ", "գդ", "բք", "ատս")
 FUZZY_MIN = 8  # letters: a stem this long also matches at one edit (insert, drop, swap);
 # shorter ones at one edit match ordinary words (մարգարէ ~ մարդասէր)

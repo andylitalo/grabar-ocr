@@ -1,10 +1,9 @@
 # Ժամագիրք class survey
 
 Which elements of the hours change with a commemoration's class (martyrs, patriarchs,
-prophets, virgins…), and which classes does the Ժամագիրք Ատենի use? This is a free first
-pass. The brief and its background are the maintainer's
-(`docs/zhamagirk-class-survey-brief.md` and `lectionary-reading-cycles.md` §9, beside this
-repo). The book is scan pp.179–452 of the 1915 volume that also holds the Տօնացոյց
+prophets, virgins…), and which classes does the Ժամագիրք Ատենի use? The maintainer's brief
+asks this so the lectionary's saints can be given the classes the hours actually choose by.
+This is a free first pass. The book is scan pp.179–452 of the 1915 volume that also holds the Տօնացոյց
 (the repo `README.md`, its table), and printed page = scan page − 4 throughout.
 
 The pages went through the Ճաշոց pilot's layout and engine steps: kraken, paddle and surya
@@ -45,11 +44,13 @@ the same way, and its strip was not opened.
 | Proclamation, evening | saints (together with fasts) | 404.014 (400) | Քարոզ ՚ի տօնս սրբոց եւ յաւուրս պահոց։ | Proclamation on saints' feasts and fast days. Beside it: 403.001 Saturday evenings and all dominical days | print |
 | Prayer (Աղօթք), morning | apostles; prophets; patriarchs; vardapets | 313.016–017 (309) | Աղօթք ՚ի տօնի առաքելոց, եւ մարգարէից, եւ հայրապետաց, եւ վարդապետաց։ | Prayer on the feast of apostles, prophets, patriarchs and vardapets. Incipit «Որ ընտրեցեր եւ ընկալար զերանելի զվկայսն քո այս անուն» ("who chose and received thy blessed witnesses N.") | print |
 | Prayer, morning | martyrs; hermits; virgins | 313.046–047 (309) | Աղօթք մարտիրոսաց, ճգնաւորաց եւ կուսանաց։ | Prayer of martyrs, hermits and virgins. Incipit «Պսակիչ սրբոց, Քրիստոս» | print |
+| Proclamation, morning, after the saints' litany | none: a fixed text naming the hermits | 313.005–006 (309) | Քարոզ։ Սուրբ ճգնաւորօքն աղաչեսցուք զտէր, որք զչարսն պարտեցին… | A proclamation: "With the holy hermits let us beseech the Lord, who overcame the evil ones…". A bare «Քարոզ» heads it. It follows the saints'-feast litany (312.042) and comes before the class prayers (313.016, 313.046). So on every saints' feast it is the same text, whatever the class | print |
+| Proclamation, Sunrise | none: the same fixed text | 328.011–012 (324) | Քարոզ. Սուրբ ճգնաւորօքն աղաչեսցուք զտէր… | The same proclamation in the Sunrise hour's fixed order: song (327.017), litany (328.005), proclamation, prayer (328.022). No condition is printed around it | print |
 | Mesedi, evening | martyrs | 400.034 (396) | Մարտիրոսաց։ | The martyrs' set of the evening Mesedi (heading «ՄԵՍԵԴԻՔ», 399.011). The other sets are dominical and Marian feasts, Resurrection, Advent, Church, Cross, Saturday evening, Repentance and Lent (399.012–401.065) | print |
 | Trisagion (Սուրբ Աստուած), morning | all saints alike | 303.006–010 (299) | Ուրբաթու ճաշուն՝ եւ յամենայն տօնս սրբոց, Խաչի եւ Եկեղեցւոյ, այլ եւ յաւուրս պահոց։ Սուրբ աստուած… որ խաչեցար վասն մեր | On Friday at midday, on all saints' feasts, the Cross and the Church, and on fast days: "…who wast crucified for us". The evening Trisagion refers back here (405.031–032) | print |
 | Lord of Heaven (Տէր յերկնից), morning | by margin label | 289.052–292 (285–288) | Տէր յերկնից շարականք։ Stanzas labelled in the margin, from «յար», «հրշ», «ապշ», «մրգ», «առք», «հնգ», «մրտ» | The Lord of Heaven hymns by Resurrection, archangels, repentance, prophets, apostles, Pentecost and martyrs, each with its tone | print (page) |
 | Dismissal, evening | martyrs (together with fasts) | 408.011–015 (404) | Իսկ յայլ աւուրս պահոց, եւ ՚ի տօնս մարտիրոսաց՝ ասի միայն Որ բնակեալն։ Եւ ՚ի կիրակամուտս՝ Աստ օրհնեցէքն։ Արձակման փոխ։ Սաղմոս Ղ։ | On other fast days and on martyrs' feasts only «Որ բնակեալն» (Ps 90) is said, and on Saturday evenings «Աստ օրհնեցէք» (Ps 133). The dismissal responsory, Ps 90 | print |
-| Blessing (Օրհնութիւն), night | none named | 232.049–050 (228) | Ապա ասի Օրհնութիւն ըստ պատշաճի աւուրն կամ ՚ի ձայնէն։ | Then the Blessing is said as fits the day, or from the tone. No class list | OCR |
+| Blessing (Օրհնութիւն), night | none named | 232.049–050 (228) | Ապա ասի Օրհնութիւն ըստ պատշաճի աւուրն կամ ՚ի ձայնէն։ | Then the Blessing is said as fits the day, or from the tone. No class list | print |
 
 **Elements beyond the brief's list that also follow the class:**
 
@@ -67,7 +68,7 @@ the same way, and its strip was not opened.
 | Midday responsory (ճաշու փոխ) | saints | 364.012 (360) | Ամենայն Սրբոց տօնից՝ ճաշու փոխն այս է։ | The midday responsory for all saints' feasts (Ps 114) | print |
 | Midday hymn (ճաշու շարական) | archangels; prophets; apostles; martyrs; patriarchs | 364.045, 364.060, 365.026, 366.014, 370.016 (360–366) | Հրեշտակապետաց։ · Մարգարէից։ · Առաքելոց։ · Մարտիրոսաց։ · Հայրապետաց։ | Under «Եւ ապա ասի ճաշու շարական ըստ պատշաճի տօնից» (364.028, "then the midday hymn as fits the feast"), among the dominical feasts and the fast days | print / OCR |
 | Midday psalm | Sundays; archangels; apostles and prophets; patriarchs and vardapets; martyrs | 373.001, 373.052, 373.059, 373.068, 374.008 (369–370) | Հասարակ կիւրակէից՝ ճաշու սաղմոս ԿԴ։ · Հրեշտակապետաց՝ … ՃԳ։ · Առաքելոց եւ մարգարէից … ԺԸ։ · Հայրապետաց եւ վարդապետաց՝ … ՃԼԱ։ · Համօրէն մարտիրոսաց՝ … ՃԺԵ։ | The midday psalm: ordinary Sundays Ps 64, archangels Ps 103, apostles and prophets Ps 18, patriarchs and vardapets Ps 131, all martyrs Ps 115. The feasts' own psalms come before them (371.021–372.062) | print |
-| Midday Alleluia | archangels; John the Forerunner; his beheading; prophets; apostles; David and James; forefathers; the Illuminator; patriarchs and vardapets; hermits; virgins; kings; the Forty and the Two Myriads; martyrs | 384.001–385.007 (380–381) | Ալէլուիա ճաշու Հրեշտակապետաց։ · Յովհաննու Կարապետին։ · Յովհաննու գլխատման։ · Համօրէն մարգարէից։ · Ամենայն առաքելոց։ · Դաւթի եւ Յակոբայ։ · Նախահարցն։ · Գրիգորի Լուսաւորչին։ · Հայրապետաց եւ վարդապետաց։ · Ճգնաւորաց։ · Կուսանաց։ · Թագաւորաց։ · Քառասնից եւ Երկուց բիւրուցն։ · Ալէլուիայք ճաշու մարտիրոսաց։ | The midday Alleluia verses by commemoration. This is the book's fullest class list | print (archangels, forefathers, Illuminator, hermits, virgins, kings, the Forty, martyrs); OCR (the rest) |
+| Midday Alleluia | archangels; John the Forerunner; his beheading; prophets; apostles; David and James; forefathers; the Illuminator; patriarchs and vardapets; hermits; virgins; kings; the Forty and the Two Myriads; martyrs | 384.001–385.007 (380–381) | Ալէլուիա ճաշու Հրեշտակապետաց։ · Յովհաննու Կարապետին։ · Յովհաննու գլխատման։ · Համօրէն մարգարէից։ · Ամենայն առաքելոց։ · Դաւթի եւ Յակոբայ։ · Նախահարցն։ · Գրիգորի Լուսաւորչին։ · Հայրապետաց եւ վարդապետաց։ · Ճգնաւորաց։ · Կուսանաց։ · Թագաւորաց։ · Քառասնից եւ Երկուց բիւրուցն։ · Ալէլուիայք ճաշու մարտիրոսաց։ | The midday Alleluia verses by commemoration. This is the book's fullest class list | print |
 
 **The Ninth Hour's ժամամուտ, read from the margins (scan pp.354–363).** Each stanza has
 a tiny boxed abbreviation in the margin. I read them from the page images:
@@ -129,7 +130,7 @@ A label marked ? is read from its stanza; it is not spelled out in the print.
 | Sunrise | 325–333 |
 | Third | 334–338 |
 | Sixth | 339–344 |
-| Ninth (with the ժամամուտ, pp.354–362) | 345–363 |
+| Ninth (with the ժամամուտ, pp.354–363) | 345–363 |
 | Midday (ճաշու), from the responsory | 364–389 |
 | Blessing of the table («ՕՐՀՆՈՒԹԻՒՆ ՍԵՂԱՆՈՅ») | 390–394 |
 | Evening | 395–413 |
@@ -148,13 +149,21 @@ Each hour from Night to Rest starts at its «ԿԱՐԳԱՒՈՐՈՒԹԻՒՆ ՀԱՍ
 - **The dismissal has no class form of its own.** Martyrs' feasts change only the psalm
   before it in the evening (408.011).
 - **No class rubric in the Sunrise, Third, Sixth, Peace or Rest hours.** Their litanies,
-  proclamations and prayers are by fast or feast, or fixed.
+  proclamations and prayers are by fast or feast, or fixed. The Sunrise hour names hermits
+  and martyrs every day, in its fixed song, litany and proclamation (327.017–328.036). It does
+  not choose by the day's class.
 - **Classes with no rubric:**
-  - bishops (եպիսկոպոս: the title pages only), translators
-    (թարգմանչ: the title page);
+  - bishops (եպիսկոպոս). The hits are:
+    - the dedication to two archbishops (180.007, 180.011);
+    - petitions for the living bishops in the proclamations, «Վասն ամենայն սուրբ եւ
+      ուղղափառ եպիսկոպոսաց» (297.024, 370.049, 403.011);
+    - Meletius the bishop, named in the saints'-feast litany (312.065);
+  - translators (թարգմանչ): the title page only, «…ԱՐԱՐԵԱԼ ՍՐԲՈՑ ԹԱՐԳՄԱՆՉԱՑՆ ՄԵՐՈՑ ՍԱՀԱԿԱՅ
+    ԵՒ ՄԵՍՐՈՊԱՅ» (179.007), an attribution. The other two hits (276.034, 283.002) are misreads;
   - hermits under the other words (միայնակեաց, անապատական);
   - the righteous (արդար: "righteousness" in the text only);
-  - forefathers as նահապետ (only «Նախահարցն», 384.028);
+  - forefathers as նահապետ. They appear only in hymn text and in litany lists
+    («նահապետաց եւ միանձանց», 363.009). The one rubric is «Նախահարցն», 384.028;
   - women (կանանց), unmercenaries (անարծաթ), councils (ժողով: an attribution at 292.029,
     not a class).
 - **Abbreviated class words were not checked.** `survey.py` lists rubric words under the
@@ -162,13 +171,24 @@ Each hour from Night to Rest starts at its «ԿԱՐԳԱՒՈՐՈՒԹԻՒՆ ՀԱՍ
 
 ### Coverage: how far "not found" goes
 
-- **Search recall.** The stems were tested against the Phase 4 transcriptions of this book
-  (pp.200, 251, 300, 335, 451; the main checkout's gitignored `data/phase4_dataset/`). The
-  search found 31 of their 31 stem occurrences, on each engine alone and on both (95% lower
-  bound 90.8%).
-- **The rubric filter.** It keeps small type and short headings. I read a seeded random 60
-  of the 612 class hits it filed as body text from the print. None was a rubric (95% upper
-  bound 4.9%).
+- **Stem recall, on three pages.** The class and element stems were tested against the
+  Phase 4 transcriptions of this book (`survey.py recall`; the main checkout's gitignored
+  `data/phase4_dataset/`, pp.200, 251, 300, 335, 451).
+  - Only pp.300, 335 and 451 have any stem; pp.200 and 251 have none.
+  - The search found 31 of the 31 occurrences, on each engine alone and on both (95% lower
+    bound 90.8%).
+  - Most are body text: 7 sit in rubrics (p.300's two «Քարոզ» rubrics; p.451's «Մաղթանք»,
+    «Քարոզ», «Աղօթք»), 18 in body lines, 6 across a line break.
+  - So this is the stems' recall on these pages, not the rubrics' recall across the book.
+- **The rubric filter.** It keeps small type and short headings.
+  - I read from the print a seeded random 60 of the 612 body-text lines with a class hit. None
+    was a rubric. One-sided Clopper-Pearson 95% upper bound: 4.9%.
+  - The sample leans on two stems. 27 of the 60 are արդար forms ("righteous",
+    "righteousness"), which head no rubric in this book. Only 6 are martyr lines. The sample
+    was not redrawn.
+- **The classes listed as not found were read in full.** Every hit of these four was read
+  from the print: bishop 6, translator 3, forefather 7, hermit 16. None is a class rubric
+  beyond those in the tables (300.012, 313.046, 384.028, 384.040).
 - **Segmentation was not reviewed.** Missed, merged or clipped lines are not measured; the
   Ճաշոց pilot's unreviewed layout had 7 bad crops in 150 typed lines (4.7%; `experiments/chashots_pilot/README.md`).
   - The margin labels fare worst: the layout boxes some of them as lines and misses others.
@@ -200,6 +220,16 @@ The survey runs the Ժամագիրք as its own book, `zhamagirk` (`books/books.
   lines 73 min, surya 9 min, the rest 16 min.
   - It made 17,469 lines (179 drop-cap lines) and 550 MB in the run root, gitignored.
   - Each engine's readings are 1.2 MB; they stay out of git, as the rest of the root does.
+
+The run root stays in `runs/` while the book is `research`. It is not committed and never
+deleted. After this PR merges, the orchestrator moves it into the main checkout:
+
+```bash
+mv /Users/andylitalo/church/grabar-ocr-zhamagirk/runs/zhamagirk_survey /Users/andylitalo/church/grabar-ocr/runs/
+```
+
+A sibling data repo like `../grabar-chashots` can come later, if the book goes beyond
+research. This is provisional: the maintainer has yet to confirm it.
 
 To rebuild the root and `hits.tsv`, from a worktree with the main checkout's
 `ml_vision/tessdata` linked in:
