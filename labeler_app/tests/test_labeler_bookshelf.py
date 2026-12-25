@@ -99,9 +99,13 @@ def test_an_admin_sees_every_registered_book_with_its_status(
         c.execute("INSERT INTO page (book, page, layout, width, height, image) "
                   "VALUES ('gone', 1, 'gone-2026', 1, 1, 'gone/page_1/render.png')")
     got = _shelf(client, "andy")
-    assert [b["id"] for b in got["books"]] == [TON, CH, "third"]
-    assert [b["status"] for b in got["books"]] == ["live", "live", "research"]
-    third = got["books"][2]
+    # the committed registry's books, the Տօնացոյց first, then the registry's order
+    registered = catalogue.load(catalogue.CHECKOUT_REGISTRY)
+    ids = sorted(registered, key=lambda b: b != TON)
+    assert [b["id"] for b in got["books"]] == [*ids, "third"]
+    assert [b["status"] for b in got["books"]] == [
+        *(registered[b].status for b in ids), "research"]
+    third = got["books"][-1]
     assert (third["served"], third["loaded"], third["progress"]) == (False, 0, None)
     assert third["keywords"] == ["horologion"]
     assert got["unregistered"] == [{"id": "gone", "loaded": 1}]
