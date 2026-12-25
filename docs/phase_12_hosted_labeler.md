@@ -2143,8 +2143,10 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     and the corrected text sent as a report with no claim of the admin's own
     (`POST /api/admin/lines/{line_id}/reports`, `adjudicate.admin_report`, with a
     report's checks: the line cap, the allowlist, not the current text, no identical
-    open report), on a page whose pass A is done and not on a practice page (any line
-    there, keyed or left out of the key). The admin then decides it on the pick screen:
+    open report), on any page, reviewed or not (maintainer, 2026-12-25: a known
+    misreading on a page nobody has reached), but not on a practice page (any line
+    there, keyed or left out of the key). The id is typed as the screen shows it: an
+    unprefixed id names a line of the admin's chosen book (`claims.line_as_typed`). The admin then decides it on the pick screen:
     an admin may decide a correction report they filed, also on a page they reviewed
     (maintainer, 2026-12-21), since a report is a fix, never an audit find, as a typo
     verdict's misread corrects a line. Audit items, and items anyone else made, keep the
@@ -2152,8 +2154,21 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     on their pick screen, after an item they hold (orchestrator, 2026-12-21). Once
     decided it is the line's final text, which the export and `promote-practice` read:
     the report-then-decision trail that fixes a practice key at its source before its
-    page is promoted. The report row names the page's latest done pass-A claim, so no
-    schema change. A report's current text is now the line's latest
+    page is promoted. A later save alone doesn't change it; a later audit change on the
+    line is still an audit item, so the find counts, and offers the decided text beside
+    the machine text and the change (`decided`); a lease written before the decision is
+    written again, and a decision on a stale lease is refused. The report row
+    names the page's latest done pass-A claim, or none on a page not reviewed yet
+    (`report.claim` nullable since 2026-12-25). **Not text** beside it (maintainer,
+    2026-12-25; `POST /api/admin/lines/{line_id}/not-text`, `claims.not_text`) takes a
+    box with no text of its own out of the layout, such as an ornament or a second box
+    over a line that has its own: the line is retired with no successor, so packages and
+    the audit draw, which read live lines only, leave it out, and the export keeps it
+    with no final text. Refused on a practice page, a gold line, a page being labeled
+    (its package would keep the line), a line whose change waits for a decision
+    (the item would vanish undecided) and a grown check's answer not withdrawn. It is the one control
+    for a line that isn't text; a box that cuts a real line badly still waits for the
+    bad-crop fix. A report's current text is now the line's latest
     decision when it has one, as the export's final text takes it, not the save that
     decision overruled. A typo in the print is entered as printed (the key keeps it as
     printed) and recorded as the maintainer's `typo` verdict under Typos marked, which

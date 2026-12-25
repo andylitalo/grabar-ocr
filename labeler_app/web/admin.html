@@ -350,14 +350,19 @@
         snapshot, read only: no release is recorded and no page is locked.</p>
     </section>
 
-    <!-- correct a done line: a report the admin then decides (POST /api/admin/lines/{id}/reports) -->
+    <!-- correct a line: a report the admin then decides (POST /api/admin/lines/{id}/reports),
+         or Not text (POST /api/admin/lines/{id}/not-text) -->
     <section id="correct-section">
       <h2>Correct a line</h2>
-      <p class="hint">A line of a page whose pass A is done, by its id: its final text and its
-        crop. The corrected text goes to adjudication as a report, which you then decide on
-        the pick screen (Labeling, Decide changes); once decided it is the line's final
-        text. This is how a practice key is fixed at its source before its page is
-        promoted. A line on a practice page is refused: its key is its final text. A typo in
+      <p class="hint">Any line, on a page reviewed or not, by its id as the screen shows it
+        (p653.088: a line of the book chosen above): its final text and its crop. The
+        corrected text goes to adjudication as a report, which you then decide on the pick
+        screen (Labeling, Decide changes); once decided it is the line's final text: a later
+        save alone doesn't change it. This is how a practice key is fixed at its source before
+        its page is promoted. <b>Not text</b> is for a box with no text of its own (an
+        ornament, or a second box over a line that has its own): the line leaves the
+        layout; not on a gold line or a grown check's answer, a page being labeled, or a line whose change waits for
+        a decision. A line on a practice page is refused: its key is its final text. A typo in
         the print is entered as printed, then judged a typo under Typos marked.</p>
       <form id="correct-find" class="inline">
         <label>Line id <input id="correct-line-id" size="12" placeholder="p520.001" autocomplete="off"></label>

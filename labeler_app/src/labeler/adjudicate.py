@@ -4,7 +4,8 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 
 **Items are derived**, never stored: a query over the latest saves finds them each time.
 - ``audit:<submission>``: an audit line whose latest done pass-A save (on a done claim)
-  differs from the machine text. A missed plant on the line is reverted first, as the
+  differs from the machine text. On a line decided already (an admin's correction made
+  before the page was reviewed), the decided text is offered too, as ``decided``. A missed plant on the line is reverted first, as the
   export reverts it (``plants.unplant``: the plant judged again on the save as given,
   whatever its stored ``caught``); the line is an item only if more changed. A planted
   line's change is marked a fix, not an audit find.
@@ -12,8 +13,9 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
   line's current text (its latest decision, as the export's final text takes it; else
   its latest done save, a missed plant reverted as the export reverts it). It never
   counts toward the audit; once confirmed it is a fix. An admin may also report on a
-  line of any page whose pass A is done, with no claim (``admin_report``: a done line
-  corrected, such as a practice key fixed at its source before its page is promoted).
+  line of any page, reviewed or not, with no claim (``admin_report``: a line corrected,
+  such as a practice key fixed at its source before its page is promoted, or a known
+  misreading on a page nobody has reviewed).
 
 A line with a practice key is never an item: its key is its final text
 (``labeler.practice``).
@@ -143,6 +145,18 @@ def items(conn: psycopg.Connection) -> list[dict]:
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'audit:' || s.id)
              AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = cl.region)
            ORDER BY s.id""").fetchall()
+    # a line decided already (an admin's correction made before its page was reviewed):
+    # its audit change is still an audit item, so the find counts, and it offers the
+    # decided text beside the machine text and the change, so a decision on it can keep
+    # the correction (maintainer, 2026-12-25)
+    decided = {
+        d["region"]: saved_text(d)
+        for d in conn.execute(
+            "SELECT DISTINCT ON (region) region, raw_text FROM decision "
+            "WHERE region = ANY(%s) ORDER BY region, id DESC",
+            ([r["region"] for r in rows],),
+        )
+    }
     for r in rows:
         # a missed plant put back, judged on the save as given with today's rule, as the
         # export judges it: also when its stored ``caught`` says otherwise, or is NULL (a
@@ -162,7 +176,12 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "by": r["contributor"],
                 "fix": fix,
                 "stratum": r["stratum"],
-                "options": [(prefill, "machine"), (text, "change")],
+                "options": [(prefill, "machine"), (text, "change")]
+                + (
+                    [(decided[r["region"]], "decided")]
+                    if decided.get(r["region"]) not in (None, prefill, text)
+                    else []
+                ),
             }
         )
     for r in conn.execute(
@@ -298,6 +317,20 @@ def next_item(
             "ON CONFLICT (item) DO NOTHING",
             (it["item"], it["region"], json.dumps(opts)),
         )
+        # a lease written before the item's options changed (a decision since, which a
+        # later audit item offers as ``decided``) is written again, unless someone else
+        # holds it now: ``decide`` refuses a stale lease anyway
+        stale = conn.execute(
+            "SELECT options FROM pick_lease WHERE item = %s "
+            "AND (until IS NULL OR until < now() OR contributor = %s)",
+            (it["item"], me["id"]),
+        ).fetchone()
+        if stale is not None and _texts(stale["options"]) != _texts(opts):
+            conn.execute(  # checked again: another decider may have taken it meanwhile
+                "UPDATE pick_lease SET options = %s WHERE item = %s "
+                "AND (until IS NULL OR until < now() OR contributor = %s)",
+                (json.dumps(opts), it["item"], me["id"]),
+            )
     row = conn.execute(
         """SELECT id, contributor = %(me)s AND until >= now() AS held FROM pick_lease
            WHERE item = ANY(%(items)s)
@@ -320,6 +353,12 @@ def next_item(
         (me["id"], lease, row["id"]),
     ).fetchone()
     return _shown(conn, lease_row)
+
+
+def _texts(options: Sequence[dict]) -> list[tuple[str, str]]:
+    """A lease's options as ``(text, src)``, in a fixed order: whether two leases offer the
+    same readings, whatever their keys and order."""
+    return sorted((o["text"], o["src"]) for o in options)
 
 
 def _draw_check(
@@ -470,7 +509,9 @@ def decide(
         (lease["region"],),
     )
     item = next((it for it in items(conn) if it["item"] == lease["item"]), None)
-    if item is None:
+    if item is None or _texts(lease["options"]) != _texts(
+        [{"text": t, "src": src} for t, src in item["options"]]
+    ):
         raise Conflict("this item changed since it was shown: take the next one")
     raw, choice, folded = _chosen(lease, key, text)
     region = conn.execute(
@@ -577,14 +618,15 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
 
 def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) -> dict:
     """An admin's report (the route checks the role): a correction of the live line
-    ``line_id`` on a page whose pass A is done, with no claim of their own. It becomes an
-    adjudication item like any report, which the admin may decide themselves (``_mine``);
-    once decided, the line's final text is the decision's (``export.final``). The report
-    row names the page's latest done pass-A claim: the review it corrects. 409 on a line
-    of a practice page (a keyed line's final text is its key, so correct the key; a line
-    left out of the key, gold or marked invalid, isn't in the practice either) or on a
-    page with no done pass-A claim (a line not reviewed yet is corrected in a claim); 404
-    for no live line; then ``_file``'s checks."""
+    ``line_id``, with no claim of their own, on any page, reviewed or not (maintainer,
+    2026-12-25). It becomes an adjudication item like any report, which the admin may
+    decide themselves (``_mine``); once decided, the line's final text is the decision's
+    (``export.final``): a later save alone doesn't change it, and a later audit change
+    offers the decided text (``items``). The report row names the
+    page's latest done pass-A claim, the review it corrects, or none on a page not
+    reviewed yet. 409 on a line of a practice page (a keyed line's final text is its key,
+    so correct the key; a line left out of the key, gold or marked invalid, isn't in the
+    practice either); 404 for no live line; then ``_file``'s checks."""
     r = conn.execute(
         "SELECT region, book, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
         (line_id,),
@@ -600,13 +642,15 @@ def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) ->
         "ORDER BY id DESC LIMIT 1",
         (r["book"], r["page"]),
     ).fetchone()
-    if c is None:
-        raise Conflict(f"page {r['page']} isn't reviewed yet: correct the line in a claim")
-    return {"line_id": line_id, **_file(conn, me, c["id"], r["region"], text)}
+    claim_id = None if c is None else c["id"]
+    return {"line_id": line_id, **_file(conn, me, claim_id, r["region"], text)}
 
 
-def _file(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: str) -> dict:
-    """Record a report on ``region`` under ``claim_id`` once its text passes: stored as a
+def _file(
+    conn: psycopg.Connection, me: dict, claim_id: int | None, region: str, text: str
+) -> dict:
+    """Record a report on ``region`` under ``claim_id`` (None: an admin's, on a page not
+    reviewed yet) once its text passes: stored as a
     save is (``grabar_shared.text.normalize``), not empty, every character in the
     allowlist, not the line's current text (422), and no identical correction open on
     the line (409)."""
