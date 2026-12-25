@@ -222,14 +222,14 @@ The survey runs the Ժամագիրք as its own book, `zhamagirk` (`books/books.
   - Each engine's readings are 1.2 MB; they stay out of git, as the rest of the root does.
 
 The run root stays in `runs/` while the book is `research`. It is not committed and never
-deleted. After this PR merges, the orchestrator moves it into the main checkout:
+deleted. After this PR merges, the orchestrator moves it into the main checkout. Run this
+from the folder that holds both checkouts:
 
 ```bash
-mv /Users/andylitalo/church/grabar-ocr-zhamagirk/runs/zhamagirk_survey /Users/andylitalo/church/grabar-ocr/runs/
+mv grabar-ocr-zhamagirk/runs/zhamagirk_survey grabar-ocr/runs/
 ```
 
-A sibling data repo like `../grabar-chashots` can come later, if the book goes beyond
-research. This is provisional: the maintainer has yet to confirm it.
+Where the book's data lives beyond research is open (maintainer). This is provisional.
 
 To rebuild the root and `hits.tsv`, from a worktree with the main checkout's
 `ml_vision/tessdata` linked in:
