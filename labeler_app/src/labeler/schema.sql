@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS page (
 -- `region` is authoritative and never recomputed. A bad-crop fix retires a region
 -- and names its successor; nothing is renamed or deleted.
 CREATE TABLE IF NOT EXISTS region (
-    region          text PRIMARY KEY CHECK (region ~ '^((ch):)?p[1-9][0-9]*/[0-9a-f]{16}$'),
+    region          text PRIMARY KEY CHECK (region ~ '^([a-z]+:)?p[1-9][0-9]*/[0-9a-f]{16}$'),
     page            integer NOT NULL REFERENCES page,
     line_id         text NOT NULL,
     ord             integer NOT NULL,
@@ -566,10 +566,11 @@ CREATE TABLE IF NOT EXISTS practice_dispute (
 -- insert names its book (second_book.md, step 1, "The defaults"; applied only once no
 -- revision from before the book key runs, since its inserts name none). A region's id
 -- carries its book's prefix (`ch:p101/<16 hex>`; the Տօնացոյց's has none:
--- grabar_shared.ids), checked against its row's book, so the tables keyed by region need
--- no book. Every statement is idempotent, and the file runs
--- as one transaction (db.apply_schema: one simple query), so the migration is all or
--- nothing.
+-- grabar_shared.ids), checked against its row's book (by its key to the book table, "the
+-- book table" below), so the tables keyed by region need no book. Every statement is
+-- idempotent, and the file runs as one transaction in three batches (db.apply_schema: the
+-- file up to `-- @books` as one simple query, the registry's books as parameters, then
+-- the rest as one simple query), so the migration is all or nothing.
 
 ALTER TABLE page ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
 ALTER TABLE region ADD COLUMN IF NOT EXISTS book text NOT NULL DEFAULT 'tonatsoyts';
@@ -657,11 +658,13 @@ BEGIN
     END LOOP;
 END $$;
 
--- The checks: a region id with a known book's prefix or none, and the row's book the one
--- its prefix names (grabar_shared.ids.REGION_SQL and REGION_BOOK_SQL). Each is replaced
--- only when its definition differs from the one wanted, compared as Postgres prints both
--- (the wanted one made on an empty copy of the table), so a second application scans no
--- table under its lock.
+-- The check: a region id's shape, a prefix of lowercase letters or none
+-- (grabar_shared.ids.REGION_SQL). Which book a prefix names is the `book` table's, below
+-- ("the book table"), so no book is named here. It is replaced only when its definition
+-- differs from the one wanted, compared as Postgres prints both (the wanted one made on an
+-- empty copy of the table), so a second application scans no table under its lock. The
+-- check of a region's book against its prefix that stood here (`region_book_check`,
+-- naming each book) is dropped in the book table's section, once its key replaces it.
 DO $$
 DECLARE
     ck text[];
@@ -670,9 +673,7 @@ DECLARE
 BEGIN
     -- {table, constraint, expression}
     FOREACH ck SLICE 1 IN ARRAY ARRAY[
-        ['region', 'region_region_check', 'region ~ ''^((ch):)?p[1-9][0-9]*/[0-9a-f]{16}$'''],
-        ['region', 'region_book_check',
-         'book = CASE WHEN region LIKE ''ch:%'' THEN ''chashots'' ELSE ''tonatsoyts'' END']
+        ['region', 'region_region_check', 'region ~ ''^([a-z]+:)?p[1-9][0-9]*/[0-9a-f]{16}$''']
     ] LOOP
         EXECUTE format('CREATE TEMP TABLE book_key_want (LIKE %I) ON COMMIT DROP', ck[1]);
         EXECUTE format('ALTER TABLE book_key_want ADD CONSTRAINT want CHECK (%s)', ck[3]);
@@ -864,3 +865,57 @@ CREATE TABLE IF NOT EXISTS requeue (
     note   text,
     at     timestamptz NOT NULL DEFAULT now()
 );
+
+-- ------------------------------------------------------------------ the book table
+-- (docs/backlog/book_catalogue.md, decision 3; maintainer, 2026-12-24.) Every book the
+-- database may hold, with its ids' prefix: the registry's (books/books.toml, read through
+-- grabar_shared.catalogue), whose rows `db.apply_schema` adds where `@books` marks them,
+-- as parameters in this file's transaction (`db.add_books`), so this file names no book.
+-- A new book is a row (`init-db`, or its first `load`), never a change here. A row is
+-- never deleted, and its prefix never changes once ids carry it: a registry whose prefix
+-- differs from a row's is refused.
+CREATE TABLE IF NOT EXISTS book (
+    id        text PRIMARY KEY CHECK (id ~ '^[a-z][a-z0-9_]*$'),
+    prefix    text NOT NULL UNIQUE CHECK (prefix ~ '^[a-z]*$'),
+    added_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (id, prefix)
+);
+-- @books
+
+-- A region's prefix, from its id (grabar_shared.ids.PREFIX_SQL): computed, never written.
+-- Its key to `book (id, prefix)` checks that the prefix is its row's book's, for every
+-- book, where `region_book_check` named each one. Adding the column rewrites `region`
+-- under its lock; the dry run on a copy of the live database times it (the plan's
+-- decision 4). The revision before runs on this schema unchanged: it reads `region`'s
+-- columns by name (its one `SELECT *`, typo_review's, takes an extra column), and it
+-- inserts into `region` naming its columns.
+ALTER TABLE region ADD COLUMN IF NOT EXISTS prefix text NOT NULL
+    GENERATED ALWAYS AS (coalesce(substring(region from '^([a-z]+):'), '')) STORED;
+
+-- Every book column names a book of the table: the tables keyed by (book, page) reach it
+-- through `page`, and a region's book and prefix reach it together. Each key is added
+-- only where it is missing.
+DO $$
+DECLARE
+    fk text[];
+BEGIN
+    -- {table, constraint, its columns, the book table's columns}
+    FOREACH fk SLICE 1 IN ARRAY ARRAY[
+        ['region', 'region_book_prefix_fkey', 'book, prefix', 'id, prefix'],
+        ['page', 'page_book_fkey', 'book', 'id'],
+        ['alert', 'alert_book_fkey', 'book', 'id'],
+        ['release', 'release_book_fkey', 'book', 'id'],
+        ['practice_set', 'practice_set_book_fkey', 'book', 'id'],
+        ['book_trust', 'book_trust_book_fkey', 'book', 'id'],
+        ['trust_change', 'trust_change_book_fkey', 'book', 'id'],
+        ['contributor', 'contributor_book_fkey', 'book', 'id']
+    ] LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                        WHERE conrelid = fk[1]::regclass AND conname = fk[2]) THEN
+            EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I FOREIGN KEY (%s) REFERENCES book (%s)',
+                           fk[1], fk[2], fk[3], fk[4]);
+        END IF;
+    END LOOP;
+END $$;
+-- the key replaces it
+ALTER TABLE region DROP CONSTRAINT IF EXISTS region_book_check;

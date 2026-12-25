@@ -69,7 +69,9 @@ Both books have a PDF page 101.
     published answer;
   - its table maps a prefix to its book, `""` to `tonatsoyts` and `ch` to `chashots`;
     `REGION_SQL` (a known prefix or none) and `REGION_BOOK_SQL` (the prefix's book is the
-    row's) are built from it and are the schema's checks;
+    row's) are built from it and are the schema's checks (since the book table,
+    `book_catalogue.md` decision 3, the check is the shape alone and the region's key to
+    `book` checks its prefix);
   - `labeler_app/src`, `grabar_shared/src` and `edition/src` parse ids only through it.
     `tests/test_book_ids.py` checks the table against `books/books.toml` and the schema's
     checks against the helper's, and refuses in those trees the patterns the helper
@@ -88,7 +90,8 @@ Both books have a PDF page 101.
     and no page. (The book key's deploy left `alert.book` nullable, checked only on an
     alert naming a page, `CHECK (page IS NULL OR book IS NOT NULL)`, for the revision
     before it; the defaults' drop makes it `NOT NULL`, "The defaults".)
-  - a region's prefix names its row's book (`region_book_check`), and a practice attempt
+  - a region's prefix names its row's book (`region_book_check`; the region's key to the
+    book table since `book_catalogue.md` decision 3), and a practice attempt
     is of its set's book (`(set_id, book)` references `practice_set (id, book)`);
   - the indexes by page include the book: `claim_one_per_book_page_pass` and
     `region_book_page` replace `claim_one_per_page_pass` and `region_page`.
