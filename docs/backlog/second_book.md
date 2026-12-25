@@ -1,8 +1,20 @@
 # A second book in the hosted labeler: the Ճաշոց
 
-**Status: steps 1–3 built and live, step 3's provisional rules built (#187)**
-(2026-12-23; step 3 live, labeler-00040-fmm at ae56e9d). Built during R0
-rather than after it (maintainer, 2026-12-22: "continue through the plan"). The licensing
+**Status: steps 1–4 done, step 5 under way: the Ճաշոց is loaded on live and open to contributors**
+(2026-12-24). Steps 1–3 were built and live by 2026-12-23 (labeler-00040-fmm at ae56e9d;
+provisional rules #187). Step 4 (#192, #194, #195, #199) was loaded on 2026-12-24
+(16:30–17:45Z) from main 56659b1, with labeler-00045-pzp live, after a dry run on a copy of
+live: the Տօնացոյց's rows and export were byte-identical and `check_loaded` gave 0
+mismatches. Loaded: 815 pages with the cycle-1 seed; 120 gold lines (`--tasks ceiling`,
+28 left to the practice key); practice pages p101 and p520 with 178 keys (p101.030 left
+out, illegible; keys in `grabar-ocr-private` 18ce167; 10 poorly printed letters recorded on
+p520). On live, `check_loaded` gave 0 mismatches after the load and again after the `book`
+table (#204, 2026-12-25). The Ճաշոց has been in the picker since the load; for a
+contributor trained on the Տօնացոյց its practice is one page (maintainer, 2026-12-23).
+`requeue-provisional` (#196) and #197 are live. Left in step 5: the maintainer corrects
+the 8 known-garbage consensus lines by admin reports (listed below).
+
+The second book was built during R0 rather than after it (maintainer, 2026-12-22: "continue through the plan"). The licensing
 gate passed (2026-12-23, "Licensing gate", below); the Ճաշոց's data stays private until
 step 4 is done (maintainer, 2026-12-23), and no Ճաշոց page reaches a contributor before
 step 5.
