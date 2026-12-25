@@ -10,6 +10,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from grabar_shared import catalogue
 from labeler_fixtures import as_, region
 
 from labeler import cli, db
@@ -124,13 +125,19 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         db.apply_schema(c)
         after = _rows(c)
         catalog = _catalog(c)
+        # the registry's books, each with its prefix (book_catalogue.md, decision 3)
+        assert dict(c.execute("SELECT id, prefix FROM book").fetchall()) == {
+            b.id: b.prefix for b in catalogue.books().values()
+        }
         oids = _book_key_oids(c)
         db.apply_schema(c)  # idempotent
         assert _rows(c) == after
         assert _catalog(c) == catalog
-        # 12 of the book key's, and grown_answer's (book, page) foreign key (Phase 12,
-        # "R1 design", Part 3), made once with its table
-        assert _book_key_oids(c) == oids and len(oids) == 13
+        # 11 of the book key's (its check of a region's book against its prefix gone),
+        # grown_answer's (book, page) foreign key (Phase 12, "R1 design", Part 3), made
+        # once with its table, and the book table's (book_catalogue.md, decision 3): its 5
+        # and the 7 keys to it from the tables outside book_trust
+        assert _book_key_oids(c) == oids and len(oids) == 24
     # the one row added: G2's grown_share (Phase 12, "R1 design", Part 3), seeded where
     # it is missing
     assert {"key": "grown_share", "value": 0.5} in after["config"]
@@ -140,6 +147,9 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
         for b, a in zip(before[t], after[t]):
             if t in BOOKED:
                 assert a.pop("book") == "tonatsoyts", t
+            if t == "region":  # computed from its id: the Տօնացոյց's, none
+                assert a.pop("prefix") == ""
+
             if t == "practice_set":  # a full set (trust per book)
                 assert a.pop("short") is False
             if t == "contributor":  # no book chosen yet: the Տօնացոյց is served (step 3)
@@ -159,9 +169,10 @@ def test_the_book_key_migrates_a_database_holding_work(pg_url: str) -> None:
     assert cons["practice_attempt", "practice_attempt_set_book_fkey"] == (
         "FOREIGN KEY (set_id, book) REFERENCES practice_set(id, book)"
     )
-    assert " ".join(cons["region", "region_book_check"].split()) == (
-        "CHECK ((book = CASE WHEN (region ~~ 'ch:%'::text) THEN 'chashots'::text "
-        "ELSE 'tonatsoyts'::text END))"
+    # a region's book against its prefix: the key to the book table, naming no book
+    assert ("region", "region_book_check") not in cons
+    assert cons["region", "region_book_prefix_fkey"] == (
+        "FOREIGN KEY (book, prefix) REFERENCES book(id, prefix)"
     )
     indexes = {name: d for _, name, d in catalog[1]}
     assert "(book, page, pass)" in indexes["claim_one_per_book_page_pass"]
@@ -337,9 +348,10 @@ def test_a_page_loads_only_with_its_books_ids(pool, seeded) -> None:
 
 
 def test_the_region_check_takes_a_known_prefix_of_its_book(pool, seeded) -> None:
-    """A region's id has a known book's prefix or none, and that book is its row's: a
-    ``ch:`` region of the Տօնացոյց, an unprefixed one of the Ճաշոց, or an unknown prefix
-    is refused by the database itself."""
+    """A region's id has a prefix of lowercase letters or none (the check), and its
+    prefix is its row's book's (the key to the book table): a malformed id, a ``ch:``
+    region of the Տօնացոյց, an unprefixed one of the Ճաշոց, or an unknown prefix is
+    refused by the database itself."""
     with pool.connection() as c:
         c.execute(
             "INSERT INTO page (book, page, layout, width, height, image) "
@@ -349,16 +361,17 @@ def test_the_region_check_takes_a_known_prefix_of_its_book(pool, seeded) -> None
             "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
             "VALUES ('ch:p7/0123456789abcdef', 'chashots', 7, 'ch:p7.001', 1, '[]', '[]')"
         )
-        for book, page, bad in (
-            ("chashots", 7, "CH:p7/0123456789abcdef"),
-            ("chashots", 7, "ch:p7/0123456789ABCDEF"),
-            ("chashots", 7, "ch:7/0123456789abcdef"),
-            ("chashots", 7, "ch:p07/0123456789abcdef"),
-            ("chashots", 7, "zz:p7/0123456789abcdef"),
-            ("chashots", 7, "p7/0123456789abcdef"),
-            ("tonatsoyts", 520, "ch:p520/0123456789abcdef"),
+        check, key = psycopg.errors.CheckViolation, psycopg.errors.ForeignKeyViolation
+        for book, page, bad, refusal in (
+            ("chashots", 7, "CH:p7/0123456789abcdef", check),
+            ("chashots", 7, "ch:p7/0123456789ABCDEF", check),
+            ("chashots", 7, "ch:7/0123456789abcdef", check),
+            ("chashots", 7, "ch:p07/0123456789abcdef", check),
+            ("chashots", 7, "zz:p7/0123456789abcdef", key),
+            ("chashots", 7, "p7/0123456789abcdef", key),
+            ("tonatsoyts", 520, "ch:p520/0123456789abcdef", key),
         ):
-            with pytest.raises(psycopg.errors.CheckViolation), c.transaction():
+            with pytest.raises(refusal), c.transaction():
                 c.execute(
                     "INSERT INTO region (region, book, page, line_id, ord, boundary, bbox) "
                     "VALUES (%s, %s, %s, 'x', 2, '[]', '[]')",

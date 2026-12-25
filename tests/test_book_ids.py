@@ -65,13 +65,29 @@ def test_the_two_readers_of_the_registry_agree() -> None:
 
 def test_the_schema_checks_regions_with_the_helpers_patterns() -> None:
     """The table's own check and the migration's (in a quoted string, its quotes doubled)
-    are the helper's pattern; the check of a region's book against its prefix is the
-    helper's expression."""
+    are the helper's pattern, and the region's prefix column is the helper's expression,
+    which reads the prefix as the helper does."""
     text = SCHEMA.read_text(encoding="utf-8")
     plain = re.findall(r"region ~ '([^']+)'", text)
     quoted = re.findall(r"region ~ ''([^']+)''", text)
     assert len(plain) == 1 and len(quoted) == 1 and set(plain + quoted) == {ids.REGION_SQL}
-    assert re.sub(r"\s+", " ", text).count(ids.REGION_BOOK_SQL.replace("'", "''")) == 1
+    assert text.count(f"GENERATED ALWAYS AS ({ids.PREFIX_SQL}) STORED") == 1
+    for prefix, book in ids.book_prefixes().items():
+        region = ids.region_id(book, 7, "0123456789abcdef")
+        assert re.fullmatch(ids.REGION_SQL, region)
+        assert (re.match(r"([a-z]+):", region) or [None, ""])[1] == prefix
+
+
+def test_the_schema_names_no_book_in_its_book_table() -> None:
+    """No book is named in the region's checks or the book table's section: the rows
+    come from the registry (``labeler.db.add_books``), so a new book needs no change
+    there."""
+    text = SCHEMA.read_text(encoding="utf-8")
+    section = text[text.index("the book table\n"):]
+    assert "-- @books\n" in section and "INSERT" not in section
+    named = [b for b in books.registry() if f"'{b}'" in section or f"''{b}''" in section]
+    assert not named
+    assert not [b for b in books.registry() if b != ids.DEFAULT_BOOK and b in text]
 
 
 def test_ids_are_parsed_only_by_the_helper() -> None:

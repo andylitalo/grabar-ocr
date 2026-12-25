@@ -63,6 +63,7 @@ def test_sign_in(client: TestClient, pool) -> None:
         "trust": "trained",
         "practice": None,
         "verification": None,  # not provisional (labeler.practice.verification)
+        "paused_practice": [],  # no practice page kept on another book (BA-11)
         "claim": None,
         "notice": None,
         "agreement": me["agreement"],

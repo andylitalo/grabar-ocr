@@ -1046,10 +1046,21 @@ def test_a_finished_set_takes_no_flag_once_a_new_set_began(
     assert r.status_code == 409 and "can't be flagged" in r.json()["detail"]
 
 
-def test_a_ruling_that_ends_a_set_stops_its_open_page(client, pool, practice_page, seeded) -> None:
+def _pause(pool, aid: int, paused: bool) -> None:
+    """The attempt paused, as its book leaving ``live`` pauses it (BA-11:
+    ``claims.pause_unserved_practice``), when ``paused``."""
+    if paused:
+        with pool.connection() as c:
+            c.execute("UPDATE practice_attempt SET state = 'paused' WHERE id = %s", (aid,))
+
+
+@pytest.mark.parametrize("paused", [False, True])
+def test_a_ruling_that_ends_a_set_stops_its_open_page(
+    client, pool, practice_page, seeded, paused: bool
+) -> None:
     """#154 review: a line flagged on page 1, page 1 finished, page 2 opened; the ruling
     key-right fails the set, which stops page 2, so the next start opens a new set
-    instead of a 409 on a page left open."""
+    instead of a 409 on a page left open. Page 2 paused (BA-11) is stopped the same."""
     more_pages(pool, seeded, 531, 532)
     one = start(client)
     aid = one["attempt"]["id"]
@@ -1064,6 +1075,7 @@ def test_a_ruling_that_ends_a_set_stops_its_open_page(client, pool, practice_pag
     aid2 = two["attempt"]["id"]
     first = two["lines"][0]["region"]
     put(client, aid2, first, text=key_of(first))
+    _pause(pool, aid2, paused)
     with pool.connection() as c:
         (d,) = practice.disputes(c)
         assert practice.rule(c, d["id"], "key-right")["set_state"] == "failed"
@@ -1075,13 +1087,14 @@ def test_a_ruling_that_ends_a_set_stops_its_open_page(client, pool, practice_pag
     assert start(client)["set"]["n"] == 2
 
 
+@pytest.mark.parametrize("paused", [False, True])
 def test_a_ruling_can_pass_an_older_failed_set_and_stops_the_newer_one(
-    client, pool, practice_page, seeded
+    client, pool, practice_page, seeded, paused: bool
 ) -> None:
     """#154 review: set 1 fails at its last page's last line, which is then flagged (the
     set stays failed); set 2 begins. The key is fixed and ruled key-fixed: set 1 passes,
     the person is trained, and set 2 and its open page are stopped. A stopped set's
-    number is never given again."""
+    number is never given again. Set 2's page paused (BA-11) is stopped the same."""
     more_pages(pool, seeded, 531, 532, 533)
     one = start(client)
     all_right(client, one)
@@ -1098,6 +1111,7 @@ def test_a_ruling_can_pass_an_older_failed_set_and_stops_the_newer_one(
     assert set_state(pool, aid) == "failed"  # a flag doesn't reopen it
     newer = start(client)
     assert (newer["set"]["n"], newer["attempt"]["page"]) == (2, 532)
+    _pause(pool, newer["attempt"]["id"], paused)
     fixed = {"text": broken(bad), "status": "done", "prefill": None}
     with pool.connection() as c:
         cli.load_practice(c, key_files(seeded / "fix531", page=531, records={bad: fixed}), [531])
@@ -1111,13 +1125,15 @@ def test_a_ruling_can_pass_an_older_failed_set_and_stops_the_newer_one(
     assert len(alerts(pool, "practice set failed")) == 1
 
 
+@pytest.mark.parametrize("paused", [False, True])
 def test_a_ruling_reopens_a_set_that_failed_early_and_stops_the_newer_one(
-    client, pool, practice_page, seeded
+    client, pool, practice_page, seeded, paused: bool
 ) -> None:
     """Maintainer, 2026-12-15: a ruling re-scores a set as if the key had been right from
     the start. Set 1 fails at its first page's last line, which is flagged; set 2 begins.
     key-fixed reopens set 1 (no new alert, no longer a failed set), stops set 2, and the
-    person carries on with set 1's second page. Failing it again alerts again."""
+    person carries on with set 1's second page. Failing it again alerts again. Set 2's
+    page paused (BA-11) is stopped the same."""
     more_pages(pool, seeded, 531, 532)
     one = start(client)
     aid = one["attempt"]["id"]
@@ -1130,6 +1146,7 @@ def test_a_ruling_reopens_a_set_that_failed_early_and_stops_the_newer_one(
     assert dispute(client, aid, bad).status_code == 200
     newer = start(client)
     assert (newer["set"]["n"], newer["attempt"]["page"]) == (2, 531)
+    _pause(pool, newer["attempt"]["id"], paused)
     fixed = {"text": broken(bad), "status": "done", "prefill": None}
     with pool.connection() as c:
         cli.load_practice(c, key_files(seeded / "fix530", records={bad: fixed}), [PAGE])

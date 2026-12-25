@@ -105,9 +105,11 @@ def test_the_sql_check_matches_the_parser() -> None:
     sql = re.compile(ids.REGION_SQL)
     for good in (f"p520/{HEX}", f"ch:p101/{HEX}"):
         assert sql.search(good) and ids.is_region(good)
-    for bad in (f"520/{HEX}", f"CH:p520/{HEX}", f"p520/{HEX.upper()}", f"zz:p520/{HEX}",
-                f"p0520/{HEX}"):
+    for bad in (f"520/{HEX}", f"CH:p520/{HEX}", f"p520/{HEX.upper()}", f"p0520/{HEX}"):
         assert not sql.search(bad) and not ids.is_region(bad)
+    # the SQL check is the shape alone: a prefix no book has is refused by the region's
+    # key to the book table (labeler schema.sql, "the book table"), the parser by the registry
+    assert sql.search(f"zz:p520/{HEX}") and not ids.is_region(f"zz:p520/{HEX}")
 
 
 @pytest.mark.parametrize(

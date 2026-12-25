@@ -685,6 +685,27 @@ def test_a_contributor_in_practice_is_sent_to_practice_not_real_pages() -> None:
     assert '"/api/practice", { method: "POST" }' in _function(js, "practiceGo")
 
 
+def test_a_paused_practice_page_is_named_on_home_and_picked_up_from_the_card() -> None:
+    """BA-11 (maintainer, 2026-12-24): GET /api/me's `paused_practice` puts one line on
+    home, whichever card it shows, for each practice page kept on another book; the
+    practice card of a book with its page paused offers to pick it up (POST
+    /api/practice, as any start)."""
+    html = (WEB / "index.html").read_text()
+    home = html.split('<section id="home"')[1].split("</section>")[0]
+    assert '<p id="paused-note" class="notice" hidden></p>' in home
+    js = (WEB / "app.js").read_text()
+    body = _function(js, "home")
+    away = body.index("const away =")
+    assert body.index("pausedNote(me.paused_practice || []);") < away
+    note = _function(js, "pausedNote")
+    assert "is paused while the book is unavailable" in note and "pageName(p)" in note
+    assert "p.served" in note and "to pick it up" in note
+    practice_home = _function(js, "practiceHome")
+    paused = practice_home.index('st.state === "active" && st.paused')
+    assert paused < practice_home.index('} else if (st.state === "active") {')
+    assert "`Pick up practice page ${at} where you left it`" in practice_home
+
+
 def test_practice_reuses_the_label_screen_with_a_banner_and_no_cant_finish() -> None:
     js = (WEB / "app.js").read_text()
     body = js.split("async function enter(pkg, mode = \"label\") {")[1].split("\nasync function ")[0]

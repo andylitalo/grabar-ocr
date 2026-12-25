@@ -1,9 +1,7 @@
 # The books grabar-ocr reads, one entry each (docs/backlog/multi_book_repo.md). Adding a book
 # is an entry here, plus books/<id>.py for its rules; the labeler reads its id prefix,
 # layout, status and catalogue fields from here, never from a copy
-# (docs/backlog/book_catalogue.md, "What a registry entry says", for every field). Until
-# the book table (its decision 3) is built, a new prefix also needs the region checks in
-# labeler_app/src/labeler/schema.sql.
+# (docs/backlog/book_catalogue.md, "What a registry entry says", for every field).
 #
 # - `root`: the book's data root (data/, runs/ and the render folder sit under it as they do
 #   in this repo); a relative root is taken from this checkout. GRABAR_BOOK chooses a book;

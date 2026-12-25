@@ -14,7 +14,8 @@
 
 Every place in ``labeler_app/``, ``grabar_shared/`` and ``edition/`` that reads a page or a
 book out of an id goes through here (``tests/test_book_ids.py`` refuses a hand-written
-pattern elsewhere). The schema's ``region`` check is ``REGION_SQL``.
+pattern elsewhere). The schema's ``region`` check is ``REGION_SQL``, and its prefix
+column ``PREFIX_SQL``.
 
 Stdlib only.
 """
@@ -47,17 +48,13 @@ def book_prefixes() -> dict[str, str]:
     return catalogue.prefixes()
 
 
-# The schema's checks on ``region`` (labeler_app/src/labeler/schema.sql, which holds
-# these texts; tests/test_book_ids.py checks it): an id with a known prefix or none, and
-# the row's ``book`` the one its prefix names. Made from the registry's books
-_BOOKS = book_prefixes()
-_KNOWN = "|".join(re.escape(p) for p in _BOOKS if p)
-REGION_SQL = f"^(({_KNOWN}):)?p[1-9][0-9]*/[0-9a-f]{{16}}$"
-REGION_BOOK_SQL = (
-    "book = CASE "
-    + " ".join(f"WHEN region LIKE '{p}:%' THEN '{b}'" for p, b in _BOOKS.items() if p)
-    + f" ELSE '{_BOOKS['']}' END"
-)
+# What the schema checks of ``region`` (labeler_app/src/labeler/schema.sql, which holds
+# these texts; tests/test_book_ids.py checks it), naming no book: an id's shape, with a
+# prefix of lowercase letters or none (``_REGION``'s), and its prefix, computed from the
+# id into ``region.prefix``, whose key to the ``book`` table checks it is its row's book's
+# (docs/backlog/book_catalogue.md, decision 3)
+REGION_SQL = "^([a-z]+:)?p[1-9][0-9]*/[0-9a-f]{16}$"
+PREFIX_SQL = "coalesce(substring(region from '^([a-z]+):'), '')"
 
 
 class UnknownPrefix(ValueError):

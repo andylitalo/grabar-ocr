@@ -438,6 +438,7 @@ function home(me) {
   $("notice").hidden = !me.notice;
   $("notice").textContent = me.notice || "";
   verifyNote(me.verification);
+  pausedNote(me.paused_practice || []);
   $("decide-card").hidden = true;
   $("checks-wrap").hidden = true;
   for (const id of [
@@ -673,6 +674,18 @@ function verifyNote(v) {
   $("verify-note").textContent = VERIFY_NOTE;
 }
 
+function pausedNote(kept) {
+  // My practice pages kept on other books (GET /api/me's `paused_practice`; BA-11,
+  // maintainer, 2026-12-24): paused while a book isn't served, kept as I left it, and
+  // picked up from that book's practice card once it is again.
+  $("paused-note").hidden = !kept.length;
+  $("paused-note").textContent = kept.map((p) => (p.served
+    ? `Your practice on ${p.title} is paused: ${pageName(p)} is kept as you left it. `
+      + `Choose ${p.title} to pick it up.`
+    : `Your practice on ${p.title} is paused while the book is unavailable: `
+      + `${pageName(p)} is kept as you left it.`)).join(" ");
+}
+
 function practiceHome(me) {
   // Where a contributor in practice stands (GET /api/me's `practice`), and the one way
   // on: start or continue a practice page of a set. Blocked after 3 failed sets, waiting
@@ -695,7 +708,13 @@ function practiceHome(me) {
   } else {
     const at = practiceAt(st.next);
     $("practice-cta").hidden = false;
-    if (st.state === "active") {
+    if (st.state === "active" && st.paused) {
+      // paused while the book wasn't served (BA-11): the same page, as I left it
+      title = "Practice";
+      text = "Your practice page was paused while this book was unavailable. It is kept as "
+        + "you left it.";
+      go.textContent = `Pick up practice page ${at} where you left it`;
+    } else if (st.state === "active") {
       title = "Practice";
       text = "You have a practice page open.";
       go.textContent = `Continue practice page ${at}`;
@@ -843,7 +862,8 @@ function printedAs(e) {
   // parts both start at 1 (GET /api/me's `books[].parts`: the Ճաշոց's; maintainer,
   // 2026-12-23): "Part 1, printed 95". "" when none is printed.
   if (!e.page_number) return "";
-  const parts = S.books.find((b) => b.id === e.book)?.parts || [];
+  // a kept practice page's book may not be served: its own `parts` (paused_practice)
+  const parts = e.parts || S.books.find((b) => b.id === e.book)?.parts || [];
   const part = parts.find(([first, last]) => first <= e.page && e.page <= last);
   return part ? `${part[2]}, printed ${e.page_number}` : `printed ${e.page_number}`;
 }

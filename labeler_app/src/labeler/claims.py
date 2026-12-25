@@ -273,11 +273,13 @@ def book_named(conn: psycopg.Connection, me: dict, book: str | None) -> str:
 
 def pause_unserved_practice(conn: psycopg.Connection, me: dict) -> None:
     """My open practice page on a book no longer served to me pauses (BA-11): its
-    attempt is stopped, which counts as no try, and its set stays open, never failed, to
-    go on from that page when the book is served to me again. So it holds up neither my
-    choice of another book nor my practice there (one open practice page in all)."""
+    attempt is ``paused``, kept as it was (its lines, plants and saves), the same try, and
+    its set stays open, never failed. It takes no saves until I pick it up again from the
+    book's practice card once the book is served to me again (``practice.start``). So it
+    holds up neither my choice of another book nor my practice there (one open practice
+    page in all, ``practice_attempt_one_active``; one paused per book)."""
     conn.execute(
-        "UPDATE practice_attempt SET state = 'stopped', ended_at = now() "
+        "UPDATE practice_attempt SET state = 'paused' "
         "WHERE contributor = %s AND state = 'active' AND NOT (book = ANY(%s))",
         (me["id"], served_books(conn, is_admin(me))),
     )
