@@ -143,13 +143,20 @@ def test_the_pick_screen_draws_from_the_chosen_book(pool, seeded, client: TestCl
     assert waiting()["count"] == 1
 
 
-def test_home_shows_the_picker_only_for_two_books() -> None:
+def test_home_names_the_book_and_links_the_catalogue_only_for_two_books() -> None:
+    """Home's "Working on: ‹title› · Change book ›" and the top bar's Books link show once
+    two or more books are served to me (admins: always), so a screen with one book is as
+    it was (docs/backlog/book_catalogue.md, BA-6)."""
     js = (WEB / "app.js").read_text()
-    picker = js[js.index("function bookPicker(me)"):js.index("// The convention for a poorly")]
-    assert "el.hidden = books.length < 2;" in picker
-    assert '"/api/me/book"' in picker
+    working = js[js.index("function workingOn(me)"):js.index("function current(id)")]
+    assert "const many = (me.books || []).length > 1;" in working
+    assert '$("working-on").hidden = !many;' in working
+    assert '$("nav-books").hidden = !admin && !many;' in working
     html = (WEB / "index.html").read_text()
-    assert 'id="book-picker" class="book-picker"' in html and "hidden></div>" in html
+    assert '<p id="working-on" class="working-on" hidden>Working on:' in html
+    assert '<a href="#books">Change book' in html
+    assert '<a id="nav-books" href="#books" hidden>Books' in html
+    assert "book-picker" not in html and "bookPicker" not in js
     assert region(520, 1)  # the fixture's ids are the Տօնացոյց's
 
 

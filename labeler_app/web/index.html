@@ -10,14 +10,16 @@
 </head>
 <body>
 <!-- the top bar, as on the admin page (chrome.css; maintainer, 2026-12-23: D1): the name goes
-     home, as the label screen's Home button goes (app.js, toHome); Labeling | Admin for
-     admins only (a contributor has one destination: no nav), hidden on the label screen;
-     the account menu -->
+     home, as the label screen's Home button goes (app.js, toHome); Labeling | Books · ‹the
+     current book› | Admin: Books once there are two books to show, or for an admin
+     (docs/backlog/book_catalogue.md, BA-6), Admin for admins only (a contributor with one
+     book has one destination: no nav), hidden on the label screen; the account menu -->
 <header class="topbar">
   <a id="title-home" class="brand" href="/">Grabar OCR<span class="long"> labeler</span></a>
   <nav id="nav" class="nav" aria-label="Main" hidden>
     <a id="nav-label" href="/" aria-current="page">Labeling</a>
-    <a id="nav-admin" href="admin.html">Admin <span id="nav-badge" class="badge" hidden></span></a>
+    <a id="nav-books" href="#books" hidden>Books<span id="nav-book" class="nav-book"></span></a>
+    <a id="nav-admin" href="admin.html" hidden>Admin <span id="nav-badge" class="badge" hidden></span></a>
   </nav>
   <details id="account" class="account" hidden>
     <summary><span class="sr-only">Account menu: </span><span id="who" class="name"></span></summary>
@@ -76,9 +78,10 @@
 
   <section id="home" hidden>
     <h1 id="hello"></h1>
-    <!-- the book picker (claims.choose): only once two or more books have pages loaded -->
-    <div id="book-picker" class="book-picker" role="group" aria-label="The book you work on"
-         hidden></div>
+    <!-- the book I work on, and the way to the catalogue (#books): only once two or more
+         books are served to me, so a screen with one book is as it was -->
+    <p id="working-on" class="working-on" hidden>Working on: <strong id="working-title"
+      lang="hy"></strong> · <a href="#books">Change book <span aria-hidden="true">›</span></a></p>
     <p id="notice" class="notice" hidden></p>
     <!-- provisional on this book: where the check after a one-page practice set stands -->
     <p id="verify-note" class="notice" hidden></p>
@@ -210,6 +213,23 @@
       <p id="open-msg" class="error" aria-live="polite"></p>
       </div>
     </details>
+  </section>
+
+  <!-- the book catalogue (GET /api/books; docs/backlog/book_catalogue.md, BA-6): every book
+       I may see, searched and paged on the client, 12 cards to a page -->
+  <section id="books" hidden>
+    <h1 id="books-title">Books</h1>
+    <p id="books-unregistered" class="notice" role="status" hidden></p>
+    <div class="books-bar">
+      <label class="books-search"><span class="sr-only">Search the books</span>
+        <input id="books-q" type="search" autocomplete="off"
+          placeholder="Search titles, descriptions, editions …"></label>
+      <div id="books-pager"></div>
+    </div>
+    <p id="books-msg" class="books-error" aria-live="polite"></p>
+    <!-- a live region kept in the page, so a search that finds nothing is announced -->
+    <p id="books-none" class="books-none" role="status"></p>
+    <ul id="book-cards" class="book-cards"></ul>
   </section>
 
   <section id="label" hidden>

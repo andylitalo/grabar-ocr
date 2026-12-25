@@ -36,7 +36,8 @@ import { setup } from "./auth.js";
 import { marked, withMarks } from "./marks.js";
 import { LINE_MAX } from "./limits.js";
 import { cutLine, loadImage, outline, viewFor } from "./lines.js";
-import { Pager, adminBadge, ago, attentionCount, el, rememberAll, wireTopbar } from "./chrome.js";
+import { Pager, adminBadge, ago, attentionCount, el, plural, rememberAll, wireTopbar }
+  from "./chrome.js";
 
 const PALETTE = ["՚", "՛", "՜", "՝", "՞", "՟", "։", "֊", "․", "—", "«", "»"];
 const SIGNED_OUT = "Your sign-in ran out: sign in again to send your saves.";
@@ -267,9 +268,14 @@ async function flush() {
 function show(id) {
   // One screen at a time. Its class on the body sets its layout (app.css), and hides the
   // top bar's nav on the label screen, focus mode, and the agreement (chrome.css)
-  for (const s of ["signin", "agreement", "home", "label", "done"]) {
+  for (const s of ["signin", "agreement", "home", "books", "label", "done"]) {
     $(s).hidden = s !== id;
     document.body.classList.toggle(`screen-${s}`, s === id); // each screen's layout (app.css)
+  }
+  // any other screen leaves #books, so the Books link and "Change book" open it again; the
+  // sign-in keeps it, for start() to open once signed in
+  if (id !== "books" && id !== "signin" && location.hash === "#books") {
+    history.replaceState(null, "", location.pathname + location.search);
   }
 }
 
@@ -286,6 +292,9 @@ function showSignIn(message, forms = true) {
 }
 
 async function start() {
+  // /#books (a reload, a bookmark, the admin page's Books link) opens the catalogue: read
+  // first, since home() shows home, which clears the hash
+  const wantBooks = location.hash === "#books";
   let me;
   try {
     S.rules = (await api("/api/text-rules")).data;
@@ -319,6 +328,8 @@ async function start() {
   if (location.hash === "#agreement") {
     history.replaceState(null, "", location.pathname);
     if (me.data.agreement.agreed) agreementScreen();
+  } else if (wantBooks && me.data.agreement.agreed) {
+    booksScreen();
   }
 }
 
@@ -416,9 +427,11 @@ function home(me) {
   show("home");
   S.mode = "label";
   S.books = me.books || [];
+  S.role = me.role;
+  S.agreed = true;
   const name = (me.first_name || "").trim();
   $("hello").textContent = name ? `Hi ${name}` : "Hi there!";
-  bookPicker(me);
+  workingOn(me);
   $("finished-pages").replaceChildren();
   $("finished-wrap").hidden = true; // the dashboard lists them (finishedPages)
   $("home-error").textContent = "";
@@ -433,9 +446,6 @@ function home(me) {
   ]) {
     $(id).hidden = true;
   }
-  // the top bar's Labeling | Admin, for admins only (a contributor has one destination);
-  // the admin page's routes refuse anyone else
-  $("nav").hidden = me.role !== "admin";
   // admins: open a chosen page (the server takes `page` from any worker; only admins get
   // the control)
   $("open-card").hidden = me.role !== "admin";
@@ -460,31 +470,176 @@ function home(me) {
   }
 }
 
-function bookPicker(me) {
-  // The book I work on (GET /api/me's `book` and `books`; POST /api/me/book): shown only
-  // once two or more books have pages loaded, so a screen with one book is as it was. The
-  // queue, the search and my claims are the chosen book's; choosing another is refused
-  // while I hold a page (the server's reason shows on home).
-  const el = $("book-picker");
-  const books = me.books || [];
-  el.innerHTML = "";
-  el.hidden = books.length < 2;
-  for (const b of books) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = b.title;
-    button.setAttribute("aria-pressed", String(b.id === me.book));
-    button.onclick = async () => {
-      if (b.id === me.book) return;
-      const r = await api("/api/me/book", { method: "POST", body: { book: b.id } });
-      if (r.status !== 200) {
-        $("home-error").textContent = detail(r);
-        return;
-      }
-      goHome();
-    };
-    el.appendChild(button);
+function workingOn(me) {
+  // The book I work on, and the way to the catalogue (#books): home's "Working on" line and
+  // the top bar's Books link show once two or more books are served to me, so a screen
+  // with one book is as it was; admins always have the Books link, since the catalogue
+  // shows them every book in the registry (docs/backlog/book_catalogue.md, BA-6). The
+  // queue, the search and my claims are the chosen book's.
+  const many = (me.books || []).length > 1;
+  const admin = me.role === "admin";
+  const title = (me.books || []).find((b) => b.id === me.book)?.title || "";
+  $("working-on").hidden = !many;
+  $("working-title").textContent = title;
+  $("nav").hidden = !admin && !many;
+  $("nav-books").hidden = !admin && !many;
+  $("nav-admin").hidden = !admin;
+  $("nav-book").textContent = title ? ` · ${title}` : "";
+  current("nav-label");
+}
+
+function current(id) {
+  // the top bar's link to the screen shown
+  for (const a of ["nav-label", "nav-books"]) {
+    if (a === id) $(a).setAttribute("aria-current", "page");
+    else $(a).removeAttribute("aria-current");
   }
+}
+
+// --- the book catalogue (#books; GET /api/books; docs/backlog/book_catalogue.md, BA-6) --
+
+const BOOKS_SHOWN = 12; // cards to a page
+const TRUST_SHOWN = {
+  practice: "practice pages first",
+  provisional: "provisional",
+  trained: "trained",
+  paused: "paused",
+};
+const STATUS_SHOWN = { live: "live", loaded: "admins only", research: "research only" };
+let SHELF = null; // GET /api/books as last loaded
+let SHELF_PAGER = null;
+
+// A search folds case and compatibility forms (Armenian too: Ա and ա, և and եւ)
+const foldSearch = (t) => (t || "").normalize("NFKC").toLocaleLowerCase();
+
+function bookText(b) {
+  // what a search reads on a card: its titles, description, edition, language, script and
+  // keywords
+  const e = b.edition || {};
+  return foldSearch([b.title, b.title_en, b.description, e.place, e.press, e.year, b.language,
+    b.script, ...(b.keywords || [])].filter((x) => x !== null && x !== undefined).join("\n"));
+}
+
+async function booksScreen() {
+  if (!S.uid || !S.agreed) return;
+  show("books");
+  // the view's address, so a reload opens it again (start() showed home first, which
+  // cleared it)
+  if (location.hash !== "#books") history.replaceState(null, "", "#books");
+  S.mode = "label";
+  current("nav-books");
+  window.scrollTo(0, 0);
+  $("books-title").setAttribute("tabindex", "-1");
+  $("books-title").focus({ preventScroll: true });
+  $("books-msg").textContent = "";
+  let r;
+  try {
+    r = await api("/api/books");
+  } catch (e) {
+    r = { status: 0, data: null };
+  }
+  if (r.status !== 200) {
+    $("books-msg").textContent = `The books didn't load (${r.status ? detail(r)
+      : "no connection"}): reload the page to try again.`;
+    return;
+  }
+  SHELF = r.data;
+  const gone = SHELF.unregistered || [];
+  // admins: books with pages that the registry doesn't name, served to no one (BA-11)
+  $("books-unregistered").hidden = !gone.length;
+  $("books-unregistered").textContent = gone.length
+    ? `Unregistered, served to no one: ${gone.map((u) => `${u.id} (${plural(u.loaded, "page")})`)
+      .join(", ")}. Their pages are loaded, but books/books.toml has no entry for them.`
+    : "";
+  if (!SHELF_PAGER) {
+    SHELF_PAGER = new Pager($("books-pager"), {
+      heading: $("books-title"), size: BOOKS_SHOWN, noun: "books", render: drawShelf,
+      labels: ["Previous", "Next"],
+    });
+  }
+  filterShelf();
+}
+
+function filterShelf() {
+  if (!SHELF) return;
+  const q = foldSearch($("books-q").value.trim());
+  const rows = SHELF.books.filter((b) => !q || bookText(b).includes(q));
+  $("books-none").textContent = rows.length || !SHELF.books.length ? ""
+    : "No book matches your search.";
+  SHELF_PAGER.set(rows);
+}
+
+function drawShelf(rows) {
+  $("book-cards").replaceChildren(...rows.map(bookCard));
+}
+
+function bookCard(b) {
+  // A card: the Armenian title, the English title, the edition line and the description;
+  // chips for the PDF pages, the parts and the script (and, for admins, the status); how
+  // far it is done; my trust on it; "Work on this book" or "Current". A research book
+  // (admins only) is greyed out, with no button.
+  const admin = S.role === "admin";
+  const now = b.id === SHELF.book;
+  const e = b.edition || {};
+  const chip = (text, cls = "") => el("span", { class: `chip ${cls}`.trim() }, text);
+  const chips = [chip(`PDF pp.${b.pages[0]}–${b.pages[1]}`)];
+  if (b.parts.length) chips.push(chip(`${b.parts.length} parts`));
+  chips.push(chip(b.script));
+  // the status, a badge for admins (a research book's, "research only", with its dashed frame)
+  if (admin && b.status) chips.push(chip(STATUS_SHOWN[b.status] || b.status, `status-${b.status}`));
+  let done;
+  if (b.progress && b.progress.pages) {
+    const bar = el("progress", { max: b.progress.pages, value: b.progress.pages_done });
+    const pct = Math.round((100 * b.progress.pages_done) / b.progress.pages);
+    done = el("div", { class: "book-done" }, bar,
+      el("span", {}, `${b.progress.pages_done.toLocaleString()} of `
+        + `${b.progress.pages.toLocaleString()} pages done (${pct}%)`));
+  } else {
+    done = el("div", { class: "book-done hint" }, b.loaded ? "No pages to label yet"
+      : "No pages loaded");
+  }
+  const foot = el("div", { class: "book-foot" });
+  if (now) {
+    foot.append(el("button", { type: "button", class: "round", disabled: true,
+      "aria-current": "true" }, "Current"));
+  } else if (b.served) {
+    const go = el("button", { type: "button", class: "primary round" }, "Work on this book");
+    go.setAttribute("aria-label", `Work on this book: ${b.title}`);
+    go.onclick = () => chooseBook(b, go);
+    foot.append(go);
+  }
+  if (admin && now) foot.append(el("a", { class: "book-admin", href: "admin.html" }, "Admin view ›"));
+  return el("li", { class: `book-card${now ? " current" : ""}${b.status === "research" ? " research" : ""}` },
+    el("h2", { lang: "hy" }, b.title),
+    el("p", { class: "book-en" }, b.title_en),
+    el("p", { class: "book-edition" }, [e.place, e.press, e.year].filter(Boolean).join(", ")),
+    el("p", { class: "book-desc" }, b.description),
+    el("p", { class: "chips" }, ...chips),
+    done,
+    // an admin's trust says nothing (practice.gate lets admins through)
+    el("p", { class: "book-trust hint" },
+      `You: ${admin ? "admin" : TRUST_SHOWN[b.trust] || b.trust}`),
+    foot);
+}
+
+async function chooseBook(b, button) {
+  // POST /api/me/book, then home on that book; refused while I hold a page of another,
+  // or have a practice page of another open (the server's reason shows here)
+  button.disabled = true;
+  $("books-msg").textContent = "";
+  let r;
+  try {
+    r = await api("/api/me/book", { method: "POST", body: { book: b.id } });
+  } catch (e) {
+    r = { status: 0, data: null };
+  }
+  button.disabled = false;
+  if (r.status !== 200) {
+    $("books-msg").textContent = r.status ? detail(r) : "No connection: try again.";
+    return;
+  }
+  history.replaceState(null, "", location.pathname);
+  goHome();
 }
 
 // The convention for a poorly printed letter (maintainer, 2026-12-08; Phase 12, "Text
@@ -2977,6 +3132,18 @@ function wire() {
   $("practice-go").onclick = practiceGo;
   $("fb-next").onclick = practiceNext;
   $("home-btn").onclick = toHome;
+  $("books-q").addEventListener("input", filterShelf);
+  // #books opens the catalogue (the top bar's Books link, home's "Change book"); leaving
+  // it (Back, the Labeling link) goes home
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#books") booksScreen();
+    else if (!$("books").hidden) goHome();
+  });
+  $("nav-label").onclick = (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    toHome();
+  };
   $("title-home").onclick = (e) => {
     // a plain click goes home in the page; ⌘/ctrl/shift + click, or the middle button,
     // opens it as a link does

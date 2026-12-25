@@ -29,7 +29,8 @@ from grabar_shared import text as tx
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import accuracy, adjudicate, admin as admin_stats, agreement, claims, db, known, practice
+from . import accuracy, adjudicate, admin as admin_stats, agreement, bookshelf, claims, db, known
+from . import practice
 from . import export as ex
 from . import snapshot, typo_review
 from . import typos as ty
@@ -285,6 +286,13 @@ def create_app(
         another."""
         claims.choose(c, who, req.book)
         return books(c, who)
+
+    @app.get("/api/books")
+    def get_books(c: Conn, who: Me) -> dict:
+        """The book catalogue (``bookshelf.shelf``): the books I may see, with the
+        registry's fields, how far each is done and my trust on it; for admins, every book
+        in the registry with its status, and the books it doesn't name."""
+        return bookshelf.shelf(c, who)
 
     @app.get("/api/progress")
     def get_progress(c: Conn, who: Me) -> dict:

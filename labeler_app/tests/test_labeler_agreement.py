@@ -356,7 +356,7 @@ def test_the_screen_opens_the_agreement_before_anything_and_keeps_refused_saves(
     js = (web / "app.js").read_text(encoding="utf-8")
     html = (web / "index.html").read_text(encoding="utf-8")
     assert '<section id="agreement" hidden>' in html
-    assert 'for (const s of ["signin", "agreement", "home", "label", "done"])' in js
+    assert 'for (const s of ["signin", "agreement", "home", "books", "label", "done"])' in js
     home = js.split("\nfunction home(me) {")[1].split("\n}\n")[0]
     # the agreement before the dashboard, for everyone (admins too)
     assert home.index("if (!me.agreement.agreed) return agreementScreen();") < home.index(
