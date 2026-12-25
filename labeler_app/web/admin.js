@@ -14,7 +14,7 @@
 // - #typos: the typos marked in the print and the verdicts on them (GET and POST
 //   /api/admin/typos; "Typos in the print"), loaded when the view first opens;
 // - #tools: the working snapshot, and a done line corrected by a report the admin then
-//   decides (POST /api/admin/lines/{id}/reports).
+//   decides (POST /api/admin/lines/{id}/reports), or marks Not text (…/not-text).
 // The numbers come from one GET /api/admin/stats. The server checks the caller is an admin
 // (403 otherwise) and never sends a gold answer. Sign-in is the labeling screen's (auth.js): Firebase keeps it per origin,
 // so a maintainer signed in there is signed in here; locally the dev stub's id.
@@ -773,14 +773,16 @@ async function findLine(e) {
   show();
 }
 
-// --- correcting a done line --------------------------------------------------------------
+// --- correcting a line ---------------------------------------------------------------------
 
 async function findCorrect(e) {
   // A live line by its id (GET /api/admin/typos/lines/{id}: its final text, status and
-  // crop), with a box for the corrected text: sent as a report (POST
-  // /api/admin/lines/{id}/reports, adjudicate.admin_report), which the admin then decides
-  // on the pick screen. The server refuses a practice page's line, a page not reviewed
-  // yet, the line's own text and a correction already waiting.
+  // crop; an unprefixed id names a line of the chosen book), with a box for the corrected
+  // text: sent as a report (POST /api/admin/lines/{id}/reports, adjudicate.admin_report),
+  // which the admin then decides on the pick screen, on a page reviewed or not. Not text
+  // (POST /api/admin/lines/{id}/not-text, claims.not_text) takes a line that holds no
+  // text out of the layout. The server refuses a practice page's line, the line's own
+  // text, a correction already waiting, and Not text on a gold line.
   e.preventDefault();
   const id = $("correct-line-id").value.trim();
   const card = $("correct-card");
@@ -799,7 +801,25 @@ async function findCorrect(e) {
   box.value = ln.text || "";
   const msg = el("span", { class: "hint", "aria-live": "polite" });
   const send = el("button", { type: "submit" }, "Report the correction");
-  const form = el("form", { class: "typo-form" }, el("label", {}, "Corrected ", box), send, msg);
+  const none = el("button", { type: "button" }, "Not text");
+  const form = el("form", { class: "typo-form" }, el("label", {}, "Corrected ", box), send, none, msg);
+  none.addEventListener("click", async () => {
+    if (!confirm(`${ln.line_id} holds no text (an ornament, or a second box over a line)? `
+      + "It leaves the layout: nobody is shown it again, and the export keeps it with no text.")) return;
+    none.disabled = true;
+    send.disabled = true;
+    msg.textContent = "…";
+    const rr = await api(`/api/admin/lines/${encodeURIComponent(ln.line_id)}/not-text`,
+      { method: "POST" });
+    if (rr.status !== 200) {
+      none.disabled = false;
+      send.disabled = false;
+      msg.textContent = detail(rr);
+      return;
+    }
+    box.disabled = true;
+    msg.textContent = `${rr.data.line_id} is marked Not text: it has left the layout.`;
+  });
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const text = box.value.trim();

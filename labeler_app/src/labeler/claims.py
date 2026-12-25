@@ -36,6 +36,7 @@ from datetime import timedelta
 import psycopg
 from grabar_shared import text as tx
 from grabar_shared import catalogue
+from grabar_shared import ids
 from grabar_shared.ids import DEFAULT_BOOK
 
 from . import plants
@@ -1294,6 +1295,49 @@ def _record(conn: psycopg.Connection, s: dict, claim_state: str) -> dict:
         "claim_state": claim_state,
         "typos": ty.views(conn, {s["id"]: s["raw_text"]})[s["id"]],
     }
+
+
+def line_as_typed(conn: psycopg.Connection, me: dict, line_id: str) -> str:
+    """A line id as an admin types it (Correct a line; maintainer, 2026-12-25): one with a
+    book prefix stands as it is; an unprefixed one names a line of my chosen book
+    (``p653.088`` is ``ch:p653.088`` while I work on the Ճաշոց), so a Տօնացոյց line is
+    reached by choosing the Տօնացոյց. Anything else is returned unchanged, for the caller's
+    404."""
+    try:
+        book, own = ids.own(line_id)
+    except ValueError:
+        return line_id
+    if book != DEFAULT_BOOK:
+        return line_id
+    return ids.in_book(own, chosen_book(conn, me))
+
+
+def not_text(conn: psycopg.Connection, me: dict, line_id: str) -> dict:
+    """Admins (the route checks the role): the live line ``line_id`` holds no text, such
+    as an ornament or a second box over a line that has its own (maintainer, 2026-12-25),
+    so it leaves the layout: retired with no successor (``retire_region``). It leaves
+    packages and the audit draw, which read live lines only, and the export carries it
+    with no final text. 404 for no live line; 409 for a line of a practice page (its key
+    is its final text) or a gold line (its answer is typed text). Returns ``{line_id,
+    region, retired_at}``."""
+    r = conn.execute(
+        "SELECT region, book, page FROM region WHERE line_id = %s AND state = 'live' FOR UPDATE",
+        (line_id,),
+    ).fetchone()
+    if r is None:
+        raise NotFound(f"no live line {line_id}")
+    if conn.execute(
+        "SELECT 1 FROM practice_page WHERE book = %s AND page = %s", (r["book"], r["page"])
+    ).fetchone():
+        raise Conflict(f"page {r['page']} is a practice page: its key is its final text")
+    if conn.execute("SELECT 1 FROM gold WHERE region = %s", (r["region"],)).fetchone():
+        raise Conflict(f"{line_id} is a gold line: its answer is typed text")
+    retire_region(conn, r["region"])
+    at = conn.execute(
+        "SELECT retired_at FROM region WHERE region = %s", (r["region"],)
+    ).fetchone()["retired_at"]
+    log.info(json.dumps({"not_text": line_id, "region": r["region"], "by": me["id"]}))
+    return {"line_id": line_id, "region": r["region"], "retired_at": at.isoformat()}
 
 
 def retire_region(conn: psycopg.Connection, region: str, successor: str | None = None) -> None:

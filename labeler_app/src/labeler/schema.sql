@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS alert (
 -- never counts toward the audit. `text` folded.
 CREATE TABLE IF NOT EXISTS report (
     id           bigserial PRIMARY KEY,
-    claim        bigint NOT NULL REFERENCES claim,
+    claim        bigint REFERENCES claim,  -- NULL: an admin's, on a page not reviewed yet
     region       text NOT NULL REFERENCES region,
     contributor  bigint NOT NULL REFERENCES contributor,
     text         text NOT NULL,
@@ -925,3 +925,8 @@ BEGIN
 END $$;
 -- the key replaces it
 ALTER TABLE region DROP CONSTRAINT IF EXISTS region_book_check;
+
+-- ------------------------------------------------------------------ correcting any line
+-- An admin corrects a line whose page isn't reviewed yet (`adjudicate.admin_report`):
+-- its report has no claim to sit under (maintainer, 2026-12-25). A no-op once applied.
+ALTER TABLE report ALTER COLUMN claim DROP NOT NULL;

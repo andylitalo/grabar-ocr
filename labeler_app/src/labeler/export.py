@@ -11,7 +11,8 @@ page, a header and then one record per region of the page, retired ones included
 
 ``contributor`` is the contributor's random ``public_id``. The geometry isn't repeated:
 the header names the region store's page file (``data/regions/page_<N>.json``). A retired
-region (a bad-crop fix) carries ``successor`` and no ``final``. The final release adds
+region (a bad-crop fix, or a line marked Not text: ``successor`` null) carries
+``successor`` and no ``final``. The final release adds
 each line's ``group``. Submissions are every save on a claim that isn't active (a page
 being labeled is left for the next export) or requeued (``labeler.requeue``: the private
 export keeps those). ``certainty.json`` beside them holds the
@@ -1462,7 +1463,7 @@ def _work_before_acceptance(
                              UNION ALL SELECT d.contributor, d.at, 'decision' FROM decision d
                                JOIN region r USING (region) WHERE r.book = %(book)s
                              UNION ALL SELECT p.contributor, p.at, 'report' FROM report p
-                               JOIN claim c ON c.id = p.claim WHERE c.book = %(book)s),
+                               JOIN region r USING (region) WHERE r.book = %(book)s),
                     accepted AS (SELECT contributor, min(agreed_at) AS at
                                  FROM agreement_acceptance GROUP BY contributor)
                SELECT w.contributor,

@@ -1,7 +1,8 @@
 """Check a book loaded in a labeler database against its sources, page by page
 (docs/backlog/second_book.md, step 4): every page of the layout with lines is loaded with
 its printed number, size, section titles, priority and image; its live lines are the
-layout's, in order, with ids carrying the book's prefix, their boxes, the group the pinned
+layout's, but for those an admin marked Not text (retired with no successor, counted as
+``not_text``), in order, with ids carrying the book's prefix, their boxes, the group the pinned
 groups file gives, the readings, prefill and prefill engine of the predictions files the
 groups were made from (the corrector's with the groups' rules), and the *u* the audit
 seed the book was loaded with draws (``--seed``; a dev seed needs none); its image in the
@@ -115,7 +116,19 @@ def check_page(
         return [f"{where}: not loaded"]
     out = []
     corrector, engines = header["corrector"], header["engines"]
-    lines = sorted(rec["lines"], key=lambda ln: ln["order"])
+    # a line an admin marked Not text left the layout on purpose (``claims.not_text``)
+    not_text = {
+        r["region"]
+        for r in conn.execute(
+            "SELECT region FROM region WHERE book = %s AND page = %s "
+            "AND state = 'retired' AND successor IS NULL",
+            (book, page),
+        )
+    }
+    lines = sorted(
+        (ln for ln in rec["lines"] if ids.in_book(ln["region"], book) not in not_text),
+        key=lambda ln: ln["order"],
+    )
     want = {
         "page_number": (rec.get("page_number") or {}).get("value"),
         "layout": layout.LAYOUT_ID,
@@ -207,10 +220,13 @@ def check(
     ]
     out += [f"{book} p{p}: loaded, but not a page of the layout with lines" for p in extra]
     n = conn.execute(
-        "SELECT count(*) AS n FROM region WHERE book = %s AND state = 'live'", (book,)
-    ).fetchone()["n"]
+        "SELECT count(*) FILTER (WHERE state = 'live') AS n, "
+        "count(*) FILTER (WHERE state = 'retired' AND successor IS NULL) AS not_text "
+        "FROM region WHERE book = %s",
+        (book,),
+    ).fetchone()
     counts = {"pages": len(pages), "lines": sum(len(layout.lines(p, layout_dir)) for p in pages),
-              "loaded_lines": n, "mismatches": len(out)}
+              "loaded_lines": n["n"], "not_text": n["not_text"], "mismatches": len(out)}
     return counts, out
 
 

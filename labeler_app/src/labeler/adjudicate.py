@@ -12,8 +12,9 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
   line's current text (its latest decision, as the export's final text takes it; else
   its latest done save, a missed plant reverted as the export reverts it). It never
   counts toward the audit; once confirmed it is a fix. An admin may also report on a
-  line of any page whose pass A is done, with no claim (``admin_report``: a done line
-  corrected, such as a practice key fixed at its source before its page is promoted).
+  line of any page, reviewed or not, with no claim (``admin_report``: a line corrected,
+  such as a practice key fixed at its source before its page is promoted, or a known
+  misreading on a page nobody has reviewed).
 
 A line with a practice key is never an item: its key is its final text
 (``labeler.practice``).
@@ -577,14 +578,14 @@ def report(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text:
 
 def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) -> dict:
     """An admin's report (the route checks the role): a correction of the live line
-    ``line_id`` on a page whose pass A is done, with no claim of their own. It becomes an
-    adjudication item like any report, which the admin may decide themselves (``_mine``);
-    once decided, the line's final text is the decision's (``export.final``). The report
-    row names the page's latest done pass-A claim: the review it corrects. 409 on a line
-    of a practice page (a keyed line's final text is its key, so correct the key; a line
-    left out of the key, gold or marked invalid, isn't in the practice either) or on a
-    page with no done pass-A claim (a line not reviewed yet is corrected in a claim); 404
-    for no live line; then ``_file``'s checks."""
+    ``line_id``, with no claim of their own, on any page, reviewed or not (maintainer,
+    2026-12-25). It becomes an adjudication item like any report, which the admin may
+    decide themselves (``_mine``); once decided, the line's final text is the decision's
+    (``export.final``), which a later save doesn't change. The report row names the
+    page's latest done pass-A claim, the review it corrects, or none on a page not
+    reviewed yet. 409 on a line of a practice page (a keyed line's final text is its key,
+    so correct the key; a line left out of the key, gold or marked invalid, isn't in the
+    practice either); 404 for no live line; then ``_file``'s checks."""
     r = conn.execute(
         "SELECT region, book, page FROM region WHERE line_id = %s AND state = 'live' FOR SHARE",
         (line_id,),
@@ -600,13 +601,15 @@ def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) ->
         "ORDER BY id DESC LIMIT 1",
         (r["book"], r["page"]),
     ).fetchone()
-    if c is None:
-        raise Conflict(f"page {r['page']} isn't reviewed yet: correct the line in a claim")
-    return {"line_id": line_id, **_file(conn, me, c["id"], r["region"], text)}
+    claim_id = None if c is None else c["id"]
+    return {"line_id": line_id, **_file(conn, me, claim_id, r["region"], text)}
 
 
-def _file(conn: psycopg.Connection, me: dict, claim_id: int, region: str, text: str) -> dict:
-    """Record a report on ``region`` under ``claim_id`` once its text passes: stored as a
+def _file(
+    conn: psycopg.Connection, me: dict, claim_id: int | None, region: str, text: str
+) -> dict:
+    """Record a report on ``region`` under ``claim_id`` (None: an admin's, on a page not
+    reviewed yet) once its text passes: stored as a
     save is (``grabar_shared.text.normalize``), not empty, every character in the
     allowlist, not the line's current text (422), and no identical correction open on
     the line (409)."""
