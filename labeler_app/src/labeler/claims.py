@@ -1320,8 +1320,9 @@ def not_text(conn: psycopg.Connection, me: dict, line_id: str) -> dict:
     with no final text. 404 for no live line; 409 for a line of a practice page (its key
     is its final text), a gold line (its answer is typed text), a page someone is
     labeling (their package would keep a line it no longer has: mark it once the page is
-    done or released), or a line with an open adjudication item (decide it first, or the
-    item would vanish undecided). Returns ``{line_id, region, retired_at}``."""
+    done or released), a line with an open adjudication item (decide it first, or the
+    item would vanish undecided), or a grown check's answer not withdrawn (verified text;
+    a known-answer item is on a gold line, refused already). Returns ``{line_id, region, retired_at}``."""
     from . import adjudicate  # it imports this module
 
     r = conn.execute(
@@ -1343,6 +1344,10 @@ def not_text(conn: psycopg.Connection, me: dict, line_id: str) -> dict:
         raise Conflict(f"page {r['page']} is being labeled: mark it once the page is done")
     if any(it["region"] == r["region"] for it in adjudicate.items(conn)):
         raise Conflict(f"{line_id} has a change waiting for a decision: decide it first")
+    if conn.execute(
+        "SELECT 1 FROM grown_answer WHERE region = %s AND withdrawn IS NULL", (r["region"],)
+    ).fetchone():
+        raise Conflict(f"{line_id} is a grown check's answer: its answer is typed text")
     retire_region(conn, r["region"])
     at = conn.execute(
         "SELECT retired_at FROM region WHERE region = %s", (r["region"],)

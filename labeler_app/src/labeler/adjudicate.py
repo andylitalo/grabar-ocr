@@ -317,6 +317,19 @@ def next_item(
             "ON CONFLICT (item) DO NOTHING",
             (it["item"], it["region"], json.dumps(opts)),
         )
+        # a lease written before the item's options changed (a decision since, which a
+        # later audit item offers as ``decided``) is written again, unless someone else
+        # holds it now: ``decide`` refuses a stale lease anyway
+        stale = conn.execute(
+            "SELECT options FROM pick_lease WHERE item = %s "
+            "AND (until IS NULL OR until < now() OR contributor = %s)",
+            (it["item"], me["id"]),
+        ).fetchone()
+        if stale is not None and _texts(stale["options"]) != _texts(opts):
+            conn.execute(
+                "UPDATE pick_lease SET options = %s WHERE item = %s",
+                (json.dumps(opts), it["item"]),
+            )
     row = conn.execute(
         """SELECT id, contributor = %(me)s AND until >= now() AS held FROM pick_lease
            WHERE item = ANY(%(items)s)
@@ -339,6 +352,12 @@ def next_item(
         (me["id"], lease, row["id"]),
     ).fetchone()
     return _shown(conn, lease_row)
+
+
+def _texts(options: Sequence[dict]) -> list[tuple[str, str]]:
+    """A lease's options as ``(text, src)``, in a fixed order: whether two leases offer the
+    same readings, whatever their keys and order."""
+    return sorted((o["text"], o["src"]) for o in options)
 
 
 def _draw_check(
@@ -489,7 +508,9 @@ def decide(
         (lease["region"],),
     )
     item = next((it for it in items(conn) if it["item"] == lease["item"]), None)
-    if item is None:
+    if item is None or _texts(lease["options"]) != _texts(
+        [{"text": t, "src": src} for t, src in item["options"]]
+    ):
         raise Conflict("this item changed since it was shown: take the next one")
     raw, choice, folded = _chosen(lease, key, text)
     region = conn.execute(

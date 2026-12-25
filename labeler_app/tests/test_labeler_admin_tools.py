@@ -322,6 +322,43 @@ def test_a_later_audit_change_on_a_corrected_line_offers_the_correction(
     assert (d["choice"], d["fix"]) == ("decided", False)  # an audit find: the machine was wrong
 
 
+def test_the_audit_items_lease_written_before_the_decision_is_written_again(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """The page is reviewed before the admin decides their report: the audit item's lease,
+    written with two options while the report waited, offers the decided text once the
+    report is decided, and a decision on the stale lease is refused."""
+    reg = region(522, 1)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0 WHERE region = %s", (reg,))
+    assert report(client, "p522.001", "Բ․").status_code == 200
+    cid = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()
+    cid = cid["claim"]["id"]
+    body = {"client_id": str(uuid.uuid4()), "text": "Դ"}
+    assert client.put(f"/api/claims/{cid}/lines/{reg}", json=body, headers=as_("alice")).status_code == 200
+    decide(client, "Բ․")  # his own report first; the audit item's lease written meanwhile
+    with pool.connection() as c:
+        (old,) = c.execute(
+            "SELECT token, options FROM pick_lease WHERE item LIKE 'audit:%%'"
+        ).fetchall()
+    assert sorted(o["text"] for o in old["options"]) == ["Գ", "Դ"]
+    # held as it was shown, before the decision: a decision on it is refused
+    with pool.connection() as c:
+        c.execute(
+            "UPDATE pick_lease SET contributor = (SELECT id FROM contributor WHERE uid = 'andy'), "
+            "until = now() + interval '5 minutes' WHERE token = %s",
+            (old["token"],),
+        )
+    r = client.post(f"/api/pick/{old['token']}", json={
+        "client_id": str(uuid.uuid4()), "key": old["options"][0]["key"]}, headers=as_("andy"))
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "this item changed since it was shown: take the next one",
+    )
+    item = decide(client, "Բ․")  # taken again: written with the decided text
+    assert sorted(o["text"] for o in item["options"]) == ["Բ․", "Գ", "Դ"]
+    assert final(pool, reg) == {"text": "Բ․", "status": "resolved"}
+
+
 # ------------------------------------------------------------------ Not text
 
 
@@ -360,6 +397,18 @@ def test_not_text_is_for_admins_and_refuses_a_key_or_a_gold_line(
     r = not_text(client, "p522.001")
     assert (r.status_code, r.json()["detail"]) == (
         409, "p522.001 is a gold line: its answer is typed text",
+    )
+    _reviewed_521(client)  # p521.001 saved by alice: a grown check's answer grown from it
+    with pool.connection() as c:
+        c.execute(
+            "INSERT INTO grown_answer (region, book, page, answer, raw, submission, source, "
+            "verified) SELECT region, 'tonatsoyts', 521, 'Ա․', 'Ա․', id, 'grown/page_521.json', "
+            "'{}' FROM submission WHERE region = %s",
+            (region(521, 1),),
+        )
+    r = not_text(client, "p521.001")
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "p521.001 is a grown check's answer: its answer is typed text",
     )
 
 
