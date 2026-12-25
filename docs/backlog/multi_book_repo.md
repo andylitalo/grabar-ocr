@@ -518,7 +518,7 @@ grabar-books before its check does.
   starts fresh, one copy commit per book (MR-3).
 - **D3. The Ճաշոց published, straight from `grabar-chashots` (MR-2).** In this order:
   1. a grabar-ocr code PR, which is the decision to publish, since rule 3 reads the root
-     (MR-6; this order is pending the maintainer):
+     (MR-6; this order decided by the maintainer, 2026-12-25):
      - the registry's root becomes `../grabar-books/books/chashots`, and the transitional
        root is dropped from `tests/test_books.py`;
      - the labeler's Ճաշոց export moves from the private repo to the book's root;
@@ -598,7 +598,9 @@ All decided by the maintainer on 2026-12-25, after the plan was written:
   data is private, so the two don't line up. A root in grabar-books is public, and any
   other root isn't. A root alone isn't ambiguous, so no registry field is added. Moving the
   root to grabar-books is the code PR that decides a publish, and it comes before the
-  copy (D3; that order is pending the maintainer).
+  copy (D3), with D3's two safeguards: the window closed in one sitting, and the hook
+  reading the registry from `origin/main` (that order decided by the maintainer,
+  2026-12-25).
 - **MR-7. The guard's rule, rules 1–8** ("The guard"), as written and then strengthened by
   the review: answers refused by content as well as by path, every pushed commit checked,
   and `.gitattributes` and `.github/` allowed. The pre-push hook is part of it.
@@ -606,8 +608,8 @@ All decided by the maintainer on 2026-12-25, after the plan was written:
   D3 leaves out `data/freezes/` and the draft's `⚑` flags, and rule 8 refuses, for a book
   with no final release, whatever would show its groups. No engine readings of a book go
   public before its final release either: anyone holding both engines' readings could
-  recompute the groups with the public `gemini_engine` code. Whether the draft goes in
-  without its flags and engines' lines, or not at all, is pending the maintainer.
+  recompute the groups with the public `gemini_engine` code. Before its final release, the
+  draft is published without `⚑` and without the engines' line (maintainer, 2026-12-25).
 - **MR-8. A GitHub Action in grabar-books as a backstop,** free on a public repo. It
   catches a clone without the hook, after the push.
 - **MR-9. `GRABAR_REQUIRE_BOOKS=1`** fails, instead of skipping, the tests of a book that
