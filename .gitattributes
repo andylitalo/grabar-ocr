@@ -42,6 +42,9 @@ reports/*.csv linguist-generated=true
 
 uv.lock linguist-generated=true
 
+# The Ժամագիրք class survey's search hits (experiments/zhamagirk_class_survey/survey.py hits)
+experiments/zhamagirk_class_survey/hits.tsv linguist-generated=true
+
 # Corrections export: one file per page, written by `labeler.cli export` (labeler_app/)
 data/corrections/** linguist-generated=true
 
