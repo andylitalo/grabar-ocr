@@ -782,7 +782,8 @@ async function findCorrect(e) {
   // which the admin then decides on the pick screen, on a page reviewed or not. Not text
   // (POST /api/admin/lines/{id}/not-text, claims.not_text) takes a line that holds no
   // text out of the layout. The server refuses a practice page's line, the line's own
-  // text, a correction already waiting, and Not text on a gold line.
+  // text, a correction already waiting, and Not text on a gold line, on a page being
+  // labeled or on a line with a change waiting for a decision.
   e.preventDefault();
   const id = $("correct-line-id").value.trim();
   const card = $("correct-card");
@@ -828,16 +829,17 @@ async function findCorrect(e) {
       return;
     }
     send.disabled = true;
+    none.disabled = true;
     msg.textContent = "…";
     const rr = await api(`/api/admin/lines/${encodeURIComponent(ln.line_id)}/reports`,
       { method: "POST", body: { text } });
-    send.disabled = false;
     if (rr.status !== 200) {
+      send.disabled = false;
+      none.disabled = false;
       msg.textContent = detail(rr);
       return;
     }
     box.disabled = true;
-    send.disabled = true;
     msg.textContent = `Reported «${rr.data.text}»: decide it on the pick screen (Labeling, `
       + "Decide changes); the line's final text changes once it is decided.";
   });

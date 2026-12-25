@@ -4,7 +4,8 @@ D2, maintainer 2026-12-04). Every function runs inside the caller's transaction.
 
 **Items are derived**, never stored: a query over the latest saves finds them each time.
 - ``audit:<submission>``: an audit line whose latest done pass-A save (on a done claim)
-  differs from the machine text. A missed plant on the line is reverted first, as the
+  differs from the machine text. On a line decided already (an admin's correction made
+  before the page was reviewed), the decided text is offered too, as ``decided``. A missed plant on the line is reverted first, as the
   export reverts it (``plants.unplant``: the plant judged again on the save as given,
   whatever its stored ``caught``); the line is an item only if more changed. A planted
   line's change is marked a fix, not an audit find.
@@ -144,6 +145,18 @@ def items(conn: psycopg.Connection) -> list[dict]:
              AND NOT EXISTS (SELECT 1 FROM decision d WHERE d.item = 'audit:' || s.id)
              AND NOT EXISTS (SELECT 1 FROM practice_key k WHERE k.region = cl.region)
            ORDER BY s.id""").fetchall()
+    # a line decided already (an admin's correction made before its page was reviewed):
+    # its audit change is still an audit item, so the find counts, and it offers the
+    # decided text beside the machine text and the change, so a decision on it can keep
+    # the correction (maintainer, 2026-12-25)
+    decided = {
+        d["region"]: saved_text(d)
+        for d in conn.execute(
+            "SELECT DISTINCT ON (region) region, raw_text FROM decision "
+            "WHERE region = ANY(%s) ORDER BY region, id DESC",
+            ([r["region"] for r in rows],),
+        )
+    }
     for r in rows:
         # a missed plant put back, judged on the save as given with today's rule, as the
         # export judges it: also when its stored ``caught`` says otherwise, or is NULL (a
@@ -163,7 +176,12 @@ def items(conn: psycopg.Connection) -> list[dict]:
                 "by": r["contributor"],
                 "fix": fix,
                 "stratum": r["stratum"],
-                "options": [(prefill, "machine"), (text, "change")],
+                "options": [(prefill, "machine"), (text, "change")]
+                + (
+                    [(decided[r["region"]], "decided")]
+                    if decided.get(r["region"]) not in (None, prefill, text)
+                    else []
+                ),
             }
         )
     for r in conn.execute(
@@ -581,7 +599,8 @@ def admin_report(conn: psycopg.Connection, me: dict, line_id: str, text: str) ->
     ``line_id``, with no claim of their own, on any page, reviewed or not (maintainer,
     2026-12-25). It becomes an adjudication item like any report, which the admin may
     decide themselves (``_mine``); once decided, the line's final text is the decision's
-    (``export.final``), which a later save doesn't change. The report row names the
+    (``export.final``): a later save alone doesn't change it, and a later audit change
+    offers the decided text (``items``). The report row names the
     page's latest done pass-A claim, the review it corrects, or none on a page not
     reviewed yet. 409 on a line of a practice page (a keyed line's final text is its key,
     so correct the key; a line left out of the key, gold or marked invalid, isn't in the

@@ -1318,8 +1318,12 @@ def not_text(conn: psycopg.Connection, me: dict, line_id: str) -> dict:
     so it leaves the layout: retired with no successor (``retire_region``). It leaves
     packages and the audit draw, which read live lines only, and the export carries it
     with no final text. 404 for no live line; 409 for a line of a practice page (its key
-    is its final text) or a gold line (its answer is typed text). Returns ``{line_id,
-    region, retired_at}``."""
+    is its final text), a gold line (its answer is typed text), a page someone is
+    labeling (their package would keep a line it no longer has: mark it once the page is
+    done or released), or a line with an open adjudication item (decide it first, or the
+    item would vanish undecided). Returns ``{line_id, region, retired_at}``."""
+    from . import adjudicate  # it imports this module
+
     r = conn.execute(
         "SELECT region, book, page FROM region WHERE line_id = %s AND state = 'live' FOR UPDATE",
         (line_id,),
@@ -1332,6 +1336,13 @@ def not_text(conn: psycopg.Connection, me: dict, line_id: str) -> dict:
         raise Conflict(f"page {r['page']} is a practice page: its key is its final text")
     if conn.execute("SELECT 1 FROM gold WHERE region = %s", (r["region"],)).fetchone():
         raise Conflict(f"{line_id} is a gold line: its answer is typed text")
+    if conn.execute(
+        "SELECT 1 FROM claim WHERE book = %s AND page = %s AND state = 'active'",
+        (r["book"], r["page"]),
+    ).fetchone():
+        raise Conflict(f"page {r['page']} is being labeled: mark it once the page is done")
+    if any(it["region"] == r["region"] for it in adjudicate.items(conn)):
+        raise Conflict(f"{line_id} has a change waiting for a decision: decide it first")
     retire_region(conn, r["region"])
     at = conn.execute(
         "SELECT retired_at FROM region WHERE region = %s", (r["region"],)

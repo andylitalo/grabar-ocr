@@ -137,7 +137,8 @@ def check_page(
         "image": f"{book}/page_{page}/render.png",
         "section_titles": rec.get("section_titles", []),
         # the lines with no corrector reading (labeler.cli._priority, one corrector)
-        "priority": float(sum(preds[corrector].get(ln["region"]) is None for ln in lines)),
+        # as loaded (``cli._priority``): Not text later leaves it as it was
+        "priority": float(sum(preds[corrector].get(ln["region"]) is None for ln in rec["lines"])),
     }
     out += [f"{where}: {k} {row[k]!r}, not {v!r}" for k, v in want.items() if row[k] != v]
     path = images / row["image"]

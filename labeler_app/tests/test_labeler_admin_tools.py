@@ -276,8 +276,8 @@ def test_a_line_on_a_page_nobody_reviewed_is_corrected_and_a_later_save_keeps_it
     client, pool, practice_page  # noqa: F811
 ) -> None:
     """An admin corrects a line before anyone reviews its page (maintainer, 2026-12-25):
-    the report sits under no claim, the admin decides it, and the decision stays the
-    line's final text when the page is reviewed later."""
+    the report sits under no claim, the admin decides it, and a later save alone leaves
+    the decision as the line's final text."""
     reg = region(522, 1)
     r = report(client, "p522.001", "Բ․")
     assert r.status_code == 200, r.text
@@ -290,7 +290,36 @@ def test_a_line_on_a_page_nobody_reviewed_is_corrected_and_a_later_save_keeps_it
     body = {"client_id": str(uuid.uuid4()), "text": "Դ"}
     r = client.put(f"/api/claims/{cid}/lines/{reg}", json=body, headers=as_("alice"))
     assert r.status_code == 200, r.text
+    with pool.connection() as c:
+        assert adjudicate.items(c) == []  # a flagged line: its save makes no item
     assert final(pool, reg) == {"text": "Բ․", "status": "resolved"}
+
+
+def test_a_later_audit_change_on_a_corrected_line_offers_the_correction(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """On an audit line the admin corrected before its review, the reviewer's change is
+    still an audit item, so the find counts, and it offers the decided text beside the
+    machine text and the change: deciding for the correction keeps it."""
+    reg = region(522, 1)
+    with pool.connection() as c:
+        c.execute("UPDATE region SET grp = 'consensus', u_audit = 0 WHERE region = %s", (reg,))
+    assert report(client, "p522.001", "Բ․").status_code == 200
+    decide(client, "Բ․")
+    cid = client.post("/api/claims", json={"page": 522}, headers=as_("alice")).json()
+    cid = cid["claim"]["id"]
+    body = {"client_id": str(uuid.uuid4()), "text": "Դ"}
+    r = client.put(f"/api/claims/{cid}/lines/{reg}", json=body, headers=as_("alice"))
+    assert r.status_code == 200, r.text
+    with pool.connection() as c:
+        (it,) = adjudicate.items(c)
+    assert it["item"].startswith("audit:") and not it["fix"]
+    assert it["options"] == [("Գ", "machine"), ("Դ", "change"), ("Բ․", "decided")]
+    decide(client, "Բ․")
+    assert final(pool, reg) == {"text": "Բ․", "status": "resolved"}
+    with pool.connection() as c:
+        d = c.execute("SELECT choice, fix FROM decision ORDER BY id DESC LIMIT 1").fetchone()
+    assert (d["choice"], d["fix"]) == ("decided", False)  # an audit find: the machine was wrong
 
 
 # ------------------------------------------------------------------ Not text
@@ -311,7 +340,7 @@ def test_a_line_marked_not_text_leaves_the_layout(client, pool, practice_page) -
         row = c.execute("SELECT state, successor FROM region WHERE region = %s", (reg,)).fetchone()
         assert (row["state"], row["successor"]) == ("retired", None)
         assert reg not in ex.finals_of(ex.read_state(c))
-    assert client.get("/api/admin/typos/lines/p522.002", headers=as_("andy")).status_code == 404
+    assert client.get("/api/admin/typos/lines/p520.003", headers=as_("andy")).status_code == 404
     assert not_text(client, "p520.003").status_code == 404  # already out
     pkg = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
     assert reg not in {ln["region"] for ln in pkg["lines"]}
@@ -331,6 +360,25 @@ def test_not_text_is_for_admins_and_refuses_a_key_or_a_gold_line(
     r = not_text(client, "p522.001")
     assert (r.status_code, r.json()["detail"]) == (
         409, "p522.001 is a gold line: its answer is typed text",
+    )
+
+
+def test_not_text_waits_for_a_page_being_labeled_and_for_an_open_change(
+    client, pool, practice_page  # noqa: F811
+) -> None:
+    """A page someone holds would keep the line in their package, and an open change on
+    the line would vanish undecided: both are refused until they are done."""
+    cid = client.post("/api/claims", json={"page": 520}, headers=as_("alice")).json()
+    cid = cid["claim"]["id"]
+    r = not_text(client, "p520.003")
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "page 520 is being labeled: mark it once the page is done",
+    )
+    assert client.post(f"/api/claims/{cid}/release", headers=as_("alice")).status_code == 200
+    assert report(client, "p520.003", "Բ").status_code == 200
+    r = not_text(client, "p520.003")
+    assert (r.status_code, r.json()["detail"]) == (
+        409, "p520.003 has a change waiting for a decision: decide it first",
     )
 
 

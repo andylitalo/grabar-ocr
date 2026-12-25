@@ -2154,14 +2154,18 @@ saved ("The labeling screen", "Typo in print"). Decided (maintainer,
     on their pick screen, after an item they hold (orchestrator, 2026-12-21). Once
     decided it is the line's final text, which the export and `promote-practice` read:
     the report-then-decision trail that fixes a practice key at its source before its
-    page is promoted, and a later save on the line doesn't change it. The report row
+    page is promoted. A later save alone doesn't change it; a later audit change on the
+    line is still an audit item, so the find counts, and offers the decided text beside
+    the machine text and the change (`decided`). The report row
     names the page's latest done pass-A claim, or none on a page not reviewed yet
     (`report.claim` nullable since 2026-12-25). **Not text** beside it (maintainer,
     2026-12-25; `POST /api/admin/lines/{line_id}/not-text`, `claims.not_text`) takes a
     box with no text of its own out of the layout, such as an ornament or a second box
     over a line that has its own: the line is retired with no successor, so packages and
     the audit draw, which read live lines only, leave it out, and the export keeps it
-    with no final text. Refused on a practice page or a gold line. It is the one control
+    with no final text. Refused on a practice page, a gold line, a page being labeled
+    (its package would keep the line) and a line whose change waits for a decision
+    (the item would vanish undecided). It is the one control
     for a line that isn't text; a box that cuts a real line badly still waits for the
     bad-crop fix. A report's current text is now the line's latest
     decision when it has one, as the export's final text takes it, not the save that
