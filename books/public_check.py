@@ -10,9 +10,12 @@ each failure; it exits non-zero when there is any:
     ... --no-private                                        # the Action: rule 7 skipped
 
 A git tree is read as committed, commit by commit, so a gitignored file is never read and a
-file added then deleted inside the range is still caught. Without ``--no-private`` it
-refuses to run unless ``grabar-ocr-private`` is cloned beside the code checkout (or where
-``GRABAR_OCR_PRIVATE`` points). Rules 2 and 3 read the registry from the code repo's
+file added then deleted inside the range is still caught. Each commit's message, and each
+pushed annotated tag's, is checked for rule 5's and rule 8's content; a pushed ref that
+isn't a commit, or a tag of one, is refused. Without ``--no-private`` it refuses to run
+unless ``grabar-ocr-private`` is cloned beside the code checkout (or where
+``GRABAR_OCR_PRIVATE`` points), whole (not sparse) and with no uncommitted change outside
+its ``audit/`` folders. Rules 2 and 3 read the registry from the code repo's
 ``origin/main`` (``git show origin/main:books/books.toml``), never from a working tree, so
 an uncommitted edit to a root can't pass rule 3; ``--registry`` names a file instead.
 
@@ -25,16 +28,21 @@ A tree fails when:
 4. the folder lacks a ``BOOK.toml`` whose ``id`` is ``<id>``, or a ``LICENSE`` with the
    top-level one's bytes;
 5. a file is an answer by its place (a folder in ``ANSWER_DIRS`` anywhere, or
-   ``books/<id>/audit/``), its name (``PRIVATE_FILES``) or its content (a JSON or JSONL
-   header whose ``format`` is the private export's or the audit seed's);
-6. a file is an image, a PDF or binary (``BINARY_SUFFIXES``, bytes that aren't UTF-8, or a
-   symlink or submodule), or over ``MAX_BYTES``;
-7. a file has the sha256 of a non-empty file in the private clone, outside its ``audit/``
-   folders (never opened) and the publishing book's own ``books/<id>/release/``;
+   ``books/<id>/audit/``), its name (``PRIVATE_FILES``) or its content: whatever its
+   extension, a JSON or JSONL header (a BOM stripped; the document, its first element, or
+   its first line that parses) whose ``format`` is the private export's, the audit seed's
+   or a labeler snapshot's (``ANSWER_FORMATS``);
+6. a file is an image, a PDF or binary (``BINARY_SUFFIXES``, bytes that aren't UTF-8), a
+   symlink or a submodule, or over ``MAX_BYTES``;
+7. a file has the bytes of a non-empty file in the private clone, by sha256 on disk or by
+   blob id anywhere in its history (``rev-list --objects --all``, which opens no blob),
+   outside its ``audit/`` folders (never opened) and the publishing book's own
+   ``books/<id>/release/``;
 8. the book has no final release (``data/corrections/<layout>/``, every page file's header
-   ``release.kind`` final) and a file would show its line groups or its engines' readings:
-   the groups' or a labeler bundle's format, any record with a ``group`` key, the draft's
-   flag ``⚑`` or its engines' line (``↳ tess: …``).
+   ``release.kind`` final), or the file is in no book's folder, and it would show line
+   groups or engines' readings: the groups', a labeler bundle's or an outputs page's format
+   (``CARRIER_FORMATS``), a predictions file (``{"engine": …, "lines": {…}}``), any record
+   with a ``group`` key, the draft's flag ``⚑`` or its engines' line (``↳ tess: …``).
 
 Stdlib only, like the rest of ``books/``: the constants the labeler, ``grabar_shared`` and
 ``dev/ocr_eval`` define are written out here, and ``tests/test_public_check.py`` pins them
@@ -56,7 +64,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from . import CODE_ROOT
+from . import CODE_ROOT, PRIVATE_ENV, private_checkout
 
 # Rule 1: the top level of grabar-books (the Action's .github/ allowed: MR-8).
 TOP_FILES = frozenset({"LICENSE", "README.md", ".gitignore", ".gitattributes"})
@@ -81,6 +89,8 @@ PRIVATE_FILES = frozenset({
 })
 PRIVATE_FORMAT = "grabar-ocr labeler private export"
 SEED_FORMAT = "grabar-ocr audit seed"
+SNAPSHOT_FORMAT = "grabar-ocr snapshot"  # labeler.snapshot.FORMAT: it carries practice keys
+ANSWER_FORMATS = frozenset({PRIVATE_FORMAT, SEED_FORMAT, SNAPSHOT_FORMAT})
 # Rule 6 (decision 5; the largest committed data file of either book is 3.4 MB).
 BINARY_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".pdf", ".gz",
                              ".zip", ".npy", ".pt"})
@@ -88,9 +98,12 @@ MAX_BYTES = 10_000_000
 # Rule 7: the private repo's own folders that are never hashed.
 PRIVATE_SKIP = frozenset({".git", AUDIT_DIR})
 # Rule 8 (R1). dev.ocr_eval.gemini_engine.FORMAT; labeler.bundle.FORMAT;
-# labeler.export.FORMAT, the public export's page files.
+# dev.ocr_eval.outputs.PAGE_FORMAT (an engine's readings of a page); labeler.export.FORMAT,
+# the public export's page files.
 GROUPS_FORMAT = "grabar-ocr gemini-engine groups"
 BUNDLE_FORMAT = "labeler-seed"
+OUTPUTS_FORMAT = "grabar-ocr outputs page"
+CARRIER_FORMATS = frozenset({GROUPS_FORMAT, BUNDLE_FORMAT, OUTPUTS_FORMAT})
 CORRECTIONS_FORMAT = "grabar-ocr corrections"
 FINAL = "final"
 FLAG = "⚑"
@@ -98,7 +111,7 @@ ENGINE_LINE = re.compile(r"↳\s*[\w.-]+:")
 
 REGISTRY_PATH = "books/books.toml"
 REGISTRY_REV = "origin/main"
-PRIVATE_ENV = "GRABAR_OCR_PRIVATE"
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 ZERO = re.compile(r"^0+$")
 
 
@@ -109,17 +122,13 @@ class CheckError(RuntimeError):
 # --- the registry -------------------------------------------------------------------
 
 
-def load_registry(text: str) -> dict[str, dict]:
-    return tomllib.loads(text)
-
-
 def registry_at(rev: str = REGISTRY_REV, code: Path = CODE_ROOT) -> dict[str, dict]:
     """The registry as committed at ``rev`` of the code repo (default ``origin/main``)."""
     try:
         text = _git(code, "show", f"{rev}:{REGISTRY_PATH}").decode("utf-8")
     except CheckError as e:
         raise CheckError(f"no registry at {rev} in {code}: {e}") from None
-    return load_registry(text)
+    return tomllib.loads(text)
 
 
 def registry_problems(book_id: str, registry: dict[str, dict]) -> list[str]:
@@ -151,39 +160,42 @@ class Facts:
 
     size: int
     sha256: str
+    blob: str  # its git blob id
     text: bool  # UTF-8
     formats: frozenset[str]  # its header's ``format``: the whole document's, or line 1's
     release_kind: str | None  # its header's ``release.kind``
     group: bool  # a record holds a ``group`` key, at any depth
+    readings: bool  # a predictions file: ``{"engine": str, "lines": {region: text}}``
     flag: bool  # the draft's flag mark
     engines: bool  # the draft's engines' line
 
 
+def _head(rec: object) -> list[dict]:
+    """A record as a header: itself if an object, an array's first element if that is one."""
+    if isinstance(rec, list) and rec:
+        rec = rec[0]
+    return [rec] if isinstance(rec, dict) else []
+
+
 def _headers(text: str) -> tuple[list[object], list[dict]]:
     """The parsed records of a JSON or JSONL text (the whole document, else each line that
-    parses), and its header candidates (the document, the first line)."""
+    parses), and its header candidates (the document or its first element, else the first
+    line that parses)."""
+    text = text.lstrip("\ufeff")
     try:
         doc = json.loads(text)
     except ValueError:
-        doc = None
+        pass
     else:
-        return [doc], [doc] if isinstance(doc, dict) else []
+        return [doc], _head(doc)
     records: list[object] = []
-    heads: list[dict] = []
-    first = True
     for line in text.splitlines():
-        if not line.strip():
-            continue
-        try:
-            rec = json.loads(line)
-        except ValueError:
-            first = False
-            continue
-        records.append(rec)
-        if first and isinstance(rec, dict):
-            heads.append(rec)
-        first = False
-    return records, heads
+        if line.strip():
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
+    return records, _head(records[0]) if records else []
 
 
 def _has_key(obj: object, key: str) -> bool:
@@ -199,16 +211,21 @@ def _has_key(obj: object, key: str) -> bool:
     return False
 
 
+def blob_id(data: bytes) -> str:
+    """The id git gives ``data`` as a blob."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def facts(data: bytes) -> Facts:
-    sha = hashlib.sha256(data).hexdigest()
+    sha, blob = hashlib.sha256(data).hexdigest(), blob_id(data)
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return Facts(len(data), sha, False, frozenset(), None, False, False, False)
+        return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False)
     formats: set[str] = set()
     kind = None
-    group = False
-    if "format" in text or "group" in text:
+    group = readings = False
+    if "format" in text or "group" in text or "lines" in text:
         records, heads = _headers(text)
         for h in heads:
             if isinstance(h.get("format"), str):
@@ -217,8 +234,10 @@ def facts(data: bytes) -> Facts:
                 k = h["release"].get("kind")
                 kind = k if isinstance(k, str) else None
         group = "group" in text and any(_has_key(r, "group") for r in records)
-    return Facts(len(data), sha, True, frozenset(formats), kind, group, FLAG in text,
-                 bool(ENGINE_LINE.search(text)))
+        readings = any(isinstance(r, dict) and isinstance(r.get("engine"), str)
+                       and isinstance(r.get("lines"), dict) for r in records)
+    return Facts(len(data), sha, blob, True, frozenset(formats), kind, group, readings,
+                 FLAG in text, bool(ENGINE_LINE.search(text)))
 
 
 # --- trees --------------------------------------------------------------------------
@@ -278,6 +297,10 @@ class Git:
         return _git(self.repo, *args)
 
     def blob(self, sha: str) -> bytes:
+        return self.obj(sha)[1]
+
+    def obj(self, sha: str) -> tuple[str, bytes]:
+        """An object's type and its bytes."""
         if self._batch is None:
             self._batch = subprocess.Popen(
                 ["git", "-C", str(self.repo), "cat-file", "--batch"],
@@ -290,7 +313,7 @@ class Git:
             raise CheckError(f"{self.repo}: no object {sha}")
         data = self._batch.stdout.read(int(head[2]))
         self._batch.stdout.read(1)  # the newline after each object
-        return data
+        return head[1].decode(), data
 
     def close(self) -> None:
         if self._batch is not None:
@@ -310,7 +333,7 @@ class GitTree(Tree):
     def entries(self) -> list[Entry]:
         spec = f"{self.commit}:{self.folder}" if self.folder else f"{self.commit}^{{tree}}"
         out = []
-        for row in self.git.run("ls-tree", "-r", "-z", spec).split(b"\0"):
+        for row in self.git.run("ls-tree", "--full-tree", "-r", "-z", spec).split(b"\0"):
             if not row:
                 continue
             meta, path = row.split(b"\t", 1)
@@ -326,28 +349,51 @@ class GitTree(Tree):
 # --- the private clone (rule 7) -----------------------------------------------------
 
 
+# The private clone's audit/ folders, as pathspecs git leaves alone.
+AUDIT_PATHSPECS = (":(exclude,glob)audit/**", ":(exclude,glob)books/*/audit/**")
+
+
 def private_root(given: Path | None = None, env: dict[str, str] | None = None) -> Path:
-    """The private clone: ``given``, else ``GRABAR_OCR_PRIVATE`` (a relative path taken
-    from the code checkout), else ``grabar-ocr-private`` beside the code checkout. Refuses
-    when it isn't a git clone."""
-    env = os.environ if env is None else env
-    root = given or (CODE_ROOT / Path(env.get(PRIVATE_ENV) or CODE_ROOT.parent
-                                      / "grabar-ocr-private").expanduser())
-    root = root.resolve()
+    """The private clone: ``given``, else ``books.private_checkout()`` (``GRABAR_OCR_PRIVATE``,
+    else beside the code checkout). Refuses one that isn't a git clone, a sparse one (its
+    missing files would be hashed by no one), or one with uncommitted changes outside its
+    ``audit/`` folders (its committed bytes are what history holds)."""
+    root = (given or private_checkout(os.environ if env is None else env)).resolve()
     if not (root / ".git").exists():
         raise CheckError(
             f"no private clone at {root}: clone grabar-ocr-private beside the code "
             f"checkout (or set {PRIVATE_ENV}); only the Action runs --no-private")
+    sparse = subprocess.run(["git", "-C", str(root), "config", "--bool", "core.sparseCheckout"],
+                            capture_output=True, text=True).stdout.strip()
+    if sparse == "true":
+        raise CheckError(f"the private clone at {root} is sparse: check it out whole")
+    dirty = _git(root, "status", "--porcelain", "--untracked-files=no", "--", ".",
+                 *AUDIT_PATHSPECS).decode().strip()
+    if dirty:
+        raise CheckError(f"the private clone at {root} has uncommitted changes: commit "
+                         f"them first ({dirty.splitlines()[0].strip()})")
     return root
+
+
+def _in_audit(rel: str) -> bool:
+    parts = [x.casefold() for x in PurePosixPath(rel).parts]
+    return AUDIT_DIR in parts[:-1]
 
 
 class PrivateIndex:
     """The private clone's non-empty files by size, hashed only when a public file has
-    their size. Folders named ``audit`` (the repo's and each book's) and ``.git`` are
-    pruned before they are entered: never listed, never opened."""
+    their size, and every blob id its history holds (``rev-list --objects --all``, which
+    reads trees only). Folders named ``audit`` (the repo's and each book's) and ``.git``
+    are pruned before they are entered: never listed, never opened."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self.blobs: dict[str, list[str]] = {}
+        for row in _git(root, "rev-list", "--objects", "--all").decode(
+                "utf-8", "surrogateescape").splitlines():
+            sha, _, rel = row.partition(" ")
+            if rel and sha != EMPTY_BLOB and not _in_audit(rel):
+                self.blobs.setdefault(sha, []).append(rel)
         self.by_size: dict[int, list[Path]] = {}
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = [d for d in dirnames if d.casefold() not in PRIVATE_SKIP]
@@ -374,6 +420,9 @@ class PrivateIndex:
                 self._sha[p] = hashlib.sha256(p.read_bytes()).hexdigest()
             if self._sha[p] == f.sha256:
                 out.append(p.relative_to(self.root).as_posix())
+        for rel in self.blobs.get(f.blob, ()):
+            if not any((self.root / rel).is_relative_to(s) for s in skipped):
+                out.append(f"{rel} (in its history)")
         return out
 
 
@@ -477,14 +526,16 @@ class Checker:
         if f.size > MAX_BYTES:
             out.append(f"rule 6: {e.path}: {f.size:,} bytes, over {MAX_BYTES:,}")
         # 5: by content
-        for fmt in sorted(f.formats & {PRIVATE_FORMAT, SEED_FORMAT}):
+        for fmt in sorted(f.formats & ANSWER_FORMATS):
             out.append(f"rule 5: {e.path}: a {fmt!r} file")
         # 7
         if self.private is not None and (same := self.private.matches(f, publishing)):
             out.append(f"rule 7: {e.path}: the bytes of the private repo's {same[0]}")
         # 8
         book = p.parts[1] if len(p.parts) > 2 and p.parts[0] == "books" else None
-        if book is not None and not finals.get(book, False):
+        if book is None:
+            out += [f"rule 8: {e.path}: {why}, in no book's folder" for why in carriers(f)]
+        elif not finals.get(book, False):
             out += [f"rule 8: {e.path}: {why}, and {book} has no final release"
                     for why in carriers(f)]
         return out
@@ -492,7 +543,9 @@ class Checker:
 
 def carriers(f: Facts) -> list[str]:
     """What in a file would show its book's line groups or its engines' readings (rule 8)."""
-    out = [f"a {fmt!r} file" for fmt in sorted(f.formats & {GROUPS_FORMAT, BUNDLE_FORMAT})]
+    out = [f"a {fmt!r} file" for fmt in sorted(f.formats & CARRIER_FORMATS)]
+    if f.readings:
+        out.append("an engine's predictions")
     if f.group:
         out.append("a record with a 'group' key")
     if f.flag:
@@ -518,17 +571,55 @@ def range_commits(git: Git, revs: list[str]) -> list[str]:
     return git.run("rev-list", "--reverse", *revs).decode().split()
 
 
-def pushed_commits(git: Git, remote: str, lines: Iterable[str]) -> list[str]:
+def message_problems(where: str, data: bytes) -> list[str]:
+    """Rule 5's and rule 8's content checks on a commit's or a tag's message."""
+    f = facts(data)
+    out = [f"rule 5: {where}: its message is a {fmt!r} file"
+           for fmt in sorted(f.formats & ANSWER_FORMATS)]
+    return out + [f"rule 8: {where}: its message holds {why}" for why in carriers(f)]
+
+
+def _message(data: bytes) -> bytes:
+    """A commit's or a tag's message: what follows its headers' blank line."""
+    return data.partition(b"\n\n")[2]
+
+
+def peel(git: Git, ref: str, sha: str) -> tuple[str | None, list[str]]:
+    """The commit a pushed ``sha`` names, through any annotated tags (each one's message
+    checked), or None with the refusal: a ref to a tree or a blob publishes it outside any
+    commit."""
+    problems: list[str] = []
+    seen = 0
+    while True:
+        try:
+            kind, data = git.obj(sha)
+        except CheckError:
+            return None, [f"{ref}: no object {sha} here"]
+        if kind == "commit":
+            return sha, problems
+        if kind != "tag" or seen > 20:
+            return None, problems + [f"{ref}: points at a {kind}, not a commit or a tag of one"]
+        problems += message_problems(f"{ref} (tag {sha[:12]})", _message(data))
+        sha = data.split(b"\n", 1)[0].removeprefix(b"object ").decode()
+        seen += 1
+
+
+def pushed_commits(git: Git, remote: str, lines: Iterable[str]) -> tuple[list[str], list[str]]:
     """Every commit a push would send, from git's pre-push lines (``<local ref> <local sha>
-    <remote ref> <remote sha>``): each ref's commits not on the remote already. A deleted
-    ref sends none."""
+    <remote ref> <remote sha>``): each ref's commits not on the remote already, and the
+    refusals of its refs (``peel``). A deleted ref sends none."""
     seen: dict[str, None] = {}
+    problems: list[str] = []
     for line in lines:
         parts = line.split()
         if len(parts) != 4:
             continue
-        _, local, _, theirs = parts
+        ref, local, _, theirs = parts
         if ZERO.match(local):
+            continue
+        local, why = peel(git, ref, local)
+        problems += why
+        if local is None:
             continue
         revs = [local, "--not", f"--remotes={remote}"]
         if not ZERO.match(theirs) and subprocess.run(
@@ -537,12 +628,14 @@ def pushed_commits(git: Git, remote: str, lines: Iterable[str]) -> list[str]:
             revs.append(theirs)
         for c in range_commits(git, revs):
             seen.setdefault(c, None)
-    return list(seen)
+    return list(seen), problems
 
 
 def check_commits(checker: Checker, git: Git, commits: list[str]) -> list[str]:
+    """Each commit's tree, and its message."""
     out = []
     for c in commits:
+        out += message_problems(f"{c[:12]}", _message(git.obj(c)[1]))
         out += [f"{c[:12]}: {msg}" for msg in checker.check(GitTree(git, c))]
     return out
 
@@ -554,10 +647,12 @@ def make_checker(no_private: bool, private: Path | None, registry: dict[str, dic
     return Checker(registry, None if no_private else PrivateIndex(private_root(private)))
 
 
-def registry_from_args(args: argparse.Namespace) -> dict[str, dict]:
+def registry_from_args(args: argparse.Namespace) -> tuple[dict[str, dict], str]:
+    """The registry the arguments name, and where it was read, for the report."""
     if args.registry:
-        return load_registry(Path(args.registry).read_text(encoding="utf-8"))
-    return registry_at(args.registry_rev, Path(args.code))
+        return tomllib.loads(Path(args.registry).read_text(encoding="utf-8")), str(args.registry)
+    code = Path(args.code).resolve()
+    return registry_at(args.registry_rev, code), f"{args.registry_rev} of {code}"
 
 
 def add_registry_args(ap: argparse.ArgumentParser) -> None:
@@ -586,7 +681,7 @@ def main(argv: list[str] | None = None, stdin: Iterable[str] | None = None) -> i
     add_registry_args(ap)
     args = ap.parse_args(argv)
     try:
-        registry = registry_from_args(args)
+        registry, source = registry_from_args(args)
         checker = make_checker(args.no_private, args.private, registry)
         if args.tree is not None:
             problems = checker.check(DirTree(args.tree.resolve()))
@@ -595,11 +690,11 @@ def main(argv: list[str] | None = None, stdin: Iterable[str] | None = None) -> i
             git = Git(args.repo.resolve())
             try:
                 if args.range:
-                    commits = range_commits(git, args.range)
+                    commits, problems = range_commits(git, args.range), []
                 else:
-                    commits = pushed_commits(git, args.pre_push,
-                                             sys.stdin if stdin is None else stdin)
-                problems = check_commits(checker, git, commits)
+                    commits, problems = pushed_commits(git, args.pre_push,
+                                                       sys.stdin if stdin is None else stdin)
+                problems += check_commits(checker, git, commits)
             finally:
                 git.close()
             checked = f"{len(commits)} commit(s)"
@@ -612,7 +707,7 @@ def main(argv: list[str] | None = None, stdin: Iterable[str] | None = None) -> i
     if problems:
         print(f"public_check: {len(problems)} failure(s) in {checked}{mode}", file=sys.stderr)
         return 1
-    print(f"public_check: {checked} pass{mode}")
+    print(f"public_check: {checked} pass{mode}; registry: {source}")
     return 0
 
 

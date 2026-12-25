@@ -265,7 +265,8 @@ def root_problem(book_id: str, entry: dict) -> str | None:
 
     root, status = entry["root"], entry["status"]
     if status == "research":
-        return None if root.startswith("runs/") else f"a research book's root {root!r} isn't under runs/"
+        inside = root.startswith("runs/") and ".." not in root.split("/")
+        return None if inside else f"a research book's root {root!r} isn't under runs/"
     if root == ".":
         return None if book_id == books.DEFAULT else f"only the {books.DEFAULT}'s root is this checkout"
     if root.startswith("../grabar-books/"):
@@ -300,6 +301,8 @@ def _entry(root: str, status: str = "live", state: str = "cleared",
     ("x", _entry("../grabar-books/books/y"), "registry root"),
     ("x", _entry("../grabar-books/books/x", status="research"), "isn't under runs/"),
     ("x", _entry("../somewhere/x", status="research"), "isn't under runs/"),
+    ("x", _entry("runs/../../x", status="research"), "isn't under runs/"),
+    ("x", _entry("runs/a/../../../x", status="research"), "isn't under runs/"),
     ("x", _entry("."), "only the tonatsoyts"),
     ("x", _entry("../grabar-ocr-private/books/x"), "release/"),
     ("x", _entry("../grabar-ocr-private/books/y/release"), "release/"),

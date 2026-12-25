@@ -422,54 +422,156 @@ def test_audit_content_in_worktree(dirs: tuple[Path, Path]) -> None:
     assert run_guard("worker", "Write", plan, main, wt) == 0
 
 
+
 BOOKS_PUSH = "Only the maintainer pushes to grabar-books"
+
+
+def _repo(path: Path, **remotes: str) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    for name, url in remotes.items():
+        subprocess.run(["git", "-C", str(path), "remote", "add", name, url], check=True)
+    return path
+
+
+def _reason(role: str, command: str, main: Path, cwd: Path) -> str:
+    result = _guard(role, "Bash", {"command": command}, main, cwd, None)
+    return result.stderr if result.returncode == 2 else ""
 
 
 @pytest.mark.parametrize(
     "command",
     [
         "git push git@github.com:someone/grabar-books.git main",
+        "git push 'https://github.com/someone/grabar-books' feat/x",
         "git -C ../grabar-books push origin feat/x",
+        "/usr/bin/git -C ../grabar-books push origin feat/x",
         "cd ../grabar-books && git push -u origin feat/x",
         "cd /x/grabar-books; git push",
+        "git --git-dir=../grabar-books/.git push origin x",
+        "git --git-dir ../grabar-books/.git push origin x",
+        "GIT_DIR=../grabar-books/.git git push origin x",
+        "export GIT_DIR=../grabar-books/.git; git push origin x",
+        "git push --repo=git@github.com:someone/grabar-books.git",
     ],
 )
 def test_worker_push_to_grabar_books_blocked(dirs: tuple[Path, Path], command: str) -> None:
     main, wt = dirs
-    result = _guard("worker", "Bash", {"command": command}, main, wt, None)
-    assert result.returncode == 2 and BOOKS_PUSH in result.stderr
+    assert BOOKS_PUSH in _reason("worker", command, main, wt)
 
 
-def test_worker_push_from_a_grabar_books_checkout_blocked(tmp_path: Path) -> None:
-    main = tmp_path / "grabar-ocr"
-    main.mkdir()
-    named = tmp_path / "grabar-books-wt" / "books"
-    named.mkdir(parents=True)
-    assert run_guard("worker", "Bash", {"command": "git push origin x"}, main, named) == 2
-    clone = tmp_path / "books-clone"
-    subprocess.run(["git", "init", "-q", str(clone)], check=True)
-    subprocess.run(["git", "-C", str(clone), "remote", "add", "origin",
-                    "https://github.com/someone/grabar-books.git"], check=True)
-    result = _guard("worker", "Bash", {"command": "git push origin x"}, main, clone, None)
-    assert result.returncode == 2 and BOOKS_PUSH in result.stderr
-
-
-@pytest.mark.parametrize("role", ["worker", "reviewer"])
-def test_push_no_verify_blocked(dirs: tuple[Path, Path], role: str) -> None:
-    main, wt = dirs
-    result = _guard(role, "Bash", {"command": "git push --no-verify origin feat/x"}, main, wt, None)
-    assert result.returncode == 2 and "never --no-verify" in result.stderr
+def test_a_push_is_judged_by_the_target_repos_folder_and_remotes(tmp_path: Path) -> None:
+    main = _repo(tmp_path / "grabar-ocr", origin="https://github.com/someone/grabar-ocr.git")
+    books = _repo(tmp_path / "grabar-books", origin="https://github.com/someone/grabar-books.git")
+    clone = _repo(tmp_path / "books-clone", origin="git@github.com:someone/grabar-books.git")
+    mixed = _repo(tmp_path / "mixed", origin="https://github.com/someone/grabar-ocr.git",
+                  books="https://github.com/someone/grabar-books.git")
+    (books / "sub").mkdir()
+    assert BOOKS_PUSH in _reason("worker", "git push origin x", main, books / "sub")
+    assert BOOKS_PUSH in _reason("worker", "git push origin x", main, clone)
+    assert BOOKS_PUSH in _reason("worker", f"git -C {clone} push origin x", main, main)
+    assert BOOKS_PUSH in _reason("worker", "git push books x", main, mixed)
+    assert BOOKS_PUSH in _reason("worker", "git push", main, mixed)  # no remote named: any
+    assert _reason("worker", "git push origin feat/x", main, mixed) == ""
+    # Not a repo: the folder's own name decides, never its parents'.
+    plain = tmp_path / "grabar-books-notes" / "grabar-books"
+    plain.mkdir(parents=True)
+    assert BOOKS_PUSH in _reason("worker", "git push origin x", main, plain)
+    assert _reason("worker", "git push origin x", main, plain.parent) == ""
 
 
 @pytest.mark.parametrize(
     "command",
     [
+        "git push origin feat/grabar-books-readme",
         "git commit -m 'grabar-books: the guard' && git push origin feat/books-public-check",
+        "cd ../grabar-books && cd ../grabar-ocr-x && git push origin feat/x",
         "git -C ../grabar-books log --oneline -3",
         "git -C ../grabar-books status",
         "git commit --no-verify -m x",
+        "git push --verbose origin feat/x",
     ],
 )
 def test_worker_other_grabar_books_commands_allowed(dirs: tuple[Path, Path], command: str) -> None:
     main, wt = dirs
     assert run_guard("worker", "Bash", {"command": command}, main, wt) == 0
+
+
+def test_a_grabar_ocr_worktree_named_for_grabar_books_pushes(tmp_path: Path) -> None:
+    main = _repo(tmp_path / "grabar-ocr", origin="https://github.com/someone/grabar-ocr.git")
+    wt = _repo(main / ".claude" / "worktrees" / "grabar-books-d3",
+               origin="https://github.com/someone/grabar-ocr.git")
+    inside = _repo(tmp_path / "grabar-books" / "x" / "repo",
+                   origin="https://github.com/someone/grabar-ocr.git")
+    assert _reason("worker", "git push -u origin feat/grabar-books-readme", main, wt) == ""
+    assert _reason("worker", "git push origin feat/x", main, inside) == ""
+
+
+@pytest.mark.parametrize("role", ["worker", "reviewer"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push --no-verify origin feat/x",
+        "git push --no-verif origin feat/x",
+        "git push --no-v origin feat/x",
+        "git push '--no-verify' origin feat/x",
+        "git -C . push origin feat/x --no-verify",
+    ],
+)
+def test_push_no_verify_blocked(dirs: tuple[Path, Path], role: str, command: str) -> None:
+    main, wt = dirs
+    assert "never --no-verify" in _reason(role, command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git -c core.hooksPath=/dev/null push origin feat/x",
+        "git -c 'core.hooksPath=/dev/null' push origin feat/x",
+        "git --config-env=core.hooksPath=H push origin feat/x",
+        "git config core.hooksPath /dev/null",
+        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git push origin x",
+        "export GIT_CONFIG_KEY_0=core.hooksPath; git push origin x",
+        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath'='/x'\" git push origin x",
+    ],
+)
+def test_hooks_path_blocked(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert "core.hooksPath" in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("git -C . push --force origin feat/x", "never --force"),
+        ("/usr/bin/git push -f origin feat/x", "never --force"),
+        ("git push origin +feat/x", "never --force"),
+        ("git -C . push origin main", "Nothing is pushed to main"),
+        ("git push origin HEAD:main", "Nothing is pushed to main"),
+        ("git push origin HEAD:refs/heads/master", "Nothing is pushed to main"),
+    ],
+)
+def test_the_push_checks_see_past_gits_own_options(
+    dirs: tuple[Path, Path], command: str, reason: str
+) -> None:
+    main, wt = dirs
+    assert reason in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize("command", ["git -C . commit -m x", "/usr/bin/git rebase main",
+                                     "git -c user.name=x commit -m y"])
+def test_reviewer_git_writes_blocked_past_options(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert run_guard("reviewer", "Bash", {"command": command}, main, wt) == 2
+
+
+def test_git_parse() -> None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("subagent_guard", GUARD)
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    call = guard._git_parse(["-C", "a", "-c", "k=v", "--git-dir=g", "--bare", "push", "-u", "o"])
+    assert (call["dirs"], call["configs"], call["git_dir"], call["sub"], call["args"]) == (
+        ["a"], ["k=v"], "g", "push", ["-u", "o"])
+    assert guard._push_parts(["-o", "ci.skip", "-u", "origin", "a:b"]) == ("origin", ["a:b"], ["-u"])

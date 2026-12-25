@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     pub = None
     try:
-        registry = registry_from_args(args)
+        registry, registry_source = registry_from_args(args)
         source = args.source
         if source is None and not registry_problems(args.book, registry):
             env = {"GRABAR_BOOK": args.book}
@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
         where = pub.dest / "books" / args.book
         print(f"publish: {len(pub.files)} file(s) from {pub.source} at {pub.head}, "
               f"{len(pub.left_out)} left out; code {pub.code_commit}; final release: "
-              f"{'yes' if pub.final else 'no'}")
+              f"{'yes' if pub.final else 'no'}; registry: {registry_source}")
         if not args.write:
             print(f"publish: dry run, the tree rules pass; --write puts it in {where}")
             return 0

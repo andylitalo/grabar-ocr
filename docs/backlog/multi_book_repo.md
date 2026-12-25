@@ -203,8 +203,12 @@ registry is its one source.
 It checks a tree: a staged copy, for `publish.py`; for the hook and the Action, every
 commit in each pushed ref's range, each commit's tree as committed. So a gitignored file,
 never committed, is never read, and a file added then deleted inside the range is still
-caught. The hook and `publish.py` refuse to run when `grabar-ocr-private` isn't cloned
-beside them. The Action has no private clone, and no deploy key gives it one: it runs in
+caught. Each commit's message, and each pushed annotated tag's, gets rule 5's and rule 8's
+content checks, and a pushed ref that isn't a commit or a tag of one is refused. The hook
+and `publish.py` refuse to run when `grabar-ocr-private` isn't cloned beside them, whole
+(not sparse), with no uncommitted change outside its `audit/` folders. The hook also
+refuses when the code checkout's `books/` isn't `origin/main`'s, committed and unchanged.
+The Action has no private clone, and no deploy key gives it one: it runs in
 its own stated mode, `--no-private`, which skips rule 7 and runs rules 1–6 and 8. Rule 5's
 content checks still catch a seed or a private export there. A tree fails when:
 
@@ -222,21 +226,30 @@ content checks still catch a seed or a private export there. A tree fails when:
      plan, public for the Տօնացոյց today, is allowed);
    - a file named as one of the private export's (`export.PRIVATE_FILES`: `gold.jsonl`,
      `plants.jsonl`, `practice_keys.jsonl`, `contributors.json`, …);
-   - a JSON or JSONL file whose header's `format` is the private export's
-     (`export.PRIVATE_FORMAT`) or the audit seed's (`grabar_shared.audit.SEED_FORMAT`,
-     which `bookwide` writes);
+   - a JSON or JSONL header whose `format` is the private export's
+     (`export.PRIVATE_FORMAT`), the audit seed's (`grabar_shared.audit.SEED_FORMAT`, which
+     `bookwide` writes) or a labeler snapshot's (`"grabar-ocr snapshot"`,
+     `labeler/snapshot.py`, which carries the practice keys). A file is read for its
+     header whatever its extension, a BOM stripped: the document, or its first element if
+     it is an array, else its first line that parses (#211);
 6. a file is an image, a PDF or binary (`.png .jpg .jpeg .tif .tiff .webp .pdf .gz .zip
-   .npy .pt`, or bytes that aren't UTF-8), or over 10 MB (decision 5; the largest committed
-   data file of either book is 3.4 MB);
-7. a file has the sha256 of any non-empty file in the private clone outside its `audit/`
+   .npy .pt`, or bytes that aren't UTF-8), a symlink or a submodule (#211), or over 10 MB
+   (decision 5; the largest committed data file of either book is 3.4 MB);
+7. a file has the bytes of any non-empty file in the private clone outside its `audit/`
    folders (those are hashed by no one and never opened): an answer copied under another
-   name. Empty files are skipped (the private repo tracks an empty `.lock`), and so is the
-   publishing book's own `release/`, which is what is being published;
-8. the book has no final release, and a file would show its line groups or its engines'
+   name. It is matched by sha256 on disk, and by blob id against every blob the private
+   history holds (`git rev-list --objects --all`, which reads no blob). Empty files are
+   skipped (the private repo tracks an empty `.lock`), and so is the publishing book's own
+   `release/`, which is what is being published;
+8. the book has no final release, or the file is in no book's folder (`.github/`,
+   `.githooks/`, the top-level README), and the file would show line groups or engines'
    readings (R1):
    - a JSON or JSONL file in the groups' format (`"grabar-ocr gemini-engine groups"`,
-     `dev/ocr_eval/gemini_engine.py`; the Ճաշոց's `data/freezes/`), or with a
-     `labeler-seed` header (a bundle, `labeler/bundle.py`);
+     `dev/ocr_eval/gemini_engine.py`; the Ճաշոց's `data/freezes/`), with a
+     `labeler-seed` header (a bundle, `labeler/bundle.py`), or an outputs page (`"grabar-ocr
+     outputs page"`, `dev/ocr_eval/outputs.py`: one engine's readings of a page);
+   - a predictions file, `{"engine": …, "lines": {region: text}}` (`dev/ocr_eval/common.py`;
+     the Տօնացոյց's `data/ocr_predictions/`);
    - any JSON or JSONL record with a per-line `group` key (`seeding_report.jsonl`
      included);
    - a file holding the draft's flag mark `⚑`, or its engines' line (`↳ tess: …`).
@@ -519,7 +532,10 @@ grabar-books before its check does.
     `.githooks/pre-push`.
   - `books/publish.py` writes `BOOK.toml` as `id` and `code_commit`.
   - `@pytest.mark.needs_book(id)` is a marker in `tests/conftest.py`.
-  - The subagent guard refuses a worker's push to grabar-books, and `git push --no-verify`.
+  - The subagent guard refuses a worker's push to grabar-books, `git push --no-verify` and
+    `core.hooksPath`. A push's target comes from `cd`, `-C`, `--git-dir` and `GIT_DIR`, and
+    is judged by the target repo's folder and remotes. Its block on file-tool writes to
+    `../grabar-books` isn't built: a follow-up owned by the orchestrator, before D3.
   - **On the Ճաշոց** (`grabar-chashots` 8c091b1): its 4,094 tracked files go to a scratch
     grabar-books, its root moved there as D3 will. The copy passes with the private
     clone. Rule 8 leaves out 816 files: 814 draft pages (a `⚑` and the engines' line on

@@ -19,10 +19,14 @@ script saved as ``.md`` and run, new code in a file that already names the path,
 inside the private repo, and a path built from pieces all get past them.
 
 No worker pushes to grabar-books, the public books repo, where every branch is public as
-soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"): a push is refused
-when the push names it, a ``cd`` before it does, the working directory is in a folder
-named for it, or a remote of the repo there points at it. ``git push --no-verify``, which
-skips its pre-push hook, is refused everywhere. One false
+soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"). A push's target repo
+is found from the working directory, each ``cd`` before it, ``-C``, ``--git-dir`` and
+``GIT_DIR``; the push is refused when its remote argument is a grabar-books URL, or the
+target repo's top-level folder is named ``grabar-books``, or the remote it names (any, if
+it names none) points at one. Branch names and parent folders aren't read. Pushing with
+``--no-verify`` (or a prefix of it), which skips the pre-push hook, is refused everywhere,
+and so is ``core.hooksPath`` in any git command (``-c``, ``--config-env``, ``git config``)
+or a ``GIT_CONFIG_*`` variable. One false
 positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
@@ -71,7 +75,12 @@ COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}  # and cp -r, git clone
 SEARCH_TOOLS = {"rg", "ag", "find"}
 MARKDOWN = {".md", ".markdown"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
-BOOKS_REPO = re.compile(r"grabar-books", re.IGNORECASE)
+BOOKS = "grabar-books"
+# A grabar-books URL or path: its last component (``…/grabar-books.git``, ``host:grabar-books``).
+BOOKS_URL = re.compile(r"(^|[/:])grabar-books(\.git)?/*$", re.IGNORECASE)
+HOOKS_PATH_REASON = (
+    "core.hooksPath replaces the hooks, grabar-books' pre-push gate among them: don't set it."
+)
 BOOKS_PUSH_REASON = (
     "Only the maintainer pushes to grabar-books: every branch there is public once pushed. "
     "Return the push as a decision."
@@ -80,7 +89,9 @@ NO_VERIFY_REASON = (
     "A push runs its hooks (grabar-books' pre-push hook is the gate on what goes public): "
     "never --no-verify."
 )
-GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
+GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
+                       "--super-prefix", "--list-cmds", "--attr-source"}
+PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec", "--repo"}
 
 
 def _words(segment: str) -> list[str]:
@@ -106,33 +117,151 @@ def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
     return None
 
 
-def _git_sub(rest: list[str]) -> str:
+def _unquote(word: str) -> str:
+    return word.replace("'", "").replace('"', "")
+
+
+def _split(segment: str, exported: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """A segment's environment (``exported``, then its own leading ``X=y``) and its words,
+    quotes dropped, wrappers (``env``, ``sudo`` …) taken off."""
+    env = dict(exported)
+    words = [_unquote(w) for w in segment.strip().split()]
+    while words and (ENV_ASSIGN.match(words[0]) or words[0] in WRAPPERS):
+        if ENV_ASSIGN.match(words[0]):
+            key, _, value = words[0].partition("=")
+            env[key] = value
+        words.pop(0)
+    return env, words
+
+
+def _is_git(head: str) -> bool:
+    return Path(head).name == "git"
+
+
+def _git_parse(rest: list[str]) -> dict:
+    """git's own options (``-C`` dirs, ``-c`` and ``--config-env`` settings, ``--git-dir``),
+    its subcommand and the subcommand's arguments."""
+    out: dict = {"dirs": [], "configs": [], "git_dir": None, "sub": "", "args": []}
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        name, eq, value = w.partition("=")
+        if w in GIT_OPTS_WITH_VALUE:
+            value = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 1
+            name = w
+        elif not (w.startswith("--") and eq and name in GIT_OPTS_WITH_VALUE):
+            if not w.startswith("-"):
+                out["sub"], out["args"] = w, rest[i + 1:]
+                return out
+            i += 1
+            continue
+        if name == "-C":
+            out["dirs"].append(value)
+        elif name in {"-c", "--config-env"}:
+            out["configs"].append(value)
+        elif name == "--git-dir":
+            out["git_dir"] = value
+        i += 1
+    return out
+
+
+def _sub(rest: list[str]) -> str:
     """The git subcommand after git's own options (``git -C x push`` is a push)."""
-    skip = False
-    for w in rest:
-        if skip:
-            skip = False
-        elif w in GIT_OPTS_WITH_VALUE:
-            skip = True
-        elif not w.startswith("-"):
-            return w
-    return ""
+    return _git_parse(rest)["sub"]
 
 
-def _in_books_repo(cwd: Path | None) -> bool:
-    """``cwd`` is in a folder named for grabar-books, or its repo has a remote there."""
-    if cwd is None:
-        return False
-    if any(BOOKS_REPO.search(p.name) for p in [cwd, *cwd.parents]):
-        return True
+def _push_parts(args: list[str]) -> tuple[str | None, list[str], list[str]]:
+    """A push's remote argument (None: not given), its refspecs and its options."""
+    positional, options = [], []
+    i = 0
+    while i < len(args):
+        w = args[i]
+        if w in PUSH_OPTS_WITH_VALUE:
+            if w == "--repo" and i + 1 < len(args):
+                positional.insert(0, args[i + 1])
+            i += 2
+            continue
+        if w.startswith("--repo="):
+            positional.insert(0, w.split("=", 1)[1])
+        elif w.startswith("-"):
+            options.append(w)
+        else:
+            positional.append(w)
+        i += 1
+    return (positional[0] if positional else None), positional[1:], options
+
+
+def _resolve_dir(path: str, base: Path | None) -> Path | None:
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        return p.resolve()
+    return (base / p).resolve() if base is not None else None
+
+
+def _git_out(target: list[str], *args: str) -> str | None:
     try:
-        r = subprocess.run(
-            ["git", "-C", str(cwd), "config", "--get-regexp", r"^remote\..*url$"],
-            capture_output=True, text=True, timeout=10,
-        )
+        r = subprocess.run(["git", *target, *args], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def _pushes_to_books(start: Path | None, git_dir: Path | None, remote: str | None) -> bool:
+    """A push from ``start`` (and ``git_dir``) to ``remote`` reaches grabar-books: the remote
+    argument is its URL, or the target repo's top-level folder is named for it, or the
+    named remote (any, if none is named) points at it."""
+    if remote is not None and ("/" in remote or ":" in remote):
+        return bool(BOOKS_URL.search(remote))
+    target: list[str] = []
+    if start is not None:
+        target += ["-C", str(start)]
+    if git_dir is not None:
+        target += ["--git-dir", str(git_dir)]
+    if start is None and git_dir is None:
         return False
-    return bool(BOOKS_REPO.search(r.stdout))
+    top = _git_out(target, "rev-parse", "--show-toplevel")
+    if top and top.strip():
+        folder = Path(top.strip())
+    elif git_dir is not None:
+        folder = git_dir.parent if git_dir.name == ".git" else git_dir
+    else:
+        folder = start
+    if folder is not None and folder.name.casefold() == BOOKS:
+        return True
+    key = rf"^remote\.{re.escape(remote)}\.(push)?url$" if remote else r"^remote\..*\.(push)?url$"
+    urls = _git_out(target, "config", "--get-regexp", key) or ""
+    return any(BOOKS_URL.search(line.split(" ", 1)[-1].strip()) for line in urls.splitlines())
+
+
+def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str) -> str | None:
+    """The guard's checks on one git command run in ``here``."""
+    call = _git_parse(rest)
+    sub = call["sub"]
+    if any("hookspath" in w.casefold() for w in rest):
+        return HOOKS_PATH_REASON
+    if sub == "push":
+        remote, refspecs, options = _push_parts(call["args"])
+        if any(len(o) >= len("--no-v") and "--no-verify".startswith(o) for o in options):
+            return NO_VERIFY_REASON
+        if role == "reviewer":
+            return "Reviews are read-only: findings go back in your report."
+        start = here
+        for d in call["dirs"]:
+            start = _resolve_dir(d, start)
+        git_dir = call["git_dir"] or env.get("GIT_DIR")
+        gd = _resolve_dir(git_dir, start) if git_dir else None
+        if _pushes_to_books(start, gd, remote):
+            return BOOKS_PUSH_REASON
+        if any(o == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", o) for o in options) or any(
+            r.startswith("+") for r in refspecs
+        ):
+            return "Use --force-with-lease, never --force."
+        if any(re.search(r"(^|:)\+?(refs/heads/)?(main|master)$", r) for r in refspecs):
+            return "Nothing is pushed to main: it changes only by a merge the maintainer OKs."
+    if role == "reviewer" and sub in {"commit", "merge", "rebase", "cherry-pick", "revert"}:
+        return "Reviews are read-only: findings go back in your report."
+    return None
 
 
 def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
@@ -144,10 +273,14 @@ def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
             return reason
     if KEY_NAME.search(command):
         return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
-    cds_to_books = False
+    exported: dict[str, str] = {}
+    here = cwd
     for segment in SEGMENT_SPLIT.split(command):
-        words = _words(segment)
+        env, words = _split(segment, exported)
+        if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
+            return HOOKS_PATH_REASON
         if not words:
+            exported = env  # a bare ``X=y``
             continue
         head, rest = words[0], words[1:]
         sub = rest[0] if rest else ""
@@ -159,23 +292,20 @@ def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
             return "Merges are run by the master session after the maintainer's OK for that PR."
         if head == "gh" and sub == "api" and re.search(r"/merge\b", segment):
             return "Merges are run by the master session after the maintainer's OK for that PR."
-        if head == "git" and _git_sub(rest) == "push":
-            if re.search(r"(^|\s)--no-verify(\s|$)", segment):
-                return NO_VERIFY_REASON
-            if role == "worker" and (BOOKS_REPO.search(segment) or cds_to_books or _in_books_repo(cwd)):
-                return BOOKS_PUSH_REASON
-        if head == "cd" and any(BOOKS_REPO.search(w) for w in rest):
-            cds_to_books = True
-        if head == "git" and sub == "push":
-            if role == "reviewer":
-                return "Reviews are read-only: findings go back in your report."
-            if re.search(r"(^|\s)(-f|--force)(\s|$)", segment):
-                return "Use --force-with-lease, never --force."
-            if re.search(r"(^|[\s:])(main|master)(\s|$)", segment):
-                return "Nothing is pushed to main: it changes only by a merge the maintainer OKs."
+        if head == "export":
+            for w in rest:
+                if ENV_ASSIGN.match(w):
+                    key, _, value = w.partition("=")
+                    exported[key] = value
+            if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold()
+                   for k, v in exported.items()):
+                return HOOKS_PATH_REASON
+        if head == "cd":
+            target = rest[0] if rest else "~"
+            here = None if target == "-" else _resolve_dir(target, here)
+        if _is_git(head) and (reason := _git_reason(env, rest, here, role)):
+            return reason
         if role == "reviewer":
-            if head == "git" and sub in {"commit", "merge", "rebase", "cherry-pick", "revert"}:
-                return "Reviews are read-only: findings go back in your report."
             if (
                 head == "gh"
                 and sub in {"pr", "issue"}

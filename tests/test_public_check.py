@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -179,6 +180,18 @@ CASES = {
     "rule 5: the seed's format, renamed": (
         {"books/alpha/notes.txt": json.dumps({"format": pc.SEED_FORMAT, "seed": "x"})},
         "a 'grabar-ocr audit seed' file"),
+    "rule 5: a labeler snapshot (practice keys)": (
+        {"books/alpha/data/s.jsonl": json.dumps({"format": pc.SNAPSHOT_FORMAT}) + "\n"},
+        "a 'grabar-ocr snapshot' file"),
+    "rule 5: a header after a BOM": (
+        {"books/alpha/x.json": "\ufeff" + json.dumps({"format": pc.SEED_FORMAT})},
+        "a 'grabar-ocr audit seed' file"),
+    "rule 5: a header on the first line that parses": (
+        {"books/alpha/x.jsonl": "not json\n" + json.dumps({"format": pc.PRIVATE_FORMAT}) + "\n"},
+        "a 'grabar-ocr labeler private export' file"),
+    "rule 5: a header as an array's first element": (
+        {"books/alpha/x.json": json.dumps([{"format": pc.SEED_FORMAT}, {}])},
+        "a 'grabar-ocr audit seed' file"),
     "rule 6: an image": ({"books/alpha/page.PNG": "not really\n"}, "an image, a PDF or binary"),
     "rule 6: a PDF": ({"books/alpha/scan.pdf": "x\n"}, "an image, a PDF or binary"),
     "rule 6: bytes that aren't UTF-8": ({"books/alpha/x.txt": b"\xff\xfe\x00"},
@@ -226,6 +239,26 @@ def test_rule_7_skips_empty_files_the_audit_folder_and_the_books_own_release(wor
     assert problems(world, capsys, files) == ""
 
 
+def test_rule_7_finds_an_answer_in_the_private_history(world, capsys):
+    """An answer since changed in the private repo is still an answer (by blob id)."""
+    (world["priv"] / "transcriptions/ceiling.jsonl").write_text(ANSWER + ANSWER)
+    git(world["priv"], "commit", "-qam", "changed")
+    err = problems(world, capsys, {"books/alpha/data/old.jsonl": ANSWER})
+    assert "transcriptions/ceiling.jsonl (in its history)" in err
+
+
+def test_a_sparse_or_dirty_private_clone_is_refused(world, capsys):
+    priv = world["priv"]
+    (priv / "transcriptions/ceiling.jsonl").write_text("changed\n")
+    with pytest.raises(pc.CheckError, match="uncommitted changes"):
+        pc.private_root(priv)
+    git(priv, "checkout", "-q", "--", ".")
+    assert pc.private_root(priv) == priv.resolve()  # an untracked file (the seed) is fine
+    git(priv, "config", "core.sparseCheckout", "true")
+    with pytest.raises(pc.CheckError, match="sparse"):
+        pc.private_root(priv)
+
+
 def test_refused_without_the_private_clone(world, capsys):
     argv = [str(world["books"]), "--registry", str(world["registry"]),
             "--private", str(world["tmp"] / "missing")]
@@ -246,6 +279,12 @@ CARRIERS = {
     "a per-line group key": ("seeding_report.jsonl",
                              '{"n": 1}\n{"line_id": "x", "group": "flagged"}\n', "'group' key"),
     "a nested group key": ("data/x.json", '{"lines": [{"group": "consensus"}]}', "'group' key"),
+    "an outputs page": ("outputs/page_0001.jsonl",
+                        json.dumps({"format": pc.OUTPUTS_FORMAT, "engine": "tess"}) + "\n",
+                        "'grabar-ocr outputs page' file"),
+    "an engine's predictions": ("data/ocr_predictions/tess.json",
+                                json.dumps({"engine": "tess", "lines": {"r1": "Ա"}}),
+                                "an engine's predictions"),
     "the draft's flag": ("draft/page_0007.md", "text ⚑\n", "flag ⚑"),
     "the engines' line": ("draft/page_0008.md", "&nbsp;↳ tess: Ա · paddle: Բ\n", "engines' line"),
 }
@@ -268,6 +307,12 @@ def test_rule_8_refuses_a_carrier_before_the_final_release(world, capsys, case):
 def test_rule_8_allows_the_carriers_after_the_final_release(world, capsys):
     files = {f"books/alpha/{p}": t for p, t, _ in CARRIERS.values()}
     assert problems(world, capsys, {**files, **final_export()}) == ""
+
+
+@pytest.mark.parametrize("path", [".github/workflows/check.yml", ".githooks/notes", "README.md"])
+def test_rule_8_checks_files_in_no_books_folder_even_after_a_final_release(world, capsys, path):
+    err = problems(world, capsys, {path: "a line ↳ tess: Ա ⚑\n", **final_export()})
+    assert f"rule 8: {path}: the draft's flag ⚑, in no book's folder" in err
 
 
 def test_a_draft_export_or_one_draft_page_is_no_final_release(world, capsys):
@@ -297,11 +342,7 @@ def test_an_answer_added_then_deleted_in_the_range_is_refused(world, capsys):
 
 def test_pre_push_checks_each_refs_new_commits(world, capsys):
     repo, tmp = world["books"], world["tmp"]
-    remote = tmp / "remote.git"
-    git(tmp, "init", "-q", "--bare", str(remote))
-    git(repo, "remote", "add", "origin", str(remote))
-    git(repo, "push", "-q", "origin", "main")
-    pushed = git(repo, "rev-parse", "HEAD")
+    pushed = _remote(world)
     commit(repo, {"books/alpha/data/notes.jsonl": ANSWER}, "add")
     head = commit(repo, {"books/alpha/data/notes.jsonl": None}, "delete")
     line = f"refs/heads/main {head} refs/heads/main {pushed}"
@@ -316,6 +357,60 @@ def test_pre_push_checks_each_refs_new_commits(world, capsys):
     argv = ["--pre-push", "origin", "--repo", str(repo), "--registry", str(world["registry"]),
             "--private", str(tmp / "missing")]
     assert pc.main(argv, stdin=[line]) == 2
+
+
+def _remote(world) -> str:
+    repo, tmp = world["books"], world["tmp"]
+    remote = tmp / "remote.git"
+    git(tmp, "init", "-q", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
+    git(repo, "push", "-q", "origin", "main")
+    return git(repo, "rev-parse", "HEAD")
+
+
+def pre_push(world, *lines: str) -> int:
+    return run(world, "--pre-push", "origin", "--repo", str(world["books"]), stdin=list(lines))
+
+
+def test_a_force_push_and_an_unknown_remote_sha_check_every_new_commit(world, capsys):
+    repo = world["books"]
+    pushed = _remote(world)
+    git(repo, "reset", "-q", "--hard", "HEAD")
+    git(repo, "commit", "-q", "--amend", "-m", "rewritten")
+    head = commit(repo, {"books/alpha/data/notes.jsonl": ANSWER})
+    assert pre_push(world, f"refs/heads/main {head} refs/heads/main {pushed}") == 1
+    assert "2 commit(s)" in capsys.readouterr().err  # the amended commit and the answer
+    assert pre_push(world, f"refs/heads/main {head} refs/heads/main {'1' * 40}") == 1
+    assert "rule 7" in capsys.readouterr().err
+
+
+def test_a_commit_message_is_checked(world, capsys):
+    repo = world["books"]
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "draft ⚑ notes")
+    assert run(world, "--range", f"{base}..HEAD", "--repo", str(repo)) == 1
+    assert "its message holds the draft's flag ⚑" in capsys.readouterr().err
+
+
+def test_tags_are_peeled_and_their_messages_checked(world, capsys):
+    repo = world["books"]
+    pushed = _remote(world)
+    git(repo, "tag", "-a", "v1", "-m", "release one")
+    tag = git(repo, "rev-parse", "v1")
+    assert pre_push(world, f"refs/tags/v1 {tag} refs/tags/v1 {ZERO}") == 0
+    git(repo, "tag", "-a", "v2", "-m", json.dumps({"format": pc.SEED_FORMAT}))
+    tag = git(repo, "rev-parse", "v2")
+    assert pre_push(world, f"refs/tags/v2 {tag} refs/tags/v2 {ZERO}") == 1
+    assert "its message is a 'grabar-ocr audit seed' file" in capsys.readouterr().err
+    blob = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"],
+                          input=ANSWER, capture_output=True, text=True, check=True).stdout.strip()
+    git(repo, "tag", "loose", blob)
+    assert pre_push(world, f"refs/tags/loose {blob} refs/tags/loose {ZERO}") == 1
+    assert "points at a blob, not a commit" in capsys.readouterr().err
+    tree = git(repo, "rev-parse", "HEAD^{tree}")
+    assert pre_push(world, f"refs/heads/t {tree} refs/heads/t {ZERO}") == 1
+    assert "points at a tree" in capsys.readouterr().err
+    assert pushed
 
 
 def test_the_hook_reads_rule_3_from_origin_main_not_the_working_tree(world, capsys):
@@ -333,13 +428,70 @@ def test_the_hook_reads_rule_3_from_origin_main_not_the_working_tree(world, caps
     assert pc.main(argv) == 0
 
 
-def test_the_hook_script_runs_the_check_from_the_code_checkout_beside_it():
-    hook = REPO / "books" / "pre-push"
-    assert os.access(hook, os.X_OK)
-    subprocess.run(["sh", "-n", str(hook)], check=True)
-    text = hook.read_text()
-    assert '"$books/../grabar-ocr"' in text and "books.public_check --pre-push" in text
-    assert "--no-private" not in text.split("set -eu")[1]
+HOOK = REPO / "books" / "pre-push"
+
+
+@pytest.fixture
+def hooked(tmp_path: Path) -> dict[str, Path]:
+    """grabar-books with the hook, and beside it a code checkout (books/ only, at
+    origin/main) and a private clone, as the hook finds them."""
+    code = init(tmp_path / "grabar-ocr")
+    commit(code, {"books/__init__.py": (REPO / "books/__init__.py").read_text(),
+                  "books/public_check.py": (REPO / "books/public_check.py").read_text(),
+                  "books/books.toml": REGISTRY, ".gitignore": "__pycache__/\n"})
+    git(code, "update-ref", "refs/remotes/origin/main", "HEAD")
+    priv = init(tmp_path / "grabar-ocr-private")
+    commit(priv, {"transcriptions/ceiling.jsonl": ANSWER})
+    pub = init(tmp_path / "grabar-books")
+    commit(pub, {"LICENSE": LICENCE, "README.md": "# grabar-books\n", **book_files()})
+    return {"code": code, "priv": priv, "books": pub}
+
+
+def run_hook(where: dict[str, Path], *lines: str, env: dict | None = None):
+    environ = {k: v for k, v in os.environ.items() if k != "GRABAR_OCR_PRIVATE"}
+    return subprocess.run(["sh", str(HOOK), "origin", "url"], cwd=where["books"],
+                          input="".join(f"{ln}\n" for ln in lines), capture_output=True,
+                          text=True, env={**environ, **(env or {})})
+
+
+@pytest.mark.skipif(shutil.which("uv") is None, reason="the hook runs the check with uv")
+def test_the_hook_end_to_end(hooked):
+    pub = hooked["books"]
+    base = git(pub, "rev-parse", "HEAD")
+    assert os.access(HOOK, os.X_OK)
+    r = run_hook(hooked, f"refs/heads/main {base} refs/heads/main {ZERO}")
+    assert r.returncode == 0, r.stderr
+    assert "pass; registry: origin/main of" in r.stdout
+    head = commit(pub, {"books/alpha/data/notes.jsonl": ANSWER})
+    commit(pub, {"books/alpha/data/notes.jsonl": None})
+    tip = git(pub, "rev-parse", "HEAD")
+    r = run_hook(hooked, f"refs/heads/main {tip} refs/heads/main {base}")
+    assert r.returncode == 1 and f"{head[:12]}: rule 7" in r.stderr
+    # Without the private clone, refused.
+    r = run_hook(hooked, f"refs/heads/main {base} refs/heads/main {ZERO}",
+                 env={"GRABAR_OCR_PRIVATE": str(hooked["priv"].parent / "missing")})
+    assert r.returncode == 2 and "no private clone" in r.stderr
+
+
+@pytest.mark.parametrize("how", ["uncommitted", "committed, not on origin/main", "untracked"])
+def test_the_hook_refuses_a_code_checkout_off_origin_main(hooked, how):
+    code = hooked["code"]
+    if how == "uncommitted":
+        (code / "books/books.toml").write_text(REGISTRY + "\n# edited\n")
+    elif how == "untracked":
+        (code / "books/extra.py").write_text("x = 1\n")
+    else:
+        commit(code, {"books/books.toml": REGISTRY + "\n# edited\n"})
+    base = git(hooked["books"], "rev-parse", "HEAD")
+    r = run_hook(hooked, f"refs/heads/main {base} refs/heads/main {ZERO}")
+    assert r.returncode == 1 and "isn't origin/main's" in r.stderr
+
+
+def test_the_hook_refuses_without_the_code_checkout(tmp_path):
+    pub = init(tmp_path / "grabar-books")
+    commit(pub, {"LICENSE": LICENCE})
+    r = run_hook({"books": pub}, f"refs/heads/main {ZERO} refs/heads/main {ZERO}")
+    assert r.returncode == 1 and "no grabar-ocr checkout" in r.stderr
 
 
 # --- publish ------------------------------------------------------------------------------
@@ -424,6 +576,19 @@ def test_publish_refuses_without_the_private_clone(world, source, capsys):
     assert "no private clone" in capsys.readouterr().err
 
 
+def test_publish_from_a_repo_subfolder(world, capsys):
+    """A root that is a folder of a repo (a book's release/ in the private repo, D4)."""
+    repo = init(world["tmp"] / "prepared")
+    commit(repo, {"books/alpha/release/README.md": "# alpha\n",
+                  "books/alpha/release/data/x.json": '{"x": 1}\n',
+                  "books/alpha/transcriptions/t.json": "{}\n"})
+    argv = publish_argv(world, repo / "books" / "alpha" / "release", "--write")
+    assert publish.main(argv) == 0, capsys.readouterr().err
+    folder = world["books"] / "books" / "alpha"
+    got = sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file())
+    assert got == ["BOOK.toml", "LICENSE", "README.md", "data/x.json"]
+
+
 def test_publish_refuses_the_destination_as_its_source(world, capsys):
     argv = publish_argv(world, world["books"] / "books" / "alpha")
     assert publish.main(argv) == 2
@@ -435,15 +600,28 @@ def test_publish_refuses_the_destination_as_its_source(world, capsys):
 
 def test_the_constants_match_their_sources():
     from grabar_shared.audit import SEED_FORMAT
-    from labeler import bundle, export
+    from labeler import bundle, export, snapshot
 
-    from dev.ocr_eval import gemini_engine
+    from dev.ocr_eval import gemini_engine, outputs
 
     assert pc.PRIVATE_FILES == frozenset(export.PRIVATE_FILES)
     assert (pc.PRIVATE_FORMAT, pc.CORRECTIONS_FORMAT) == (export.PRIVATE_FORMAT, export.FORMAT)
     assert pc.SEED_FORMAT == SEED_FORMAT
     assert pc.GROUPS_FORMAT == gemini_engine.FORMAT
     assert pc.BUNDLE_FORMAT == bundle.FORMAT
+    assert pc.SNAPSHOT_FORMAT == snapshot.FORMAT
+    assert pc.OUTPUTS_FORMAT == outputs.PAGE_FORMAT
+
+
+def test_engine_readings_are_carriers_as_their_writers_write_them():
+    """An outputs page as ``outputs.page_bytes`` writes it, and a committed predictions
+    file (``{"engine", "lines"}``, dev/ocr_eval/common.py)."""
+    from dev.ocr_eval import outputs
+
+    page = outputs.page_bytes("l", "tess-calfa-n", {"a": 1}, 5, {"r1": "Ա"})
+    assert pc.carriers(pc.facts(page)) == ["a 'grabar-ocr outputs page' file"]
+    predictions = REPO / "data" / "ocr_predictions" / "dots-mocr.json"
+    assert pc.carriers(pc.facts(predictions.read_bytes())) == ["an engine's predictions"]
 
 
 # --- the real books ------------------------------------------------------------------------

@@ -31,6 +31,9 @@ from types import ModuleType
 CODE_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = Path(__file__).with_name("books.toml")
 DEFAULT = "tonatsoyts"
+# The private repo (every book's answers): beside this checkout, or where this names it (a
+# relative path is taken from the checkout's root).
+PRIVATE_ENV = "GRABAR_OCR_PRIVATE"
 # What the shared pipeline asks a book (books/<id>.py defines each; tonatsoyts.py documents
 # them): the printed number of a PDF page, the pages the OCR leaves out, the drop-cap
 # sweep's hand-sorted kinds file (None: every line it finds is a drop cap), the
@@ -76,6 +79,13 @@ def current(env: Mapping[str, str] = os.environ, path: Path = REGISTRY) -> Book:
     if env.get("GRABAR_BOOK_ROOT"):
         book = replace(book, root=Path(env["GRABAR_BOOK_ROOT"]).expanduser().resolve())
     return book
+
+
+def private_checkout(env: Mapping[str, str] = os.environ) -> Path:
+    """The private repo's checkout: ``GRABAR_OCR_PRIVATE``, else ``grabar-ocr-private``
+    beside this checkout. The Տօնացոյց's answers are at its top, another book's in its
+    ``books/<id>/`` (``dev/line_review/transcribe.py``)."""
+    return CODE_ROOT / Path(env.get(PRIVATE_ENV) or CODE_ROOT.parent / "grabar-ocr-private").expanduser()
 
 
 def root() -> Path:
