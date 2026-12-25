@@ -1,7 +1,8 @@
 """The book table's dry run (``labeler_app/deploy/book_table_dry_run.py``): it refuses
 live, by its URL and by what the server is, and a copy migrated already; on a copy of the
-live schema holding both books' work it passes every check; a change that loses a row,
-or keeps a book's name in a constraint, fails it. The exports' comparison needs each
+live schema holding both books' work it passes every check, PRACTICE-PAUSE's paused
+attempt state and index among them; a change that loses a row or an index, or keeps a
+book's name in a constraint, fails it. The exports' comparison needs each
 book's real audit plan, so here it is skipped, and the run exits 3, never 0."""
 
 from __future__ import annotations
@@ -53,6 +54,11 @@ def test_a_copy_of_live_passes(pg_url: str, tmp_path: Path, capsys) -> None:
     assert "ok    second apply makes nothing again" in out
     assert "ok    region's checks: as before, the id's shape alone" in out
     assert "ok    no constraint or default names a book but the two kept" in out
+    # PRACTICE-PAUSE rides this migration (BA-11)
+    assert "ok    every index kept" in out
+    assert ("ok    added indexes: book_id_prefix_key, book_pkey, book_prefix_key, "
+            "practice_attempt_one_paused_per_book") in out
+    assert "ok    a practice attempt may be paused" in out
     assert "SKIP  exports the same after as before (--no-export)" in out
     before = (tmp_path / "constraints_before.tsv").read_text(encoding="utf-8")
     after = (tmp_path / "constraints_after.tsv").read_text(encoding="utf-8")
@@ -227,3 +233,63 @@ def test_an_apply_over_the_bound_points_to_the_trigger_fallback(
     assert dry.run(pg_url, tmp_path, export_too=False) == 1
     out = capsys.readouterr().out
     assert "FAIL  schema applied in" in out and "take the plan's trigger fallback" in out
+
+
+def test_a_lost_index_fails(pg_url: str, tmp_path: Path, capsys, monkeypatch) -> None:
+    _copy(pg_url)
+    real = dry.db.apply_schema
+
+    def lose_index(c, *a, **k):
+        real(c, *a, **k)
+        c.execute("DROP INDEX IF EXISTS practice_save_attempt")
+
+    monkeypatch.setattr(dry.db, "apply_schema", lose_index)
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    assert "FAIL  every index kept: practice_save_attempt" in capsys.readouterr().out
+
+
+def _apply_then(monkeypatch, sql: str) -> None:
+    """The schema applied, then ``sql``, on each apply the dry run makes."""
+    real = dry.db.apply_schema
+
+    def then(c, *a, **k):
+        real(c, *a, **k)
+        c.execute(sql)
+
+    monkeypatch.setattr(dry.db, "apply_schema", then)
+
+
+def test_an_index_added_beyond_the_plan_fails(
+    pg_url: str, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    _copy(pg_url)
+    _apply_then(monkeypatch, "CREATE INDEX IF NOT EXISTS stray ON region (page)")
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  added indexes: book_id_prefix_key, book_pkey, book_prefix_key, " in out
+    assert '"got": ["book_id_prefix_key", "book_pkey", "book_prefix_key", ' in out
+    assert "stray" in out.split("FAIL  added indexes")[1].splitlines()[0]
+
+
+def test_the_paused_index_written_otherwise_fails(
+    pg_url: str, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    _copy(pg_url)
+    _apply_then(monkeypatch, "DROP INDEX practice_attempt_one_paused_per_book; "
+                "CREATE UNIQUE INDEX practice_attempt_one_paused_per_book ON practice_attempt "
+                "(contributor) WHERE state = 'paused'")
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    line = next(x for x in capsys.readouterr().out.splitlines() if "added indexes" in x)
+    assert line.startswith("FAIL") and "USING btree (contributor) WHERE" in line
+
+
+def test_a_state_check_without_paused_fails(
+    pg_url: str, tmp_path: Path, capsys, monkeypatch
+) -> None:
+    _copy(pg_url)
+    _apply_then(monkeypatch, "ALTER TABLE practice_attempt DROP CONSTRAINT "
+                "practice_attempt_state_check; ALTER TABLE practice_attempt ADD CONSTRAINT "
+                "practice_attempt_state_check CHECK (state IN ('active', 'ended', 'passed', "
+                "'failed', 'stopped'))")
+    assert dry.run(pg_url, tmp_path, export_too=False) == 1
+    assert "FAIL  a practice attempt may be paused: CHECK" in capsys.readouterr().out

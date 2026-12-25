@@ -314,7 +314,9 @@ ALTER TABLE practice_key ADD COLUMN IF NOT EXISTS worn jsonb NOT NULL DEFAULT '[
 -- `trust_at`. Since practice sets (below; maintainer, 2026-12-15) an attempt belongs to
 -- a set and ends `ended` once every line has a first save, its set judged then;
 -- `passed` and `failed` are attempts from before sets (a page judged alone). `stopped`
--- when a change of trust ends it first (it counts as no try).
+-- when a change of trust ends it first (it counts as no try). `paused` while its book is
+-- no longer served (docs/backlog/book_catalogue.md, BA-11): kept as it was, the same try,
+-- taking no saves until it is picked up again (`active`).
 CREATE TABLE IF NOT EXISTS practice_attempt (
     id              bigserial PRIMARY KEY,
     contributor     bigint NOT NULL REFERENCES contributor,
@@ -525,7 +527,7 @@ CREATE TABLE IF NOT EXISTS practice_set (
 ALTER TABLE practice_attempt ADD COLUMN IF NOT EXISTS set_id bigint REFERENCES practice_set;
 ALTER TABLE practice_attempt DROP CONSTRAINT IF EXISTS practice_attempt_state_check;
 ALTER TABLE practice_attempt ADD CONSTRAINT practice_attempt_state_check
-    CHECK (state IN ('active', 'ended', 'passed', 'failed', 'stopped'));
+    CHECK (state IN ('active', 'paused', 'ended', 'passed', 'failed', 'stopped'));
 UPDATE practice_attempt SET state = 'stopped', ended_at = now()
     WHERE state = 'active' AND set_id IS NULL;
 
@@ -727,6 +729,10 @@ ALTER TABLE practice_set ADD COLUMN IF NOT EXISTS short boolean NOT NULL DEFAULT
 CREATE UNIQUE INDEX IF NOT EXISTS practice_set_one_open_per_book ON practice_set
     (contributor, book) WHERE state IN ('active', 'pending');
 DROP INDEX IF EXISTS practice_set_one_open;
+-- one paused practice page per contributor and book (as one open set per book holds one
+-- open page), outside `practice_attempt_one_active`: several across books (BA-11)
+CREATE UNIQUE INDEX IF NOT EXISTS practice_attempt_one_paused_per_book ON practice_attempt
+    (contributor, book) WHERE state = 'paused';
 -- The trust checks take `provisional`, and a change's source `verification` (the check
 -- after a short set). Each is replaced only when its definition differs from the one
 -- wanted, as the book key's checks are, so a second application scans no table.

@@ -40,10 +40,14 @@ It checks:
   ``book <> 'tonatsoyts'``, and no column default naming one but a book column's
   ``'tonatsoyts'``; the constraints before and after are written to ``--out``
   (``constraints_before.tsv``, ``constraints_after.tsv``);
+- every index kept as it was, and the indexes added exactly the book table's and the one
+  PRACTICE-PAUSE adds, which rides this migration (BA-11; maintainer, 2026-12-24):
+  ``practice_attempt_one_paused_per_book``, as written; and
+  ``practice_attempt_state_check`` taking ``paused``;
 - the time the schema took to apply: over 5 s on the copy, the plan's trigger fallback is
   taken instead of the generated column (decision 3; maintainer, 2026-12-24);
-- a second apply making nothing again (the same constraints, the same oids) and no row
-  changed;
+- a second apply making nothing again (the same constraints, the same oids, the same
+  indexes) and no row changed;
 - each book's export the same after as before.
 
 It prints one line per check and exits 0 when all pass, 1 when any fails (an apply that
@@ -89,6 +93,13 @@ GENERIC_CHECK = f"CHECK ((region ~ '{ids.REGION_SQL}'::text))"
 # the one constraint, and the column defaults, that name a book by design
 ALLOWED_CHECK = "CHECK ((book <> 'tonatsoyts'::text))"
 ALLOWED_DEFAULT = "'tonatsoyts'::text"
+# the indexes the change adds: the book table's, and PRACTICE-PAUSE's, applied with it
+# (BA-11), whose definition is checked too
+ADDED_INDEXES = ["book_id_prefix_key", "book_pkey", "book_prefix_key",
+                 "practice_attempt_one_paused_per_book"]
+PAUSED_INDEX = ("CREATE UNIQUE INDEX practice_attempt_one_paused_per_book ON "
+                "public.practice_attempt USING btree (contributor, book) "
+                "WHERE (state = 'paused'::text)")
 SKIPPED = 3  # every check passed, the exports skipped
 # Cloud SQL for PostgreSQL flags (on Cloud SQL, pg_settings lists them; a placeholder set
 # by hand is caught by name)
@@ -245,6 +256,11 @@ def snapshot(c: psycopg.Connection, cols: dict[str, list[str]] | None = None) ->
                 "WHERE k.relnamespace = 'public'::regnamespace"
             )
         },
+        "indexes": {
+            r["indexname"]: r["indexdef"] for r in c.execute(
+                "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
+            )
+        },
         "books": books,
     }
 
@@ -326,6 +342,16 @@ def compare(before: dict, after: dict) -> list[tuple[str, bool, str]]:
                    "; ".join(named)))
     missing = [f"{t}.{n}" for (t, n), d in WANTED.items() if cons.get((t, n)) != d]
     checks.append(("book keys in place", not missing, ", ".join(missing)))
+    lost = sorted(n for n, d in before["indexes"].items() if after["indexes"].get(n) != d)
+    checks.append(("every index kept", not lost, ", ".join(lost)))
+    new_indexes = sorted(set(after["indexes"]) - set(before["indexes"]))
+    paused = after["indexes"].get("practice_attempt_one_paused_per_book")
+    checks.append((f"added indexes: {', '.join(new_indexes) or 'none'}",
+                   new_indexes == ADDED_INDEXES and paused == PAUSED_INDEX,
+                   json.dumps({"want": ADDED_INDEXES, "got": new_indexes,
+                               "paused_index": paused})))
+    state = cons.get(("practice_attempt", "practice_attempt_state_check"), "")
+    checks.append(("a practice attempt may be paused", "'paused'::text" in state, state))
     return checks
 
 
@@ -399,6 +425,8 @@ def run(url: str, out: Path, export_too: bool = True) -> int:
                    "generated column (docs/backlog/book_catalogue.md, decision 3)"))
     made = [f"{t}.{n}" for (t, n), v in after["constraints"].items()
             if again["constraints"].get((t, n)) != v]
+    made += sorted(n for n in set(again["indexes"]) | set(whole["indexes"])
+                   if again["indexes"].get(n) != whole["indexes"].get(n))
     checks.append(("second apply makes nothing again",
                    not made and set(again["constraints"]) == set(after["constraints"]),
                    ", ".join(made)))
