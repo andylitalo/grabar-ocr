@@ -179,13 +179,15 @@ Each hour from Night to Rest starts at its «ԿԱՐԳԱՒՈՐՈՒԹԻՒՆ ՀԱՍ
   saint's name alone, as in the midday Alleluia's «Դաւթի եւ Յակոբայ». They were found only
   where they sit beside class rubrics.
 
-## Notes on the brief
+## The book in the registry
 
-- The range, scan pp.179–452, is right. It runs from the title page (179) to the last prayer
-  (452), and the pagination is printed = scan − 4 throughout.
-- The body type is not the Տօնացոյց's. The brief says the type is the same. These pages
-  are set in a slanted cursive, with rubrics in a smaller slanted type and capitals for
-  the hour titles. The Calfa engines still found every stem in the transcribed pages.
+The survey runs the Ժամագիրք as its own book, `zhamagirk` (`books/books.toml`,
+`books/zhamagirk.py`):
+- prefix `zh`, kept for good once ids carry it;
+- status `research`, which the labeler's `load` refuses and serves to no one;
+- licence `pending`: not decided, since nothing is published;
+- pages 179–452, printed = scan − 4 throughout (p.179 is the title page);
+- root `runs/zhamagirk_survey/root`, the survey's run root, gitignored.
 
 ## Files and rebuild
 
@@ -206,7 +208,7 @@ To rebuild the root and `hits.tsv`, from a worktree with the main checkout's
 experiments/zhamagirk_class_survey/run_survey.sh ../grabar-ocr runs/zhamagirk_survey/root
 ```
 
-Then, with `GRABAR_BOOK=zhamagirk GRABAR_BOOK_ROOT=runs/zhamagirk_survey/root PYTHONPATH=.`:
+Then, with `GRABAR_BOOK=zhamagirk PYTHONPATH=.` (the registry's root is the default):
 
 ```bash
 python experiments/zhamagirk_class_survey/survey.py recall ../grabar-ocr/data/phase4_dataset

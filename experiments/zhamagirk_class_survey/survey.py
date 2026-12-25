@@ -81,7 +81,7 @@ GROUPS = {"class": CLASSES, "extra": EXTRA, "element": ELEMENTS}
 # cursive): a letter of a stem matches any of its set.
 CONFUSE = ("զղ", "գդ", "բք", "ատս")
 FUZZY_MIN = 8  # letters: a stem this long also matches at one edit (insert, drop, swap);
-               # shorter ones at one edit match ordinary words (մարգարէ ~ մարդասէր)
+# shorter ones at one edit match ordinary words (մարգարէ ~ մարդասէր)
 # Lines. A rubric is small type: DENSE times the page's median letters per pixel of width,
 # or DENSE_SMALL times it in a box shorter than SMALL_H of the page's median line (the
 # small labels, «Մարտիրոսաց։»). On the probe's 7 pages every small-type line is above
@@ -116,8 +116,11 @@ def normalize(text: str) -> tuple[str, list[int]]:
 
 
 def _pattern(stem: str) -> re.Pattern:
-    return re.compile("".join(f"[{''.join(sorted(_SIMILAR[c]))}]" if c in _SIMILAR else re.escape(c)
-                              for c in stem))
+    return re.compile(
+        "".join(
+            f"[{''.join(sorted(_SIMILAR[c]))}]" if c in _SIMILAR else re.escape(c) for c in stem
+        )
+    )
 
 
 def _within_one(stem: str, window: str) -> tuple[int, int] | None:
@@ -146,8 +149,10 @@ def find(stem: str, text: str) -> list[tuple[int, int, str]]:
     match at one edit keeps one half of the stem whole, so only the places where a half
     matches exactly are tried."""
     m = len(stem)
-    exact = [(x.start(), x.start() + m, "exact")
-             for x in re.finditer(f"(?=({_pattern(stem).pattern}))", text)]
+    exact = [
+        (x.start(), x.start() + m, "exact")
+        for x in re.finditer(f"(?=({_pattern(stem).pattern}))", text)
+    ]
     if m < FUZZY_MIN:
         return exact
     half = m // 2
@@ -159,7 +164,7 @@ def find(stem: str, text: str) -> list[tuple[int, int, str]]:
     spans = list(exact)
     fuzzy = []
     for a in sorted(tries):
-        span = _within_one(stem, text[a:a + m + 2])
+        span = _within_one(stem, text[a : a + m + 2])
         if span is None:
             continue
         s, e = a + span[0], a + span[1]
@@ -186,24 +191,25 @@ def classify(lines: list[dict], texts: dict[str, str]) -> list[Line]:
     def letters(t: str) -> int:
         return sum(ch.isalpha() for ch in t)
 
-    hs = [l["bbox"][3] - l["bbox"][1] for l in lines]
-    ws = [max(1.0, l["bbox"][2] - l["bbox"][0]) for l in lines]
-    ds = [letters(texts.get(l["region"], "")) / w for l, w in zip(lines, ws)]
+    hs = [ln["bbox"][3] - ln["bbox"][1] for ln in lines]
+    ws = [max(1.0, ln["bbox"][2] - ln["bbox"][0]) for ln in lines]
+    ds = [letters(texts.get(ln["region"], "")) / w for ln, w in zip(lines, ws)]
     med_h = statistics.median(hs)
     med_w = statistics.median(ws)
     med_d = statistics.median([d for d in ds if d > 0] or [1.0])
     out = []
-    for l, h, w, d in zip(lines, hs, ws, ds):
-        t = texts.get(l["region"], "")
+    for ln, h, w, d in zip(lines, hs, ws, ds):
+        t = texts.get(ln["region"], "")
         alpha = [c for c in t if c.isalpha()]
         if d >= DENSE * med_d or (d >= DENSE_SMALL * med_d and h < SMALL_H * med_h):
             kind = "rubric"
         elif (0 < len(t.split()) <= HEADING_WORDS and w < HEADING_W * med_w) or (
-                len(alpha) >= 3 and all(c.isupper() for c in alpha)):
+            len(alpha) >= 3 and all(c.isupper() for c in alpha)
+        ):
             kind = "heading"
         else:
             kind = "text"
-        out.append(Line(l["id"], l["region"], l["bbox"], kind))
+        out.append(Line(ln["id"], ln["region"], ln["bbox"], kind))
     return out
 
 
@@ -213,16 +219,18 @@ def page_hits(page: int, readings: dict[str, dict[str, str]]) -> list[dict]:
     lines = rec["lines"] if rec else []
     if not lines:
         return []
-    longer = {l["region"]: max((readings[e].get(l["region"], "") for e in ENGINES), key=len)
-              for l in lines}
+    longer = {
+        ln["region"]: max((readings[e].get(ln["region"], "") for e in ENGINES), key=len)
+        for ln in lines
+    }
     info = classify(lines, longer)
     printed = (rec.get("page_number") or {}).get("value") or ""
     found: dict[tuple[int, str, str], dict] = {}
     for e in ENGINES:
         # the page as one stream, a hyphen at a line's end joining the word to the next line
         stream, owner = [], []
-        for i, l in enumerate(lines):
-            raw = readings[e].get(l["region"], "")
+        for i, ln in enumerate(lines):
+            raw = readings[e].get(ln["region"], "")
             norm, _ = normalize(raw)
             norm = norm.strip()
             joined = bool(re.search(r"[-֊]$", norm))
@@ -230,9 +238,13 @@ def page_hits(page: int, readings: dict[str, dict[str, str]]) -> list[dict]:
             stream.append(norm + ("" if joined else " "))
             owner.extend([i] * len(stream[-1]))
         text = "".join(stream)
-        matches = [(s, end, how, group, term, stem)
-                   for group, terms in GROUPS.items() for term, stems in terms.items()
-                   for stem in stems for s, end, how in find(stem, text)]
+        matches = [
+            (s, end, how, group, term, stem)
+            for group, terms in GROUPS.items()
+            for term, stems in terms.items()
+            for stem in stems
+            for s, end, how in find(stem, text)
+        ]
         exact = [(s, end, term) for s, end, how, _, term, _ in matches if how == "exact"]
         for s, end, how, group, term, stem in matches:
             # a stem inside a longer word's stem is that word (արդար in մարգարէ, with the
@@ -249,23 +261,40 @@ def page_hits(page: int, readings: dict[str, dict[str, str]]) -> list[dict]:
         ln = info[i]
         if group != "class" and ln.kind == "text":
             continue  # extra words and element words count only in rubrics and headings
-        rows.append({
-            "line": ln.id.removeprefix("p"), "printed": printed, "kind": ln.kind, "group": group,
-            "term": term, "stem": hit["stem"], "match": hit["how"],
-            "engines": "".join(e for e in ENGINES if e in hit["engines"]),
-            "tess": readings["T"].get(ln.region, ""), "paddle": readings["P"].get(ln.region, ""),
-        })
+        rows.append(
+            {
+                "line": ln.id.removeprefix("p"),
+                "printed": printed,
+                "kind": ln.kind,
+                "group": group,
+                "term": term,
+                "stem": hit["stem"],
+                "match": hit["how"],
+                "engines": "".join(e for e in ENGINES if e in hit["engines"]),
+                "tess": readings["T"].get(ln.region, ""),
+                "paddle": readings["P"].get(ln.region, ""),
+            }
+        )
     # an abbreviated word in a rubric or heading: the stems may hide under its mark
     for ln in info:
         if ln.kind == "text":
             continue
         for e in ENGINES:
             if ABBR in readings[e].get(ln.region, ""):
-                rows.append({"line": ln.id.removeprefix("p"), "printed": printed,
-                             "kind": ln.kind, "group": "abbr", "term": "abbreviation",
-                             "stem": ABBR, "match": "abbr", "engines": e,
-                             "tess": readings["T"].get(ln.region, ""),
-                             "paddle": readings["P"].get(ln.region, "")})
+                rows.append(
+                    {
+                        "line": ln.id.removeprefix("p"),
+                        "printed": printed,
+                        "kind": ln.kind,
+                        "group": "abbr",
+                        "term": "abbreviation",
+                        "stem": ABBR,
+                        "match": "abbr",
+                        "engines": e,
+                        "tess": readings["T"].get(ln.region, ""),
+                        "paddle": readings["P"].get(ln.region, ""),
+                    }
+                )
                 break
     return rows
 
@@ -288,12 +317,18 @@ def cmd_hits(args: argparse.Namespace) -> None:
     readings = load_readings()
     pages = storage.list_pages()
     rows = [r for p in pages for r in page_hits(p, readings)]
-    head = ("# Ժամագիրք class survey hits (experiments/zhamagirk_class_survey/survey.py hits): "
-            f"{len(pages)} pages, unreviewed layout; line = scan page.line\n")
+    head = (
+        "# Ժամագիրք class survey hits (experiments/zhamagirk_class_survey/survey.py hits): "
+        f"{len(pages)} pages, unreviewed layout; line = scan page.line\n"
+    )
     clean = [{k: str(r[k]).replace("\t", " ") for k in COLUMNS} for r in rows]
-    HITS.write_text(head + "\t".join(COLUMNS) + "\n"
-                    + "".join("\t".join(r[k] for k in COLUMNS) + "\n" for r in clean),
-                    encoding="utf-8")
+    HITS.write_text(
+        head
+        + "\t".join(COLUMNS)
+        + "\n"
+        + "".join("\t".join(r[k] for k in COLUMNS) + "\n" for r in clean),
+        encoding="utf-8",
+    )
     by = Counter((r["group"], r["kind"]) for r in rows)
     print(f"{len(rows)} hits on {len(pages)} pages -> {HITS.name}")
     for (g, k), n in sorted(by.items()):
@@ -313,17 +348,19 @@ def strip(line_id: str, before: int = 1, after: int = 3):
 
     page = int(line_id.split(".")[0])
     lines = layout.page_record(page)["lines"]
-    me = next(l for l in lines if l["id"].removeprefix("p") == line_id)
+    me = next(ln for ln in lines if ln["id"].removeprefix("p") == line_id)
     x1, _, x2, _ = me["bbox"]
-    col = [l for l in lines if l["bbox"][0] < x2 and x1 < l["bbox"][2]]
+    col = [ln for ln in lines if ln["bbox"][0] < x2 and x1 < ln["bbox"][2]]
     i = col.index(me)
-    near = col[max(0, i - before): i + after + 1]
-    cx1 = min(l["bbox"][0] for l in col) - 15
-    cx2 = max(l["bbox"][2] for l in col) + 15
-    y1 = min(l["bbox"][1] for l in near) - 8
-    y2 = max(l["bbox"][3] for l in near) + 8
+    near = col[max(0, i - before) : i + after + 1]
+    cx1 = min(ln["bbox"][0] for ln in col) - 15
+    cx2 = max(ln["bbox"][2] for ln in col) + 15
+    y1 = min(ln["bbox"][1] for ln in near) - 8
+    y2 = max(ln["bbox"][3] for ln in near) + 8
     img = Image.open(seg.render_path(page)).convert("L")
-    return img.crop((int(max(0, cx1)), int(max(0, y1)), int(min(img.width, cx2)), int(min(img.height, y2))))
+    return img.crop(
+        (int(max(0, cx1)), int(max(0, y1)), int(min(img.width, cx2)), int(min(img.height, y2)))
+    )
 
 
 def cmd_sheets(args: argparse.Namespace) -> None:
@@ -338,7 +375,7 @@ def cmd_sheets(args: argparse.Namespace) -> None:
         font = ImageFont.load_default()
     for n in range(0, len(ids), args.per):
         parts = []
-        for lid in ids[n:n + args.per]:
+        for lid in ids[n : n + args.per]:
             im = strip(lid, args.before, args.after)
             im = im.resize((args.width, max(1, int(im.height * args.width / im.width))))
             cap = Image.new("L", (args.width, 36), 255)
@@ -355,7 +392,9 @@ def cmd_sheets(args: argparse.Namespace) -> None:
 
 
 def _transcribed(page_dir: Path) -> str:
-    return " ".join(p.read_text(encoding="utf-8").strip() for p in sorted(page_dir.glob("line_*.txt")))
+    return " ".join(
+        p.read_text(encoding="utf-8").strip() for p in sorted(page_dir.glob("line_*.txt"))
+    )
 
 
 def _stream(texts: list[str]) -> str:
@@ -380,7 +419,7 @@ def cmd_recall(args: argparse.Namespace) -> None:
             continue
         truth = _stream([p.read_text(encoding="utf-8") for p in sorted(d.glob("line_*.txt"))])
         lines = layout.page_record(page)["lines"]
-        got = {e: _stream([readings[e].get(l["region"], "") for l in lines]) for e in ENGINES}
+        got = {e: _stream([readings[e].get(ln["region"], "") for ln in lines]) for e in ENGINES}
         for stem in stems:
             n = len([1 for _, _, h in find(stem, truth) if h == "exact"])
             if not n:
@@ -421,15 +460,19 @@ def main() -> None:
     s.add_argument("--before", type=int, default=1)
     s.add_argument("--after", type=int, default=3)
     r = sub.add_parser("recall")
-    r.add_argument("transcriptions", help="the Phase 4 dataset (data/phase4_dataset of the "
-                                          "main checkout, gitignored)")
+    r.add_argument(
+        "transcriptions",
+        help="the Phase 4 dataset (data/phase4_dataset of the main checkout, gitignored)",
+    )
     r.add_argument("--pages", type=int, nargs="+", default=[200, 251, 300, 335, 451])
     m = sub.add_parser("sample")
     m.add_argument("out")
     m.add_argument("--n", type=int, default=60)
     m.add_argument("--seed", type=int, default=20261224)
     args = ap.parse_args()
-    {"hits": cmd_hits, "sheets": cmd_sheets, "recall": cmd_recall, "sample": cmd_sample}[args.cmd](args)
+    {"hits": cmd_hits, "sheets": cmd_sheets, "recall": cmd_recall, "sample": cmd_sample}[args.cmd](
+        args
+    )
 
 
 if __name__ == "__main__":

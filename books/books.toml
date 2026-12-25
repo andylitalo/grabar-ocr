@@ -77,3 +77,32 @@ state = "cleared"
 terms = "CC BY-NC 4.0"
 basis = """The text is the church's liturgical text, in the public domain, and the scan's \
 use is permitted (docs/backlog/second_book.md, "Licensing gate", passed 2026-12-23)."""
+
+[zhamagirk]
+title = "Ժամագիրք Ատենի"
+title_en = "Book of Hours (Zhamagirk)"
+description = """The Armenian Church's Book of Hours: the order of the common prayer and \
+the hours, from Night to Rest, with the hymns and rubrics proper to feasts, fasts and \
+saints. Bound in the same 1915 volume (and PDF) as the Տօնացոյց, at scan pp.179–452."""
+prefix = "zh"
+root = "runs/zhamagirk_survey/root"
+layout = "zhamagirk-2026"
+status = "research"
+language = "Classical Armenian (Grabar)"
+script = "Bolorgir"
+pages = [179, 452]
+keywords = ["Zhamagirk", "Jamagirk", "Book of Hours", "horologion", "hours"]
+
+[zhamagirk.edition]
+place = "Jerusalem"
+press = "St. James press"
+year = 1915
+
+[zhamagirk.scan]
+pdf = "Ժամագիրք ԱՏԵՆԻ.pdf"
+
+[zhamagirk.licence]
+state = "pending"
+terms = "not decided"
+basis = """Not decided: a research book, read only by the class survey and served to no \
+one (experiments/zhamagirk_class_survey/; docs/backlog/book_catalogue.md, ZH-REG)."""
