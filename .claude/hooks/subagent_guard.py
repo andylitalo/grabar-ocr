@@ -16,7 +16,13 @@ checked by the text it writes. These checks are a tripwire, not a sandbox: shell
 wildcards (``aud*``), ``cd`` in steps (into the private repo, then into ``audit``), a
 script saved as ``.md`` and run, new code in a file that already names the path,
 ``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
-inside the private repo, and a path built from pieces all get past them. One false
+inside the private repo, and a path built from pieces all get past them.
+
+No worker pushes to grabar-books, the public books repo, where every branch is public as
+soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"): a push is refused
+when the push names it, a ``cd`` before it does, the working directory is in a folder
+named for it, or a remote of the repo there points at it. ``git push --no-verify``, which
+skips its pre-push hook, is refused everywhere. One false
 positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
@@ -27,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,6 +71,16 @@ COPY_TOOLS = {"rsync", "tar", "ditto", "zip"}  # and cp -r, git clone
 SEARCH_TOOLS = {"rg", "ag", "find"}
 MARKDOWN = {".md", ".markdown"}
 GLOB_CHARS = re.compile(r"[*?\[{]")
+BOOKS_REPO = re.compile(r"grabar-books", re.IGNORECASE)
+BOOKS_PUSH_REASON = (
+    "Only the maintainer pushes to grabar-books: every branch there is public once pushed. "
+    "Return the push as a decision."
+)
+NO_VERIFY_REASON = (
+    "A push runs its hooks (grabar-books' pre-push hook is the gate on what goes public): "
+    "never --no-verify."
+)
+GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 
 
 def _words(segment: str) -> list[str]:
@@ -89,7 +106,36 @@ def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
     return None
 
 
-def bash_reason(command: str, role: str) -> str | None:
+def _git_sub(rest: list[str]) -> str:
+    """The git subcommand after git's own options (``git -C x push`` is a push)."""
+    skip = False
+    for w in rest:
+        if skip:
+            skip = False
+        elif w in GIT_OPTS_WITH_VALUE:
+            skip = True
+        elif not w.startswith("-"):
+            return w
+    return ""
+
+
+def _in_books_repo(cwd: Path | None) -> bool:
+    """``cwd`` is in a folder named for grabar-books, or its repo has a remote there."""
+    if cwd is None:
+        return False
+    if any(BOOKS_REPO.search(p.name) for p in [cwd, *cwd.parents]):
+        return True
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(cwd), "config", "--get-regexp", r"^remote\..*url$"],
+            capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return bool(BOOKS_REPO.search(r.stdout))
+
+
+def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
     if AUDIT_TEXT.search(command):
         return AUDIT_REASON
     for segment in SEGMENT_SPLIT.split(command):
@@ -98,6 +144,7 @@ def bash_reason(command: str, role: str) -> str | None:
             return reason
     if KEY_NAME.search(command):
         return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
+    cds_to_books = False
     for segment in SEGMENT_SPLIT.split(command):
         words = _words(segment)
         if not words:
@@ -112,6 +159,13 @@ def bash_reason(command: str, role: str) -> str | None:
             return "Merges are run by the master session after the maintainer's OK for that PR."
         if head == "gh" and sub == "api" and re.search(r"/merge\b", segment):
             return "Merges are run by the master session after the maintainer's OK for that PR."
+        if head == "git" and _git_sub(rest) == "push":
+            if re.search(r"(^|\s)--no-verify(\s|$)", segment):
+                return NO_VERIFY_REASON
+            if role == "worker" and (BOOKS_REPO.search(segment) or cds_to_books or _in_books_repo(cwd)):
+                return BOOKS_PUSH_REASON
+        if head == "cd" and any(BOOKS_REPO.search(w) for w in rest):
+            cds_to_books = True
         if head == "git" and sub == "push":
             if role == "reviewer":
                 return "Reviews are read-only: findings go back in your report."
@@ -287,7 +341,7 @@ def main() -> int:
     cwd = Path(event.get("cwd") or Path.cwd())
     reason = None
     if tool == "Bash":
-        reason = bash_reason(tool_input.get("command", ""), role)
+        reason = bash_reason(tool_input.get("command", ""), role, cwd)
     elif tool in {"Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob"}:
         reason = audit_reason(tool, tool_input, project_dir, cwd)
         path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""

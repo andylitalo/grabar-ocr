@@ -512,6 +512,19 @@ grabar-books before its check does.
 
   Done when a test for each rule refuses a scratch checkout built to break it, the check
   passes on a scratch copy of the Ճաշոց's tracked files, and the suite passes unchanged.
+
+  **Built** (2026-12-25, code PR, not merged):
+  - `books/public_check.py` checks a staged directory, `--range` or `--pre-push`;
+    `--no-private` is the Action's mode. `books/pre-push` is the hook D2 copies to
+    `.githooks/pre-push`.
+  - `books/publish.py` writes `BOOK.toml` as `id` and `code_commit`.
+  - `@pytest.mark.needs_book(id)` is a marker in `tests/conftest.py`.
+  - The subagent guard refuses a worker's push to grabar-books, and `git push --no-verify`.
+  - **On the Ճաշոց** (`grabar-chashots` 8c091b1): its 4,094 tracked files go to a scratch
+    grabar-books, its root moved there as D3 will. The copy passes with the private
+    clone. Rule 8 leaves out 816 files: 814 draft pages (a `⚑` and the engines' line on
+    each), `data/freezes/`, and its `README.md`, which describes `⚑`. So D3's rewrite of
+    the README and the draft is needed, or both stay out.
 - **D2. The repo (the maintainer; no PR).** grabar-books, public (MR-1), with one commit:
   `LICENSE` (the CC BY-NC 4.0 legal code), `README.md`, `.gitignore`, `.gitattributes`,
   `.githooks/pre-push` and the Action under `.github/` (MR-8), and no book. Its history

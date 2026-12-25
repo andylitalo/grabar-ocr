@@ -248,3 +248,114 @@ def test_no_code_path_is_built_from_a_book_root():
         bad += [f"{path.relative_to(REPO)}:{i}" for i, line in enumerate(src.splitlines(), 1)
                 if CODE_SIDE.search(line)]
     assert not bad
+
+
+# --- where each book's root may be (docs/backlog/multi_book_repo.md, "The guard") ---------
+
+# Until D3, the Ճաշոց's root is its own repo beside this one: the one root of its kind.
+TRANSITIONAL = {"chashots": "../grabar-chashots"}
+
+
+def root_problem(book_id: str, entry: dict) -> str | None:
+    """What is wrong with a registry entry's root, or None. A root is this checkout (the
+    Տօնացոյց's, decision 6), a book's folder in grabar-books (cleared, not research: rule 3),
+    a research book's scratch root under runs/ (decision 4), a book's release/ in the
+    private repo (MR-5), or the transitional one."""
+    from books import public_check
+
+    root, status = entry["root"], entry["status"]
+    if status == "research":
+        return None if root.startswith("runs/") else f"a research book's root {root!r} isn't under runs/"
+    if root == ".":
+        return None if book_id == books.DEFAULT else f"only the {books.DEFAULT}'s root is this checkout"
+    if root.startswith("../grabar-books/"):
+        problems = public_check.registry_problems(book_id, {book_id: entry})
+        return "; ".join(problems) or None
+    if root.startswith("../grabar-ocr-private/"):
+        want = f"../grabar-ocr-private/books/{book_id}/release"
+        return None if root == want else f"a private root is the book's release/ ({want}), not {root!r}"
+    if TRANSITIONAL.get(book_id) == root:
+        return None
+    return f"{root!r} is no kind of root"
+
+
+def _raw_registry() -> dict:
+    import tomllib
+    return tomllib.loads(books.REGISTRY.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("book_id", sorted(_raw_registry()))
+def test_every_registry_root_is_of_a_kind_allowed(book_id):
+    assert root_problem(book_id, _raw_registry()[book_id]) is None
+
+
+def _entry(root: str, status: str = "live", state: str = "cleared",
+           terms: str = "CC BY-NC 4.0") -> dict:
+    return {"root": root, "status": status, "licence": {"state": state, "terms": terms}}
+
+
+@pytest.mark.parametrize("book_id, entry, want", [
+    ("x", _entry("../grabar-books/books/x", state="pending"), "licence is 'pending'"),
+    ("x", _entry("../grabar-books/books/x", terms="CC BY 4.0"), "licence terms"),
+    ("x", _entry("../grabar-books/books/y"), "registry root"),
+    ("x", _entry("../grabar-books/books/x", status="research"), "isn't under runs/"),
+    ("x", _entry("../somewhere/x", status="research"), "isn't under runs/"),
+    ("x", _entry("."), "only the tonatsoyts"),
+    ("x", _entry("../grabar-ocr-private/books/x"), "release/"),
+    ("x", _entry("../grabar-ocr-private/books/y/release"), "release/"),
+    ("x", _entry("../grabar-x"), "no kind of root"),
+    ("x", _entry("../grabar-chashots"), "no kind of root"),  # the Ճաշոց's alone
+])
+def test_a_root_of_no_allowed_kind_is_refused(book_id, entry, want):
+    assert want in (root_problem(book_id, entry) or "")
+
+
+def test_roots_of_each_allowed_kind_pass():
+    assert root_problem("x", _entry("../grabar-books/books/x")) is None
+    assert root_problem("x", _entry("runs/x_survey/root", status="research", state="pending")) is None
+    assert root_problem("x", _entry("../grabar-ocr-private/books/x/release", state="pending")) is None
+    assert root_problem("chashots", _entry("../grabar-chashots")) is None
+
+
+# --- needs_book (tests/conftest.py) --------------------------------------------------------
+
+INNER = '''
+import pytest
+
+@pytest.mark.needs_book("chashots")
+def test_chashots():
+    pass
+
+@pytest.mark.needs_book("zhamagirk")
+def test_zhamagirk():
+    pass
+
+@pytest.mark.needs_book("tonatsoyts")
+def test_tonatsoyts():
+    pass
+'''
+
+
+@pytest.mark.parametrize("require, want", [
+    ("", "1 passed, 2 skipped"),
+    ("1", "1 passed, 1 skipped, 1 error"),  # fails at setup; a research book still skips
+])
+def test_needs_book_skips_a_missing_root_or_fails_it(tmp_path, require, want):
+    registry = tmp_path / "books.toml"
+    text = books.REGISTRY.read_text(encoding="utf-8")
+    for old in ('root = "../grabar-chashots"', 'root = "runs/zhamagirk_survey/root"'):
+        assert old in text
+        text = text.replace(old, 'root = "runs/no-such-root"')
+    registry.write_text(text, encoding="utf-8")
+    inner = tmp_path / "inner"
+    inner.mkdir()
+    conftest = REPO / "tests" / "conftest.py"
+    (inner / "conftest.py").write_text(
+        f"exec(compile(open({str(conftest)!r}).read(), {str(conftest)!r}, 'exec'))\n")
+    (inner / "test_inner.py").write_text(INNER)
+    env = {**os.environ, "PYTHONPATH": str(REPO), "GRABAR_BOOKS_REGISTRY": str(registry),
+           "GRABAR_REQUIRE_BOOKS": require}
+    r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-rsf", "-p", "no:cacheprovider",
+                        str(inner)], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert want in r.stdout, r.stdout + r.stderr
+    assert "chashots's data isn't here" in r.stdout

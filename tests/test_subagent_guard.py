@@ -420,3 +420,56 @@ def test_audit_content_in_worktree(dirs: tuple[Path, Path]) -> None:
         "content": "PLAN = 'data/audit/review-2026-cycle1.json'\n",
     }
     assert run_guard("worker", "Write", plan, main, wt) == 0
+
+
+BOOKS_PUSH = "Only the maintainer pushes to grabar-books"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push git@github.com:someone/grabar-books.git main",
+        "git -C ../grabar-books push origin feat/x",
+        "cd ../grabar-books && git push -u origin feat/x",
+        "cd /x/grabar-books; git push",
+    ],
+)
+def test_worker_push_to_grabar_books_blocked(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    result = _guard("worker", "Bash", {"command": command}, main, wt, None)
+    assert result.returncode == 2 and BOOKS_PUSH in result.stderr
+
+
+def test_worker_push_from_a_grabar_books_checkout_blocked(tmp_path: Path) -> None:
+    main = tmp_path / "grabar-ocr"
+    main.mkdir()
+    named = tmp_path / "grabar-books-wt" / "books"
+    named.mkdir(parents=True)
+    assert run_guard("worker", "Bash", {"command": "git push origin x"}, main, named) == 2
+    clone = tmp_path / "books-clone"
+    subprocess.run(["git", "init", "-q", str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "remote", "add", "origin",
+                    "https://github.com/someone/grabar-books.git"], check=True)
+    result = _guard("worker", "Bash", {"command": "git push origin x"}, main, clone, None)
+    assert result.returncode == 2 and BOOKS_PUSH in result.stderr
+
+
+@pytest.mark.parametrize("role", ["worker", "reviewer"])
+def test_push_no_verify_blocked(dirs: tuple[Path, Path], role: str) -> None:
+    main, wt = dirs
+    result = _guard(role, "Bash", {"command": "git push --no-verify origin feat/x"}, main, wt, None)
+    assert result.returncode == 2 and "never --no-verify" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git commit -m 'grabar-books: the guard' && git push origin feat/books-public-check",
+        "git -C ../grabar-books log --oneline -3",
+        "git -C ../grabar-books status",
+        "git commit --no-verify -m x",
+    ],
+)
+def test_worker_other_grabar_books_commands_allowed(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert run_guard("worker", "Bash", {"command": command}, main, wt) == 0
