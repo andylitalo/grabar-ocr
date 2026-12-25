@@ -1,9 +1,10 @@
 # Many books: where the code, the data and the answers live
 
-**Status: option D decided (maintainer, 2026-12-25), not scheduled:** three repos however
-many books, a code repo, one public repo of books and the private repo. It supersedes option
-C, a data repo per book (maintainer, 2026-12-21), whose steps 1–3 are built. The open
-questions are MR-1 to MR-9, below. This is the foundation `second_book.md` builds on.
+**Status: option D decided, not scheduled** (maintainer, 2026-12-25): three repos however
+many books: `grabar-ocr` for code, `grabar-books` for the public books, and
+`grabar-ocr-private`. It supersedes option C, a data repo per book (maintainer,
+2026-12-21), whose steps 1–3 are built. Its details, MR-1 to MR-9, were decided the same
+day ("Decisions of 2026-12-25"). This is the foundation `second_book.md` builds on.
 grabar-ocr was built for one book, the Տօնացոյց. This design lets it run any Grabar PDF
 without copying its code.
 
@@ -95,9 +96,10 @@ grabar-ocr/                    # code, public, Apache-2.0
 ├── data/  corpus/  reports/   # the Տօնացոյց's data, here for now (decision 6, below)
 └── dev/ labeler_app/ …        # book-agnostic tools
 
-grabar-books/                  # data, public; working name (MR-1)
+grabar-books/                  # data, public (MR-1)
 ├── LICENSE  README.md  .gitignore
 ├── .githooks/pre-push         # runs the guard (below)
+├── .github/workflows/         # the same check after a push, a backstop (MR-8)
 └── books/<id>/                # one folder per book, ready and cleared
     ├── BOOK.toml              # id, the code commit last written from
     ├── LICENSE                # CC BY-NC 4.0, the same bytes as the top-level one
@@ -128,8 +130,10 @@ The decisions behind it (maintainer, 2026-12-25):
    with a manifest, as engine outputs already are.
 6. **The Տօնացոյց stays in the code repo for now.** It holds hash-pinned frozen data
    (AGENTS.md, "Data storage"); moving it waits for a reason.
-7. **The Ճաշոց moves** from `grabar-chashots` into `grabar-ocr-private/books/chashots/`
-   while it is prepared, then to the public repo. Its timing is open (MR-2).
+7. **The Ճաշոց goes straight from `grabar-chashots` to `grabar-books`** at D3, after D1
+   and D2, and `grabar-chashots` is then archived, private (MR-2). This replaced the
+   first answer, a stop in `grabar-ocr-private/books/chashots/` while it was prepared:
+   the book was ready already.
 
 ### Where each book's root is
 
@@ -139,8 +143,8 @@ same siblings):
 | a book that is | its `root` | today |
 |---|---|---|
 | the Տօնացոյց (decision 6) | `.` | `tonatsoyts` |
-| public | `../grabar-books/books/<id>` | the Ճաշոց, once moved (MR-2) |
-| being prepared | `../grabar-ocr-private/books/<id>/release` (MR-5) | none; the Ճաշոց is at `../grabar-chashots` until it moves |
+| public | `../grabar-books/books/<id>` | the Ճաշոց, from D3 (MR-2) |
+| being prepared, status `preparing` (MR-6) | `../grabar-ocr-private/books/<id>/release` (MR-5) | none; the Ճաշոց is at `../grabar-chashots` until D3 |
 | research | `runs/<name>/root`, gitignored | `zhamagirk`, `runs/zhamagirk_survey/root` |
 
 `GRABAR_BOOK_ROOT` still points the chosen book anywhere else. Answers stay where they
@@ -185,15 +189,15 @@ are, `books/<id>/` of the private checkout, whatever the book's root.
 A push to `grabar-books` publishes: GitHub shows a pushed branch at once, before any
 review. So the check runs before the push, and the registry is its one source.
 
-**The rule** (proposed, MR-7). `python -m books.public_check <grabar-books checkout>` exits
+**The rule** (MR-7). `python -m books.public_check <grabar-books checkout>` exits
 non-zero, naming each failure, when:
 
-1. the top level holds anything but `LICENSE`, `README.md`, `.gitignore`, `.githooks/` and
-   `books/`;
+1. the top level holds anything but `LICENSE`, `README.md`, `.gitignore`, `.githooks/`,
+   `.github/` (MR-8's Action) and `books/`;
 2. `books/<id>/` names a book the registry doesn't have;
 3. that book's entry has a `licence.state` other than `cleared`, `licence.terms` other
    than `CC BY-NC 4.0`, or a `status` other than `loaded` or `live` (a `research` book is
-   refused, and so is one being prepared, MR-6);
+   refused, and so is a `preparing` one, MR-6);
 4. the folder lacks a `BOOK.toml` whose `id` is `<id>`, or a `LICENSE` with the top-level
    one's bytes;
 5. a path in it is an answer's place: a folder named `transcriptions`, `stale` or
@@ -216,8 +220,8 @@ It runs in four places:
   is the gate;
 - `books/publish.py`, the copy into the public repo, before it writes anything;
 - the code repo's suite, on a sibling `grabar-books` when there is one;
-- optionally a GitHub Action in grabar-books, as a backstop for a clone without the hook
-  (MR-8). It runs after the push, so it can't be the gate.
+- a GitHub Action in grabar-books, as a backstop for a clone without the hook (MR-8). It
+  runs after the push, so it can't be the gate.
 
 The subagent guard (`.claude/hooks/subagent_guard.py`) also refuses a worker's push to
 grabar-books' `main` and writes to its main checkout, as it does for grabar-ocr.
@@ -250,7 +254,7 @@ books is the exit: nothing depends on one repo beyond the registry's roots.
 
 - **A research book** (decision 4) has a scratch root under `runs/`. Nothing of it is
   committed but its experiment's folder in the code repo (the Ժամագիրք's survey,
-  `experiments/zhamagirk_class_survey/`). Whether its paid outputs go to GCS is MR-4.
+  `experiments/zhamagirk_class_survey/`). Its outputs don't go to GCS for now (MR-4).
 - **Page images, renders, crops and `runs/`** (decision 5) stay out of every repo.
   Renders and crops are remade from the PDF (`data_prep/cut_book_pages.py`). What must
   last or be shared goes to GCS under `<id>/`: engine outputs in `gs://grabar-ocr-outputs`,
@@ -451,7 +455,8 @@ grabar-books before its check does.
   passes on a scratch copy of the Ճաշոց's tracked files, and the suite passes unchanged.
 - **D2. The repo (the maintainer; no PR).** grabar-books, public (MR-1), with one commit:
   `LICENSE` (the CC BY-NC 4.0 legal code), `README.md`, `.gitignore` and
-  `.githooks/pre-push`, and no book. Its history starts fresh (MR-3).
+  `.githooks/pre-push` and the Action (MR-8), and no book. Its history starts fresh, one
+  copy commit per book (MR-3).
 - **D3. The Ճաշոց published (MR-2).** Two PRs, in this order:
   1. a grabar-books data PR: `books/publish.py chashots` from `grabar-chashots`' head,
      its README rewritten without the private notice. The body names that commit and the
@@ -464,7 +469,8 @@ grabar-books before its check does.
 - **D4. Preparing a book privately (code PR, and a private-repo PR), when the next book
   needs it.** Roots under `books/<id>/release/` (MR-5), the `preparing` status (MR-6), and
   the private repo's `.gitignore` for renders and runs under them. No book needs it today.
-- **D5. Research outputs in GCS (MR-4),** only if wanted.
+- **D5. Research outputs in GCS: not now (MR-4).** Revisited when a research book's paid
+  run needs keeping.
 - **D6. Later: the Տօնացոյց to `grabar-books/books/tonatsoyts/`** (decision 6), when there
   is a reason, such as code-only clones or CI. Its hash-pinned files move byte for byte,
   and `baseline_sha256.json` and the reproduce tests follow the root. Its history stays in
@@ -473,48 +479,36 @@ grabar-books before its check does.
 AGENTS.md ("Repository Layout", "Data storage") names the three repos once D3 lands: the
 orchestrator's status PR after D3.
 
-## Open decisions
+## Decisions of 2026-12-25
 
-- **MR-1. The public repo's name.** a) `grabar-books`; b) `grabar-ocr-books`, which sorts
-  beside the other two. Recommend a): it holds the books' text for readers and for
-  `armenian-lectionary`, not OCR machinery.
-- **MR-2. When the Ճաշոց goes public, and by which route.** Decision 7 has it wait in
-  `grabar-ocr-private/books/chashots/` while it is prepared. Its readiness, as
-  `second_book.md` set it, was step 4 done (maintainer, 2026-12-23), and step 4 is done:
-  the book was loaded on live on 2026-12-24, and the registry has it `live` and its
-  licence `cleared`. a) Publish it straight
-  from `grabar-chashots` at D3, right after D1–D2, skipping the private stop;
-  b) move it to the private repo first, then publish when the maintainer rules. Recommend
-  a): its private stop would guard nothing, since the book is ready now. Its private history
-  stays private in the archived `grabar-chashots`, as decision 1 asks.
-- **MR-3. Whether grabar-books' history starts fresh.** a) Fresh: each book arrives in its
-  one copy commit; b) seeded from `grabar-chashots`' history. Recommend a): that history
-  has the private notice and pre-ruling states, and decision 1 keeps private history
-  private.
-- **MR-4. GCS for research roots.** a) Not now: a research run that is free can be run
-  again; b) yes, for paid outputs that must last, under `<id>/` in
-  `gs://grabar-ocr-outputs`, the manifest in `grabar-ocr-private/books/<id>/` (a research
-  book has no public home, and the Ժամագիրք's licence is pending). Recommend a) until a
-  research book's paid run needs keeping, then b).
-- **MR-5. Where a book's data sits while it is prepared.** a) In
-  `grabar-ocr-private/books/<id>/release/`, a folder holding only what will be published;
-  b) in `books/<id>/` itself, beside `transcriptions/` and `audit/`. Recommend a): the
-  publish copies one folder whole, and a tool searching the book's root never reaches the
-  audit seed.
-- **MR-6. A registry status for a book being prepared.** Decision 4 ties `research` to no
-  git home, and `loaded` means the labeler has its pages. a) Add `preparing`: a private
-  root, the pipeline only, served to no one, as `research` is; b) a book goes straight from
-  `research` to `loaded` before it gets a git home. Recommend a): it names the stage the
-  guard refuses, and the labeler treats it as it treats `research`.
-- **MR-7. The guard's rule,** rules 1–7 as written ("The guard"). It is a gate condition,
-  so it is the maintainer's. Recommend: as written, with "ready" meaning a cleared licence
-  and `loaded` or `live`.
-- **MR-8. A GitHub Action in grabar-books as a backstop.** a) Yes, free on a public repo,
-  catching a clone without the hook (after the push); b) no, the hook alone. Recommend
-  a), since it costs nothing and reports what the hook missed.
-- **MR-9. `GRABAR_REQUIRE_BOOKS`,** a new environment switch that fails, not skips, the
-  tests of a book that isn't there. Recommend yes: with no CI, a data PR needs one run
-  that is known to have seen every book.
+All decided by the maintainer on 2026-12-25, after the plan was written:
+
+- **MR-1. The public repo is `grabar-books`** (not `grabar-ocr-books`): it holds the books'
+  text for readers and for `armenian-lectionary`, not OCR machinery.
+- **MR-2. The Ճաշոց goes public straight from `grabar-chashots`, at D3, after D1–D2,** and
+  `grabar-chashots` is then archived, private. Its readiness, as `second_book.md` set it,
+  was step 4 done (maintainer, 2026-12-23): the book was loaded on live on 2026-12-24, and
+  the registry has it `live` with its licence `cleared`. A stop in the private repo would
+  guard nothing, and its private history stays private in the archive (decision 1). This
+  replaced decision 7's first route.
+- **MR-3. grabar-books' history starts fresh,** one copy commit per book, not seeded from
+  `grabar-chashots`' history, which has the private notice and pre-ruling states.
+- **MR-4. No GCS for research roots, for now:** a free research run can be run again.
+  When a research book's paid run needs keeping, the question comes back.
+- **MR-5. A book's data sits in `grabar-ocr-private/books/<id>/release/` while it is
+  prepared,** a folder holding only what will be published, not beside `transcriptions/`
+  and `audit/`. The publish copies one folder whole, and a tool searching the root never
+  reaches the audit seed.
+- **MR-6. A registry status, `preparing`,** for a book being prepared: a private root, the
+  pipeline only, served to no one, as `research` is. Decision 4 ties `research` to no git
+  home, and `loaded` means the labeler has its pages.
+- **MR-7. The guard's rule, rules 1–7 as written** ("The guard"), "ready" meaning a
+  cleared licence and `loaded` or `live`, subject to this plan's review. Rule 1 allows
+  `.github/` for MR-8's Action.
+- **MR-8. A GitHub Action in grabar-books as a backstop,** free on a public repo. It
+  catches a clone without the hook, after the push.
+- **MR-9. `GRABAR_REQUIRE_BOOKS=1`** fails, instead of skipping, the tests of a book that
+  isn't there. With no CI, a data PR needs one run known to have seen every book.
 
 ## Considered and not chosen
 
