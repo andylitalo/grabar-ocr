@@ -94,6 +94,8 @@ def test_an_admin_sees_every_registered_book_with_its_status(
     doesn't name are listed apart, served to no one (BA-11)."""
     registry_with(tmp_path, monkeypatch, CH, extra=THIRD)
     with pool.connection() as c:
+        # its row stays in the book table (rows are never deleted) after its entry is gone
+        c.execute("INSERT INTO book (id, prefix) VALUES ('gone', 'gn')")
         c.execute("INSERT INTO page (book, page, layout, width, height, image) "
                   "VALUES ('gone', 1, 'gone-2026', 1, 1, 'gone/page_1/render.png')")
     got = _shelf(client, "andy")
