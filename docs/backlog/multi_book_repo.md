@@ -513,7 +513,7 @@ grabar-books before its check does.
   Done when a test for each rule refuses a scratch checkout built to break it, the check
   passes on a scratch copy of the Ճաշոց's tracked files, and the suite passes unchanged.
 
-  **Built** (2026-12-25, code PR, not merged):
+  **Built** (2026-12-25, #211, not merged):
   - `books/public_check.py` checks a staged directory, `--range` or `--pre-push`;
     `--no-private` is the Action's mode. `books/pre-push` is the hook D2 copies to
     `.githooks/pre-push`.
