@@ -203,8 +203,10 @@ registry is its one source.
 It checks a tree: a staged copy, for `publish.py`; for the hook and the Action, every
 commit in each pushed ref's range, each commit's tree as committed. So a gitignored file,
 never committed, is never read, and a file added then deleted inside the range is still
-caught. It refuses to run when `grabar-ocr-private` isn't cloned beside it. A tree fails
-when:
+caught. The hook and `publish.py` refuse to run when `grabar-ocr-private` isn't cloned
+beside them. The Action has no private clone, and no deploy key gives it one: it runs in
+its own stated mode, `--no-private`, which skips rule 7 and runs rules 1–6 and 8. Rule 5's
+content checks still catch a seed or a private export there. A tree fails when:
 
 1. its top level holds anything but `LICENSE`, `README.md`, `.gitignore`,
    `.gitattributes`, `.githooks/`, `.github/` (MR-8's Action) and `books/`;
@@ -226,20 +228,29 @@ when:
 6. a file is an image, a PDF or binary (`.png .jpg .jpeg .tif .tiff .webp .pdf .gz .zip
    .npy .pt`, or bytes that aren't UTF-8), or over 10 MB (decision 5; the largest committed
    data file of either book is 3.4 MB);
-7. a file has the sha256 of any file in the private clone outside its `audit/` folders
-   (those are hashed by no one and never opened): an answer copied under another name. The
-   publishing book's own `release/`, which is what is being published, is left out of the
-   comparison;
-8. the book has no final release, and a file is in the line groups' format (`"grabar-ocr
-   gemini-engine groups"`, `dev/ocr_eval/gemini_engine.py`; the Ճաշոց's `data/freezes/`)
-   or holds the draft's flag mark `⚑` (R1). **A final release is read from the labeler's
+7. a file has the sha256 of any non-empty file in the private clone outside its `audit/`
+   folders (those are hashed by no one and never opened): an answer copied under another
+   name. Empty files are skipped (the private repo tracks an empty `.lock`), and so is the
+   publishing book's own `release/`, which is what is being published;
+8. the book has no final release, and a file would show its line groups or its engines'
+   readings (R1):
+   - a JSON or JSONL file in the groups' format (`"grabar-ocr gemini-engine groups"`,
+     `dev/ocr_eval/gemini_engine.py`; the Ճաշոց's `data/freezes/`), or with a
+     `labeler-seed` header (a bundle, `labeler/bundle.py`);
+   - any JSON or JSONL record with a per-line `group` key (`seeding_report.jsonl`
+     included);
+   - a file holding the draft's flag mark `⚑`, or its engines' line (`↳ tess: …`).
+
+   **A final release is read from the labeler's
    release kind,** which exists already: `export.py --final` records a `release` of kind
    `final`, and each page file of the public export carries it in its header
    (`release.kind`). A book has one when its folder's tree holds its public export,
    `data/corrections/<layout>/`, with that kind. The registry has no release field, and
    this rule adds none.
 
-Rules 2 and 3 read only the registry; 1 and 4–8 read the tree.
+Rules 2 and 3 read only the registry; 1 and 4–8 read the tree. The hook reads rule 3's
+registry from the code repo's `origin/main` (`git show origin/main:books/books.toml`), not
+from a working tree, so an uncommitted edit to a root can't pass rule 3.
 
 Beside it, `tests/test_books.py` checks the registry with no clone needed: a root under
 `../grabar-books/` has a cleared licence and isn't `research`; a `research` root is under
@@ -258,8 +269,8 @@ It runs in four places:
   out what rule 8 refuses, runs the tree rules on it, and writes into the grabar-books
   checkout only if they pass;
 - the code repo's suite, on a sibling `grabar-books` when there is one;
-- a GitHub Action in grabar-books, as a backstop for a clone without the hook (MR-8). It
-  runs after the push, so it can't be the gate.
+- a GitHub Action in grabar-books, as a backstop for a clone without the hook (MR-8), in
+  `--no-private` mode. It runs after the push, so it can't be the gate.
 
 Only the maintainer pushes to grabar-books. The subagent guard
 (`.claude/hooks/subagent_guard.py`) refuses a worker's push to any grabar-books ref, any
@@ -503,11 +514,11 @@ grabar-books before its check does.
   passes on a scratch copy of the Ճաշոց's tracked files, and the suite passes unchanged.
 - **D2. The repo (the maintainer; no PR).** grabar-books, public (MR-1), with one commit:
   `LICENSE` (the CC BY-NC 4.0 legal code), `README.md`, `.gitignore`, `.gitattributes`,
-  `.githooks/pre-push` and the Action under `.github/` (MR-8), and no book. Its history starts fresh, one
-  copy commit per book (MR-3).
+  `.githooks/pre-push` and the Action under `.github/` (MR-8), and no book. Its history
+  starts fresh, one copy commit per book (MR-3).
 - **D3. The Ճաշոց published, straight from `grabar-chashots` (MR-2).** In this order:
   1. a grabar-ocr code PR, which is the decision to publish, since rule 3 reads the root
-     (MR-6):
+     (MR-6; this order is pending the maintainer):
      - the registry's root becomes `../grabar-books/books/chashots`, and the transitional
        root is dropped from `tests/test_books.py`;
      - the labeler's Ճաշոց export moves from the private repo to the book's root;
@@ -518,11 +529,13 @@ grabar-books before its check does.
        groups.
 
      From its merge until step 2 lands, the Ճաշոց's tests skip and its tools need
-     `GRABAR_BOOK_ROOT=../grabar-chashots`. A deploy carries the registry, as for any
-     change.
+     `GRABAR_BOOK_ROOT=../grabar-chashots`. That window is closed in one sitting: merge
+     this PR, then run `publish.py` and the push straight away, with no `export` in
+     between. A deploy carries the registry, as for any change.
   2. the grabar-books copy commit (MR-3): `books/publish.py chashots` from
-     `grabar-chashots`' head. Its README is rewritten without the private notice, and
-     its draft is rewritten without flags. It leaves out `data/freezes/` (R1) until the
+     `grabar-chashots`' head. Its README is rewritten without the private notice and
+     without its description of `⚑` and of the engines' line, and its draft is
+     rewritten without flags. It leaves out `data/freezes/` (R1) until the
      book's final release. The commit message names that head and the code SHA. The
      maintainer pushes it, through the hook.
 
@@ -548,13 +561,16 @@ grabar-books before its check does.
   and `baseline_sha256.json` and the reproduce tests follow the root. Its history stays in
   grabar-ocr, public already.
 - **D7. A per-book manifest for page images, crops and kept runs (code PR, then a data PR
-  per data repo),** as `outputs.jsonl` is for engine outputs: path, sha256, size, the code
-  commit that made it, under `<id>/` in GCS. It also says where the book's PDF lives (a
-  private bucket under `<id>/`, its sha256 in the registry). Today the PDF is only on the
+  per data repo),** as `outputs.jsonl` is for engine outputs, with the objects under
+  `<id>/` in GCS. It also says where the book's PDF lives. Proposed, for the maintainer at
+  D7: the manifest's fields are path, sha256, size and the code commit that made it; the
+  PDF goes in a private bucket under `<id>/`, with its sha256 in the registry. Today the PDF is only on the
   maintainer's machine, named by the registry's `scan.pdf`.
 
 AGENTS.md ("Repository Layout", "Data storage") names the three repos once D3 lands: the
-orchestrator's status PR after D3.
+orchestrator's status PR after D3. `second_book.md`'s "Where the Ճաշոց's data lives" still
+names a private `grabar-chashots` as the lasting home. The orchestrator's next status PR
+fixes it.
 
 ## Decisions of 2026-12-25
 
@@ -582,13 +598,16 @@ All decided by the maintainer on 2026-12-25, after the plan was written:
   data is private, so the two don't line up. A root in grabar-books is public, and any
   other root isn't. A root alone isn't ambiguous, so no registry field is added. Moving the
   root to grabar-books is the code PR that decides a publish, and it comes before the
-  copy (D3).
+  copy (D3; that order is pending the maintainer).
 - **MR-7. The guard's rule, rules 1–8** ("The guard"), as written and then strengthened by
   the review: answers refused by content as well as by path, every pushed commit checked,
   and `.gitattributes` and `.github/` allowed. The pre-push hook is part of it.
 - **R1. The Ճաշոց's line groups wait for its final release** (maintainer, 2026-12-25):
-  D3 leaves out `data/freezes/` and the draft's `⚑` flags, and rule 8 refuses the groups
-  format and the flag mark for a book with no final release.
+  D3 leaves out `data/freezes/` and the draft's `⚑` flags, and rule 8 refuses, for a book
+  with no final release, whatever would show its groups. No engine readings of a book go
+  public before its final release either: anyone holding both engines' readings could
+  recompute the groups with the public `gemini_engine` code. Whether the draft goes in
+  without its flags and engines' lines, or not at all, is pending the maintainer.
 - **MR-8. A GitHub Action in grabar-books as a backstop,** free on a public repo. It
   catches a clone without the hook, after the push.
 - **MR-9. `GRABAR_REQUIRE_BOOKS=1`** fails, instead of skipping, the tests of a book that
