@@ -331,7 +331,8 @@ def test_load_beside_the_tonatsoyts_and_check_page_by_page(
     with pool.connection() as c:
         c.row_factory = dict_row
         counts, out = _check(c, chashots)
-        assert out == [] and counts == {"pages": 2, "lines": 8, "loaded_lines": 8, "mismatches": 0}
+        assert out == [] and counts == {
+            "pages": 2, "lines": 8, "loaded_lines": 8, "not_text": 0, "mismatches": 0}
         # each field off, the image missing or not its render, is reported
         r3, r1 = ids.in_book(region(101, 3), CH), ids.in_book(region(101, 1), CH)
         for sql, args, want in [
@@ -351,6 +352,13 @@ def test_load_beside_the_tonatsoyts_and_check_page_by_page(
                 _, out = _check(c, chashots)
                 assert len(out) == 1 and want in out[0], (want, out)
         assert _check(c, chashots)[1] == []
+        # a line marked Not text (retired, no successor) left on purpose: counted, no mismatch
+        # (p101.005 has no reading: the page's priority stays as loaded)
+        with c.transaction(force_rollback=True):
+            claims.retire_region(c, r1)
+            claims.retire_region(c, ids.in_book(region(101, 5), CH))
+            counts, out = _check(c, chashots)
+            assert out == [] and (counts["loaded_lines"], counts["not_text"]) == (6, 2)
         image = chashots["images"] / CH / "page_520" / "render.png"
         good = image.read_bytes()
         image.write_bytes(good[:-12] + bytes(12))  # the render's size, other bytes

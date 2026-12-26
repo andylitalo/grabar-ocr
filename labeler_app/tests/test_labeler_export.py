@@ -613,11 +613,12 @@ def test_work_before_any_acceptance_is_flagged_not_refused(client, pool, planned
             f"true, {early})",
             (str(uuid.uuid4()), attempt, region(522, 1), who["alice"]),
         )
-        # carol, who never accepted: a report and a decision, no save
+        # carol, who never accepted: a report and a decision, no save; the report sits
+        # under no claim, as an admin's on a page not reviewed yet does
         c.execute(
             "INSERT INTO report (claim, region, contributor, text, raw_text, at) "
-            f"VALUES (%s, %s, %s, 'Գ', 'Գ', {early})",
-            (cid, region(522, 1), who["carol"]),
+            f"VALUES (NULL, %s, %s, 'Գ', 'Գ', {early})",
+            (region(522, 1), who["carol"]),
         )
         c.execute(
             "INSERT INTO decision (client_id, item, region, contributor, choice, text, raw_text, "

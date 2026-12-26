@@ -532,20 +532,30 @@ def create_app(
 
     @app.get("/api/admin/typos/lines/{line_id}")
     def get_typo_line(line_id: str, c: Conn, who: SignedIn) -> dict:
-        """Admins: a live line for a verdict on a place nobody marked
-        (``typo_review.line``): its final text, its geometry and its places."""
+        """Admins: a live line for a verdict on a place nobody marked, or for Correct a
+        line (``typo_review.line``): its final text, its geometry and its places. An
+        unprefixed id names a line of my chosen book (``claims.line_as_typed``)."""
         admin(who)
-        return typo_review.line(c, line_id)
+        return typo_review.line(c, claims.line_as_typed(c, who, line_id))
 
     @app.post("/api/admin/lines/{line_id}/reports")
     def post_admin_report(line_id: str, req: AdminReportRequest, c: Conn, who: Me) -> dict:
-        """Admins: report a correction of a done line, with no claim
+        """Admins: report a correction of a line, reviewed or not, with no claim
         (``adjudicate.admin_report``): it goes to adjudication, where the admin may decide
         it themselves. Past the agreement, as every route that records work."""
         admin(who)
         if settings.rate_limits:
             limiter.take("save", who["id"], SAVES)
-        return adjudicate.admin_report(c, who, line_id, req.text)
+        return adjudicate.admin_report(c, who, claims.line_as_typed(c, who, line_id), req.text)
+
+    @app.post("/api/admin/lines/{line_id}/not-text")
+    def post_not_text(line_id: str, c: Conn, who: Me) -> dict:
+        """Admins: the line holds no text (an ornament, a second box over a line), so it
+        leaves the layout (``claims.not_text``). Past the agreement."""
+        admin(who)
+        if settings.rate_limits:
+            limiter.take("save", who["id"], SAVES)
+        return claims.not_text(c, who, claims.line_as_typed(c, who, line_id))
 
     @app.get("/api/admin/pages/{page}/image")
     def get_admin_image(
