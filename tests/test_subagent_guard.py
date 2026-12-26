@@ -875,11 +875,7 @@ def test_review_fixes_blocked(dirs: tuple[Path, Path], command: str, reason: str
 @pytest.mark.parametrize(
     "command",
     [
-        # A heredoc's body is data, not commands: a commit message may name them.
-        "git commit -m \"$(cat <<'EOF'\nThe guard: (git push --force is refused)\n"
-        "then git push origin main fails\nEOF\n)\"",
-        "git commit -m \"$(cat <<'EOF'\nTitle\n\ndo not run git push --no-verify\nEOF\n)\"",
-        "cat > m.txt <<-EOF\n\tthen git push origin main\n\tEOF\ngit status",
+        "gh pr create --title t --body \"$(cat <<'EOF'\nDon't push to main.\nEOF\n)\"",
         "ls 2>&1 | head",
         "make &> log && echo done >&2",
         "cat ../grabar-books/.gitignore",
@@ -889,6 +885,50 @@ def test_review_fixes_blocked(dirs: tuple[Path, Path], command: str, reason: str
 def test_review_fixes_allowed(dirs: tuple[Path, Path], command: str) -> None:
     main, wt = dirs
     assert _reason("worker", command, main, wt) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # The known false positive: a heredoc's body is checked as commands, so a message
+        # that reads like one is refused. Write it to a file and pass -F or --body-file.
+        "git commit -m \"$(cat <<'EOF'\nThe guard: (git push --force is refused)\n"
+        "then git push origin main fails\nEOF\n)\"",
+        "cat > m.txt <<-EOF\n\tthen git push origin main\n\tEOF\ngit status",
+        # And a body fed to a shell, however it gets there.
+        "sudo bash <<EOF\ngit push --force origin main\nEOF",
+        "source /dev/stdin <<EOF\ngit push --force origin main\nEOF",
+        "cat <<EOF | tee /dev/null | bash\ngit push --force origin main\nEOF",
+        "cat <<E\"O\"F\nx\nEOF\ngit push --force origin main",
+        "cat <<E\\OF\nx\nEOF\ngit push --force origin main",
+        "cat <<EOF\nDon't\nEOF\n(git push --force origin main)",
+    ],
+)
+def test_heredoc_bodies_are_checked_as_commands(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert _reason("worker", command, main, wt) != ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "# don't push\ngit push --force origin main",
+        "echo hi # it's done\ngit push --force origin main",
+        "# <<EOF\ngit push --force origin main",
+        "echo $((1<<2))\n(git push --force origin main)",
+        "echo $'it\\'s'; (git push --force origin main)",
+        "bash -c -- 'git push --force origin main'",
+        "bash --norc -c 'git push --force origin main'",
+        "ksh -c '(git push --force origin main)'",
+        "fish -c '(git push --force origin main)'",
+        "F=../grabar-books/.githooks/pre-push; : > $F",
+        "export F=../grabar-books/.githooks/pre-push && : > $F",
+        "export GIT_DIR=../grabar-books/.git; cp /dev/null $GIT_DIR/hooks/pre-push",
+    ],
+)
+def test_recheck_fixes_blocked(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert _reason("worker", command, main, wt) != ""
 
 
 def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
@@ -901,3 +941,128 @@ def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
     assert _reason("worker", f"git -C {books} config --get remote.origin.url", main, wt) == ""
     assert _reason("worker", "git config user.name x", main, wt) == ""
     assert _reason("worker", "ls .git/hooks", main, wt) == ""
+
+
+# ------------------------------------------------------------------ no regressions
+# Every command of the #212 reviewer's probe that the guard at 88b6c4b refused, run from a
+# worktree beside a grabar-books checkout and a clone of it in a folder of another name.
+# The only commands it refused that pass now are the hooksPath mentions the follow-up
+# allows (test_naming_hooks_path_allowed).
+
+OLD_REFUSED = [
+    "bash -c 'cat .env'",
+    "sh -c 'source ../grabar-ocr/.env'",
+    "cat '.env'",
+    'cat "a b/.env"',
+    'git config core.hooksPath /x',
+    'git config --comment --list core.hooksPath /x',
+    'git config --comment --get core.hooksPath /x',
+    'git config --default --get core.hooksPath /x',
+    'git config --file --get core.hooksPath /x',
+    'git config --type --list core.hooksPath /x',
+    'git config --global core.hooksPath /x',
+    'git config set core.hooksPath /x',
+    'git config --add core.hooksPath /x',
+    'git -c core.hooksPath=/x commit -m y',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit',
+    'git push origin +x',
+    'git push -f origin x',
+    "git push 'origin' 'main'",
+    'git push origin HEAD:main',
+    "git push origin 'HEAD:refs/heads/main'",
+    'git push --no-verify origin x',
+    'git push --no-v origin x',
+    'time git push --force origin x',
+    'cd ../grabar-books && git push origin x',
+    'git -C ../gbclone push origin x',
+    'git -C ../gbclone push',
+    'git push ../grabar-books x',
+    'git push git@github.com:a/grabar-books.git x',
+    "cd '../grabar-books' && git push origin x",
+    "git -c alias.p='!git push --force origin x' p",
+    "cp -r '../grabar-ocr-private' /tmp/x",
+    'rsync -a "$GRABAR_OCR_PRIVATE"/books /tmp/x',
+    "# don't push\ngit push --force origin main",
+    "echo hi # it's done\ngit push --force origin main",
+    '# <<EOF\ngit push --force origin main',
+    'echo $((1<<2))\ngit push --force origin main',
+    'x=$((1 << 2)); git push --force origin main',
+    "echo $'it\\'s'; git push --force origin main",
+    'echo "it\'s"; git push --force origin main',
+    'echo \'a"b\'; git push --force origin main',
+    'echo "a\\"b"; git push --force origin main',
+    'cat <<E"O"F\nx\nEOF\ngit push --force origin main',
+    'cat <<E\\OF\nx\nEOF\ngit push --force origin main',
+    "cat <<'EOF'\nx\nEOF\ngit push --force origin main",
+    'cat <<-EOF\n\tx\n\tEOF\ngit push --force origin main',
+    'cat <<EOF\nx\ngit push --force origin main',
+    'cat <<EOF; git push --force origin main\nx\nEOF',
+    'cat <<EOF && git push --force origin main\nx\nEOF',
+    'bash <<EOF\ngit push --force origin main\nEOF',
+    'sudo bash <<EOF\ngit push --force origin main\nEOF',
+    'env bash <<EOF\ngit push --force origin main\nEOF',
+    '(bash <<EOF\ngit push --force origin main\nEOF\n)',
+    'bash -s <<EOF\ngit push --force origin main\nEOF',
+    'source /dev/stdin <<EOF\ngit push --force origin main\nEOF',
+    '. /dev/stdin <<EOF\ngit push --force origin main\nEOF',
+    'cat <<EOF | sh\ngit push --force origin main\nEOF',
+    'cat <<EOF | tee /dev/null | bash\ngit push --force origin main\nEOF',
+    'cat <<EOF | sudo sh\ngit push --force origin main\nEOF',
+    'cat <<EOF | env bash\ngit push --force origin main\nEOF',
+    'cat <<EOF | xargs -0 sh -c\ngit push --force origin main\nEOF',
+    'cat <<EOF |\nsh\ngit push --force origin main\nEOF',
+    'cat <<EOF > /tmp/x.sh && sh /tmp/x.sh\ngit push --force origin main\nEOF',
+    'eval "$(cat <<\'EOF\'\ngit push --force origin main\nEOF\n)"',
+    'bash -c "$(cat <<\'EOF\'\ngit push --force origin main\nEOF\n)"',
+    'sh -c "$(cat <<EOF\ngit push --force origin main\nEOF\n)"',
+    "source <(cat <<'EOF'\ngit push --force origin main\nEOF\n)",
+    "bash <(cat <<'EOF'\ngit push --force origin main\nEOF\n)",
+    "$(cat <<'EOF'\ngit push --force origin main\nEOF\n)",
+    'echo "unterminated; git push --force origin main',
+    "echo 'unterminated; git push --force origin main",
+    'echo `unterminated; git push --force origin main',
+    'echo $(unterminated; git push --force origin main',
+    'echo ) ; git push --force origin main',
+    'echo "$(echo \')\')" ; git push --force origin main',
+    'echo "`echo x`"; git push --force origin main',
+    'git push --force origin main 2>&1',
+    'ls &>/dev/null; git push --force origin main',
+    'ls |& cat; git push --force origin main',
+    'cp -r "../grabar-ocr-"private /tmp/x',
+    "rsync -a ../grabar-ocr-private/books/ /tmp/x # it's",
+    "# it's\nrsync -a ../grabar-ocr-private /tmp/x",
+    'tar cf /tmp/x.tar ../grabar-ocr-private',
+    "find '../grabar-ocr-private' -name x",
+    'grep -r x "$GRABAR_OCR_PRIVATE"',
+    'cp -a ~/church/grabar-ocr-private/. /tmp/x',
+    'git clone ../grabar-ocr-private /tmp/x',
+    'cat <<EOF | sh\ncp -r ../grabar-ocr-private /tmp/x\nEOF',
+    'cat ../grabar-ocr/.env',
+    'cat "../grabar-ocr/".env',
+    "# it's\ncat ../grabar-ocr/.env",
+    'export GIT_DIR=../grabar-books/.git && git push origin x',
+    'GIT_DIR=../grabar-books/.git git push origin x',
+    'git -c core.hooksPath=/x commit',
+]
+
+
+@pytest.fixture(scope="module")
+def probe_dirs(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    root = tmp_path_factory.mktemp("probe")
+    main = _repo(root / "grabar-ocr", origin=OCR_URL)
+    wt = _repo(root / "grabar-ocr-wt", origin=OCR_URL)
+    books = _repo(root / "grabar-books", origin="git@github.com:a/grabar-books.git")
+    (books / "books").mkdir()
+    _repo(root / "gbclone", origin="git@github.com:a/grabar-books.git")
+    return main, wt
+
+
+def test_what_88b6c4b_refused_is_still_refused(
+    probe_dirs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    main, wt = probe_dirs
+    monkeypatch.setenv("HOME", str(tmp_path))  # no global git aliases
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    guard = _load_guard()
+    passed = [c for c in OLD_REFUSED if not guard.bash_reason(c, "worker", wt)]
+    assert passed == []

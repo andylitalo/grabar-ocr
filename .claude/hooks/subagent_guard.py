@@ -18,13 +18,22 @@ script saved as ``.md`` and run, new code in a file that already names the path,
 ``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
 inside the private repo, and a path built from pieces all get past them.
 
-A Bash command is split into simple commands on ``&&``, ``||``, ``;``, ``|``, a newline,
-a lone ``&`` and around ``$(…)`` and backticks, outside quotes; a heredoc's body is data
-and skipped, unless it feeds a shell (``bash <<EOF``, ``cat <<EOF | sh``). Each command's
-words come from ``shlex``, for the audit checks and the git checks alike. A leading ``(``
-or ``{``, ``X=y`` and the wrappers and keywords in ``WRAPPERS`` (``sudo``, ``if``,
-``then``, ``do`` …) are taken off before its first word. ``sh -c '…'`` (``-lc``, ``-ec``
-…) and ``eval …`` are checked again as commands of their own, up to ``MAX_DEPTH`` deep.
+Bash is read twice, and a command is refused if either reading refuses it. The checks
+as they were at 88b6c4b (#211) run unchanged on their own split (``OLD_SEGMENT_SPLIT``:
+every line, heredoc bodies included), so nothing they refused passes; the one change is
+that a word naming hooksPath is refused only when it sets it, and only when the second
+reading parsed the whole command. The second reading doesn't try to parse shell exactly,
+only to add refusals. ``_segments`` splits on ``&&``, ``||``, ``;``, ``|``, a newline, a
+lone ``&`` and around ``$(…)`` and backticks, outside quotes; a word-initial ``#`` is a
+comment, ``$'…'`` is read with its escapes, and a heredoc's body is checked as commands
+too, on its own (line by line when a quote in it runs on). Each command's words come from
+``shlex``. A leading ``(`` or ``{``, ``X=y`` and the wrappers and keywords in
+``WRAPPERS`` (``sudo``, ``if``, ``then``, ``do`` …) are taken off before its first word.
+``sh -c '…'`` (``-lc``, ``-ec``, after ``--norc``, ``--login`` or ``--``; ksh and fish
+too) and ``eval …`` are checked again, both ways, as commands of their own, up to
+``MAX_DEPTH`` deep. A known false positive follows: a heredoc commit message or PR body
+that reads like a command (``then git push origin main``) is refused, so write it to a
+file and pass ``-F`` or ``--body-file``.
 
 No worker pushes to grabar-books, the public books repo, where every branch is public as
 soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"). A push's target repo
@@ -33,7 +42,9 @@ is found from the working directory, each ``cd`` or ``pushd`` before it, ``-C``,
 grabar-books URL, or the target repo's top-level folder is named ``grabar-books``, or the
 remote it names (any, if it names none) points at one, or an earlier ``git remote
 add``/``set-url`` or ``git config`` in the same command named a grabar-books URL. Branch
-names and parent folders aren't read. A push that changes its URL with ``-c``,
+names and parent folders aren't read. A ``--git-dir`` or ``GIT_DIR`` is judged by the
+folder holding it, so one outside a folder named ``grabar-books`` relies on the remote
+check. A push that changes its URL with ``-c``,
 ``--config-env`` or ``GIT_CONFIG_*`` (``remote.<x>.url``, ``remote.<x>.pushurl``,
 ``url.<base>.insteadOf``, ``url.<base>.pushInsteadOf``) is refused. A git alias is
 expanded first, from ``-c alias.<sub>=…`` or from ``git config --get alias.<sub>`` in the
@@ -51,8 +62,9 @@ File tools (Edit, Write, MultiEdit, NotebookEdit) don't write into grabar-books:
 is judged, through symlinks and ``..``, by the repo holding its nearest existing folder,
 the same way as a push's target. That's conservative: a scratch copy that is a repo, or
 a folder named ``grabar-books``, is refused too (``books.publish`` writes it, not the file
-tools). As a tripwire on its gate, Bash text naming grabar-books' ``.git/`` or
-``.githooks/``, a ``.git``/``.githooks`` path used from inside the repo, and a ``git
+tools). As a tripwire on its gate, a Bash word naming grabar-books' ``.git/`` or
+``.githooks/`` (its variables expanded), a variable set to one (except ``GIT_DIR``, left to
+the git checks), a ``.git``/``.githooks`` path used from inside the repo, and a ``git
 config`` write in it are refused. ``books.publish --write`` (``-mbooks.publish``,
 ``books/publish.py``) is refused unless its ``--to`` is a folder inside the system temp
 dir or the session scratchpad (``mktemp -d``); a symlink made in the same command (``ln -s
@@ -65,14 +77,14 @@ Known gaps: ``core.hooksPath`` set through ``include.path``, or in a file that
 ``GIT_CONFIG_GLOBAL`` or ``GIT_CONFIG_SYSTEM`` names, isn't seen, since the guard reads the
 command's text, not config files. ``cd -`` and ``cd $VAR`` leave the push target unknown
 or wrong. The wrappers ``env`` with options (``env -i``), ``nice``, ``xargs``, ``timeout``
-and ``command -p`` hide the command after them, and ANSI-C quoting (``$'push'``) isn't
-decoded. One false positive is left in: a shallow search of the root, its ``books/`` or a book's folder
+and ``command -p`` hide the command after them. One more false positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import re
@@ -86,7 +98,8 @@ ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 KEY_NAME = re.compile(r"\b(GEMINI|GOOGLE|ANTHROPIC|OPENAI)_API_KEY\b")
 WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec",
             "!", "if", "then", "do", "else", "elif", "while", "until"}
-SHELLS = {"sh", "bash", "zsh", "dash"}  # ``bash -c '…'``: the string is checked as a command
+# ``bash -c '…'``: the string is checked as a command
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "fish"}
 
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
@@ -178,27 +191,52 @@ BOOKS_GIT_TEXT = re.compile(r"grabar-books/+\.git(hooks)?(?![\w.-])", re.IGNOREC
 DOT_GIT_WORD = re.compile(r"(^|/)\.git(hooks)?(/|$)")
 
 
-HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([^\s;&|<>()]+))")
-FEEDS_SHELL = re.compile(r"^\s*(?:\S*/)?(?:ba|z|da)?sh(?:\s|$)")
-PIPES_TO_SHELL = re.compile(r"\|\s*(?:\S*/)?(?:ba|z|da)?sh(?:\s|$)")
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|([^\s;&|<>()]+))")
 
 
-def _segments(command: str) -> list[str]:
-    """The simple commands in ``command``, split on ``&&``, ``||``, ``;``, ``|``, a newline
-    and a lone ``&`` (not ``&>``, ``>&`` or ``2>&1``), and around ``$(…)`` and backticks,
-    but never inside quotes. A heredoc's body is dropped as data, unless the command it
-    feeds is a shell (``bash <<EOF``), whose body is split as commands."""
+class Body(str):
+    """A heredoc's body: checked as commands, but on its own, so a quote in it (``Don't``)
+    doesn't run on into the lines after it."""
+
+
+def _ansi_c(command: str, i: int) -> tuple[str | None, int]:
+    """The ``$'…'`` string at ``i``, its escapes read, and the index after it; None when
+    it isn't closed."""
+    j = i + 2
+    while j < len(command) and command[j] != "'":
+        j += 2 if command[j] == "\\" else 1
+    if j >= len(command):
+        return None, len(command)
+    raw = command[i + 2:j]
+    try:
+        text = codecs.decode(raw, "unicode_escape")
+    except (UnicodeDecodeError, ValueError):
+        text = raw
+    return text, j + 1
+
+
+def _segments(command: str) -> tuple[list[str], bool]:
+    """The simple commands in ``command``, and whether it parsed to the end: False when it
+    ends inside a quote, a ``$(…)``, a backtick or a heredoc. It splits on ``&&``, ``||``,
+    ``;``, ``|``, a newline and a lone ``&`` (not ``&>``, ``>&`` or ``2>&1``), and around
+    ``$(…)`` and backticks, never inside quotes. A word-initial ``#`` starts a comment;
+    ``$'…'`` is read with its escapes. A heredoc's body comes back as a ``Body``, in its
+    place: it is checked too, on its own."""
     out: list[str] = []
     cur: list[str] = []
     quote: str | None = None
     subs: list[tuple[str, str | None, int]] = []  # an open ``$(`` or backtick: its quote
     parens = 0  # bare ``(`` open in the current substitution or at the top
-    pending: list[tuple[str, bool, bool]] = []  # heredocs: delimiter, strip tabs, a shell's
+    pending: list[tuple[str, bool]] = []  # heredocs on this line: delimiter, strip tabs
+    closed = True
     i, n = 0, len(command)
 
     def cut() -> None:
         out.append("".join(cur))
         cur.clear()
+
+    def word_start() -> bool:
+        return not cur or cur[-1][-1:] in " \t;&|()"
 
     while i < n:
         ch = command[i]
@@ -210,6 +248,13 @@ def _segments(command: str) -> list[str]:
         if ch == "\\" and i + 1 < n:
             cur.append(command[i:i + 2])
             i += 2
+            continue
+        if quote is None and command.startswith("$'", i):
+            text, i = _ansi_c(command, i)
+            if text is None:
+                closed = False
+            else:
+                cur.append(shlex.quote(text))
             continue
         opens_sub = command.startswith("$(", i) or (
             ch == "`" and not (subs and subs[-1][0] == "`"))
@@ -229,6 +274,10 @@ def _segments(command: str) -> list[str]:
             quote = None if ch == '"' else quote
             i += 1
             continue
+        if ch == "#" and word_start():  # a comment, to the end of the line
+            end = command.find("\n", i)
+            i = n if end < 0 else end
+            continue
         if ch in "'\"":
             quote = ch
         elif ch == "(":
@@ -237,28 +286,28 @@ def _segments(command: str) -> list[str]:
             parens = max(parens - 1, 0)
         elif command.startswith("<<", i) and not command.startswith("<<<", i):
             if m := HEREDOC.match(command, i):
-                delim = next(g for g in m.groups()[1:] if g is not None)
-                line_end = command.find("\n", m.end())
-                after = command[m.end():] if line_end < 0 else command[m.end():line_end]
-                shell = bool(FEEDS_SHELL.match("".join(cur)) or PIPES_TO_SHELL.search(after))
-                pending.append((delim, m.group(1) == "-", shell))
+                quoted = next((g for g in m.groups()[1:3] if g is not None), None)
+                delim = quoted if quoted is not None else re.sub(r"[\"'\\]", "", m.group(4))
+                pending.append((delim, m.group(1) == "-"))
                 cur.append(m.group(0))
                 i = m.end()
                 continue
         elif ch == "\n" and pending:
             cut()
             i += 1
-            for delim, tabs, shell in pending:
+            for delim, tabs in pending:
                 body: list[str] = []
+                found = False
                 while i < n:
                     end = command.find("\n", i)
                     line = command[i:] if end < 0 else command[i:end]
                     i = n if end < 0 else end + 1
                     if (line.lstrip("\t") if tabs else line) == delim:
+                        found = True
                         break
                     body.append(line)
-                if shell:
-                    out.extend(_segments("\n".join(body)))
+                out.append(Body("\n".join(body)))
+                closed = closed and found
             pending.clear()
             continue
         if command.startswith(("&&", "||"), i):
@@ -273,7 +322,7 @@ def _segments(command: str) -> list[str]:
         cur.append(ch)
         i += 1
     cut()
-    return out
+    return out, closed and quote is None and not subs and not pending
 
 
 def _strip_head(words: list[str], env: dict[str, str] | None = None) -> list[str]:
@@ -314,8 +363,17 @@ def _inner_command(words: list[str]) -> str | None:
     has_c, i = False, 1
     while i < len(words):
         w = words[i]
-        if w in {"-o", "+o", "-O", "+O"}:  # a shell option's name follows
-            i += 2
+        if w in {"-o", "+o", "-O", "+O", "--rcfile", "--init-file", "-C", "--command"}:
+            if w in {"-C", "--command"}:  # fish: ``-C cmd``, ``--command cmd``
+                return words[i + 1] if i + 1 < len(words) else ""
+            i += 2  # an option's value follows
+            continue
+        if w == "--":  # the end of the options: the command string is next
+            return (words[i + 1] if i + 1 < len(words) else "") if has_c else None
+        if w.startswith("--"):  # a long option: --norc, --login, --command=…
+            if w.startswith("--command="):
+                return w.partition("=")[2]
+            i += 1
             continue
         if not re.fullmatch(r"[-+][A-Za-z]+", w):
             return w if has_c else None  # the command string: the first operand
@@ -663,15 +721,257 @@ def _publish_reason(words: list[str], here: Path | None) -> str | None:
     return None if path is not None and _in_scratch(path) else PUBLISH_REASON
 
 
+# ---- The Bash checks as they were at 88b6c4b (#211), run on every command. They split on
+# OLD_SEGMENT_SPLIT, every line and heredoc body included, so nothing they refused can pass:
+# the new parsing above only adds refusals. The one change: a word naming hooksPath is
+# refused only when it sets it (``_old_sets_hooks_path``), and only when the new parser
+# read the whole command (``narrow``); otherwise any mention is refused, as before.
+
+OLD_SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
+OLD_WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
+
+
+def _old_sets_hooks_path(call: dict) -> bool:
+    """The 88b6c4b parse (``configs`` holds ``-c`` and ``--config-env`` alike) sets it."""
+    args = call["args"]
+    return any("hookspath" in c.partition("=")[0].casefold() for c in call["configs"]) or (
+        call["sub"] == "config" and any("hookspath" in a.casefold() for a in args)
+        and _config_write(args)
+    )
+
+
+def _old_words(segment: str) -> list[str]:
+    words = segment.strip().split()
+    while words and (ENV_ASSIGN.match(words[0]) or words[0] in OLD_WRAPPERS):
+        words.pop(0)
+    return words
+
+
+def _old_split(segment: str, exported: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    """A segment's environment (``exported``, then its own leading ``X=y``) and its words,
+    quotes dropped, wrappers (``env``, ``sudo`` …) taken off."""
+    env = dict(exported)
+    words = [_unquote(w) for w in segment.strip().split()]
+    while words and (ENV_ASSIGN.match(words[0]) or words[0] in OLD_WRAPPERS):
+        if ENV_ASSIGN.match(words[0]):
+            key, _, value = words[0].partition("=")
+            env[key] = value
+        words.pop(0)
+    return env, words
+
+
+def _old_git_parse(rest: list[str]) -> dict:
+    """git's own options (``-C`` dirs, ``-c`` and ``--config-env`` settings, ``--git-dir``),
+    its subcommand and the subcommand's arguments."""
+    out: dict = {"dirs": [], "configs": [], "git_dir": None, "sub": "", "args": []}
+    i = 0
+    while i < len(rest):
+        w = rest[i]
+        name, eq, value = w.partition("=")
+        if w in GIT_OPTS_WITH_VALUE:
+            value = rest[i + 1] if i + 1 < len(rest) else ""
+            i += 1
+            name = w
+        elif not (w.startswith("--") and eq and name in GIT_OPTS_WITH_VALUE):
+            if not w.startswith("-"):
+                out["sub"], out["args"] = w, rest[i + 1:]
+                return out
+            i += 1
+            continue
+        if name == "-C":
+            out["dirs"].append(value)
+        elif name in {"-c", "--config-env"}:
+            out["configs"].append(value)
+        elif name == "--git-dir":
+            out["git_dir"] = value
+        i += 1
+    return out
+
+
+def _old_pushes_to_books(start: Path | None, git_dir: Path | None, remote: str | None) -> bool:
+    """A push from ``start`` (and ``git_dir``) to ``remote`` reaches grabar-books: the remote
+    argument is its URL, or the target repo's top-level folder is named for it, or the
+    named remote (any, if none is named) points at it."""
+    if remote is not None and ("/" in remote or ":" in remote):
+        return bool(BOOKS_URL.search(remote))
+    target: list[str] = []
+    if start is not None:
+        target += ["-C", str(start)]
+    if git_dir is not None:
+        target += ["--git-dir", str(git_dir)]
+    if start is None and git_dir is None:
+        return False
+    top = _git_out(target, "rev-parse", "--show-toplevel")
+    if top and top.strip():
+        folder = Path(top.strip())
+    elif git_dir is not None:
+        folder = git_dir.parent if git_dir.name == ".git" else git_dir
+    else:
+        folder = start
+    if folder is not None and folder.name.casefold() == BOOKS:
+        return True
+    key = rf"^remote\.{re.escape(remote)}\.(push)?url$" if remote else r"^remote\..*\.(push)?url$"
+    urls = _git_out(target, "config", "--get-regexp", key) or ""
+    return any(BOOKS_URL.search(line.split(" ", 1)[-1].strip()) for line in urls.splitlines())
+
+
+def _old_git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str,
+                    narrow: bool = False) -> str | None:
+    """The guard's checks on one git command run in ``here``."""
+    call = _old_git_parse(rest)
+    sub = call["sub"]
+    if any("hookspath" in w.casefold() for w in rest) and (
+        not narrow or _old_sets_hooks_path(call)
+    ):
+        return HOOKS_PATH_REASON
+    if sub == "push":
+        remote, refspecs, options = _push_parts(call["args"])
+        if any(len(o) >= len("--no-v") and "--no-verify".startswith(o) for o in options):
+            return NO_VERIFY_REASON
+        if role == "reviewer":
+            return "Reviews are read-only: findings go back in your report."
+        start = here
+        for d in call["dirs"]:
+            start = _resolve_dir(d, start)
+        git_dir = call["git_dir"] or env.get("GIT_DIR")
+        gd = _resolve_dir(git_dir, start) if git_dir else None
+        if _old_pushes_to_books(start, gd, remote):
+            return BOOKS_PUSH_REASON
+        if any(o == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", o) for o in options) or any(
+            r.startswith("+") for r in refspecs
+        ):
+            return "Use --force-with-lease, never --force."
+        if any(re.search(r"(^|:)\+?(refs/heads/)?(main|master)$", r) for r in refspecs):
+            return "Nothing is pushed to main: it changes only by a merge the maintainer OKs."
+    if role == "reviewer" and sub in {"commit", "merge", "rebase", "cherry-pick", "revert"}:
+        return "Reviews are read-only: findings go back in your report."
+    return None
+
+
+def _old_bash_reason(command: str, role: str, cwd: Path | None = None,
+                     narrow: bool = False) -> str | None:
+    if AUDIT_TEXT.search(command):
+        return AUDIT_REASON
+    for segment in OLD_SEGMENT_SPLIT.split(command):
+        words = _old_words(segment)
+        if words and (reason := _audit_bash_reason(words[0], words[1:])):
+            return reason
+    if KEY_NAME.search(command):
+        return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
+    exported: dict[str, str] = {}
+    here = cwd
+    for segment in OLD_SEGMENT_SPLIT.split(command):
+        env, words = _old_split(segment, exported)
+        if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
+            return HOOKS_PATH_REASON
+        if not words:
+            exported = env  # a bare ``X=y``
+            continue
+        head, rest = words[0], words[1:]
+        sub = rest[0] if rest else ""
+        if any(Path(w.strip("'\"")).name == ".env" for w in rest):
+            return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
+        if head in {"gsutil"} or (head == "gcloud" and sub == "storage"):
+            return "GCS publishing runs from the main checkout by the master, after the maintainer's yes."
+        if head == "gh" and sub == "pr" and len(rest) > 1 and rest[1] == "merge":
+            return "Merges are run by the master session after the maintainer's OK for that PR."
+        if head == "gh" and sub == "api" and re.search(r"/merge\b", segment):
+            return "Merges are run by the master session after the maintainer's OK for that PR."
+        if head == "export":
+            for w in rest:
+                if ENV_ASSIGN.match(w):
+                    key, _, value = w.partition("=")
+                    exported[key] = value
+            if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold()
+                   for k, v in exported.items()):
+                return HOOKS_PATH_REASON
+        if head == "cd":
+            target = rest[0] if rest else "~"
+            here = None if target == "-" else _resolve_dir(target, here)
+        if _is_git(head) and (reason := _old_git_reason(env, rest, here, role, narrow)):
+            return reason
+        if role == "reviewer":
+            if (
+                head == "gh"
+                and sub in {"pr", "issue"}
+                and len(rest) > 1
+                and rest[1]
+                in {
+                    "comment",
+                    "review",
+                    "edit",
+                    "close",
+                    "reopen",
+                    "create",
+                    "ready",
+                    "merge",
+                }
+            ):
+                return "Reviews are read-only on GitHub: findings go back in your report."
+            if (
+                head == "gh"
+                and sub == "api"
+                and re.search(
+                    r"(-X|--method)\s*(POST|PUT|PATCH|DELETE)|(^|\s)(-f|-F|--field|--raw-field|--input)(\s|$)",
+                    segment,
+                )
+            ):
+                return "Reviews are read-only on GitHub: findings go back in your report."
+    return None
+
+
 def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0,
                 state: dict | None = None) -> str | None:
-    """Why ``command``, run in ``cwd``, is refused, or None. ``sh -c '…'``, ``eval`` and a
-    configured shell alias are checked again as commands of their own, ``depth`` deep."""
+    """Why ``command``, run in ``cwd``, is refused, or None: refused when the 88b6c4b checks
+    or the new ones refuse it. ``sh -c '…'``, ``eval`` and a configured shell alias are
+    checked again, both ways, as commands of their own, ``depth`` deep."""
     state = {} if state is None else state
+    new, parsed = _new_reason(command, role, cwd, depth, state)
+    return _old_bash_reason(command, role, cwd, narrow=parsed) or new
+
+
+def _body_reason(body: str, role: str, here: Path | None, depth: int, state: dict) -> str | None:
+    """A heredoc's body, checked as commands; when a quote in it runs on (``Don't``), line
+    by line, each line that is itself unbalanced left to the 88b6c4b checks."""
+    if depth >= MAX_DEPTH:
+        return NEST_REASON
+    reason, parsed = _new_reason(body, role, here, depth + 1, state)
+    if reason or parsed:
+        return reason
+    for line in body.splitlines():
+        if reason := _new_reason(line, role, here, depth + 1, state)[0]:
+            return reason
+    return None
+
+
+def _expand(word: str, env: dict[str, str]) -> str:
+    """``$X`` and ``${X}`` in ``word`` from the variables this command set."""
+    return re.sub(r"\$\{?([A-Za-z_]\w*)\}?", lambda m: env.get(m[1], m[0]), word)
+
+
+def _books_git_value(env: dict[str, str], before: dict[str, str]) -> bool:
+    """A variable set here (other than ``GIT_DIR``, which the git checks read) names
+    grabar-books' ``.git/`` or ``.githooks/``."""
+    return any(k != "GIT_DIR" and before.get(k) != v and BOOKS_GIT_TEXT.search(v)
+               for k, v in env.items())
+
+
+def _new_reason(command: str, role: str, cwd: Path | None, depth: int,
+                state: dict) -> tuple[str | None, bool]:
+    """The checks on ``_segments``' reading of ``command``, and whether it read it to the
+    end. When it didn't (a quote, ``$(`` or heredoc left open), its refusals still count,
+    and ``bash_reason`` leaves every hooksPath mention to the 88b6c4b checks."""
+    segments, parsed = _segments(command)
+    return _new_segments_reason(command, segments, role, cwd, depth, state), parsed
+
+
+def _new_segments_reason(command: str, segments: list[str], role: str, cwd: Path | None,
+                         depth: int, state: dict) -> str | None:
     if AUDIT_TEXT.search(command):  # the whole text: a heredoc that writes a script too
         return AUDIT_REASON
-    segments = _segments(command)
     for segment in segments:
+        if isinstance(segment, Body):
+            continue  # checked in place, below
         words = _split(segment, {})[1]
         if words and (reason := _audit_bash_reason(words[0], words[1:])):
             return reason
@@ -681,9 +981,15 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
     here = cwd
     pushed: list[Path | None] = []
     for segment in segments:
+        if isinstance(segment, Body):
+            if reason := _body_reason(segment, role, here, depth, state):
+                return reason
+            continue
         env, words = _split(segment, exported)
         if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
             return HOOKS_PATH_REASON
+        if _books_git_value(env, exported):
+            return BOOKS_GIT_REASON
         if not words:
             exported = env  # a bare ``X=y``
             continue
@@ -704,6 +1010,7 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
         if head == "gh" and sub == "api" and re.search(r"/merge\b", segment):
             return "Merges are run by the master session after the maintainer's OK for that PR."
         if head == "export":
+            before = dict(exported)
             for w in rest:
                 if ENV_ASSIGN.match(w):
                     key, _, value = w.partition("=")
@@ -711,6 +1018,8 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
             if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold()
                    for k, v in exported.items()):
                 return HOOKS_PATH_REASON
+            if _books_git_value(exported, before):
+                return BOOKS_GIT_REASON
         if head in {"cd", "pushd"}:
             args = [w for w in rest if not w.startswith("-") or w == "-"]
             target = args[0] if args else ("~" if head == "cd" else "-")  # bare pushd: a swap
@@ -723,11 +1032,12 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
             return reason
         if reason := _publish_reason(words, here):
             return reason
-        # A tripwire on grabar-books' gate: its .git/ or .githooks/ named, or reached from
-        # inside the repo (``cd ../grabar-books && rm .githooks/pre-push``). An ``export
-        # GIT_DIR=…`` is left to the git commands that read it.
-        if (head != "export" and BOOKS_GIT_TEXT.search(segment)) or (
-            any(DOT_GIT_WORD.search(w) for w in rest) and _is_books_repo(here, None)
+        # A tripwire on grabar-books' gate: its .git/ or .githooks/ named in a word, its
+        # variables expanded, or reached from inside the repo (``cd ../grabar-books && rm
+        # .githooks/pre-push``). Assignments were checked above, ``GIT_DIR`` left to git.
+        expanded = [_expand(w, env) for w in words] if head != "export" else []
+        if any(BOOKS_GIT_TEXT.search(w) for w in expanded) or (
+            any(DOT_GIT_WORD.search(w) for w in expanded) and _is_books_repo(here, None)
         ):
             return BOOKS_GIT_REASON
         if role == "reviewer":
