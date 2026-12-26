@@ -20,9 +20,13 @@ inside the private repo, and a path built from pieces all get past them.
 
 Bash is read twice, and a command is refused if either reading refuses it. The checks
 as they were at 88b6c4b (#211) run unchanged on their own split (``OLD_SEGMENT_SPLIT``:
-every line, heredoc bodies included), so nothing they refused passes; the one change is
-that a word naming hooksPath is refused only when it sets it, and only when the second
-reading parsed the whole command. The second reading doesn't try to parse shell exactly,
+every line, heredoc bodies included), so nothing they refused passes, with one deliberate
+exception: a git command naming hooksPath, which they refused whatever it did, passes in
+the allow-listed read shapes of ``_hooks_path_read`` (``git commit -m '…'``, ``git log
+-S…``/``-G…``, ``git grep …``, ``git config --get``/``--get-all``/``--get-regexp
+<key>``, ``git config <key>``), in a segment with no ``$``, backtick or redirection, and
+only when the second reading parsed the whole command. The second reading doesn't try to
+parse shell exactly,
 only to add refusals. ``_segments`` splits on ``&&``, ``||``, ``;``, ``|``, a newline, a
 lone ``&`` and around ``$(…)`` and backticks, outside quotes; a word-initial ``#`` is a
 comment, ``$'…'`` is read with its escapes, and a heredoc's body is checked as commands
@@ -52,11 +56,13 @@ target repo, so an alias for ``push`` gets the push checks, and a shell alias (`
 from the config is checked as the command it runs, from the repo's top level. Three alias
 forms are refused outright, since their whole text may not be visible: an inline shell
 alias (``-c 'alias.p=!…'``), an alias set by ``--config-env``, and one set through a
-``GIT_CONFIG_*`` variable. Pushing with ``--no-verify`` (or a prefix of it), which skips
-the pre-push hook, is refused everywhere, and so is setting ``core.hooksPath``: as a ``-c``
-or ``--config-env`` value, by a ``git config`` write, or in a ``GIT_CONFIG_*`` variable.
-Naming it elsewhere (a commit message, ``git grep``, ``git log -S``, a ``git config``
-read) is allowed.
+``GIT_CONFIG_*`` variable. A push with a ``$(…)``, a backtick or a ``$VAR`` among its
+arguments is refused, since what they expand to isn't visible. Pushing with
+``--no-verify`` (or a prefix of it), which skips the pre-push hook, is refused everywhere,
+and so is setting ``core.hooksPath``: as a ``-c`` or ``--config-env`` value, by a ``git
+config`` write, or in a ``GIT_CONFIG_*`` variable; so is ``git config --edit``, whose
+editor can set it. Any other git command naming it is refused too, outside the read
+shapes above.
 
 File tools (Edit, Write, MultiEdit, NotebookEdit) don't write into grabar-books: a path
 is judged, through symlinks and ``..``, by the repo holding its nearest existing folder,
@@ -176,7 +182,15 @@ CONFIG_WRITE_FLAGS = {"--add", "--replace-all", "--unset", "--unset-all", "--ren
 CONFIG_OPTS_WITH_VALUE = {"-f", "--file", "--blob", "--type", "--default", "--comment",
                           "--value", "--url"}
 MAX_DEPTH = 5  # sh -c, eval and shell aliases inside each other, and alias chains
-NEST_REASON = "Commands nested this deep (sh -c, eval, shell aliases) aren't read: run it plainly."
+PUSH_EXPANSION_REASON = (
+    "Type a push's arguments out: no $(…), backtick or $VAR in them, since the guard can't "
+    "see what they expand to."
+)
+EDIT_CONFIG_REASON = (
+    "git config --edit opens an editor that can set anything, core.hooksPath among it: "
+    "set a value with git config instead."
+)
+NEST_REASON ="Commands nested this deep (sh -c, eval, shell aliases) aren't read: run it plainly."
 PUSH_URL_KEY = re.compile(r"^remote\..+\.(push)?url$|^url\..+\.(push)?insteadof$", re.IGNORECASE)
 PUSH_URL_REASON = (
     "A push goes where the repo's remotes say: don't change its URL with -c, --config-env or "
@@ -197,6 +211,10 @@ HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|([^\s;&|<>()]+))")
 class Body(str):
     """A heredoc's body: checked as commands, but on its own, so a quote in it (``Don't``)
     doesn't run on into the lines after it."""
+
+
+class Host(str):
+    """A command cut short by a ``$(…)`` or backtick in it: what follows is computed."""
 
 
 def _ansi_c(command: str, i: int) -> tuple[str | None, int]:
@@ -261,7 +279,8 @@ def _segments(command: str) -> tuple[list[str], bool]:
         if opens_sub:
             subs.append(("`" if ch == "`" else "$(", quote, parens))
             quote, parens = None, 0
-            cut()
+            out.append(Host("".join(cur)))
+            cur.clear()
             i += 1 if ch == "`" else 2
             continue
         if ch == "`" or (quote is None and ch == ")" and parens == 0 and subs):
@@ -635,6 +654,8 @@ def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: s
     sub, args = call["sub"], call["args"]
     if _sets_hooks_path(call):
         return HOOKS_PATH_REASON
+    if sub == "config" and (any(a in {"-e", "--edit"} for a in args) or args[:1] == ["edit"]):
+        return EDIT_CONFIG_REASON
     if (sub == "remote" and args[:1] in (["add"], ["set-url"])) or (
         sub == "config" and _config_write(args)
     ):
@@ -723,21 +744,86 @@ def _publish_reason(words: list[str], here: Path | None) -> str | None:
 
 # ---- The Bash checks as they were at 88b6c4b (#211), run on every command. They split on
 # OLD_SEGMENT_SPLIT, every line and heredoc body included, so nothing they refused can pass:
-# the new parsing above only adds refusals. The one change: a word naming hooksPath is
-# refused only when it sets it (``_old_sets_hooks_path``), and only when the new parser
-# read the whole command (``narrow``); otherwise any mention is refused, as before.
+# the new parsing above only adds refusals. The one deliberate exception: a git command
+# naming hooksPath, refused there whatever it did, passes in the read shapes of
+# ``_hooks_path_read``, and only when the new parser read the whole command (``narrow``).
 
 OLD_SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 OLD_WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
+READ_SEPARATORS = {None, "&&", "||", ";", "|", "\n"}  # not ``$(`` or a backtick
+CONFIG_READ_SHAPE_FLAGS = {"--global", "--local", "--system", "--worktree", "--show-origin",
+                           "--show-scope", "--name-only", "-z", "--null", "--includes",
+                           "--no-includes"}
 
 
-def _old_sets_hooks_path(call: dict) -> bool:
-    """The 88b6c4b parse (``configs`` holds ``-c`` and ``--config-env`` alike) sets it."""
-    args = call["args"]
-    return any("hookspath" in c.partition("=")[0].casefold() for c in call["configs"]) or (
-        call["sub"] == "config" and any("hookspath" in a.casefold() for a in args)
-        and _config_write(args)
-    )
+def _expands_or_redirects(text: str, redirects: bool = True) -> bool:
+    """``text`` has a ``$`` or a backtick outside single quotes (an expansion), or, with
+    ``redirects``, a ``<`` or ``>`` outside quotes (a redirection)."""
+    quote = None
+    for ch in text:
+        if quote == "'":
+            quote = None if ch == "'" else quote
+        elif ch in "$`":
+            return True
+        elif quote == '"':
+            quote = None if ch == '"' else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch in "<>" and redirects:
+            return True
+    return False
+
+
+def _value_of(args: list[str], j: int, options: tuple[str, ...]) -> bool:
+    """``args[j]`` is the value of one of ``options``: after it, or attached (``-Sx``,
+    ``--message=x``)."""
+    return (j > 0 and args[j - 1] in options) or any(
+        args[j].startswith(o + ("=" if o.startswith("--") else "")) and args[j] != o
+        for o in options)
+
+
+def _hooks_path_read(segment: str, before: str | None, after: str | None) -> bool:
+    """An 88b6c4b segment that names hooksPath in one of the allow-listed read shapes:
+    ``git commit -m '…'``, ``git log -S…``/``-G…``, ``git grep …``, ``git config`` with
+    ``--get``, ``--get-all`` or ``--get-regexp`` and one key, and ``git config <key>``.
+    Only a plain segment qualifies: not cut by ``$(`` or a backtick, with no expansion and
+    no redirection, its words read by shlex, git first, with no option but ``-C``."""
+    if before not in READ_SEPARATORS or after not in READ_SEPARATORS:
+        return False
+    if _expands_or_redirects(segment):
+        return False
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        return False
+    if not words or Path(words[0]).name != "git":
+        return False
+    rest, i = words[1:], 0
+    while i < len(rest) and rest[i].startswith("-"):
+        if rest[i] == "-C" and i + 1 < len(rest):
+            i += 2
+        elif rest[i] in {"--no-pager", "-P"}:
+            i += 1
+        else:
+            return False
+    if i >= len(rest):
+        return False
+    sub, args = rest[i], rest[i + 1:]
+    named = [j for j, a in enumerate(args) if "hookspath" in a.casefold()]
+    if sub == "commit":
+        return all(_value_of(args, j, ("-m", "--message")) for j in named)
+    if sub == "log":
+        return all(_value_of(args, j, ("-S", "-G")) for j in named)
+    if sub == "grep":
+        return not any(a.startswith(("-O", "--open-files-in-pager")) for a in args)
+    if sub != "config":
+        return False
+    flags = [a for a in args if a.startswith("-")]
+    reads = [f for f in flags if f in {"--get", "--get-all", "--get-regexp"}]
+    if len(reads) > 1 or any(f not in CONFIG_READ_SHAPE_FLAGS and f not in reads
+                             for f in flags):
+        return False
+    return len([a for a in args if not a.startswith("-")]) == 1
 
 
 def _old_words(segment: str) -> list[str]:
@@ -816,13 +902,11 @@ def _old_pushes_to_books(start: Path | None, git_dir: Path | None, remote: str |
 
 
 def _old_git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str,
-                    narrow: bool = False) -> str | None:
+                    read_ok: bool = False) -> str | None:
     """The guard's checks on one git command run in ``here``."""
     call = _old_git_parse(rest)
     sub = call["sub"]
-    if any("hookspath" in w.casefold() for w in rest) and (
-        not narrow or _old_sets_hooks_path(call)
-    ):
+    if any("hookspath" in w.casefold() for w in rest) and not read_ok:
         return HOOKS_PATH_REASON
     if sub == "push":
         remote, refspecs, options = _push_parts(call["args"])
@@ -860,7 +944,10 @@ def _old_bash_reason(command: str, role: str, cwd: Path | None = None,
         return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
     exported: dict[str, str] = {}
     here = cwd
-    for segment in OLD_SEGMENT_SPLIT.split(command):
+    seps = OLD_SEGMENT_SPLIT.findall(command)  # seps[k - 1] before segment k, seps[k] after
+    for k, segment in enumerate(OLD_SEGMENT_SPLIT.split(command)):
+        read_ok = narrow and "hookspath" in segment.casefold() and _hooks_path_read(
+            segment, seps[k - 1] if k else None, seps[k] if k < len(seps) else None)
         env, words = _old_split(segment, exported)
         if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
             return HOOKS_PATH_REASON
@@ -888,7 +975,7 @@ def _old_bash_reason(command: str, role: str, cwd: Path | None = None,
         if head == "cd":
             target = rest[0] if rest else "~"
             here = None if target == "-" else _resolve_dir(target, here)
-        if _is_git(head) and (reason := _old_git_reason(env, rest, here, role, narrow)):
+        if _is_git(head) and (reason := _old_git_reason(env, rest, here, role, read_ok)):
             return reason
         if role == "reviewer":
             if (
@@ -1028,6 +1115,11 @@ def _new_segments_reason(command: str, segments: list[str], role: str, cwd: Path
             here = None if target == "-" or target[:1] in "+-" else _resolve_dir(target, here)
         if head == "popd":
             here = pushed.pop() if pushed else None
+        if _is_git(head) and (isinstance(segment, Host)
+                              or _expands_or_redirects(segment, redirects=False)):
+            git_sub = _git_parse(rest)["sub"]
+            if git_sub == "push" or (git_sub and git_sub not in GIT_BUILTINS):  # or an alias
+                return PUSH_EXPANSION_REASON
         if _is_git(head) and (reason := _git_reason(env, rest, here, role, depth, state)):
             return reason
         if reason := _publish_reason(words, here):

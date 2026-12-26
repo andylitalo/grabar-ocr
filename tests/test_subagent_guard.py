@@ -800,7 +800,6 @@ def test_hooks_path_writes_blocked(dirs: tuple[Path, Path], command: str) -> Non
         "git log -S core.hooksPath --oneline",
         "git config --get core.hooksPath",
         "git config core.hooksPath",
-        "git config get core.hooksPath",
     ],
 )
 def test_naming_hooks_path_allowed(dirs: tuple[Path, Path], command: str) -> None:
@@ -931,6 +930,39 @@ def test_recheck_fixes_blocked(dirs: tuple[Path, Path], command: str) -> None:
     assert _reason("worker", command, main, wt) != ""
 
 
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("git push origin $(git branch --show-current)", "Type a push's arguments out"),
+        ("git push -u origin `git branch --show-current`", "Type a push's arguments out"),
+        ("git push origin $BRANCH", "Type a push's arguments out"),
+        ('git push -u origin "$B"', "Type a push's arguments out"),
+        ("git -C . push origin ${B}", "Type a push's arguments out"),
+        ("git config -e", "opens an editor"),
+        ("git config --global --edit", "opens an editor"),
+        ("git config edit", "opens an editor"),
+    ],
+)
+def test_push_expansions_and_config_edit_blocked(
+    dirs: tuple[Path, Path], command: str, reason: str
+) -> None:
+    main, wt = dirs
+    assert reason in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git push origin 'feat/$x'",
+        "git commit -m \"$(cat m.txt)\" && git push -u origin feat/x",
+        "git log --format=%H -1 $(git merge-base HEAD origin/main)",
+    ],
+)
+def test_push_typed_out_allowed(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert _reason("worker", command, main, wt) == ""
+
+
 def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
     main, wt, books = repos["main"], repos["wt"], repos["books"]
     gate = "hold its pre-push gate"
@@ -1043,6 +1075,34 @@ OLD_REFUSED = [
     'export GIT_DIR=../grabar-books/.git && git push origin x',
     'GIT_DIR=../grabar-books/.git git push origin x',
     'git -c core.hooksPath=/x commit',
+    # hooksPath writes outside the allow-listed read shapes (the #212 recheck), and their
+    # siblings: a computed value, a redirect that looks like a read flag, a variable, a
+    # read shape not on the list.
+    "git config core.hooksPath $(echo /x)",
+    "git config core.hooksPath `echo /x`",
+    "git config --global core.hooksPath $(echo /x)",
+    "git -C . config core.hooksPath $(echo /x)",
+    "git config --get core.hooksPath && git config core.hooksPath $(echo /x)",
+    "git config --get core.hooksPath && git config --global core.hooksPath `echo /x`",
+    "git config core.hooksPath > --get",
+    "git config core.hooksPath 2> --list",
+    "git config core.hooksPath >/dev/null -l",
+    "git config core.hooksPath /x > --get",
+    "git config --global core.hooksPath &> --get-all",
+    "git config core.hooksPath < --get",
+    'git config core.hooksPath "$X"',
+    "git config core.hooksPath $X",
+    "git config core.hooksPath ${X}",
+    "echo $(git config core.hooksPath /x)",
+    "git config get core.hooksPath",
+    "git config --comment c --get core.hooksPath /x",
+    "git config --get core.hooksPath /x",
+    "git config --file f --get core.hooksPath",
+    "git -c x=y log -S hooksPath",
+    "env git log -S hooksPath",
+    "git grep -O'git config core.hooksPath /x' foo",
+    "git commit -m x core.hooksPath",
+    "git commit -m 'core.hooksPath' && git config core.hooksPath $(echo /x)",
 ]
 
 

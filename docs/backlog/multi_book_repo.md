@@ -549,14 +549,16 @@ grabar-books before its check does.
     alias forms are refused outright: an inline shell alias, an alias set by
     `--config-env`, and one set through `GIT_CONFIG_*`. A push that changes its URL by
     `-c`, or follows a `git remote add`/`set-url` to a grabar-books URL in the same
-    command, is refused. `core.hooksPath` is refused only when set (`-c`, `--config-env`,
-    a `git config` write), not when named in a commit message, `git grep` or `git log -S`.
-    Bash is read twice, and refused if either reading refuses: the 88b6c4b checks run
-    unchanged on their own split, so nothing they refused passes, and a second reading
-    (outside quotes, comments and `$'…'` read, a lone `&`, heredoc bodies checked as
-    commands) only adds refusals. The hooksPath mentions pass only when that second
-    reading parsed the whole command. Known false positive: a heredoc commit message that
-    reads like a command is refused, so commits and PR bodies go through `-F` and
+    command, is refused, and so is a push with a `$(…)`, backtick or `$VAR` among its
+    arguments. `git config --edit` is refused. Bash is read twice, and refused if either
+    reading refuses: the 88b6c4b checks run unchanged on their own split, and a second
+    reading (outside quotes, comments and `$'…'` read, a lone `&`, heredoc bodies checked
+    as commands) only adds refusals. So nothing 88b6c4b refused passes, with one
+    deliberate exception: a git command naming `core.hooksPath` passes in an allow-listed
+    read shape (`git commit -m '…'`, `git log -S`/`-G`, `git grep`, `git config
+    --get`/`--get-all`/`--get-regexp <key>`, `git config <key>`), with no `$`, backtick or
+    redirection in it, and only when the second reading parsed the whole command. Known
+    false positive: a heredoc commit message that reads like a command is refused, so commits and PR bodies go through `-F` and
     `--body-file`. Known gaps: `core.hooksPath` through `include.path` or a
     `GIT_CONFIG_GLOBAL` file; Bash writes into a grabar-books checkout (`cp`, `>`)
     outside its `.git/` and `.githooks/`, which the pre-push hook gates; `cd -`, `cd $VAR`,
