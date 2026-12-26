@@ -204,9 +204,9 @@ It checks a tree: a staged copy, for `publish.py`; for the hook and the Action, 
 commit in each pushed ref's range, each commit's tree as committed. So a gitignored file,
 never committed, is never read, and a file added then deleted inside the range is still
 caught. Each commit's message, and each pushed annotated tag's, gets rule 5's and rule 8's
-content checks, and a pushed ref that isn't a commit or a tag of one is refused. The hook
-and `publish.py` refuse to run when `grabar-ocr-private` isn't cloned beside them, whole
-(not sparse), with no uncommitted change outside its `audit/` folders. The hook also
+content checks, and a pushed ref that isn't a commit or a tag of one is refused (maintainer, 2026-12-25).
+The hook and `publish.py` refuse to run when `grabar-ocr-private` isn't cloned beside them,
+whole (not sparse), with no uncommitted change outside its `audit/` folders (maintainer, 2026-12-25). The hook also
 refuses when the code checkout's `books/` isn't `origin/main`'s, committed and unchanged.
 The Action has no private clone, and no deploy key gives it one: it runs in
 its own stated mode, `--no-private`, which skips rule 7 and runs rules 1–6 and 8. Rule 5's
@@ -231,14 +231,14 @@ content checks still catch a seed or a private export there. A tree fails when:
      `bookwide` writes) or a labeler snapshot's (`"grabar-ocr snapshot"`,
      `labeler/snapshot.py`, which carries the practice keys). A file is read for its
      header whatever its extension, a BOM stripped: the document, or its first element if
-     it is an array, else its first line that parses (#211);
+     it is an array, else its first line that parses (maintainer, 2026-12-25);
 6. a file is an image, a PDF or binary (`.png .jpg .jpeg .tif .tiff .webp .pdf .gz .zip
-   .npy .pt`, or bytes that aren't UTF-8), a symlink or a submodule (#211), or over 10 MB
+   .npy .pt`, or bytes that aren't UTF-8), a symlink or a submodule (maintainer, 2026-12-25), or over 10 MB
    (decision 5; the largest committed data file of either book is 3.4 MB);
 7. a file has the bytes of any non-empty file in the private clone outside its `audit/`
    folders (those are hashed by no one and never opened): an answer copied under another
    name. It is matched by sha256 on disk, and by blob id against every blob the private
-   history holds (`git rev-list --objects --all`, which reads no blob). Empty files are
+   history holds (`git rev-list --objects --all`, which reads no blob) (maintainer, 2026-12-25). Empty files are
    skipped (the private repo tracks an empty `.lock`), and so is the publishing book's own
    `release/`, which is what is being published;
 8. the book has no final release, or the file is in no book's folder (`.github/`,
@@ -260,6 +260,10 @@ content checks still catch a seed or a private export there. A tree fails when:
    (`release.kind`). A book has one when its folder's tree holds its public export,
    `data/corrections/<layout>/`, with that kind. The registry has no release field, and
    this rule adds none.
+
+   A commit's or a tag's message belongs to no book, so a `⚑` or an engines' line
+   (`↳ x:`) in one is refused even after a final release. This fails safe (maintainer, 2026-12-25), so
+   D3's commit that adds the groups and the flags leaves those glyphs out of its message.
 
 Rules 2 and 3 read only the registry; 1 and 4–8 read the tree. The hook reads rule 3's
 registry from the code repo's `origin/main` (`git show origin/main:books/books.toml`), not
