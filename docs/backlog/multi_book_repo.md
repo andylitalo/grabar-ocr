@@ -538,8 +538,32 @@ grabar-books before its check does.
   - `@pytest.mark.needs_book(id)` is a marker in `tests/conftest.py`.
   - The subagent guard refuses a worker's push to grabar-books, `git push --no-verify` and
     `core.hooksPath`. A push's target comes from `cd`, `-C`, `--git-dir` and `GIT_DIR`, and
-    is judged by the target repo's folder and remotes. Its block on file-tool writes to
-    `../grabar-books` isn't built: a follow-up owned by the orchestrator, before D3.
+    is judged by the target repo's folder and remotes. The follow-up (GUARD-FOLLOWUP, built
+    2026-12-26) adds file-tool writes (Edit, Write, MultiEdit, NotebookEdit) into a
+    grabar-books repo, judged the same way through symlinks and `..`, and a
+    `books.publish --write` whose `--to` isn't a `mktemp -d` folder in the system temp dir or
+    the session scratchpad. Bash text naming grabar-books' `.git/` or `.githooks/`, and a
+    `git config` write in it, are refused as a tripwire on its gate. It also closes #211's
+    review bypasses: a leading `(` or `{`, `pushd`, `sh -c` and `eval` (checked as commands
+    of their own), and git aliases, inline `-c alias.<sub>=…` and configured ones. Three
+    alias forms are refused outright: an inline shell alias, an alias set by
+    `--config-env`, and one set through `GIT_CONFIG_*`. A push that changes its URL by
+    `-c`, or follows a `git remote add`/`set-url` to a grabar-books URL in the same
+    command, is refused. So is a push with a `$(…)`, backtick or `$VAR` among its
+    arguments, which fails closed on `git push origin "$BRANCH"` and `git push -u origin
+    "$(git branch --show-current)"`: push `HEAD` (`git push -u origin HEAD`) or a branch
+    name typed out. `git config --edit` is refused. Bash is read twice, and refused if
+    either reading refuses: the 88b6c4b checks run unchanged on their own split, and a
+    second reading (outside quotes, comments and `$'…'` read, a lone `&`, heredoc bodies
+    checked as commands) only adds refusals, so nothing 88b6c4b refused passes. That
+    includes any git command naming `core.hooksPath` (a commit message, `git grep`, `git
+    log -S` too), refused as before: commit messages and PR bodies that mention it, or
+    heredoc ones that read like a command, go through `-F` and `--body-file`. Known gaps:
+    `core.hooksPath` through `include.path` or a `GIT_CONFIG_GLOBAL` file; a pager or
+    editor, which runs any command (`-c core.pager=…`, `GIT_EDITOR`); Bash writes into a
+    grabar-books checkout (`cp`, `>`) outside its `.git/` and `.githooks/`, which the
+    pre-push hook gates; `cd -`, `cd $VAR`, the `env -i`/`nice`/`xargs`/`timeout`
+    wrappers, and a symlink made in the same command as a `books.publish --to`.
   - **On the Ճաշոց** (`grabar-chashots` 8c091b1): its 4,094 tracked files go to a scratch
     grabar-books, its root moved there as D3 will. The copy passes with the private
     clone. Rule 8 leaves out 816 files: 814 draft pages (a `⚑` and the engines' line on
