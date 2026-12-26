@@ -148,7 +148,7 @@ CHASHOTS_BASELINE = (books.registry()["chashots"].root / "data" / "lineseg_surve
                      / "paddle-filled" / "pages")
 
 
-@pytest.mark.skipif(not CHASHOTS_BASELINE.exists(), reason="grabar-chashots not cloned")
+@pytest.mark.needs_book("chashots")
 def test_chashots_detection_matches_its_survey():
     pages = {int(d.name.split("_")[1]): d for d in CHASHOTS_BASELINE.glob("page_*")}
     unmarked = {p for p, d in pages.items()

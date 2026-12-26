@@ -1,0 +1,23 @@
+#!/bin/sh
+# grabar-books' pre-push hook (docs/backlog/multi_book_repo.md, "The guard"): the gate.
+# grabar-books keeps a copy at .githooks/pre-push, and each clone runs
+#   git config core.hooksPath .githooks
+# It runs books.public_check from the grabar-ocr checkout beside this one on every commit
+# being pushed, with the registry as committed at grabar-ocr's origin/main. It refuses the
+# push when that checkout isn't there, or when its books/ (the check's own code) isn't
+# origin/main's, committed and unchanged; public_check refuses without grabar-ocr-private.
+set -eu
+books=$(git rev-parse --show-toplevel)
+code="$books/../grabar-ocr"
+if [ ! -f "$code/books/public_check.py" ]; then
+    echo "pre-push: no grabar-ocr checkout at $code: clone it beside grabar-books" >&2
+    exit 1
+fi
+if ! git -C "$code" diff --quiet origin/main -- books/ \
+    || ! git -C "$code" diff --quiet HEAD origin/main -- books/ \
+    || [ -n "$(git -C "$code" status --porcelain -- books/)" ]; then
+    echo "pre-push: $code/books/ isn't origin/main's: check out main, unchanged, to push" >&2
+    exit 1
+fi
+cd "$code"
+exec uv run python -m books.public_check --pre-push "$1" --repo "$books"

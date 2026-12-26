@@ -47,8 +47,7 @@ REPO_ROOT = books.root()  # the chosen book's data root (books/)
 # another book's in its ``books/<id>/``. ``GRABAR_OCR_PRIVATE`` names another checkout of
 # it; a relative path is taken from this checkout's root.
 _BOOK = books.current()
-_CHECKOUT = books.CODE_ROOT / Path(os.environ.get("GRABAR_OCR_PRIVATE")
-                                   or books.CODE_ROOT.parent / "grabar-ocr-private").expanduser()
+_CHECKOUT = books.private_checkout()
 PRIVATE_ROOT = _CHECKOUT if _BOOK.id == books.DEFAULT else _CHECKOUT / "books" / _BOOK.id
 TRANSCRIPTIONS_DIR = PRIVATE_ROOT / "transcriptions"
 
