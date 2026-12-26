@@ -542,12 +542,20 @@ grabar-books before its check does.
     2026-12-26) adds file-tool writes (Edit, Write, MultiEdit, NotebookEdit) into a
     grabar-books repo, judged the same way through symlinks and `..`, and a
     `books.publish --write` whose `--to` isn't a `mktemp -d` folder in the system temp dir or
-    the session scratchpad. It also closes #211's review bypasses: a leading `(` or `{`,
-    `pushd`, and git aliases (inline `-c alias.<sub>=…` and configured ones; inline shell
-    aliases are refused). `core.hooksPath` is refused only when set (`-c`, `--config-env`,
-    a `git config` write), not when named in a commit message, `git grep` or `git log -S`.
-    Left as a known gap: `core.hooksPath` through `include.path` or a `GIT_CONFIG_GLOBAL`
-    file.
+    the session scratchpad. Bash text naming grabar-books' `.git/` or `.githooks/`, and a
+    `git config` write in it, are refused as a tripwire on its gate. It also closes #211's
+    review bypasses: a leading `(` or `{`, `pushd`, `sh -c` and `eval` (checked as commands
+    of their own), and git aliases, inline `-c alias.<sub>=…` and configured ones. Three
+    alias forms are refused outright: an inline shell alias, an alias set by
+    `--config-env`, and one set through `GIT_CONFIG_*`. Commands are split outside quotes
+    and heredoc bodies, and on a lone `&`. A push that changes its URL by `-c`, or follows
+    a `git remote add`/`set-url` to a grabar-books URL in the same command, is refused.
+    `core.hooksPath` is refused only when set (`-c`, `--config-env`, a `git config` write),
+    not when named in a commit message, `git grep` or `git log -S`. Known gaps:
+    `core.hooksPath` through `include.path` or a `GIT_CONFIG_GLOBAL` file; Bash writes
+    into a grabar-books checkout (`cp`, `>`) outside its `.git/` and `.githooks/`, which the
+    pre-push hook gates; `cd -`, `cd $VAR`, the `env -i`/`nice`/`xargs`/`timeout` wrappers,
+    ANSI-C quoting, and a symlink made in the same command as a `books.publish --to`.
   - **On the Ճաշոց** (`grabar-chashots` 8c091b1): its 4,094 tracked files go to a scratch
     grabar-books, its root moved there as D3 will. The copy passes with the private
     clone. Rule 8 leaves out 816 files: 814 draft pages (a `⚑` and the engines' line on

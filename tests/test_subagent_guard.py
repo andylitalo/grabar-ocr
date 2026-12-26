@@ -821,3 +821,83 @@ def test_ordinary_worker_pushes_allowed(repos: dict[str, Path]) -> None:
         ("git status && git log --oneline -3", wt),
     ]:
         assert _reason("worker", command, main, cwd) == "", command
+
+
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("bash -c 'cat .env'", "API keys reach a worktree"),
+        ("sh -c 'source ../grabar-ocr/.env'", "API keys reach a worktree"),
+        ("bash -c 'git push --force origin x'", "never --force"),
+        ('sh -c "git push origin main"', "Nothing is pushed to main"),
+        ("eval 'git push --force origin x'", "never --force"),
+        ("eval git push --force origin x", "never --force"),
+        ("bash -lc 'git push --force origin x'", "never --force"),
+        ("bash -o pipefail -ec 'git push --force origin x'", "never --force"),
+        ("sudo zsh -c 'cd ../grabar-books && git push origin x'", BOOKS_PUSH),
+        ("bash -c 'git -C ../grabar-books push origin x'", BOOKS_PUSH),
+        ("bash -c 'python -m books.publish chashots --write'", PUBLISH),
+        ("eval 'python -m books.publish chashots --write'", PUBLISH),
+        ("bash -c 'cp -r ../grabar-ocr-private /tmp/s/x'", "The audit seed is the maintainer's"),
+    ],
+)
+def test_sh_c_and_eval_are_checked_as_commands(
+    dirs: tuple[Path, Path], command: str, reason: str
+) -> None:
+    main, wt = dirs
+    assert reason in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("git config --comment --list core.hooksPath /x", "core.hooksPath"),
+        ("python -mbooks.publish chashots --write", PUBLISH),
+        ("python ./books//publish.py chashots --write", PUBLISH),
+        ("true & git push --force origin main", "never --force"),
+        ("bash <<'EOF'\ngit push --force origin x\nEOF", "never --force"),
+        ("cat <<EOF | sh\ngit push --force origin x\nEOF", "never --force"),
+        ("git -c remote.origin.pushurl=git@github.com:a/grabar-books.git push origin x",
+         "A push goes where the repo's remotes say"),
+        ("git -c url.git@github.com:a/grabar-books.git.pushInsteadOf=git@github.com:a/r.git "
+         "push origin x", "A push goes where the repo's remotes say"),
+        ("git remote add gb git@github.com:a/grabar-books.git && git push gb x", BOOKS_PUSH),
+        ("git remote set-url --push origin git@github.com:a/grabar-books.git; git push", BOOKS_PUSH),
+        ("cat ../grabar-books/.githooks/pre-push", "hold its pre-push gate"),
+        ("rm ../grabar-books/.git/hooks/pre-push", "hold its pre-push gate"),
+    ],
+)
+def test_review_fixes_blocked(dirs: tuple[Path, Path], command: str, reason: str) -> None:
+    main, wt = dirs
+    assert reason in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # A heredoc's body is data, not commands: a commit message may name them.
+        "git commit -m \"$(cat <<'EOF'\nThe guard: (git push --force is refused)\n"
+        "then git push origin main fails\nEOF\n)\"",
+        "git commit -m \"$(cat <<'EOF'\nTitle\n\ndo not run git push --no-verify\nEOF\n)\"",
+        "cat > m.txt <<-EOF\n\tthen git push origin main\n\tEOF\ngit status",
+        "ls 2>&1 | head",
+        "make &> log && echo done >&2",
+        "cat ../grabar-books/.gitignore",
+        "git remote add up https://github.com/someone/grabar-ocr.git && git push up feat/x",
+    ],
+)
+def test_review_fixes_allowed(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert _reason("worker", command, main, wt) == ""
+
+
+def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
+    main, wt, books = repos["main"], repos["wt"], repos["books"]
+    gate = "hold its pre-push gate"
+    assert gate in _reason("worker", "rm .githooks/pre-push", main, books)
+    assert gate in _reason("worker", "cd ../grabar-books && ls .git/hooks", main, wt)
+    assert gate in _reason("worker", f"git -C {books} config user.name x", main, wt)
+    assert gate in _reason("worker", "git config --unset remote.origin.url", main, books)
+    assert _reason("worker", f"git -C {books} config --get remote.origin.url", main, wt) == ""
+    assert _reason("worker", "git config user.name x", main, wt) == ""
+    assert _reason("worker", "ls .git/hooks", main, wt) == ""

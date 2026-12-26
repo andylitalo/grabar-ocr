@@ -18,34 +18,55 @@ script saved as ``.md`` and run, new code in a file that already names the path,
 ``grep -r`` from a parent directory, a Grep-tool search at a copy's root, ``git`` run
 inside the private repo, and a path built from pieces all get past them.
 
+A Bash command is split into simple commands on ``&&``, ``||``, ``;``, ``|``, a newline,
+a lone ``&`` and around ``$(…)`` and backticks, outside quotes; a heredoc's body is data
+and skipped, unless it feeds a shell (``bash <<EOF``, ``cat <<EOF | sh``). Each command's
+words come from ``shlex``, for the audit checks and the git checks alike. A leading ``(``
+or ``{``, ``X=y`` and the wrappers and keywords in ``WRAPPERS`` (``sudo``, ``if``,
+``then``, ``do`` …) are taken off before its first word. ``sh -c '…'`` (``-lc``, ``-ec``
+…) and ``eval …`` are checked again as commands of their own, up to ``MAX_DEPTH`` deep.
+
 No worker pushes to grabar-books, the public books repo, where every branch is public as
 soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"). A push's target repo
 is found from the working directory, each ``cd`` or ``pushd`` before it, ``-C``,
 ``--git-dir`` and ``GIT_DIR``; the push is refused when its remote argument is a
 grabar-books URL, or the target repo's top-level folder is named ``grabar-books``, or the
-remote it names (any, if it names none) points at one. Branch names and parent folders
-aren't read. A git alias is expanded first, from ``-c alias.<sub>=…`` or from
-``git config --get alias.<sub>`` in the target repo, so an alias for ``push`` gets the
-push checks, and a shell alias (``!…``) from the config is checked as the command it runs;
-an inline shell alias, or an alias set by ``--config-env`` or a ``GIT_CONFIG_*`` variable,
-is refused.
-Pushing with ``--no-verify`` (or a prefix of it), which skips the pre-push hook, is
-refused everywhere, and so is setting ``core.hooksPath``: as a ``-c`` or ``--config-env``
-value, by a ``git config`` write, or in a ``GIT_CONFIG_*`` variable. Naming it elsewhere
-(a commit message, ``git grep``, ``git log -S``) is allowed. A leading ``(`` or ``{``,
-``if``/``then``/``do`` and ``sh -c`` are taken off before a command's first word.
+remote it names (any, if it names none) points at one, or an earlier ``git remote
+add``/``set-url`` or ``git config`` in the same command named a grabar-books URL. Branch
+names and parent folders aren't read. A push that changes its URL with ``-c``,
+``--config-env`` or ``GIT_CONFIG_*`` (``remote.<x>.url``, ``remote.<x>.pushurl``,
+``url.<base>.insteadOf``, ``url.<base>.pushInsteadOf``) is refused. A git alias is
+expanded first, from ``-c alias.<sub>=…`` or from ``git config --get alias.<sub>`` in the
+target repo, so an alias for ``push`` gets the push checks, and a shell alias (``!…``)
+from the config is checked as the command it runs, from the repo's top level. Three alias
+forms are refused outright, since their whole text may not be visible: an inline shell
+alias (``-c 'alias.p=!…'``), an alias set by ``--config-env``, and one set through a
+``GIT_CONFIG_*`` variable. Pushing with ``--no-verify`` (or a prefix of it), which skips
+the pre-push hook, is refused everywhere, and so is setting ``core.hooksPath``: as a ``-c``
+or ``--config-env`` value, by a ``git config`` write, or in a ``GIT_CONFIG_*`` variable.
+Naming it elsewhere (a commit message, ``git grep``, ``git log -S``, a ``git config``
+read) is allowed.
 
 File tools (Edit, Write, MultiEdit, NotebookEdit) don't write into grabar-books: a path
 is judged, through symlinks and ``..``, by the repo holding its nearest existing folder,
-the same way as a push's target. ``books.publish --write`` is refused unless its ``--to``
-is a folder inside the system temp dir or the session scratchpad (``mktemp -d``). Other
-Bash writes into a grabar-books checkout (``cp``, ``>``) aren't checked: its pre-push
-hook is the gate on what goes public.
+the same way as a push's target. That's conservative: a scratch copy that is a repo, or
+a folder named ``grabar-books``, is refused too (``books.publish`` writes it, not the file
+tools). As a tripwire on its gate, Bash text naming grabar-books' ``.git/`` or
+``.githooks/``, a ``.git``/``.githooks`` path used from inside the repo, and a ``git
+config`` write in it are refused. ``books.publish --write`` (``-mbooks.publish``,
+``books/publish.py``) is refused unless its ``--to`` is a folder inside the system temp
+dir or the session scratchpad (``mktemp -d``); a symlink made in the same command (``ln -s
+../grabar-books /tmp/claude-<uid>/x && … --to /tmp/claude-<uid>/x``) gets past it, since the
+link doesn't exist yet when the guard resolves the path. Other Bash writes into a
+grabar-books checkout (``cp``, ``>``) aren't checked: its pre-push hook is the gate on
+what goes public.
 
-A known gap: ``core.hooksPath`` set through ``include.path``, or in a file that
+Known gaps: ``core.hooksPath`` set through ``include.path``, or in a file that
 ``GIT_CONFIG_GLOBAL`` or ``GIT_CONFIG_SYSTEM`` names, isn't seen, since the guard reads the
-command's text, not config files. One false
-positive is left in: a shallow search of the root, its ``books/`` or a book's folder
+command's text, not config files. ``cd -`` and ``cd $VAR`` leave the push target unknown
+or wrong. The wrappers ``env`` with options (``env -i``), ``nice``, ``xargs``, ``timeout``
+and ``command -p`` hide the command after them, and ANSI-C quoting (``$'push'``) isn't
+decoded. One false positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
 """
@@ -61,12 +82,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 KEY_NAME = re.compile(r"\b(GEMINI|GOOGLE|ANTHROPIC|OPENAI)_API_KEY\b")
-WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec", "eval",
+WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec",
             "!", "if", "then", "do", "else", "elif", "while", "until"}
-SHELLS = {"sh", "bash", "zsh", "dash"}  # ``bash -c '…'``: its words are the command's
+SHELLS = {"sh", "bash", "zsh", "dash"}  # ``bash -c '…'``: the string is checked as a command
 
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
@@ -142,13 +162,125 @@ CONFIG_WRITE_FLAGS = {"--add", "--replace-all", "--unset", "--unset-all", "--ren
                       "--remove-section", "--edit", "-e"}
 CONFIG_OPTS_WITH_VALUE = {"-f", "--file", "--blob", "--type", "--default", "--comment",
                           "--value", "--url"}
-MAX_DEPTH = 5  # shell aliases checked inside shell aliases, and alias chains
+MAX_DEPTH = 5  # sh -c, eval and shell aliases inside each other, and alias chains
+NEST_REASON = "Commands nested this deep (sh -c, eval, shell aliases) aren't read: run it plainly."
+PUSH_URL_KEY = re.compile(r"^remote\..+\.(push)?url$|^url\..+\.(push)?insteadof$", re.IGNORECASE)
+PUSH_URL_REASON = (
+    "A push goes where the repo's remotes say: don't change its URL with -c, --config-env or "
+    "GIT_CONFIG_*."
+)
+BOOKS_GIT_REASON = (
+    "grabar-books' .git/, .githooks/ and git config hold its pre-push gate: no agent touches "
+    "them. Return it as a decision."
+)
+# grabar-books' .git/ or .githooks/ named in a command (``../grabar-books/.githooks``).
+BOOKS_GIT_TEXT = re.compile(r"grabar-books/+\.git(hooks)?(?![\w.-])", re.IGNORECASE)
+DOT_GIT_WORD = re.compile(r"(^|/)\.git(hooks)?(/|$)")
+
+
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^']*)'|\"([^\"]*)\"|\\?([^\s;&|<>()]+))")
+FEEDS_SHELL = re.compile(r"^\s*(?:\S*/)?(?:ba|z|da)?sh(?:\s|$)")
+PIPES_TO_SHELL = re.compile(r"\|\s*(?:\S*/)?(?:ba|z|da)?sh(?:\s|$)")
+
+
+def _segments(command: str) -> list[str]:
+    """The simple commands in ``command``, split on ``&&``, ``||``, ``;``, ``|``, a newline
+    and a lone ``&`` (not ``&>``, ``>&`` or ``2>&1``), and around ``$(…)`` and backticks,
+    but never inside quotes. A heredoc's body is dropped as data, unless the command it
+    feeds is a shell (``bash <<EOF``), whose body is split as commands."""
+    out: list[str] = []
+    cur: list[str] = []
+    quote: str | None = None
+    subs: list[tuple[str, str | None, int]] = []  # an open ``$(`` or backtick: its quote
+    parens = 0  # bare ``(`` open in the current substitution or at the top
+    pending: list[tuple[str, bool, bool]] = []  # heredocs: delimiter, strip tabs, a shell's
+    i, n = 0, len(command)
+
+    def cut() -> None:
+        out.append("".join(cur))
+        cur.clear()
+
+    while i < n:
+        ch = command[i]
+        if quote == "'":
+            cur.append(ch)
+            quote = None if ch == "'" else quote
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            cur.append(command[i:i + 2])
+            i += 2
+            continue
+        opens_sub = command.startswith("$(", i) or (
+            ch == "`" and not (subs and subs[-1][0] == "`"))
+        if opens_sub:
+            subs.append(("`" if ch == "`" else "$(", quote, parens))
+            quote, parens = None, 0
+            cut()
+            i += 1 if ch == "`" else 2
+            continue
+        if ch == "`" or (quote is None and ch == ")" and parens == 0 and subs):
+            _, quote, parens = subs.pop()
+            cut()
+            i += 1
+            continue
+        if quote == '"':
+            cur.append(ch)
+            quote = None if ch == '"' else quote
+            i += 1
+            continue
+        if ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            parens += 1
+        elif ch == ")":
+            parens = max(parens - 1, 0)
+        elif command.startswith("<<", i) and not command.startswith("<<<", i):
+            if m := HEREDOC.match(command, i):
+                delim = next(g for g in m.groups()[1:] if g is not None)
+                line_end = command.find("\n", m.end())
+                after = command[m.end():] if line_end < 0 else command[m.end():line_end]
+                shell = bool(FEEDS_SHELL.match("".join(cur)) or PIPES_TO_SHELL.search(after))
+                pending.append((delim, m.group(1) == "-", shell))
+                cur.append(m.group(0))
+                i = m.end()
+                continue
+        elif ch == "\n" and pending:
+            cut()
+            i += 1
+            for delim, tabs, shell in pending:
+                body: list[str] = []
+                while i < n:
+                    end = command.find("\n", i)
+                    line = command[i:] if end < 0 else command[i:end]
+                    i = n if end < 0 else end + 1
+                    if (line.lstrip("\t") if tabs else line) == delim:
+                        break
+                    body.append(line)
+                if shell:
+                    out.extend(_segments("\n".join(body)))
+            pending.clear()
+            continue
+        if command.startswith(("&&", "||"), i):
+            cut()
+            i += 2
+            continue
+        if ch in ";|\n" or (ch == "&" and not (cur and cur[-1][-1:] in "<>")
+                             and not command.startswith("&>", i)):
+            cut()
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    cut()
+    return out
 
 
 def _strip_head(words: list[str], env: dict[str, str] | None = None) -> list[str]:
     """Take off what comes before a command's first word: ``(`` and ``{`` (subshells and
-    groups), ``X=y`` (kept in ``env``), wrappers and keywords (``env``, ``sudo``, ``then`` …)
-    and ``sh -c``; and a closing ``)`` or ``}`` at the end."""
+    groups), ``X=y`` (kept in ``env``), and wrappers and keywords (``sudo``, ``then`` …);
+    and a closing ``)`` or ``}`` at the end. ``sh -c`` and ``eval`` are read by
+    ``bash_reason``, which checks their command as a command of its own."""
     words = list(words)
     while words:
         first = words[0].lstrip("({")
@@ -163,8 +295,6 @@ def _strip_head(words: list[str], env: dict[str, str] | None = None) -> list[str
             words.pop(0)
         elif first in WRAPPERS:
             words.pop(0)
-        elif Path(first).name in SHELLS and len(words) > 1 and words[1] == "-c":
-            words = words[2:]
         else:
             break
     while words and words[-1] in {")", "}"}:
@@ -174,8 +304,24 @@ def _strip_head(words: list[str], env: dict[str, str] | None = None) -> list[str
     return words
 
 
-def _words(segment: str) -> list[str]:
-    return _strip_head(segment.strip().split())
+def _inner_command(words: list[str]) -> str | None:
+    """The command ``sh -c '…'`` (``-lc``, ``-ec`` …) or ``eval …`` runs; None otherwise."""
+    head = Path(words[0]).name
+    if head == "eval":
+        return " ".join(words[1:])
+    if head not in SHELLS:
+        return None
+    has_c, i = False, 1
+    while i < len(words):
+        w = words[i]
+        if w in {"-o", "+o", "-O", "+O"}:  # a shell option's name follows
+            i += 2
+            continue
+        if not re.fullmatch(r"[-+][A-Za-z]+", w):
+            return w if has_c else None  # the command string: the first operand
+        has_c = has_c or (w.startswith("-") and "c" in w)
+        i += 1
+    return "" if has_c else None
 
 
 def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
@@ -360,29 +506,46 @@ def _sets_hooks_path(call: dict) -> bool:
            for c in call["configs"] + call["config_env"]):
         return True
     args = call["args"]
-    if call["sub"] != "config" or not any("hookspath" in a.casefold() for a in args):
-        return False
-    if any(a in CONFIG_READ_FLAGS for a in args):
-        return False
-    positional, i = [], 0
+    return (call["sub"] == "config" and any("hookspath" in a.casefold() for a in args)
+            and _config_write(args))
+
+
+def _config_write(args: list[str]) -> bool:
+    """``git config <args>`` writes: ``git config <key>`` alone reads, and so does a read
+    flag (``--get``, ``--list``) or ``get``/``list``; a value, ``set``/``unset`` or a write
+    flag writes. An option's value (``--comment --list``) isn't read as a flag."""
+    positional, read, write, i = [], False, False, 0
     while i < len(args):
         a = args[i]
         if a in CONFIG_OPTS_WITH_VALUE:
             i += 2
             continue
-        if not a.startswith("-"):
+        if a in CONFIG_READ_FLAGS:
+            read = True
+        elif a in CONFIG_WRITE_FLAGS:
+            write = True
+        elif not a.startswith("-"):
             positional.append(a)
         i += 1
-    if positional and positional[0] in {"get", "list"}:
+    if read or positional[:1] in (["get"], ["list"]):
         return False
-    # ``git config <key>`` alone reads it; a value, a ``set``/``unset`` or a write flag sets it.
-    return (len(positional) >= 2 or positional[:1] == ["edit"]
-            or any(a in CONFIG_WRITE_FLAGS for a in args))
+    return write or len(positional) >= 2 or positional[:1] == ["edit"]
+
+
+def _overrides_push_url(call: dict, env: dict[str, str]) -> bool:
+    """A ``-c``/``--config-env`` setting or a ``GIT_CONFIG_*`` variable that changes where a
+    push goes: ``remote.<x>.url``, ``remote.<x>.pushurl``, ``url.<base>.(push)insteadOf``."""
+    keys = [c.partition("=")[0] for c in call["configs"] + call["config_env"]]
+    keys += [v for k, v in env.items() if k.startswith("GIT_CONFIG")]
+    return any(PUSH_URL_KEY.search(k) for k in keys)
 
 
 def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str,
-                depth: int = 0) -> str | None:
-    """The guard's checks on one git command run in ``here``, its alias expanded first."""
+                depth: int = 0, state: dict | None = None) -> str | None:
+    """The guard's checks on one git command run in ``here``, its alias expanded first.
+    ``state`` carries what earlier commands of the same Bash call did (a remote added for a
+    grabar-books URL)."""
+    state = {} if state is None else state
     if any(k.startswith("GIT_CONFIG") and "alias." in v.casefold() for k, v in env.items()):
         return ALIAS_REASON
     call = _git_parse(rest)
@@ -402,7 +565,8 @@ def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: s
             start, gd = _target(call, env, here)
             top = _git_out(_target_opts(start, gd), "rev-parse", "--show-toplevel")
             shell = " ".join([expansion[1:], *(shlex.quote(a) for a in call["args"])])
-            return bash_reason(shell, role, Path(top.strip()) if top else start, depth + 1)
+            return bash_reason(shell, role, Path(top.strip()) if top else start, depth + 1,
+                               state)
         try:
             words = shlex.split(expansion)
         except ValueError:
@@ -410,17 +574,26 @@ def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: s
         call = _git_parse(call["pre"] + words + call["args"])
     else:
         return ALIAS_REASON
-    sub = call["sub"]
+    sub, args = call["sub"], call["args"]
     if _sets_hooks_path(call):
         return HOOKS_PATH_REASON
+    if (sub == "remote" and args[:1] in (["add"], ["set-url"])) or (
+        sub == "config" and _config_write(args)
+    ):
+        if any(BOOKS_URL.search(a) for a in args):
+            state["books_remote"] = True  # a push later in this command may use it
+        if sub == "config" and _is_books_repo(*_target(call, env, here)):
+            return BOOKS_GIT_REASON
     if sub == "push":
-        remote, refspecs, options = _push_parts(call["args"])
+        remote, refspecs, options = _push_parts(args)
         if any(len(o) >= len("--no-v") and "--no-verify".startswith(o) for o in options):
             return NO_VERIFY_REASON
         if role == "reviewer":
             return "Reviews are read-only: findings go back in your report."
+        if _overrides_push_url(call, env):
+            return PUSH_URL_REASON
         start, gd = _target(call, env, here)
-        if _pushes_to_books(start, gd, remote):
+        if state.get("books_remote") or _pushes_to_books(start, gd, remote):
             return BOOKS_PUSH_REASON
         if any(o == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", o) for o in options) or any(
             r.startswith("+") for r in refspecs
@@ -448,12 +621,20 @@ def _in_scratch(path: Path) -> bool:
     return any(path != root and _within(path, root) for root in scratch_roots())
 
 
+def _is_publish(word: str) -> bool:
+    """``books.publish`` (``-mbooks.publish`` too) or a path to ``books/publish.py``
+    (``./books//publish.py``)."""
+    if word in {"books.publish", "-mbooks.publish"}:
+        return True
+    return os.path.normpath(word).replace(os.sep, "/").endswith("books/publish.py")
+
+
 def _runs_publish(words: list[str]) -> bool:
     """``python -m books.publish …``, ``uv run … books/publish.py …``: a Python or uv run."""
     head = Path(words[0]).name
-    if not (re.fullmatch(r"python[\d.]*|uv|uvx", head) or words[0].endswith("books/publish.py")):
+    if not (re.fullmatch(r"python[\d.]*|uv|uvx", head) or _is_publish(words[0])):
         return False
-    return any(w == "books.publish" or w.endswith("books/publish.py") for w in words)
+    return any(_is_publish(w) for w in words)
 
 
 def _publish_reason(words: list[str], here: Path | None) -> str | None:
@@ -482,11 +663,16 @@ def _publish_reason(words: list[str], here: Path | None) -> str | None:
     return None if path is not None and _in_scratch(path) else PUBLISH_REASON
 
 
-def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0) -> str | None:
-    if AUDIT_TEXT.search(command):
+def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0,
+                state: dict | None = None) -> str | None:
+    """Why ``command``, run in ``cwd``, is refused, or None. ``sh -c '…'``, ``eval`` and a
+    configured shell alias are checked again as commands of their own, ``depth`` deep."""
+    state = {} if state is None else state
+    if AUDIT_TEXT.search(command):  # the whole text: a heredoc that writes a script too
         return AUDIT_REASON
-    for segment in SEGMENT_SPLIT.split(command):
-        words = _words(segment)
+    segments = _segments(command)
+    for segment in segments:
+        words = _split(segment, {})[1]
         if words and (reason := _audit_bash_reason(words[0], words[1:])):
             return reason
     if KEY_NAME.search(command):
@@ -494,12 +680,18 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
     exported: dict[str, str] = {}
     here = cwd
     pushed: list[Path | None] = []
-    for segment in SEGMENT_SPLIT.split(command):
+    for segment in segments:
         env, words = _split(segment, exported)
         if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
             return HOOKS_PATH_REASON
         if not words:
             exported = env  # a bare ``X=y``
+            continue
+        if (inner := _inner_command(words)) is not None:
+            if depth >= MAX_DEPTH:
+                return NEST_REASON
+            if reason := bash_reason(inner, role, here, depth + 1, state):
+                return reason
             continue
         head, rest = words[0], words[1:]
         sub = rest[0] if rest else ""
@@ -527,10 +719,17 @@ def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0
             here = None if target == "-" or target[:1] in "+-" else _resolve_dir(target, here)
         if head == "popd":
             here = pushed.pop() if pushed else None
-        if _is_git(head) and (reason := _git_reason(env, rest, here, role, depth)):
+        if _is_git(head) and (reason := _git_reason(env, rest, here, role, depth, state)):
             return reason
         if reason := _publish_reason(words, here):
             return reason
+        # A tripwire on grabar-books' gate: its .git/ or .githooks/ named, or reached from
+        # inside the repo (``cd ../grabar-books && rm .githooks/pre-push``). An ``export
+        # GIT_DIR=…`` is left to the git commands that read it.
+        if (head != "export" and BOOKS_GIT_TEXT.search(segment)) or (
+            any(DOT_GIT_WORD.search(w) for w in rest) and _is_books_repo(here, None)
+        ):
+            return BOOKS_GIT_REASON
         if role == "reviewer":
             if (
                 head == "gh"
