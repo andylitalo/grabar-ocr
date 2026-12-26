@@ -20,13 +20,31 @@ inside the private repo, and a path built from pieces all get past them.
 
 No worker pushes to grabar-books, the public books repo, where every branch is public as
 soon as it is pushed (docs/backlog/multi_book_repo.md, "The guard"). A push's target repo
-is found from the working directory, each ``cd`` before it, ``-C``, ``--git-dir`` and
-``GIT_DIR``; the push is refused when its remote argument is a grabar-books URL, or the
-target repo's top-level folder is named ``grabar-books``, or the remote it names (any, if
-it names none) points at one. Branch names and parent folders aren't read. Pushing with
-``--no-verify`` (or a prefix of it), which skips the pre-push hook, is refused everywhere,
-and so is ``core.hooksPath`` in any git command (``-c``, ``--config-env``, ``git config``)
-or a ``GIT_CONFIG_*`` variable. One false
+is found from the working directory, each ``cd`` or ``pushd`` before it, ``-C``,
+``--git-dir`` and ``GIT_DIR``; the push is refused when its remote argument is a
+grabar-books URL, or the target repo's top-level folder is named ``grabar-books``, or the
+remote it names (any, if it names none) points at one. Branch names and parent folders
+aren't read. A git alias is expanded first, from ``-c alias.<sub>=…`` or from
+``git config --get alias.<sub>`` in the target repo, so an alias for ``push`` gets the
+push checks, and a shell alias (``!…``) from the config is checked as the command it runs;
+an inline shell alias, or an alias set by ``--config-env`` or a ``GIT_CONFIG_*`` variable,
+is refused.
+Pushing with ``--no-verify`` (or a prefix of it), which skips the pre-push hook, is
+refused everywhere, and so is setting ``core.hooksPath``: as a ``-c`` or ``--config-env``
+value, by a ``git config`` write, or in a ``GIT_CONFIG_*`` variable. Naming it elsewhere
+(a commit message, ``git grep``, ``git log -S``) is allowed. A leading ``(`` or ``{``,
+``if``/``then``/``do`` and ``sh -c`` are taken off before a command's first word.
+
+File tools (Edit, Write, MultiEdit, NotebookEdit) don't write into grabar-books: a path
+is judged, through symlinks and ``..``, by the repo holding its nearest existing folder,
+the same way as a push's target. ``books.publish --write`` is refused unless its ``--to``
+is a folder inside the system temp dir or the session scratchpad (``mktemp -d``). Other
+Bash writes into a grabar-books checkout (``cp``, ``>``) aren't checked: its pre-push
+hook is the gate on what goes public.
+
+A known gap: ``core.hooksPath`` set through ``include.path``, or in a file that
+``GIT_CONFIG_GLOBAL`` or ``GIT_CONFIG_SYSTEM`` names, isn't seen, since the guard reads the
+command's text, not config files. One false
 positive is left in: a shallow search of the root, its ``books/`` or a book's folder
 (``find ../grabar-ocr-private -maxdepth 1``) is blocked too. ``dev/ocr_eval/bookwide.py``
 reads the seed by default but prints only its sha256, so it doesn't leak it.
@@ -37,14 +55,18 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n]|\$\(|`")
 ENV_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 KEY_NAME = re.compile(r"\b(GEMINI|GOOGLE|ANTHROPIC|OPENAI)_API_KEY\b")
-WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec"}
+WRAPPERS = {"sudo", "time", "env", "nohup", "command", "exec", "eval",
+            "!", "if", "then", "do", "else", "elif", "while", "until"}
+SHELLS = {"sh", "bash", "zsh", "dash"}  # ``bash -c '…'``: its words are the command's
 
 AUDIT_REASON = (
     "The audit seed is the maintainer's: no agent reads it or computes u values. "
@@ -92,13 +114,68 @@ NO_VERIFY_REASON = (
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
                        "--super-prefix", "--list-cmds", "--attr-source"}
 PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec", "--repo"}
+ALIAS_REASON = (
+    "A shell alias given inline, or an alias set through GIT_CONFIG_*, hides what git runs: "
+    "run the command itself."
+)
+BOOKS_WRITE_REASON = (
+    "grabar-books is the maintainer's: no agent writes into it. Return the change as a decision."
+)
+PUBLISH_REASON = (
+    "books.publish --write writes only into a scratch grabar-books here: give --to a folder "
+    "made by mktemp -d (in the system temp dir or the session scratchpad), as a literal path. "
+    "Writing the real checkout is the maintainer's."
+)
+# git's own commands: git ignores an alias with one of their names, so they aren't looked up.
+GIT_BUILTINS = {
+    "add", "am", "apply", "bisect", "blame", "branch", "bundle", "cat-file", "check-ignore",
+    "checkout", "cherry", "cherry-pick", "clean", "clone", "commit", "config", "describe",
+    "diff", "diff-tree", "fetch", "for-each-ref", "format-patch", "fsck", "gc", "grep", "help",
+    "init", "log", "ls-files", "ls-remote", "ls-tree", "maintenance", "merge", "merge-base",
+    "mv", "name-rev", "notes", "pull", "push", "range-diff", "rebase", "reflog", "remote",
+    "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog", "show",
+    "show-ref", "sparse-checkout", "stash", "status", "submodule", "switch", "symbolic-ref",
+    "tag", "update-ref", "var", "version", "worktree",
+}
+CONFIG_READ_FLAGS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l"}
+CONFIG_WRITE_FLAGS = {"--add", "--replace-all", "--unset", "--unset-all", "--rename-section",
+                      "--remove-section", "--edit", "-e"}
+CONFIG_OPTS_WITH_VALUE = {"-f", "--file", "--blob", "--type", "--default", "--comment",
+                          "--value", "--url"}
+MAX_DEPTH = 5  # shell aliases checked inside shell aliases, and alias chains
+
+
+def _strip_head(words: list[str], env: dict[str, str] | None = None) -> list[str]:
+    """Take off what comes before a command's first word: ``(`` and ``{`` (subshells and
+    groups), ``X=y`` (kept in ``env``), wrappers and keywords (``env``, ``sudo``, ``then`` …)
+    and ``sh -c``; and a closing ``)`` or ``}`` at the end."""
+    words = list(words)
+    while words:
+        first = words[0].lstrip("({")
+        if not first:
+            words.pop(0)
+            continue
+        words[0] = first
+        if ENV_ASSIGN.match(first):
+            if env is not None:
+                key, _, value = first.partition("=")
+                env[key] = value
+            words.pop(0)
+        elif first in WRAPPERS:
+            words.pop(0)
+        elif Path(first).name in SHELLS and len(words) > 1 and words[1] == "-c":
+            words = words[2:]
+        else:
+            break
+    while words and words[-1] in {")", "}"}:
+        words.pop()
+    if words and words[-1].endswith(")"):
+        words[-1] = words[-1].rstrip(")")
+    return words
 
 
 def _words(segment: str) -> list[str]:
-    words = segment.strip().split()
-    while words and (ENV_ASSIGN.match(words[0]) or words[0] in WRAPPERS):
-        words.pop(0)
-    return words
+    return _strip_head(segment.strip().split())
 
 
 def _audit_bash_reason(head: str, rest: list[str]) -> str | None:
@@ -125,13 +202,11 @@ def _split(segment: str, exported: dict[str, str]) -> tuple[dict[str, str], list
     """A segment's environment (``exported``, then its own leading ``X=y``) and its words,
     quotes dropped, wrappers (``env``, ``sudo`` …) taken off."""
     env = dict(exported)
-    words = [_unquote(w) for w in segment.strip().split()]
-    while words and (ENV_ASSIGN.match(words[0]) or words[0] in WRAPPERS):
-        if ENV_ASSIGN.match(words[0]):
-            key, _, value = words[0].partition("=")
-            env[key] = value
-        words.pop(0)
-    return env, words
+    try:  # quoted words stay whole: a commit message, ``-c 'alias.p=-C x push'``
+        words = shlex.split(segment)
+    except ValueError:  # a quote that the split on ``&&`` or ``;`` cut in two
+        words = [_unquote(w) for w in segment.strip().split()]
+    return env, _strip_head(words, env)
 
 
 def _is_git(head: str) -> bool:
@@ -140,8 +215,9 @@ def _is_git(head: str) -> bool:
 
 def _git_parse(rest: list[str]) -> dict:
     """git's own options (``-C`` dirs, ``-c`` and ``--config-env`` settings, ``--git-dir``),
-    its subcommand and the subcommand's arguments."""
-    out: dict = {"dirs": [], "configs": [], "git_dir": None, "sub": "", "args": []}
+    its subcommand, the subcommand's arguments and the words before the subcommand."""
+    out: dict = {"dirs": [], "configs": [], "config_env": [], "git_dir": None, "sub": "",
+                 "args": [], "pre": list(rest)}
     i = 0
     while i < len(rest):
         w = rest[i]
@@ -152,14 +228,16 @@ def _git_parse(rest: list[str]) -> dict:
             name = w
         elif not (w.startswith("--") and eq and name in GIT_OPTS_WITH_VALUE):
             if not w.startswith("-"):
-                out["sub"], out["args"] = w, rest[i + 1:]
+                out["sub"], out["args"], out["pre"] = w, rest[i + 1:], rest[:i]
                 return out
             i += 1
             continue
         if name == "-C":
             out["dirs"].append(value)
-        elif name in {"-c", "--config-env"}:
+        elif name == "-c":
             out["configs"].append(value)
+        elif name == "--config-env":
+            out["config_env"].append(value)
         elif name == "--git-dir":
             out["git_dir"] = value
         i += 1
@@ -199,30 +277,37 @@ def _resolve_dir(path: str, base: Path | None) -> Path | None:
     return (base / p).resolve() if base is not None else None
 
 
-def _git_out(target: list[str], *args: str) -> str | None:
+def _git_out(target: list[str], *args: str, env: dict[str, str] | None = None) -> str | None:
     try:
-        r = subprocess.run(["git", *target, *args], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", *target, *args], capture_output=True, text=True, timeout=10,
+                           env={**os.environ, **env} if env else None)
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout if r.returncode == 0 else None
 
 
-def _pushes_to_books(start: Path | None, git_dir: Path | None, remote: str | None) -> bool:
-    """A push from ``start`` (and ``git_dir``) to ``remote`` reaches grabar-books: the remote
-    argument is its URL, or the target repo's top-level folder is named for it, or the
-    named remote (any, if none is named) points at it."""
-    if remote is not None and ("/" in remote or ":" in remote):
-        return bool(BOOKS_URL.search(remote))
+def _target_opts(start: Path | None, git_dir: Path | None) -> list[str]:
     target: list[str] = []
     if start is not None:
         target += ["-C", str(start)]
     if git_dir is not None:
         target += ["--git-dir", str(git_dir)]
+    return target
+
+
+def _is_books_repo(start: Path | None, git_dir: Path | None, remote: str | None = None) -> bool:
+    """The repo at ``start`` (and ``git_dir``) is grabar-books: its top-level folder is named
+    for it (inside ``.git``, the folder holding it; not a repo, ``start`` itself), or the
+    remote ``remote`` (any, if None) points at it. Parent folders aren't read."""
     if start is None and git_dir is None:
         return False
+    target = _target_opts(start, git_dir)
     top = _git_out(target, "rev-parse", "--show-toplevel")
     if top and top.strip():
         folder = Path(top.strip())
+    elif (gd := _git_out(target, "rev-parse", "--absolute-git-dir")) and gd.strip():
+        found = Path(gd.strip())
+        folder = found.parent if found.name == ".git" else found
     elif git_dir is not None:
         folder = git_dir.parent if git_dir.name == ".git" else git_dir
     else:
@@ -234,11 +319,99 @@ def _pushes_to_books(start: Path | None, git_dir: Path | None, remote: str | Non
     return any(BOOKS_URL.search(line.split(" ", 1)[-1].strip()) for line in urls.splitlines())
 
 
-def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str) -> str | None:
-    """The guard's checks on one git command run in ``here``."""
-    call = _git_parse(rest)
+def _pushes_to_books(start: Path | None, git_dir: Path | None, remote: str | None) -> bool:
+    """A push from ``start`` (and ``git_dir``) to ``remote`` reaches grabar-books: the remote
+    argument is its URL, or the target repo is grabar-books (``_is_books_repo``)."""
+    if remote is not None and ("/" in remote or ":" in remote):
+        return bool(BOOKS_URL.search(remote))
+    return _is_books_repo(start, git_dir, remote)
+
+
+def _target(call: dict, env: dict[str, str], here: Path | None) -> tuple[Path | None, Path | None]:
+    """A git command's working directory (``here``, then each ``-C``) and its git dir."""
+    start = here
+    for d in call["dirs"]:
+        start = _resolve_dir(d, start)
+    git_dir = call["git_dir"] or env.get("GIT_DIR")
+    return start, (_resolve_dir(git_dir, start) if git_dir else None)
+
+
+def _alias(call: dict, env: dict[str, str], here: Path | None) -> str | None:
+    """What ``call``'s subcommand expands to as a git alias: the last ``-c alias.<sub>=…``,
+    else ``git config --get alias.<sub>`` in the target repo, which reads the command's
+    ``GIT_CONFIG_*`` variables too (``GIT_CONFIG_GLOBAL``); None when it isn't one."""
     sub = call["sub"]
-    if any("hookspath" in w.casefold() for w in rest):
+    if not sub or sub in GIT_BUILTINS:
+        return None
+    key = f"alias.{sub}".casefold()
+    inline = [v for k, _, v in (c.partition("=") for c in call["configs"]) if k.casefold() == key]
+    if inline:
+        return inline[-1]
+    start, gd = _target(call, env, here)
+    git_env = {k: v for k, v in env.items() if k.startswith("GIT_CONFIG")}
+    value = _git_out(_target_opts(start, gd), "config", "--get", f"alias.{sub}", env=git_env)
+    return value.strip() if value and value.strip() else None
+
+
+def _sets_hooks_path(call: dict) -> bool:
+    """``call`` sets ``core.hooksPath``: a ``-c`` or ``--config-env`` setting of it, or a
+    ``git config`` write that names it. Reading it, or naming it anywhere else, doesn't."""
+    if any("hookspath" in c.partition("=")[0].casefold()
+           for c in call["configs"] + call["config_env"]):
+        return True
+    args = call["args"]
+    if call["sub"] != "config" or not any("hookspath" in a.casefold() for a in args):
+        return False
+    if any(a in CONFIG_READ_FLAGS for a in args):
+        return False
+    positional, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in CONFIG_OPTS_WITH_VALUE:
+            i += 2
+            continue
+        if not a.startswith("-"):
+            positional.append(a)
+        i += 1
+    if positional and positional[0] in {"get", "list"}:
+        return False
+    # ``git config <key>`` alone reads it; a value, a ``set``/``unset`` or a write flag sets it.
+    return (len(positional) >= 2 or positional[:1] == ["edit"]
+            or any(a in CONFIG_WRITE_FLAGS for a in args))
+
+
+def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: str,
+                depth: int = 0) -> str | None:
+    """The guard's checks on one git command run in ``here``, its alias expanded first."""
+    if any(k.startswith("GIT_CONFIG") and "alias." in v.casefold() for k, v in env.items()):
+        return ALIAS_REASON
+    call = _git_parse(rest)
+    for _ in range(MAX_DEPTH):
+        # Inline shell aliases (a quoted ``&&`` in one splits the command in two), and
+        # aliases from ``--config-env``, whose variable may not be visible here.
+        if any(c.partition("=")[0].casefold().startswith("alias.")
+               and c.partition("=")[2].startswith("!") for c in call["configs"]) or any(
+            c.casefold().startswith("alias.") for c in call["config_env"]
+        ):
+            return ALIAS_REASON
+        if (expansion := _alias(call, env, here)) is None:
+            break
+        if expansion.startswith("!"):  # a shell alias runs from the repo's top level
+            if depth >= MAX_DEPTH:
+                return ALIAS_REASON
+            start, gd = _target(call, env, here)
+            top = _git_out(_target_opts(start, gd), "rev-parse", "--show-toplevel")
+            shell = " ".join([expansion[1:], *(shlex.quote(a) for a in call["args"])])
+            return bash_reason(shell, role, Path(top.strip()) if top else start, depth + 1)
+        try:
+            words = shlex.split(expansion)
+        except ValueError:
+            return ALIAS_REASON
+        call = _git_parse(call["pre"] + words + call["args"])
+    else:
+        return ALIAS_REASON
+    sub = call["sub"]
+    if _sets_hooks_path(call):
         return HOOKS_PATH_REASON
     if sub == "push":
         remote, refspecs, options = _push_parts(call["args"])
@@ -246,11 +419,7 @@ def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: s
             return NO_VERIFY_REASON
         if role == "reviewer":
             return "Reviews are read-only: findings go back in your report."
-        start = here
-        for d in call["dirs"]:
-            start = _resolve_dir(d, start)
-        git_dir = call["git_dir"] or env.get("GIT_DIR")
-        gd = _resolve_dir(git_dir, start) if git_dir else None
+        start, gd = _target(call, env, here)
         if _pushes_to_books(start, gd, remote):
             return BOOKS_PUSH_REASON
         if any(o == "--force" or re.fullmatch(r"-[A-Za-z]*f[A-Za-z]*", o) for o in options) or any(
@@ -264,7 +433,56 @@ def _git_reason(env: dict[str, str], rest: list[str], here: Path | None, role: s
     return None
 
 
-def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
+def scratch_roots() -> list[Path]:
+    """The folders ``mktemp -d`` makes scratch dirs in: the system temp dir (``TMPDIR``) and
+    the session scratchpads under ``/tmp/claude-<uid>``."""
+    roots = [Path(tempfile.gettempdir()).resolve()]
+    if hasattr(os, "getuid"):
+        roots.append((Path("/tmp") / f"claude-{os.getuid()}").resolve())
+    return roots
+
+
+def _in_scratch(path: Path) -> bool:
+    """``path`` is a folder inside a scratch root (not the root itself), symlinks resolved."""
+    path = path.resolve()
+    return any(path != root and _within(path, root) for root in scratch_roots())
+
+
+def _runs_publish(words: list[str]) -> bool:
+    """``python -m books.publish …``, ``uv run … books/publish.py …``: a Python or uv run."""
+    head = Path(words[0]).name
+    if not (re.fullmatch(r"python[\d.]*|uv|uvx", head) or words[0].endswith("books/publish.py")):
+        return False
+    return any(w == "books.publish" or w.endswith("books/publish.py") for w in words)
+
+
+def _publish_reason(words: list[str], here: Path | None) -> str | None:
+    """``books.publish --write`` whose ``--to`` (by default ``../grabar-books``) isn't a
+    folder inside a scratch root. argparse takes a prefix of an option (``--wr``)."""
+    if not _runs_publish(words):
+        return None
+    write, dest = False, None
+    i = 0
+    while i < len(words):
+        w = words[i]
+        name, eq, value = w.partition("=")
+        if len(w) >= 3 and "--write".startswith(w):
+            write = True
+        elif name in {"--t", "--to"}:
+            if not eq:
+                value = words[i + 1] if i + 1 < len(words) else ""
+                i += 1
+            dest = value
+        i += 1
+    if not write:
+        return None
+    if not dest or "$" in dest:
+        return PUBLISH_REASON
+    path = _resolve_dir(dest, here)
+    return None if path is not None and _in_scratch(path) else PUBLISH_REASON
+
+
+def bash_reason(command: str, role: str, cwd: Path | None = None, depth: int = 0) -> str | None:
     if AUDIT_TEXT.search(command):
         return AUDIT_REASON
     for segment in SEGMENT_SPLIT.split(command):
@@ -275,6 +493,7 @@ def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
         return "API keys reach a worktree only when the master links .env in after the maintainer's yes for a paid run."
     exported: dict[str, str] = {}
     here = cwd
+    pushed: list[Path | None] = []
     for segment in SEGMENT_SPLIT.split(command):
         env, words = _split(segment, exported)
         if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold() for k, v in env.items()):
@@ -300,10 +519,17 @@ def bash_reason(command: str, role: str, cwd: Path | None = None) -> str | None:
             if any(k.startswith("GIT_CONFIG") and "hookspath" in v.casefold()
                    for k, v in exported.items()):
                 return HOOKS_PATH_REASON
-        if head == "cd":
-            target = rest[0] if rest else "~"
-            here = None if target == "-" else _resolve_dir(target, here)
-        if _is_git(head) and (reason := _git_reason(env, rest, here, role)):
+        if head in {"cd", "pushd"}:
+            args = [w for w in rest if not w.startswith("-") or w == "-"]
+            target = args[0] if args else ("~" if head == "cd" else "-")  # bare pushd: a swap
+            if head == "pushd":
+                pushed.append(here)
+            here = None if target == "-" or target[:1] in "+-" else _resolve_dir(target, here)
+        if head == "popd":
+            here = pushed.pop() if pushed else None
+        if _is_git(head) and (reason := _git_reason(env, rest, here, role, depth)):
+            return reason
+        if reason := _publish_reason(words, here):
             return reason
         if role == "reviewer":
             if (
@@ -462,6 +688,15 @@ def file_reason(tool: str, path: str, role: str, project_dir: Path, cwd: Path) -
     return None
 
 
+def books_write_reason(path: str, cwd: Path) -> str | None:
+    """A file tool's write into grabar-books: the path, through symlinks and ``..``, is in
+    a repo that ``_is_books_repo`` names, judged from its nearest existing folder."""
+    folder = _resolve(path, cwd)
+    while not folder.is_dir() and folder.parent != folder:
+        folder = folder.parent
+    return BOOKS_WRITE_REASON if _is_books_repo(folder, None) else None
+
+
 def main() -> int:
     role = sys.argv[1] if len(sys.argv) > 1 else "worker"
     event = json.load(sys.stdin)
@@ -477,6 +712,8 @@ def main() -> int:
         path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
         if not reason and path and tool not in {"Grep", "Glob"}:
             reason = file_reason(tool, path, role, project_dir, cwd)
+        if not reason and path and tool in {"Edit", "Write", "MultiEdit", "NotebookEdit"}:
+            reason = books_write_reason(path, cwd)
     if reason:
         print(f"Blocked by the grabar-{role} guard: {reason}", file=sys.stderr)
         return 2

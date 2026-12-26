@@ -538,8 +538,16 @@ grabar-books before its check does.
   - `@pytest.mark.needs_book(id)` is a marker in `tests/conftest.py`.
   - The subagent guard refuses a worker's push to grabar-books, `git push --no-verify` and
     `core.hooksPath`. A push's target comes from `cd`, `-C`, `--git-dir` and `GIT_DIR`, and
-    is judged by the target repo's folder and remotes. Its block on file-tool writes to
-    `../grabar-books` isn't built: a follow-up owned by the orchestrator, before D3.
+    is judged by the target repo's folder and remotes. The follow-up (GUARD-FOLLOWUP, built
+    2026-12-26) adds file-tool writes (Edit, Write, MultiEdit, NotebookEdit) into a
+    grabar-books repo, judged the same way through symlinks and `..`, and a
+    `books.publish --write` whose `--to` isn't a `mktemp -d` folder in the system temp dir or
+    the session scratchpad. It also closes #211's review bypasses: a leading `(` or `{`,
+    `pushd`, and git aliases (inline `-c alias.<sub>=…` and configured ones; inline shell
+    aliases are refused). `core.hooksPath` is refused only when set (`-c`, `--config-env`,
+    a `git config` write), not when named in a commit message, `git grep` or `git log -S`.
+    Left as a known gap: `core.hooksPath` through `include.path` or a `GIT_CONFIG_GLOBAL`
+    file.
   - **On the Ճաշոց** (`grabar-chashots` 8c091b1): its 4,094 tracked files go to a scratch
     grabar-books, its root moved there as D3 will. The copy passes with the private
     clone. Rule 8 leaves out 816 files: 814 draft pages (a `⚑` and the engines' line on

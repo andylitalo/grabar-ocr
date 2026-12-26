@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -575,3 +576,248 @@ def test_git_parse() -> None:
     assert (call["dirs"], call["configs"], call["git_dir"], call["sub"], call["args"]) == (
         ["a"], ["k=v"], "g", "push", ["-u", "o"])
     assert guard._push_parts(["-o", "ci.skip", "-u", "origin", "a:b"]) == ("origin", ["a:b"], ["-u"])
+
+
+# ------------------------------------------------------------------ the guard follow-up
+# File-tool writes into grabar-books, books.publish's --to, and the bypasses closed since #211.
+
+BOOKS_WRITE = "grabar-books is the maintainer's"
+PUBLISH = "books.publish --write writes only into a scratch grabar-books"
+ALIAS = "hides what git runs"
+OCR_URL = "https://github.com/someone/grabar-ocr.git"
+BOOKS_URL = "https://github.com/someone/grabar-books.git"
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(repo), *args], check=True)
+
+
+def _stderr(role: str, tool: str, tool_input: dict, main: Path, cwd: Path,
+            env: dict | None = None) -> str:
+    result = _guard(role, tool, tool_input, main, cwd, env)
+    return result.stderr if result.returncode == 2 else ""
+
+
+@pytest.fixture
+def repos(tmp_path: Path) -> dict[str, Path]:
+    """A main checkout and a worktree of grabar-ocr, grabar-books, and a clone of it in a
+    folder of another name."""
+    out = {
+        "main": _repo(tmp_path / "grabar-ocr", origin=OCR_URL),
+        "wt": _repo(tmp_path / "grabar-ocr-task", origin=OCR_URL),
+        "books": _repo(tmp_path / "grabar-books", origin=BOOKS_URL),
+        "clone": _repo(tmp_path / "books-clone", origin="git@github.com:someone/grabar-books.git"),
+    }
+    (out["books"] / "books").mkdir()
+    (out["wt"] / "books-link").symlink_to(out["books"])
+    return out
+
+
+@pytest.mark.parametrize("role", ROLES)
+def test_file_tool_writes_into_grabar_books_blocked(repos: dict[str, Path], role: str) -> None:
+    main, wt, books, clone = repos["main"], repos["wt"], repos["books"], repos["clone"]
+    for tool, tool_input in [
+        ("Write", {"file_path": str(books / "README.md"), "content": "x"}),
+        ("Edit", {"file_path": str(books / "books" / "x.md"), "old_string": "a", "new_string": "b"}),
+        ("Write", {"file_path": str(books / "books" / "new" / "deep" / "f.md"), "content": "x"}),
+        ("Write", {"file_path": str(wt / "books-link" / "books" / "f.md"), "content": "x"}),
+        ("Write", {"file_path": "../grabar-books/books/f.md", "content": "x"}),
+        ("Write", {"file_path": str(wt / ".." / "grabar-books" / "f.md"), "content": "x"}),
+        ("Write", {"file_path": str(books / ".git" / "hooks" / "pre-push"), "content": "x"}),
+        ("MultiEdit", {"file_path": str(books / "x.py"), "edits": []}),
+        ("NotebookEdit", {"notebook_path": str(books / "n.ipynb"), "new_source": "x"}),
+        ("Write", {"file_path": str(clone / "f.md"), "content": "x"}),
+    ]:
+        assert BOOKS_WRITE in _stderr(role, tool, tool_input, main, wt), (tool, tool_input)
+    # Reading it stays open.
+    assert run_guard(role, "Read", {"file_path": str(books / "README.md")}, main, wt) == 0
+
+
+def test_file_tool_writes_in_grabar_ocr_worktrees_allowed(
+    repos: dict[str, Path], tmp_path: Path
+) -> None:
+    main, wt = repos["main"], repos["wt"]
+    named = _repo(tmp_path / "wts" / "grabar-books-d3", origin=OCR_URL)
+    inside = _repo(tmp_path / "elsewhere" / "grabar-books" / "x" / "repo", origin=OCR_URL)
+    for path in [wt / "x.py", wt / "docs" / "new" / "p.md", named / "x.py", inside / "x.py"]:
+        assert run_guard("worker", "Write", {"file_path": str(path), "content": "x"}, main, wt) == 0
+        edit = {"file_path": str(path), "old_string": "a", "new_string": "b"}
+        assert run_guard("worker", "Edit", edit, main, wt) == 0
+
+
+@pytest.fixture
+def tmpdir_env(tmp_path: Path) -> tuple[Path, dict]:
+    """A system temp dir of the test's own (``TMPDIR``), and a mktemp scratch dir in it."""
+    root = tmp_path / "tmpdir"
+    scratch = root / "pub.a1b2"
+    scratch.mkdir(parents=True)
+    return scratch, {"TMPDIR": str(root)}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run python -m books.publish chashots --from ../grabar-chashots --write",
+        "python -m books.publish chashots --write --to ../grabar-books",
+        "uv run --extra dev python -m books.publish chashots --to=../grabar-books --write",
+        "python3 -m books.publish chashots --wr --to ../grabar-books",
+        "python -m books.publish chashots --write --to $S/grabar-books",
+        "python books/publish.py chashots --write --to ../grabar-books",
+        "python -m books.publish chashots --write --to {root}",
+        "python -m books.publish chashots --write --to {scratch}/../..",
+        "cd {scratch} && python -m books.publish chashots --write --to ../..",
+    ],
+)
+def test_publish_write_outside_scratch_blocked(
+    dirs: tuple[Path, Path], tmpdir_env: tuple[Path, dict], command: str
+) -> None:
+    main, wt = dirs
+    scratch, env = tmpdir_env
+    command = command.format(scratch=scratch, root=scratch.parent)
+    assert PUBLISH in _stderr("worker", "Bash", {"command": command}, main, wt, env)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "uv run python -m books.publish chashots --from ../grabar-chashots --write "
+        "--to {scratch}/grabar-books",
+        "python -m books.publish chashots --write --to={scratch}",
+        "cd {scratch} && python -m books.publish chashots --write --to grabar-books",
+        "uv run python -m books.publish chashots",  # a dry run
+        "python -m books.publish chashots --to ../grabar-books",
+        "git commit -m 'python -m books.publish chashots --write'",
+    ],
+)
+def test_publish_write_into_scratch_allowed(
+    dirs: tuple[Path, Path], tmpdir_env: tuple[Path, dict], command: str
+) -> None:
+    main, wt = dirs
+    scratch, env = tmpdir_env
+    command = command.format(scratch=scratch)
+    assert _stderr("worker", "Bash", {"command": command}, main, wt, env) == ""
+
+
+def _load_guard():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("subagent_guard", GUARD)
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    return guard
+
+
+def test_the_session_scratchpad_is_a_scratch_root() -> None:
+    guard = _load_guard()
+    pad = Path("/tmp") / f"claude-{os.getuid()}"
+    assert guard._in_scratch(pad / "s" / "1" / "scratchpad" / "pub.x")
+    assert not guard._in_scratch(pad)
+    assert not guard._in_scratch(Path("/tmp/other"))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "(cd ../grabar-books && git push origin x)",
+        "( cd ../grabar-books; git push origin x )",
+        "{ cd ../grabar-books; git push origin x; }",
+        "(git -C ../grabar-books push origin x)",
+        "pushd ../grabar-books && git push origin x",
+        "pushd ../grabar-books >/dev/null; git push origin x; popd",
+        "if true; then cd ../grabar-books; git push origin x; fi",
+        "bash -c 'cd ../grabar-books && git push origin x'",
+        "git -c alias.p=push -C ../grabar-books p origin x",
+        "git -c 'alias.p=-C ../grabar-books push' p origin x",
+    ],
+)
+def test_push_bypasses_blocked(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert BOOKS_PUSH in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command, reason",
+    [
+        ("git -c alias.p=push p --no-verify origin feat/x", "never --no-verify"),
+        ("git -c alias.p=push p origin main", "Nothing is pushed to main"),
+        ("git -c 'alias.p=push --force' p origin feat/x", "never --force"),
+        ("git -c 'alias.p=-c core.hooksPath=/dev/null push' p origin x", "core.hooksPath"),
+        ("git -c 'alias.p=!git push' p origin x", ALIAS),
+        ("git -c 'alias.p=!cd ../grabar-books && git push' p origin x", ALIAS),
+        ("git --config-env=alias.p=P p origin x", ALIAS),
+        ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=push git p", ALIAS),
+    ],
+)
+def test_inline_aliases_get_the_push_checks(
+    dirs: tuple[Path, Path], command: str, reason: str
+) -> None:
+    main, wt = dirs
+    assert reason in _reason("worker", command, main, wt)
+
+
+def test_configured_aliases_get_the_push_checks(repos: dict[str, Path]) -> None:
+    main, wt, books = repos["main"], repos["wt"], repos["books"]
+    _git(books, "config", "alias.p", "push")
+    _git(books, "config", "alias.q", "p")
+    _git(wt, "config", "alias.up", "!cd ../grabar-books && git push")
+    _git(wt, "config", "alias.pf", "push --force")
+    _git(wt, "config", "alias.st", "status")
+    assert BOOKS_PUSH in _reason("worker", "git p origin x", main, books)
+    assert BOOKS_PUSH in _reason("worker", "git q origin x", main, books)  # a chain
+    assert BOOKS_PUSH in _reason("worker", f"git -C {books} p origin x", main, wt)
+    assert BOOKS_PUSH in _reason("worker", "git up origin x", main, wt)  # a shell alias
+    (wt / "sub").mkdir()  # which runs from the top level, wherever it's called from
+    assert BOOKS_PUSH in _reason("worker", "git up origin x", main, wt / "sub")
+    assert "never --force" in _reason("worker", "git pf origin feat/x", main, wt)
+    assert "Reviews are read-only" in _reason("reviewer", "git -C ../grabar-books p", main, wt)
+    assert _reason("worker", "git st", main, wt) == ""
+    assert _reason("worker", "git notanalias origin x", main, wt) == ""
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git config set core.hooksPath /dev/null",
+        "git config --global core.hooksPath /dev/null",
+        "git config --unset core.hooksPath",
+        "git -C ../grabar-books config core.hooksPath x",
+        "git config --file .git/config core.hooksPath x",
+    ],
+)
+def test_hooks_path_writes_blocked(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert "core.hooksPath" in _reason("worker", command, main, wt)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'git commit -m "The guard refuses core.hooksPath set by -c"',
+        "git commit -m 'git -c core.hooksPath=/dev/null push is refused'",
+        "git grep hooksPath",
+        "git grep -n 'core.hooksPath' -- .claude",
+        "git log -S hooksPath",
+        "git log -S core.hooksPath --oneline",
+        "git config --get core.hooksPath",
+        "git config core.hooksPath",
+        "git config get core.hooksPath",
+    ],
+)
+def test_naming_hooks_path_allowed(dirs: tuple[Path, Path], command: str) -> None:
+    main, wt = dirs
+    assert run_guard("worker", "Bash", {"command": command}, main, wt) == 0
+
+
+def test_ordinary_worker_pushes_allowed(repos: dict[str, Path]) -> None:
+    main, wt = repos["main"], repos["wt"]
+    for command, cwd in [
+        ("git push -u origin feat/guard-followup", wt),
+        ("git push --force-with-lease origin feat/x", wt),
+        (f"git -C {wt} push origin feat/x", main),
+        (f"cd {wt} && git push -u origin feat/x", main),
+        (f"pushd {wt} && git push -u origin feat/x && popd", main),
+        ("pushd ../grabar-books && popd && git push origin feat/x", wt),
+        ("(cd ../grabar-ocr-task && git push origin feat/x)", main),
+        ("git status && git log --oneline -3", wt),
+    ]:
+        assert _reason("worker", command, main, cwd) == "", command
