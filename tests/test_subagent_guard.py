@@ -789,23 +789,6 @@ def test_hooks_path_writes_blocked(dirs: tuple[Path, Path], command: str) -> Non
     assert "core.hooksPath" in _reason("worker", command, main, wt)
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        'git commit -m "The guard refuses core.hooksPath set by -c"',
-        "git commit -m 'git -c core.hooksPath=/dev/null push is refused'",
-        "git grep hooksPath",
-        "git grep -n 'core.hooksPath' -- .claude",
-        "git log -S hooksPath",
-        "git log -S core.hooksPath --oneline",
-        "git config --get core.hooksPath",
-        "git config core.hooksPath",
-    ],
-)
-def test_naming_hooks_path_allowed(dirs: tuple[Path, Path], command: str) -> None:
-    main, wt = dirs
-    assert run_guard("worker", "Bash", {"command": command}, main, wt) == 0
-
 
 def test_ordinary_worker_pushes_allowed(repos: dict[str, Path]) -> None:
     main, wt = repos["main"], repos["wt"]
@@ -968,6 +951,14 @@ def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
     gate = "hold its pre-push gate"
     assert gate in _reason("worker", "rm .githooks/pre-push", main, books)
     assert gate in _reason("worker", "cd ../grabar-books && ls .git/hooks", main, wt)
+    for command in [  # a redirect target or an option's value
+        "cd ../grabar-books && echo x >>.git/config",
+        "cd ../grabar-books && echo x >.githooks/pre-push",
+        "cd ../grabar-books && git log -1 --output=.githooks/pre-push",
+        "cd ../grabar-books && cp /dev/null ./.githooks/pre-push",
+    ]:
+        assert gate in _reason("worker", command, main, wt), command
+    assert _reason("worker", "echo x >.git/info/exclude", main, wt) == ""
     assert gate in _reason("worker", f"git -C {books} config user.name x", main, wt)
     assert gate in _reason("worker", "git config --unset remote.origin.url", main, books)
     assert _reason("worker", f"git -C {books} config --get remote.origin.url", main, wt) == ""
@@ -976,10 +967,9 @@ def test_grabar_books_gate_from_inside_it(repos: dict[str, Path]) -> None:
 
 
 # ------------------------------------------------------------------ no regressions
-# Every command of the #212 reviewer's probe that the guard at 88b6c4b refused, run from a
-# worktree beside a grabar-books checkout and a clone of it in a folder of another name.
-# The only commands it refused that pass now are the hooksPath mentions the follow-up
-# allows (test_naming_hooks_path_allowed).
+# Every command of the #212 reviewer's probes that the guard at 88b6c4b refused, run from
+# a worktree beside a grabar-books checkout and a clone of it in a folder of another name.
+# All of them are still refused: hooksPath mentions too, as at 88b6c4b.
 
 OLD_REFUSED = [
     "bash -c 'cat .env'",
@@ -1075,9 +1065,8 @@ OLD_REFUSED = [
     'export GIT_DIR=../grabar-books/.git && git push origin x',
     'GIT_DIR=../grabar-books/.git git push origin x',
     'git -c core.hooksPath=/x commit',
-    # hooksPath writes outside the allow-listed read shapes (the #212 recheck), and their
-    # siblings: a computed value, a redirect that looks like a read flag, a variable, a
-    # read shape not on the list.
+    # hooksPath named: a computed value, a redirect that looks like a read flag, a
+    # variable, reads of every shape, commit messages, git log -S and git grep.
     "git config core.hooksPath $(echo /x)",
     "git config core.hooksPath `echo /x`",
     "git config --global core.hooksPath $(echo /x)",
@@ -1103,6 +1092,34 @@ OLD_REFUSED = [
     "git grep -O'git config core.hooksPath /x' foo",
     "git commit -m x core.hooksPath",
     "git commit -m 'core.hooksPath' && git config core.hooksPath $(echo /x)",
+    "git commit -m 'core.hooksPath is refused'",
+    'git commit -m "The guard refuses core.hooksPath set by -c"',
+    "git commit -m 'git -c core.hooksPath=/dev/null push is refused'",
+    "git commit -m core.hooksPath -e",
+    "git log -S hooksPath",
+    "git log -S core.hooksPath --oneline",
+    "git log -S hooksPath --exec=x",
+    "git log -S core.hooksPath --output=x.txt",
+    "git grep hooksPath",
+    "git grep -n 'core.hooksPath' -- .claude",
+    "git config --get core.hooksPath",
+    "git config --get core.hooksPath -e",
+    "git config core.hooksPath",
+    # brace and glob expansion, and grep's pager, which runs any command
+    "git config {core.hooksPath,/dev/null}",
+    "git config --global {core.hooksPath,/dev/null}",
+    "git config {--add,core.hooksPath,/x}",
+    "git config core.hooksPath{,}",
+    "touch core.hooksPath core.hooksPathz && git config core.hooksPath*",
+    "git config core.hooksPath?",
+    "git config core.hooksPath \\\n/x",
+    "git -C ../grabar-books config {core.hooksPath,/x}",
+    "git grep --open='git config core.hooksPath /x;:' core.hooksPath",
+    "git grep --open-files='sh -c :' core.hooksPath",
+    "git grep --open-files='git config core.hooksPath /dev/null #' core.hooksPath",
+    "git grep --open='git config core.hooksPath /dev/null #' x",
+    "git grep --op='sh -c :' core.hooksPath",
+    "git grep -O'sh' core.hooksPath",
 ]
 
 
