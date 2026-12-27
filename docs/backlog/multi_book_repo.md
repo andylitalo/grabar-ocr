@@ -590,7 +590,7 @@ grabar-books before its check does.
      this PR, then run `publish.py` and the push straight away, with no `export` in
      between. A deploy carries the registry, as for any change.
 
-     **Built** (2026-12-27, PR D3.1, not merged):
+     **Built** (2026-12-27, #213, not merged):
      - the Ճաշոց's root is `../grabar-books/books/chashots`, and `../grabar-chashots` is no
        kind of root in `tests/test_books.py`;
      - `published_line_ids` reads a book's folder in grabar-books (`cli.public_folder`), all
