@@ -424,7 +424,10 @@ def test_the_tonatsoyts_gold_wins_over_a_practice_key(pool, seeded, tmp_path: Pa
         assert c.execute("SELECT region, answer, source FROM gold ORDER BY region").fetchall() == gold
 
 
-def test_another_books_key_wins_over_its_typed_lines(chashots, tmp_path: Path, pool, dev) -> None:
+def test_another_books_key_wins_over_its_typed_lines(chashots, tmp_path: Path, pool, dev,
+                                                    monkeypatch) -> None:
+    # what the book's folder in grabar-books publishes is test_labeler_book_cli's
+    monkeypatch.setattr(cli, "public_folder", lambda book, repo=REPO: None)
     _bundle(chashots, chashots["root"] / "b")
     private = tmp_path / "private"
     # p101.004 and p520.002: no test or doc names their ch: ids, so they aren't kept out
@@ -450,7 +453,8 @@ def test_another_books_key_wins_over_its_typed_lines(chashots, tmp_path: Path, p
 
 def test_the_plan_is_the_books_own_by_default(tmp_path: Path) -> None:
     root = cli.plan_default("chashots")
-    assert root == (REPO / "../grabar-chashots").resolve() / "data" / "audit" / "chashots-2026-cycle1.json"
+    want = (REPO / "../grabar-books/books/chashots").resolve() / "data" / "audit"
+    assert root == want / "chashots-2026-cycle1.json"
     assert cli.plan_default("tonatsoyts").resolve() == cli.PLAN.resolve()
     # the container has no registry: the Տօնացոյց's plan, and another book's must be named
     assert cli.plan_default("tonatsoyts", tmp_path) == cli.PLAN

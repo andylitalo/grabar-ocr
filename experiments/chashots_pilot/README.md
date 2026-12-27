@@ -8,9 +8,9 @@ not the Տօնացոյց's upright Bolorgir.
 
 Nothing here touches this repo's data. The Ճաշոց is a book of the registry
 (`books/books.toml`, `chashots`): with `GRABAR_BOOK=chashots` the tools read and write its
-data root, the private `grabar-chashots` beside this repo (page 101 there is the Ճաշոց's PDF
-page 101), and its answers in `grabar-ocr-private/books/chashots/`
-(`docs/backlog/multi_book_repo.md`). Its rules are `books/chashots.py`: its paginations,
+data root, its public folder in `grabar-books` beside this repo, `books/chashots/` (page 101
+there is the Ճաշոց's PDF page 101; until D3, the private `grabar-chashots`, archived after it),
+and its answers in `grabar-ocr-private/books/chashots/` (`docs/backlog/multi_book_repo.md`). Its rules are `books/chashots.py`: its paginations,
 and the corrector's prompts `jv3`–`jv5` (v4 and v4-all with the book's own description,
 without the Տօնացոյց's tone and weekday codes).
 
@@ -235,9 +235,12 @@ stages: PDF 7–106 first, the bill checked, then the rest.
 | p.641 (standard) | 1 | 11 k | 2 k | $0.08 |
 | **the book** | **815** | **11.6 M** | **1.76 M** | **$41.69** |
 
-- **The draft:** `make_draft.py` writes every page's lines in reading order into
-  `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
-  engines' readings: what other agents read while no labeler serves the book. On the
+- **The draft:** `make_draft.py` writes every page's lines in reading order into the
+  book's `draft/`: what other agents read while no labeler serves the book. Until D3 it
+  was `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
+  engines' readings. Since D3 the book's folder is public, so until its final release the
+  draft shows no groups: no ⚑ and no engines' line (R1; `--groups` writes the grouped
+  one). On the
   layout as it stands (step 3: 80 running headers no longer read as text; the 38
   decorations below deleted): 72,820 lines, 12,329 flagged, 8 not read yet.
 - **Decorations boxed as text** (2026-12-22): with no layout review, nobody deleted the

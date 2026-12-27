@@ -600,7 +600,7 @@ def test_publish_refuses_the_destination_as_its_source(world, capsys):
 
 def test_the_constants_match_their_sources():
     from grabar_shared.audit import SEED_FORMAT
-    from labeler import bundle, export, snapshot
+    from labeler import bundle, cli, export, snapshot
 
     from dev.ocr_eval import gemini_engine, outputs
 
@@ -611,6 +611,7 @@ def test_the_constants_match_their_sources():
     assert pc.BUNDLE_FORMAT == bundle.FORMAT
     assert pc.SNAPSHOT_FORMAT == snapshot.FORMAT
     assert pc.OUTPUTS_FORMAT == outputs.PAGE_FORMAT
+    assert pc.PUBLIC_ROOT == cli.PUBLIC_ROOT  # gold reads a published book's folder
 
 
 def test_engine_readings_are_carriers_as_their_writers_write_them():
@@ -636,14 +637,11 @@ def _private_clone() -> Path | None:
 
 @pytest.mark.needs_book("chashots")
 @pytest.mark.skipif(_private_clone() is None, reason="needs grabar-ocr-private")
-def test_the_chashots_tracked_files_pass_once_published(tmp_path, capsys):
-    """D1's done condition: a scratch copy of the Ճաշոց's tracked files, published into a
-    scratch grabar-books with its root moved there (as D3 will), passes the check."""
-    registry = tmp_path / "books.toml"
-    text = books.REGISTRY.read_text(encoding="utf-8")
-    old = 'root = "../grabar-chashots"'
-    assert old in text
-    registry.write_text(text.replace(old, 'root = "../grabar-books/books/chashots"'))
+def test_the_published_chashots_passes_again(tmp_path, capsys):
+    """The Ճաշոց's folder in grabar-books (its root since D3), published again into a
+    scratch grabar-books, passes the check with nothing left out: no line groups, no flag
+    and no engines' line went public before its final release (R1)."""
+    registry = books.REGISTRY
     dest = init(tmp_path / "grabar-books")
     head = commit(dest, {"LICENSE": LICENCE, "README.md": "# grabar-books\n"})
     src = books.registry()["chashots"].root
@@ -651,7 +649,7 @@ def test_the_chashots_tracked_files_pass_once_published(tmp_path, capsys):
             "--write"]
     assert publish.main(argv) == 0, capsys.readouterr().err
     out = capsys.readouterr().out
-    assert "left out (rule 8): data/freezes/" in out
+    assert "left out (rule 8)" not in out and ", 0 left out;" in out, out
     commit(dest, {})
     assert pc.main(["--range", f"{head}..HEAD", "--repo", str(dest), "--registry",
                     str(registry)]) == 0, capsys.readouterr().err

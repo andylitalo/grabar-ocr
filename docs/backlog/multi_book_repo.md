@@ -589,6 +589,35 @@ grabar-books before its check does.
      `GRABAR_BOOK_ROOT=../grabar-chashots`. That window is closed in one sitting: merge
      this PR, then run `publish.py` and the push straight away, with no `export` in
      between. A deploy carries the registry, as for any change.
+
+     **Built** (2026-12-27, PR D3.1, not merged):
+     - the Ճաշոց's root is `../grabar-books/books/chashots`, and `../grabar-chashots` is no
+       kind of root in `tests/test_books.py`;
+     - `published_line_ids` reads a book's folder in grabar-books (`cli.public_folder`), all
+       of it but `data/`, `draft/`, `corpus/` and the local `runs/` and `dev/`
+       (`cli.NOT_ANSWERS`: each prints every line's id beside its box or its machine or
+       reviewed text, as the Տօնացոյց's `data/` and `corpus/` aren't read). `load-gold`
+       refuses when that folder isn't there, since what it publishes can't be told;
+     - `export`'s Ճաշոց public export goes in its root (`data/corrections/chashots-2026/`),
+       and `cli.check_export_paths` refuses its private export or credits list anywhere in
+       grabar-books;
+     - `make_draft.py` writes no `⚑` and no engines' line by default, each line's text
+       unchanged; `--groups` writes the grouped draft, for the final release.
+
+     On a scratch clone of `grabar-chashots` 8c091b1, the draft rewritten by `make_draft.py`
+     changes 814 of its 818 pages (12,373 lines lose their flag, 12,365 engines' lines go),
+     and `books.publish chashots` (a dry run, the branch's registry) copies 4,094 files and
+     leaves out 2: `data/freezes/` and the README, which D3.2 rewrites. Before the rewrite it
+     left out 816.
+
+     In the window, with the root not there yet: `needs_book("chashots")` tests skip;
+     the pipeline's tools see an empty book (`layout.pages()` is empty, `make_draft.py`
+     refuses) unless `GRABAR_BOOK_ROOT=../grabar-chashots`; `load-gold --book chashots`
+     refuses; `export` and `load` find no default plan (`--plan` names it); the context
+     test's paid run refuses, as it refuses `GRABAR_BOOK_ROOT`. The run's gitignored inputs
+     (`runs/`, `data/pages/`, `dev/`, the other segmenters, 2.7 GB) stay in
+     `grabar-chashots` after D3.2: whether they move into the book's folder, which
+     grabar-books' `.gitignore` covers, is open (for the maintainer).
   2. the grabar-books copy commit (MR-3): `books/publish.py chashots` from
      `grabar-chashots`' head. Its README is rewritten without the private notice and
      without its description of `⚑` and of the engines' line, and its draft is

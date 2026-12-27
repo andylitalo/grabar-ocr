@@ -488,9 +488,11 @@ dev database, nothing live:
     revision since cc53582, ae56e9d (live) among them, names the book in every trust
     change.
 - **Panels:** the admin page and the contributors' accuracy panel filter by book. The
-  export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's goes
-  to `grabar-ocr-private` while its data stays private (until step 4 is done; maintainer,
-  2026-12-23).
+  export writes one directory per layout (`data/corrections/<layout>/`). The Ճաշոց's went
+  to `grabar-ocr-private` while its data stayed private (until step 4 was done; maintainer,
+  2026-12-23). Since `multi_book_repo.md`'s D3 it goes in the book's root, its folder in
+  grabar-books (`data/corrections/chashots-2026/`), and its private export stays in
+  `grabar-ocr-private/books/chashots/` (`labeler.cli.check_export_paths`).
 - **What step 3 built (2026-12-23), serving by book:**
   - **The chosen book** is server-side, `contributor.book`, set with `POST /api/me/book`
     (`claims.choose`). It is NULL until a contributor chooses, which serves the Տօնացոյց

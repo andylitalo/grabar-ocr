@@ -21,7 +21,17 @@ def test_default_book_is_the_tonatsoyts_in_this_checkout():
 
 def test_a_book_is_chosen_by_name_and_its_root_from_the_registry():
     book = books.current({"GRABAR_BOOK": "chashots"})
-    assert book.id == "chashots" and book.root == (REPO.parent / "grabar-chashots").resolve()
+    want = (REPO.parent / "grabar-books" / "books" / "chashots").resolve()
+    assert book.id == "chashots" and book.root == want
+
+
+def test_the_chashots_root_is_its_folder_in_grabar_books():
+    """D3: the Ճաշոց is published, so its root is its folder in grabar-books (MR-6), and
+    its own repo beside this one is no root any more."""
+    from books import public_check
+
+    assert _raw_registry()["chashots"]["root"] == public_check.PUBLIC_ROOT.format(id="chashots")
+    assert not public_check.registry_problems("chashots", _raw_registry())
 
 
 def test_the_root_can_be_moved(tmp_path):
@@ -252,15 +262,11 @@ def test_no_code_path_is_built_from_a_book_root():
 
 # --- where each book's root may be (docs/backlog/multi_book_repo.md, "The guard") ---------
 
-# Until D3, the Ճաշոց's root is its own repo beside this one: the one root of its kind.
-TRANSITIONAL = {"chashots": "../grabar-chashots"}
-
-
 def root_problem(book_id: str, entry: dict) -> str | None:
     """What is wrong with a registry entry's root, or None. A root is this checkout (the
     Տօնացոյց's, decision 6), a book's folder in grabar-books (cleared, not research: rule 3),
-    a research book's scratch root under runs/ (decision 4), a book's release/ in the
-    private repo (MR-5), or the transitional one."""
+    a research book's scratch root under runs/ (decision 4), or a book's release/ in the
+    private repo (MR-5)."""
     from books import public_check
 
     root, status = entry["root"], entry["status"]
@@ -275,8 +281,6 @@ def root_problem(book_id: str, entry: dict) -> str | None:
     if root.startswith("../grabar-ocr-private/"):
         want = f"../grabar-ocr-private/books/{book_id}/release"
         return None if root == want else f"a private root is the book's release/ ({want}), not {root!r}"
-    if TRANSITIONAL.get(book_id) == root:
-        return None
     return f"{root!r} is no kind of root"
 
 
@@ -307,7 +311,8 @@ def _entry(root: str, status: str = "live", state: str = "cleared",
     ("x", _entry("../grabar-ocr-private/books/x"), "release/"),
     ("x", _entry("../grabar-ocr-private/books/y/release"), "release/"),
     ("x", _entry("../grabar-x"), "no kind of root"),
-    ("x", _entry("../grabar-chashots"), "no kind of root"),  # the Ճաշոց's alone
+    ("x", _entry("../grabar-chashots"), "no kind of root"),
+    ("chashots", _entry("../grabar-chashots"), "no kind of root"),  # transitional until D3
 ])
 def test_a_root_of_no_allowed_kind_is_refused(book_id, entry, want):
     assert want in (root_problem(book_id, entry) or "")
@@ -317,7 +322,6 @@ def test_roots_of_each_allowed_kind_pass():
     assert root_problem("x", _entry("../grabar-books/books/x")) is None
     assert root_problem("x", _entry("runs/x_survey/root", status="research", state="pending")) is None
     assert root_problem("x", _entry("../grabar-ocr-private/books/x/release", state="pending")) is None
-    assert root_problem("chashots", _entry("../grabar-chashots")) is None
 
 
 # --- needs_book (tests/conftest.py) --------------------------------------------------------
@@ -346,7 +350,7 @@ def test_tonatsoyts():
 def test_needs_book_skips_a_missing_root_or_fails_it(tmp_path, require, want):
     registry = tmp_path / "books.toml"
     text = books.REGISTRY.read_text(encoding="utf-8")
-    for old in ('root = "../grabar-chashots"', 'root = "runs/zhamagirk_survey/root"'):
+    for old in ('root = "../grabar-books/books/chashots"', 'root = "runs/zhamagirk_survey/root"'):
         assert old in text
         text = text.replace(old, 'root = "runs/no-such-root"')
     registry.write_text(text, encoding="utf-8")
