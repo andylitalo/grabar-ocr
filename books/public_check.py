@@ -42,7 +42,10 @@ A tree fails when:
    ``release.kind`` final), or the file is in no book's folder, and it would show line
    groups or engines' readings: the groups', a labeler bundle's or an outputs page's format
    (``CARRIER_FORMATS``), a predictions file (``{"engine": …, "lines": {…}}``), any record
-   with a ``group`` key, the draft's flag ``⚑`` or its engines' line (``↳ tess: …``).
+   with a ``group`` key, a segmentation file whose lines carry a reading (``lines`` with
+   ``boundary``, ``baseline`` and a non-empty ``text``: the paddle-filled baseline's, as
+   ``dev/lineseg_survey/common.write_segmentation`` writes it), the draft's flag ``⚑`` or
+   its engines' line (``↳ tess: …``).
 
 Stdlib only, like the rest of ``books/``: the constants the labeler, ``grabar_shared`` and
 ``dev/ocr_eval`` define are written out here, and ``tests/test_public_check.py`` pins them
@@ -168,6 +171,7 @@ class Facts:
     readings: bool  # a predictions file: ``{"engine": str, "lines": {region: text}}``
     flag: bool  # the draft's flag mark
     engines: bool  # the draft's engines' line
+    segment_text: bool  # a segmentation file whose lines carry a reading (``_segment_text``)
 
 
 def _head(rec: object) -> list[dict]:
@@ -211,6 +215,18 @@ def _has_key(obj: object, key: str) -> bool:
     return False
 
 
+def _segment_text(rec: object) -> bool:
+    """A segmentation record (``dev/lineseg_survey/common.write_segmentation``) one of whose
+    lines carries a reading: a ``lines`` list holding a line with its ``boundary`` and
+    ``baseline`` and a non-empty ``text`` (the segmenter's engine's reading: hyocr-paddle's
+    in the paddle-filled baseline; MR-7, R1). Read by content, whatever the file's name."""
+    lines = rec.get("lines") if isinstance(rec, dict) else None
+    return isinstance(lines, list) and any(
+        isinstance(ln, dict) and "boundary" in ln and "baseline" in ln
+        and isinstance(ln.get("text"), str) and ln["text"].strip() != ""
+        for ln in lines)
+
+
 def blob_id(data: bytes) -> str:
     """The id git gives ``data`` as a blob."""
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
@@ -221,10 +237,11 @@ def facts(data: bytes) -> Facts:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False)
+        return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False,
+                     False)
     formats: set[str] = set()
     kind = None
-    group = readings = False
+    group = readings = segment = False
     if "format" in text or "group" in text or "lines" in text:
         records, heads = _headers(text)
         for h in heads:
@@ -236,8 +253,9 @@ def facts(data: bytes) -> Facts:
         group = "group" in text and any(_has_key(r, "group") for r in records)
         readings = any(isinstance(r, dict) and isinstance(r.get("engine"), str)
                        and isinstance(r.get("lines"), dict) for r in records)
+        segment = '"text"' in text and any(_segment_text(r) for r in records)
     return Facts(len(data), sha, blob, True, frozenset(formats), kind, group, readings,
-                 FLAG in text, bool(ENGINE_LINE.search(text)))
+                 FLAG in text, bool(ENGINE_LINE.search(text)), segment)
 
 
 # --- trees --------------------------------------------------------------------------
@@ -548,6 +566,8 @@ def carriers(f: Facts) -> list[str]:
         out.append("an engine's predictions")
     if f.group:
         out.append("a record with a 'group' key")
+    if f.segment_text:
+        out.append("a segmentation file whose lines carry a reading ('text')")
     if f.flag:
         out.append(f"the draft's flag {FLAG}")
     if f.engines:

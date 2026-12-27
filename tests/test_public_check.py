@@ -285,6 +285,18 @@ CARRIERS = {
     "an engine's predictions": ("data/ocr_predictions/tess.json",
                                 json.dumps({"engine": "tess", "lines": {"r1": "Ա"}}),
                                 "an engine's predictions"),
+    "a segmentation file's readings": (
+        "data/lineseg_survey/paddle-filled/pages/page_1/segmentation.json",
+        json.dumps({"page": 1, "tool": "paddle-filled", "lines": [
+            {"id": "line_001", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1]},
+            {"id": "line_002", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1],
+             "text": "Ա", "source": "hyocr-paddle"}]}, indent=1),
+        "segmentation file whose lines carry a reading"),
+    "a renamed segmentation file": (
+        "data/layout/p1.jsonl",
+        '{"n": 1}\n' + json.dumps({"lines": [{"boundary": [], "baseline": [], "text": "Ա"}]},
+                                   ensure_ascii=False) + "\n",
+        "segmentation file whose lines carry a reading"),
     "the draft's flag": ("draft/page_0007.md", "text ⚑\n", "flag ⚑"),
     "the engines' line": ("draft/page_0008.md", "&nbsp;↳ tess: Ա · paddle: Բ\n", "engines' line"),
 }
@@ -302,6 +314,53 @@ def test_rule_8_refuses_a_carrier_before_the_final_release(world, capsys, case):
     path, text, want = CARRIERS[case]
     err = problems(world, capsys, {f"books/alpha/{path}": text})
     assert f"rule 8: books/alpha/{path}" in err and want in err and "no final release" in err
+
+
+SEGMENTATION = "data/lineseg_survey/paddle-filled/pages/page_{}/segmentation.json"
+
+
+def _segmentation(text: str | None) -> str:
+    line = {"id": "line_001", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1],
+            "source": "hyocr-paddle"}
+    if text is not None:
+        line["text"] = text
+    return json.dumps({"page": 1, "tool": "paddle-filled", "lines": [line]}, indent=1)
+
+
+@pytest.mark.parametrize("text", [None, "", "  "])
+def test_a_segmentation_file_without_readings_passes(world, capsys, text):
+    assert problems(world, capsys, {f"books/alpha/{SEGMENTATION.format(1)}":
+                                    _segmentation(text)}) == ""
+
+
+def test_a_segmentation_file_with_readings_is_refused_in_a_range_and_left_out_by_publish(
+        world, capsys):
+    repo = world["books"]
+    base = git(repo, "rev-parse", "HEAD")
+    commit(repo, {f"books/alpha/{SEGMENTATION.format(1)}": _segmentation("Ա")}, "add")
+    assert run(world, "--range", f"{base}..HEAD", "--repo", str(repo)) == 1
+    assert "segmentation file whose lines carry a reading" in capsys.readouterr().err
+    src = init(world["tmp"] / "grabar-alpha")
+    commit(src, {"README.md": "# alpha\n", SEGMENTATION.format(1): _segmentation("Ա"),
+                 SEGMENTATION.format(2): _segmentation(None)})
+    assert publish.main(publish_argv(world, src)) == 0
+    out = capsys.readouterr().out
+    assert f"left out (rule 8): {SEGMENTATION.format(1)}: a segmentation file" in out
+    assert SEGMENTATION.format(2) not in out and ", 1 left out;" in out
+
+
+def test_the_tonatsoyts_baseline_in_this_repo_is_untouched():
+    """Rule 8 reads only a grabar-books tree: the Տօնացոյց's own baseline in grabar-ocr
+    carries its readings (a copy into grabar-books would be refused) and keeps the bytes
+    its manifest pins."""
+    import hashlib
+
+    base = REPO / "data" / "lineseg_survey" / "paddle-filled"
+    pinned = json.loads((base / "baseline_sha256.json").read_text())
+    page = base / "pages" / "page_520" / "segmentation.json"
+    data = page.read_bytes()
+    assert pc.facts(data).segment_text
+    assert hashlib.sha256(data).hexdigest() == pinned["520"]
 
 
 def test_rule_8_allows_the_carriers_after_the_final_release(world, capsys):

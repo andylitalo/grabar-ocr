@@ -252,6 +252,10 @@ content checks still catch a seed or a private export there. A tree fails when:
      the Տօնացոյց's `data/ocr_predictions/`);
    - any JSON or JSONL record with a per-line `group` key (`seeding_report.jsonl`
      included);
+   - a segmentation file whose lines carry a reading: a `lines` list holding a line with
+     its `boundary`, `baseline` and a non-empty `text`, read by content whatever its name
+     (the `paddle-filled` baseline's pages, whose `text` is hyocr-paddle's reading;
+     maintainer, 2026-12-27, D3-5 below);
    - a file holding the draft's flag mark `⚑`, or its engines' line (`↳ tess: …`).
 
    **A final release is read from the labeler's
@@ -603,29 +607,57 @@ grabar-books before its check does.
        anywhere in grabar-books (beside the checkout, or beside the main checkout of a
        nested worktree);
      - `make_draft.py` writes no `⚑` and no engines' line by default, each line's text
-       unchanged; `--groups` writes the grouped draft, for the final release.
+       unchanged; `--groups` writes the grouped draft, for the final release;
+     - rule 8 refuses a segmentation file whose lines carry a reading (D3-5, below).
+
+     **Decided** (maintainer, 2026-12-27, after #213's review; all as recommended):
+     - *D3-1.* Gold reads the book's folder but for `NOT_ANSWERS`, as built.
+     - *D3-2.* The three fail-safe changes stay: `load-gold` refuses without the folder,
+       the draft shows no groups unless `--groups`, and `check_export_paths`.
+     - *D3-3.* The run's gitignored inputs (`runs/`, `data/pages/`, `dev/`, the other
+       segmenters, 2.7 GB) stay in `../grabar-chashots`. Its two costs: the context test's
+       paid run stays blocked until D7, since it refuses `GRABAR_BOOK_ROOT` and the
+       registered root lacks its inputs; and every tool that reads those inputs (the
+       predictions for `make_draft.py`, the bundle and renders for `seed/build.py` and
+       `check_loaded.py`, the review app's renders) runs with
+       `GRABAR_BOOK_ROOT=../grabar-chashots`, so the archived repo's local clone is kept.
+     - *D3-4.* The groups file (`data/freezes/`) stays only in the archived
+       `grabar-chashots` until the final release.
+     - *D3-5.* The `paddle-filled` baseline's pages carry each line's hyocr-paddle reading
+       (`text`; of the 70,125 read lines drawn from one baseline line with a
+       reading, 49,255 equal `paddle-calfa-tiny`'s): with the
+       draft's Gemini text they recover 48,035 of the 60,430 consensus lines at 96.5%
+       precision, which R1 forbids. So rule 8 refuses them, by content, until the final
+       release, and `books.publish` leaves them out. Stripping `text` instead would change
+       every baseline's bytes, and with them the 818 pins of `baseline_sha256.json`, the
+       reviews and `verified_lines`. The cost: before the final release, a clone of
+       grabar-books can't re-derive the layout (the review app, `rewrite_verified`, the
+       reproduce check, `accept_layout`); the layout itself, the ids, the regions, the
+       draft and the labeler's seed don't read the baseline.
 
      On a scratch clone of `grabar-chashots` 8c091b1, the draft rewritten by `make_draft.py`
      changes 814 of its 818 pages (12,373 lines lose their flag, 12,365 engines' lines go),
      and `books.publish chashots` (a dry run, the branch's registry), of the root's 4,094
-     tracked files, leaves out 2: `data/freezes/` and the README, which D3.2 rewrites. Before
-     the rewrite it left out 816.
+     tracked files, leaves out 817: the 815 baseline pages with readings (818 but the 3
+     that have none: pp.426, 620 and 662), `data/freezes/` and the README, which D3.2
+     rewrites. Before the draft's rewrite and the new carrier it left out 816.
 
      In the window, with the root not there yet: `needs_book("chashots")` tests skip;
      the pipeline's tools see an empty book (`layout.pages()` is empty, `make_draft.py`
      refuses) unless `GRABAR_BOOK_ROOT=../grabar-chashots`; `load-gold --book chashots`
      refuses; `export` and `load` refuse, naming the default plan that isn't there (`--plan`
-     names it); the context
-     test's paid run refuses, as it refuses `GRABAR_BOOK_ROOT`. The run's gitignored inputs
-     (`runs/`, `data/pages/`, `dev/`, the other segmenters, 2.7 GB) stay in
-     `grabar-chashots` after D3.2: whether they move into the book's folder, which
-     grabar-books' `.gitignore` covers, is open (for the maintainer).
+     names it); the context test's paid run refuses, as it refuses `GRABAR_BOOK_ROOT`.
   2. the grabar-books copy commit (MR-3): `books/publish.py chashots` from
      `grabar-chashots`' head. Its README is rewritten without the private notice and
      without its description of `⚑` and of the engines' line, and its draft is
      rewritten without flags. It leaves out `data/freezes/` (R1) until the
      book's final release. The commit message names that head and the code SHA. The
-     maintainer pushes it, through the hook.
+     maintainer pushes it, through the hook. Added by D3-5, the maintainer's too: before
+     that commit, a grabar-books `.gitignore` commit adding
+     `/books/*/data/lineseg_survey/paddle-filled/pages/` after the
+     `!/books/*/data/lineseg_survey/paddle-filled/` line; after it, the local copy of those
+     pages from `../grabar-chashots` into the book's folder, gitignored, so the layout
+     tools work on this machine.
 
   `grabar-chashots` is then archived on GitHub, private, its history untouched. The line
   groups and the flags join the book's folder with its final release, in a commit of

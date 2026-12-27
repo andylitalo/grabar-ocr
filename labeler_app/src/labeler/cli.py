@@ -1505,8 +1505,7 @@ def main(argv: list[str] | None = None) -> None:
             plan = args.plan or plan_default(args.book)
             if plan is None or not plan.exists():
                 if os.environ.get("LABELER_AUTH") != DEV:
-                    _plan_of(args.book, plan)  # names the plan to give
-                    raise SeedError(f"no audit plan at {plan}")
+                    _plan_of(args.book, plan)  # refuses, naming the plan to give
                 plan = None
             counts = load(conn, args.bundle, seed, _pages(args.pages), plan, args.book)
             if (
