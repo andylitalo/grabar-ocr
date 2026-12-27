@@ -252,10 +252,13 @@ content checks still catch a seed or a private export there. A tree fails when:
      the Տօնացոյց's `data/ocr_predictions/`);
    - any JSON or JSONL record with a per-line `group` key (`seeding_report.jsonl`
      included);
-   - a segmentation file whose lines carry a reading: a `lines` list holding a line with
-     its `boundary`, `baseline` and a non-empty `text`, read by content whatever its name
-     (the `paddle-filled` baseline's pages, whose `text` is hyocr-paddle's reading;
-     maintainer, 2026-12-27, D3-5 below);
+   - a reading beside a line's box: in a JSON or JSONL record, at any depth, an object
+     with a `boundary`, `baseline`, `bbox` or `polygon` key and, in it or under it, a
+     non-empty string under a key `text` (case aside, escaped or not), whatever the file's
+     name or shape (the `paddle-filled` baseline's pages, whose `text` is hyocr-paddle's
+     reading; maintainer, 2026-12-27, D3-5 below). Every UTF-8 file is parsed for it, as
+     JSON or line by line as JSONL; a TSV, plain text or JSON that doesn't parse is beyond
+     a content check (rule 6 refuses what isn't UTF-8 or is over 10 MB);
    - a file holding the draft's flag mark `⚑`, or its engines' line (`↳ tess: …`).
 
    **A final release is read from the labeler's
@@ -608,7 +611,7 @@ grabar-books before its check does.
        nested worktree);
      - `make_draft.py` writes no `⚑` and no engines' line by default, each line's text
        unchanged; `--groups` writes the grouped draft, for the final release;
-     - rule 8 refuses a segmentation file whose lines carry a reading (D3-5, below).
+     - rule 8 refuses a reading beside a line's box, in any shape (D3-5, below).
 
      **Decided** (maintainer, 2026-12-27, after #213's review; all as recommended):
      - *D3-1.* Gold reads the book's folder but for `NOT_ANSWERS`, as built.
@@ -621,6 +624,11 @@ grabar-books before its check does.
        predictions for `make_draft.py`, the bundle and renders for `seed/build.py` and
        `check_loaded.py`, the review app's renders) runs with
        `GRABAR_BOOK_ROOT=../grabar-chashots`, so the archived repo's local clone is kept.
+       They stay put because `runs/` holds the seed bundles, which carry the groups, and
+       the context test's `context_test/`. The hazard with it: the archive's layout goes
+       stale. Layout edits go only to the book's folder in grabar-books; before a tool runs
+       with `GRABAR_BOOK_ROOT=../grabar-chashots`, the archive's `data/verified_lines/` is
+       checked equal to grabar-books'; and the review app is never run against the archive.
      - *D3-4.* The groups file (`data/freezes/`) stays only in the archived
        `grabar-chashots` until the final release.
      - *D3-5.* The `paddle-filled` baseline's pages carry each line's hyocr-paddle reading
@@ -652,12 +660,18 @@ grabar-books before its check does.
      without its description of `⚑` and of the engines' line, and its draft is
      rewritten without flags. It leaves out `data/freezes/` (R1) until the
      book's final release. The commit message names that head and the code SHA. The
-     maintainer pushes it, through the hook. Added by D3-5, the maintainer's too: before
-     that commit, a grabar-books `.gitignore` commit adding
-     `/books/*/data/lineseg_survey/paddle-filled/pages/` after the
-     `!/books/*/data/lineseg_survey/paddle-filled/` line; after it, the local copy of those
-     pages from `../grabar-chashots` into the book's folder, gitignored, so the layout
-     tools work on this machine.
+     maintainer pushes it, through the hook. Added by D3-5, the maintainer's too, in this
+     order:
+     1. a grabar-books `.gitignore` commit adding
+        `/books/chashots/data/lineseg_survey/paddle-filled/pages/` after the
+        `!/books/*/data/lineseg_survey/paddle-filled/` line: the Ճաշոց's alone, so the
+        Տօնացոյց at D6 and later books aren't ignored without anyone deciding it. The
+        book's final release removes the line;
+     2. `publish.py --write` and the copy commit;
+     3. the local copy of those pages from `../grabar-chashots` into the book's folder,
+        ignored there, so the layout tools work on this machine. The `.gitignore` line
+        comes first: untracked, the pages would fail `publish --write`'s clean-folder
+        check on any later publish.
 
   `grabar-chashots` is then archived on GitHub, private, its history untouched. The line
   groups and the flags join the book's folder with its final release, in a commit of

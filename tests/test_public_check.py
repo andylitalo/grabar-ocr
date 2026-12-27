@@ -291,12 +291,12 @@ CARRIERS = {
             {"id": "line_001", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1]},
             {"id": "line_002", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1],
              "text": "Ա", "source": "hyocr-paddle"}]}, indent=1),
-        "segmentation file whose lines carry a reading"),
+        "a reading beside a line's box"),
     "a renamed segmentation file": (
         "data/layout/p1.jsonl",
         '{"n": 1}\n' + json.dumps({"lines": [{"boundary": [], "baseline": [], "text": "Ա"}]},
                                    ensure_ascii=False) + "\n",
-        "segmentation file whose lines carry a reading"),
+        "a reading beside a line's box"),
     "the draft's flag": ("draft/page_0007.md", "text ⚑\n", "flag ⚑"),
     "the engines' line": ("draft/page_0008.md", "&nbsp;↳ tess: Ա · paddle: Բ\n", "engines' line"),
 }
@@ -339,14 +339,51 @@ def test_a_segmentation_file_with_readings_is_refused_in_a_range_and_left_out_by
     base = git(repo, "rev-parse", "HEAD")
     commit(repo, {f"books/alpha/{SEGMENTATION.format(1)}": _segmentation("Ա")}, "add")
     assert run(world, "--range", f"{base}..HEAD", "--repo", str(repo)) == 1
-    assert "segmentation file whose lines carry a reading" in capsys.readouterr().err
+    assert "a reading beside a line's box" in capsys.readouterr().err
     src = init(world["tmp"] / "grabar-alpha")
     commit(src, {"README.md": "# alpha\n", SEGMENTATION.format(1): _segmentation("Ա"),
                  SEGMENTATION.format(2): _segmentation(None)})
     assert publish.main(publish_argv(world, src)) == 0
     out = capsys.readouterr().out
-    assert f"left out (rule 8): {SEGMENTATION.format(1)}: a segmentation file" in out
+    assert f"left out (rule 8): {SEGMENTATION.format(1)}: a reading beside a line's box" in out
     assert SEGMENTATION.format(2) not in out and ", 1 left out;" in out
+
+
+READING = "a reading beside a line's box ('text', as a segmentation file's)"
+# A reading beside a line's box, in the shapes a renamed or reshaped copy could take.
+READING_SHAPES = {
+    "bare line records in JSONL": '{"n": 1}\n{"id": "l1", "boundary": [], "text": "Ա"}\n',
+    "a top-level list of pages": '[{"page": 1, "lines": [{"bbox": [0, 0, 1, 1], "text": "Ա"}]}]',
+    "pages under another key":
+        '{"book": {"pages": {"1": {"lines": [{"polygon": [], "text": "Ա"}]}}}}',
+    "lines as a dict": '{"lines": {"l1": {"baseline": [], "text": "Ա"}}}',
+    "the key regions": '{"regions": [{"boundary": [], "text": "Ա"}]}',
+    "only a bbox, no baseline": '{"lines": [{"bbox": [0, 0, 1, 1], "text": "Ա"}]}',
+    "text nested in words": '{"lines": [{"bbox": [0, 0, 1, 1], "words": [{"text": "Ա"}]}]}',
+    "an escaped key": '{"lines": [{"boundary": [], "\\u0074ext": "\\u0531"}]}',
+    "the key spelled Text": '{"lines": [{"BBox": [], "Text": "Ա"}]}',
+}
+NOT_READINGS = {
+    "boxes with no text": '{"lines": [{"boundary": [], "baseline": [], "bbox": [0, 0, 1, 1]}]}',
+    "an empty text": '{"lines": [{"bbox": [0, 0, 1, 1], "text": " "}]}',
+    "a text with no box": '{"title": "x", "text": "Ա"}',
+    "a box and a text in two sibling objects": '{"a": {"bbox": []}, "b": {"text": "Ա"}}',
+}
+
+
+@pytest.mark.parametrize("shape", sorted(READING_SHAPES))
+def test_a_reading_beside_a_box_is_a_carrier_in_any_shape(shape):
+    assert READING in pc.carriers(pc.facts(READING_SHAPES[shape].encode()))
+
+
+@pytest.mark.parametrize("shape", sorted(NOT_READINGS))
+def test_no_reading_beside_a_box_is_no_carrier(shape):
+    assert pc.carriers(pc.facts(NOT_READINGS[shape].encode())) == []
+
+
+def test_a_reshaped_reading_is_refused_in_a_book_folder(world, capsys):
+    err = problems(world, capsys, {"books/alpha/data/x.txt": READING_SHAPES["an escaped key"]})
+    assert "rule 8: books/alpha/data/x.txt" in err and "a reading beside a line's box" in err
 
 
 def test_the_tonatsoyts_baseline_in_this_repo_is_untouched():
