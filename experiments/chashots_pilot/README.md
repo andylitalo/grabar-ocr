@@ -242,7 +242,8 @@ stages: PDF 7–106 first, the bill checked, then the rest.
   draft shows no groups: no ⚑ and no engines' line (R1; `--groups` writes the grouped
   one). On the
   layout as it stands (step 3: 80 running headers no longer read as text; the 38
-  decorations below deleted): 72,820 lines, 12,329 flagged, 8 not read yet.
+  decorations below deleted, and since then the 17 sheet signatures, with the groups
+  regrouped: `grabar-chashots` 8c091b1): 72,803 lines, 12,365 flagged, 8 not read yet.
 - **Decorations boxed as text** (2026-12-22): with no layout review, nobody deleted the
   boxes Paddle drew on ornaments, as the Տօնացոյց's reviewer did. 38 were found, all
   checked by eye on their crops: 30 rules between sections, 4 strips of two engravings

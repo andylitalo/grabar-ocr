@@ -435,17 +435,28 @@ def test_an_answer_in_the_books_grabar_books_folder_is_published(
 
 
 def test_the_private_export_never_goes_into_grabar_books(tmp_path: Path) -> None:
+    """Whatever the book: beside the checkout, and beside the main checkout of a worktree
+    nested in it (``.claude/worktrees/<name>``)."""
     repo = tmp_path / "repo"
     books_clone = tmp_path / "grabar-books"
     public = books_clone / "books" / CH / "data" / "corrections" / "chashots-2026"
-    for private in (books_clone / "books" / CH / "labeler" / "x", books_clone / "x"):
-        with pytest.raises(SeedError, match="the private export never goes in it"):
-            cli.check_export_paths(CH, private, None, repo)
-    with pytest.raises(SeedError, match="the credits list never goes in it"):
-        cli.check_export_paths(CH, tmp_path / "priv", public.parent / "credits.txt", repo)
-    cli.check_export_paths(CH, tmp_path / "priv" / "books" / CH / "labeler" / "x",
-                           tmp_path / "credits.txt", repo)
-    cli.check_export_paths("tonatsoyts", books_clone / "x", None, repo)  # its root is here
+    for book in (CH, "tonatsoyts"):
+        for private in (books_clone / "books" / CH / "labeler" / "x", books_clone / "x"):
+            with pytest.raises(SeedError, match="the private export of .* never goes in it"):
+                cli.check_export_paths(book, private, None, repo)
+        with pytest.raises(SeedError, match="the credits list of .* never goes in it"):
+            cli.check_export_paths(book, tmp_path / "priv", public.parent / "credits.txt", repo)
+        cli.check_export_paths(book, tmp_path / "priv" / "books" / CH / "labeler" / "x",
+                               tmp_path / "credits.txt", repo)
+    # a worktree nested in the main checkout: its sibling grabar-books is the main's
+    (repo / ".git" / "worktrees" / "w").mkdir(parents=True)
+    wt = repo / ".claude" / "worktrees" / "w"
+    wt.mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'w'}\n")
+    assert cli._main_checkout(wt) == repo.resolve()
+    assert books_clone.resolve() in cli.grabar_books_checkouts(wt)
+    with pytest.raises(SeedError, match="inside grabar-books"):
+        cli.check_export_paths("tonatsoyts", None, books_clone / "credits.txt", wt)
 
 
 def _practice_files(root: Path, page: int, regions: list[str]) -> Path:

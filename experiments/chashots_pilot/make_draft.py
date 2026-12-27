@@ -68,9 +68,9 @@ def page_text(page: int, preds: dict[str, dict], fallback: set[str],
 
 
 def main(out: Path, groups: bool = False) -> None:
-    _, preds, fallback = load_inputs(common.BOOK_PREDICTIONS_DIR)
-    if not layout.pages():
+    if not layout.pages():  # first: a root not here yet has no predictions either
         raise SystemExit(f"no layout under {books.root()}: set GRABAR_BOOK_ROOT to the book's data")
+    _, preds, fallback = load_inputs(common.BOOK_PREDICTIONS_DIR)
     out.mkdir(parents=True, exist_ok=True)
     counts = {"lines": 0, "flagged": 0, "unread": 0}
     pages = layout.pages()

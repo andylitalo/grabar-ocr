@@ -95,8 +95,8 @@ Each book has its own round's ``audit_share`` (``claims.audit_share``).
 ``config``'s; its sha256 is pinned in ``certainty.json``). A book's public export goes in
 its data root, ``data/corrections/<its layout>/``: the Տօնացոյց's in this checkout, a
 published book's in its folder in grabar-books (the Ճաշոց's since D3,
-docs/backlog/multi_book_repo.md), where its private export and credits list are refused
-(``check_export_paths``). With ``--release`` it records
+docs/backlog/multi_book_repo.md). No book's private export or credits list goes in a
+grabar-books checkout (``check_export_paths``). With ``--release`` it records
 the release and locks its pages; without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
 outside this repo, never committed. ``--draft`` writes the machine draft instead: every
 line's machine text, recorded as a draft release that locks no page (not with
@@ -1254,17 +1254,45 @@ def _book_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
-def check_export_paths(book: str, private: Path, credits: Path | None,
+def _main_checkout(repo: Path) -> Path:
+    """The main checkout ``repo`` is a worktree of (its ``.git`` file names
+    ``<main>/.git/worktrees/<name>``), else ``repo`` itself."""
+    git = repo / ".git"
+    if git.is_file():
+        text = git.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            gitdir = (repo / text[len("gitdir:"):].strip()).resolve()
+            if gitdir.parent.name == "worktrees" and gitdir.parents[1].name == ".git":
+                return gitdir.parents[2]
+    return repo
+
+
+def grabar_books_checkouts(repo: Path = REPO) -> set[Path]:
+    """Where grabar-books may be: beside ``repo``, beside the main checkout it is a worktree
+    of (``.claude/worktrees/<name>``, say), and wherever a book's root in grabar-books puts
+    it (``public_folder``)."""
+    out = {(c.parent / "grabar-books").resolve() for c in (repo, _main_checkout(repo))}
+    for book_id in catalogue.books():
+        if (folder := public_folder(book_id, repo)) is not None:
+            out.add(folder.parents[1])
+    return out
+
+
+def check_export_paths(book: str, private: Path | None, credits: Path | None,
                        repo: Path = REPO) -> None:
-    """Refuse a private export or a credits list inside the grabar-books checkout that holds
-    ``book``'s public folder (``public_folder``): only the public export goes there. (The
-    export refuses them in this checkout, ``export._refuse_public``.)"""
-    folder = public_folder(book, repo)
-    if folder is None:
-        return
+    """Refuse a private export or a credits list inside a grabar-books checkout
+    (``grabar_books_checkouts``), whatever the book: only a public export goes there. (The
+    export refuses them in this checkout, ``export._refuse_public``.) ``book`` names the
+    export's book, for the message."""
     for path, what in ((private, "the private export"), (credits, "the credits list")):
-        if path is not None and path.resolve().is_relative_to(folder.parents[1]):
-            raise SeedError(f"{path} is inside grabar-books: {what} never goes in it")
+        if path is None:
+            continue
+        for books_repo in grabar_books_checkouts(repo):
+            if path.resolve().is_relative_to(books_repo):
+                raise SeedError(
+                    f"{path} is inside grabar-books ({books_repo}): {what} of {book} "
+                    "never goes in it"
+                )
 
 
 def plan_default(book: str, repo: Path | None = None) -> Path | None:
@@ -1284,12 +1312,14 @@ def plan_default(book: str, repo: Path | None = None) -> Path | None:
 
 
 def _plan_of(book: str, given: Path | None) -> Path:
-    """The audit plan a command reads: ``--plan``, else the book's (``plan_default``)."""
-    if given is not None:
-        return given
-    plan = plan_default(book)
+    """The audit plan a command reads: ``--plan``, else the book's (``plan_default``),
+    refused by name when it isn't there (a book whose root isn't here yet: name its plan
+    with ``--plan``)."""
+    plan = given if given is not None else plan_default(book)
     if plan is None:
         raise SeedError(f"name {book}'s audit plan with --plan")
+    if not plan.is_file():
+        raise SeedError(f"no audit plan at {plan}: name {book}'s with --plan")
     return plan
 
 

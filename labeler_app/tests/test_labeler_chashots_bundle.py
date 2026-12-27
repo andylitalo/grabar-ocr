@@ -462,6 +462,18 @@ def test_the_plan_is_the_books_own_by_default(tmp_path: Path) -> None:
     assert audit_plan.PLAN.name == f"{layout.LAYOUT_ID}-cycle1.json"
 
 
+def test_a_missing_plan_is_refused_by_name(tmp_path: Path, monkeypatch) -> None:
+    """A book whose root isn't here (the Ճաշոց between D3's merge and its copy): export and
+    load name the plan to give, not a FileNotFoundError."""
+    monkeypatch.setattr(cli, "plan_default", lambda book, repo=None: tmp_path / "none.json")
+    with pytest.raises(cli.SeedError, match="no audit plan at .*none.json: name chashots's with --plan"):
+        cli._plan_of("chashots", None)
+    with pytest.raises(cli.SeedError, match="no audit plan at"):
+        cli._plan_of("chashots", tmp_path / "given.json")
+    (tmp_path / "given.json").write_text("{}")
+    assert cli._plan_of("chashots", tmp_path / "given.json") == tmp_path / "given.json"
+
+
 def test_stage0_reads_a_v4_bundle(chashots, tmp_path: Path) -> None:
     _bundle(chashots, chashots["root"] / "b")
     refs = {"p101.001": "Աբ գդ", "p101.003": "Էը թժ", "p520.002": "ճմ յն:"}

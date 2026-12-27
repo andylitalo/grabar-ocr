@@ -599,21 +599,23 @@ grabar-books before its check does.
        reviewed text, as the Տօնացոյց's `data/` and `corpus/` aren't read). `load-gold`
        refuses when that folder isn't there, since what it publishes can't be told;
      - `export`'s Ճաշոց public export goes in its root (`data/corrections/chashots-2026/`),
-       and `cli.check_export_paths` refuses its private export or credits list anywhere in
-       grabar-books;
+       and `cli.check_export_paths` refuses any book's private export or credits list
+       anywhere in grabar-books (beside the checkout, or beside the main checkout of a
+       nested worktree);
      - `make_draft.py` writes no `⚑` and no engines' line by default, each line's text
        unchanged; `--groups` writes the grouped draft, for the final release.
 
      On a scratch clone of `grabar-chashots` 8c091b1, the draft rewritten by `make_draft.py`
      changes 814 of its 818 pages (12,373 lines lose their flag, 12,365 engines' lines go),
-     and `books.publish chashots` (a dry run, the branch's registry) copies 4,094 files and
-     leaves out 2: `data/freezes/` and the README, which D3.2 rewrites. Before the rewrite it
-     left out 816.
+     and `books.publish chashots` (a dry run, the branch's registry), of the root's 4,094
+     tracked files, leaves out 2: `data/freezes/` and the README, which D3.2 rewrites. Before
+     the rewrite it left out 816.
 
      In the window, with the root not there yet: `needs_book("chashots")` tests skip;
      the pipeline's tools see an empty book (`layout.pages()` is empty, `make_draft.py`
      refuses) unless `GRABAR_BOOK_ROOT=../grabar-chashots`; `load-gold --book chashots`
-     refuses; `export` and `load` find no default plan (`--plan` names it); the context
+     refuses; `export` and `load` refuse, naming the default plan that isn't there (`--plan`
+     names it); the context
      test's paid run refuses, as it refuses `GRABAR_BOOK_ROOT`. The run's gitignored inputs
      (`runs/`, `data/pages/`, `dev/`, the other segmenters, 2.7 GB) stay in
      `grabar-chashots` after D3.2: whether they move into the book's folder, which
