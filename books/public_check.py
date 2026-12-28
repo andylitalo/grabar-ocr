@@ -42,7 +42,12 @@ A tree fails when:
    ``release.kind`` final), or the file is in no book's folder, and it would show line
    groups or engines' readings: the groups', a labeler bundle's or an outputs page's format
    (``CARRIER_FORMATS``), a predictions file (``{"engine": …, "lines": {…}}``), any record
-   with a ``group`` key, the draft's flag ``⚑`` or its engines' line (``↳ tess: …``).
+   with a ``group`` key, a reading beside a line's box (an object at any depth with a box
+   key, ``GEOMETRY_KEYS``, and a non-empty ``text`` in it or under it: the paddle-filled
+   baseline's, ``_segment_text``), the draft's flag ``⚑`` or its engines' line
+   (``↳ tess: …``). The content checks read JSON and JSONL, every line that parses: a TSV,
+   plain text or JSON that doesn't parse is beyond them (rule 6 refuses what isn't UTF-8
+   or is over ``MAX_BYTES``).
 
 Stdlib only, like the rest of ``books/``: the constants the labeler, ``grabar_shared`` and
 ``dev/ocr_eval`` define are written out here, and ``tests/test_public_check.py`` pins them
@@ -168,6 +173,7 @@ class Facts:
     readings: bool  # a predictions file: ``{"engine": str, "lines": {region: text}}``
     flag: bool  # the draft's flag mark
     engines: bool  # the draft's engines' line
+    segment_text: bool  # a reading beside a line's box (``_segment_text``)
 
 
 def _head(rec: object) -> list[dict]:
@@ -211,6 +217,43 @@ def _has_key(obj: object, key: str) -> bool:
     return False
 
 
+# Rule 8: a line's box, by any of these keys (case aside), beside a reading.
+GEOMETRY_KEYS = frozenset({"boundary", "baseline", "bbox", "polygon"})
+
+
+def _segment_text(rec: object) -> bool:
+    """A reading beside a line's box (a segmentation file's lines, as
+    ``dev/lineseg_survey/common.write_segmentation`` writes them, in any shape): an object,
+    at any depth, with a box (``GEOMETRY_KEYS``) and, in itself or anywhere under it, a
+    non-empty string under a key ``text`` (case aside). Read by content, whatever the
+    file's name: the paddle-filled baseline's ``text`` is hyocr-paddle's reading (R1)."""
+    found = False
+
+    def walk(o: object) -> bool:  # whether o's subtree holds a reading
+        nonlocal found
+        if isinstance(o, dict):
+            has = any(isinstance(k, str) and k.lower() == "text" and isinstance(v, str)
+                      and v.strip() != "" for k, v in o.items())
+            for v in o.values():
+                if found:
+                    return True
+                has = walk(v) or has
+            if has and any(isinstance(k, str) and k.lower() in GEOMETRY_KEYS for k in o):
+                found = True
+            return has
+        if isinstance(o, list):
+            has = False
+            for v in o:
+                if found:
+                    return True
+                has = walk(v) or has
+            return has
+        return False
+
+    walk(rec)
+    return found
+
+
 def blob_id(data: bytes) -> str:
     """The id git gives ``data`` as a blob."""
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
@@ -221,23 +264,24 @@ def facts(data: bytes) -> Facts:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False)
+        return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False,
+                     False)
     formats: set[str] = set()
     kind = None
-    group = readings = False
-    if "format" in text or "group" in text or "lines" in text:
-        records, heads = _headers(text)
-        for h in heads:
-            if isinstance(h.get("format"), str):
-                formats.add(h["format"])
-            if kind is None and isinstance(h.get("release"), dict):
-                k = h["release"].get("kind")
-                kind = k if isinstance(k, str) else None
-        group = "group" in text and any(_has_key(r, "group") for r in records)
-        readings = any(isinstance(r, dict) and isinstance(r.get("engine"), str)
-                       and isinstance(r.get("lines"), dict) for r in records)
+    # Every text file is parsed, with no substring gate: a key may be escaped (\u0074ext).
+    records, heads = _headers(text)
+    for h in heads:
+        if isinstance(h.get("format"), str):
+            formats.add(h["format"])
+        if kind is None and isinstance(h.get("release"), dict):
+            k = h["release"].get("kind")
+            kind = k if isinstance(k, str) else None
+    group = any(_has_key(r, "group") for r in records)
+    readings = any(isinstance(r, dict) and isinstance(r.get("engine"), str)
+                   and isinstance(r.get("lines"), dict) for r in records)
+    segment = any(_segment_text(r) for r in records)
     return Facts(len(data), sha, blob, True, frozenset(formats), kind, group, readings,
-                 FLAG in text, bool(ENGINE_LINE.search(text)))
+                 FLAG in text, bool(ENGINE_LINE.search(text)), segment)
 
 
 # --- trees --------------------------------------------------------------------------
@@ -548,6 +592,8 @@ def carriers(f: Facts) -> list[str]:
         out.append("an engine's predictions")
     if f.group:
         out.append("a record with a 'group' key")
+    if f.segment_text:
+        out.append("a reading beside a line's box ('text', as a segmentation file's)")
     if f.flag:
         out.append(f"the draft's flag {FLAG}")
     if f.engines:

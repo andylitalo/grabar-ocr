@@ -23,6 +23,8 @@
     python -m labeler.cli requeue-provisional --alert ID | --contributor UID [--book chashots] --by UID [--note …] [--execute]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME [--release NAME] [--final] [--credits FILE]
     python -m labeler.cli export data/corrections/review-2026 --private ../grabar-ocr-private/labeler/NAME --draft NAME
+    python -m labeler.cli export ../grabar-books/books/chashots/data/corrections/chashots-2026 \
+        --private ../grabar-ocr-private/books/chashots/labeler/NAME --book chashots [--release NAME] …
 
 ``load`` reads a seed bundle (``labeler_app/seed/build.py``) and adds its pages. A page
 already loaded is left as it is if its lines are the same, and refused otherwise: the
@@ -90,7 +92,11 @@ Each book has its own round's ``audit_share`` (``claims.audit_share``).
 
 ``export`` writes the public corrections and ``certainty.json``, and the private export
 (``labeler.export``), from the plan at the default path (its fixed inputs must match
-``config``'s; its sha256 is pinned in ``certainty.json``). With ``--release`` it records
+``config``'s; its sha256 is pinned in ``certainty.json``). A book's public export goes in
+its data root, ``data/corrections/<its layout>/``: the Տօնացոյց's in this checkout, a
+published book's in its folder in grabar-books (the Ճաշոց's since D3,
+docs/backlog/multi_book_repo.md). No book's private export or credits list goes in a
+grabar-books checkout (``check_export_paths``). With ``--release`` it records
 the release and locks its pages; without, it is a dry run. ``--credits`` writes the release notes' credits list to a file
 outside this repo, never committed. ``--draft`` writes the machine draft instead: every
 line's machine text, recorded as a draft release that locks no page (not with
@@ -153,9 +159,19 @@ GOLD_TASKS = ("ceiling", "testset")
 # the Տօնացոյց's, and the default where there is no registry (``plan_default``).
 PLAN = REPO / "data" / "audit" / f"{LAYOUT}-cycle1.json"
 # Where a book's own answers were published with its ids unprefixed, as its own files
-# write them (``published_line_ids``), is its ``published`` in the registry. The
-# Տօնացոյց's: ``PUBLISHED``, ``docs/`` and the tests. Elsewhere an unprefixed id is the
-# Տօնացոյց's.
+# write them (``published_line_ids``), is its ``published`` in the registry, and its
+# folder in grabar-books once its root is there. The Տօնացոյց's: ``PUBLISHED``, ``docs/``
+# and the tests. Elsewhere an unprefixed id is the Տօնացոյց's.
+#
+# A book's root in grabar-books (``books.public_check.PUBLIC_ROOT``; MR-6,
+# docs/backlog/multi_book_repo.md) is public: every answer printed there is published.
+PUBLIC_ROOT = "../grabar-books/books/{id}"
+# What a public folder holds that prints no typed answer beside its ids, so gold doesn't
+# read it: the layout (``data/``, every line's id beside its box; the public export, the
+# reviewed text, is there too, as the Տօնացոյց's ``data/corrections/`` isn't read either),
+# the machine draft (``draft/``, every line's machine text), the deliverable (``corpus/``),
+# and what grabar-books' ``.gitignore`` keeps local (``runs/``, ``dev/``).
+NOT_ANSWERS = ("data", "draft", "corpus", "runs", "dev")
 
 
 @dataclass(frozen=True)
@@ -654,30 +670,59 @@ def mark_refold_committed(path: Path) -> None:
         _write_synced(f, [{"committed": datetime.now(UTC).isoformat(timespec="seconds")}])
 
 
-def _texts(root: Path) -> list[str]:
+def _texts_of(files: list[Path]) -> list[str]:
     return [
         f.read_text(encoding="utf-8", errors="replace")
-        for f in sorted(root.rglob("*"))
+        for f in files
         if f.is_file() and f.suffix in (".py", ".json", ".jsonl", ".md", ".txt")
     ]
+
+
+def _texts(root: Path) -> list[str]:
+    return _texts_of(sorted(root.rglob("*")))
+
+
+def public_folder(book: str, repo: Path = REPO) -> Path | None:
+    """``book``'s folder in grabar-books beside ``repo``, when its registry root is there
+    (``PUBLIC_ROOT``), else None."""
+    root = catalogue.book(book).root
+    if os.path.normpath(root) != PUBLIC_ROOT.format(id=book):
+        return None
+    return (repo / root).resolve()
+
+
+def _public_texts(folder: Path) -> list[str]:
+    """The texts of a book's public folder that may print answers (``NOT_ANSWERS``)."""
+    return [t for d in sorted(folder.iterdir()) if d.name not in NOT_ANSWERS
+            for t in (_texts(d) if d.is_dir() else _texts_of([d]))]
 
 
 def published_line_ids(repo: Path = REPO, docs: bool = True, book: str = DEFAULT_BOOK) -> set[str]:
     """Line ids printed in the reports that published answers, in test files, and (with
     ``docs``) in ``docs/``, whose findings quote lines beside their ids. Another book's:
     its prefixed ids found there, and its unprefixed ones where its own answers were
-    published (its ``published`` in the registry), given its prefix (``ids.in_book``)."""
+    published (its ``published`` in the registry), given its prefix (``ids.in_book``).
+    A book whose root is in grabar-books (``public_folder``) adds the ids its folder there
+    prints, but for ``NOT_ANSWERS``; that folder must be here, or what it publishes can't
+    be told and this refuses (``SeedError``)."""
     texts = [(repo / f).read_text(encoding="utf-8") for f in PUBLISHED if (repo / f).exists()]
     if docs:
         texts += [f.read_text(encoding="utf-8") for f in sorted((repo / "docs").rglob("*.md"))]
     for d in ("tests", "labeler_app/tests", "grabar_shared/tests"):
         texts += _texts(repo / d)
     found = {m for t in texts for m in ids.find_line_ids(t)}
+    own_texts = [t for d in catalogue.book(book).published for t in _texts(repo / d)]
+    if (folder := public_folder(book, repo)) is not None:
+        if not folder.is_dir():
+            raise SeedError(
+                f"{book}'s root is in grabar-books, and {folder} isn't here: the answers "
+                "published there can't be told (clone grabar-books beside this checkout)"
+            )
+        own_texts += _public_texts(folder)
+    own = {m for t in own_texts for m in ids.find_line_ids(t)}
     if book == DEFAULT_BOOK:
-        return found
-    own = {m for d in catalogue.book(book).published for t in _texts(repo / d)
-           for m in ids.find_line_ids(t)}
-    return {m for m in found if ids.parse_line(m).book == book} | {
+        return found | own
+    return {m for m in found | own if ids.parse_line(m).book == book} | {
         ids.in_book(m, book) for m in own if ids.parse_line(m).book == DEFAULT_BOOK
     }
 
@@ -1209,6 +1254,47 @@ def _book_arg(p: argparse.ArgumentParser) -> None:
     )
 
 
+def _main_checkout(repo: Path) -> Path:
+    """The main checkout ``repo`` is a worktree of (its ``.git`` file names
+    ``<main>/.git/worktrees/<name>``), else ``repo`` itself."""
+    git = repo / ".git"
+    if git.is_file():
+        text = git.read_text(encoding="utf-8").strip()
+        if text.startswith("gitdir:"):
+            gitdir = (repo / text[len("gitdir:"):].strip()).resolve()
+            if gitdir.parent.name == "worktrees" and gitdir.parents[1].name == ".git":
+                return gitdir.parents[2]
+    return repo
+
+
+def grabar_books_checkouts(repo: Path = REPO) -> set[Path]:
+    """Where grabar-books may be: beside ``repo``, beside the main checkout it is a worktree
+    of (``.claude/worktrees/<name>``, say), and wherever a book's root in grabar-books puts
+    it (``public_folder``)."""
+    out = {(c.parent / "grabar-books").resolve() for c in (repo, _main_checkout(repo))}
+    for book_id in catalogue.books():
+        if (folder := public_folder(book_id, repo)) is not None:
+            out.add(folder.parents[1])
+    return out
+
+
+def check_export_paths(book: str, private: Path | None, credits: Path | None,
+                       repo: Path = REPO) -> None:
+    """Refuse a private export or a credits list inside a grabar-books checkout
+    (``grabar_books_checkouts``), whatever the book: only a public export goes there. (The
+    export refuses them in this checkout, ``export._refuse_public``.) ``book`` names the
+    export's book, for the message."""
+    for path, what in ((private, "the private export"), (credits, "the credits list")):
+        if path is None:
+            continue
+        for books_repo in grabar_books_checkouts(repo):
+            if path.resolve().is_relative_to(books_repo):
+                raise SeedError(
+                    f"{path} is inside grabar-books ({books_repo}): {what} of {book} "
+                    "never goes in it"
+                )
+
+
 def plan_default(book: str, repo: Path | None = None) -> Path | None:
     """Where ``book``'s audit plan is by default: ``<its data root>/data/audit/<its
     layout>-cycle1.json``, its root and layout read from the checkout's registry
@@ -1226,12 +1312,14 @@ def plan_default(book: str, repo: Path | None = None) -> Path | None:
 
 
 def _plan_of(book: str, given: Path | None) -> Path:
-    """The audit plan a command reads: ``--plan``, else the book's (``plan_default``)."""
-    if given is not None:
-        return given
-    plan = plan_default(book)
+    """The audit plan a command reads: ``--plan``, else the book's (``plan_default``),
+    refused by name when it isn't there (a book whose root isn't here yet: name its plan
+    with ``--plan``)."""
+    plan = given if given is not None else plan_default(book)
     if plan is None:
         raise SeedError(f"name {book}'s audit plan with --plan")
+    if not plan.is_file():
+        raise SeedError(f"no audit plan at {plan}: name {book}'s with --plan")
     return plan
 
 
@@ -1417,8 +1505,7 @@ def main(argv: list[str] | None = None) -> None:
             plan = args.plan or plan_default(args.book)
             if plan is None or not plan.exists():
                 if os.environ.get("LABELER_AUTH") != DEV:
-                    _plan_of(args.book, plan)  # names the plan to give
-                    raise SeedError(f"no audit plan at {plan}")
+                    _plan_of(args.book, plan)  # refuses, naming the plan to give
                 plan = None
             counts = load(conn, args.bundle, seed, _pages(args.pages), plan, args.book)
             if (
@@ -1531,6 +1618,7 @@ def main(argv: list[str] | None = None) -> None:
                 f"public id {row['public_id']}, credit {'on' if row['credit'] else 'off'})"
             )
         elif args.cmd == "export":
+            check_export_paths(args.book, args.private, args.credits)
             summary = ex.export(
                 conn,
                 args.out,

@@ -285,6 +285,18 @@ CARRIERS = {
     "an engine's predictions": ("data/ocr_predictions/tess.json",
                                 json.dumps({"engine": "tess", "lines": {"r1": "Ա"}}),
                                 "an engine's predictions"),
+    "a segmentation file's readings": (
+        "data/lineseg_survey/paddle-filled/pages/page_1/segmentation.json",
+        json.dumps({"page": 1, "tool": "paddle-filled", "lines": [
+            {"id": "line_001", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1]},
+            {"id": "line_002", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1],
+             "text": "Ա", "source": "hyocr-paddle"}]}, indent=1),
+        "a reading beside a line's box"),
+    "a renamed segmentation file": (
+        "data/layout/p1.jsonl",
+        '{"n": 1}\n' + json.dumps({"lines": [{"boundary": [], "baseline": [], "text": "Ա"}]},
+                                   ensure_ascii=False) + "\n",
+        "a reading beside a line's box"),
     "the draft's flag": ("draft/page_0007.md", "text ⚑\n", "flag ⚑"),
     "the engines' line": ("draft/page_0008.md", "&nbsp;↳ tess: Ա · paddle: Բ\n", "engines' line"),
 }
@@ -302,6 +314,90 @@ def test_rule_8_refuses_a_carrier_before_the_final_release(world, capsys, case):
     path, text, want = CARRIERS[case]
     err = problems(world, capsys, {f"books/alpha/{path}": text})
     assert f"rule 8: books/alpha/{path}" in err and want in err and "no final release" in err
+
+
+SEGMENTATION = "data/lineseg_survey/paddle-filled/pages/page_{}/segmentation.json"
+
+
+def _segmentation(text: str | None) -> str:
+    line = {"id": "line_001", "boundary": [[0, 0]], "baseline": [[0, 0]], "bbox": [0, 0, 1, 1],
+            "source": "hyocr-paddle"}
+    if text is not None:
+        line["text"] = text
+    return json.dumps({"page": 1, "tool": "paddle-filled", "lines": [line]}, indent=1)
+
+
+@pytest.mark.parametrize("text", [None, "", "  "])
+def test_a_segmentation_file_without_readings_passes(world, capsys, text):
+    assert problems(world, capsys, {f"books/alpha/{SEGMENTATION.format(1)}":
+                                    _segmentation(text)}) == ""
+
+
+def test_a_segmentation_file_with_readings_is_refused_in_a_range_and_left_out_by_publish(
+        world, capsys):
+    repo = world["books"]
+    base = git(repo, "rev-parse", "HEAD")
+    commit(repo, {f"books/alpha/{SEGMENTATION.format(1)}": _segmentation("Ա")}, "add")
+    assert run(world, "--range", f"{base}..HEAD", "--repo", str(repo)) == 1
+    assert "a reading beside a line's box" in capsys.readouterr().err
+    src = init(world["tmp"] / "grabar-alpha")
+    commit(src, {"README.md": "# alpha\n", SEGMENTATION.format(1): _segmentation("Ա"),
+                 SEGMENTATION.format(2): _segmentation(None)})
+    assert publish.main(publish_argv(world, src)) == 0
+    out = capsys.readouterr().out
+    assert f"left out (rule 8): {SEGMENTATION.format(1)}: a reading beside a line's box" in out
+    assert SEGMENTATION.format(2) not in out and ", 1 left out;" in out
+
+
+READING = "a reading beside a line's box ('text', as a segmentation file's)"
+# A reading beside a line's box, in the shapes a renamed or reshaped copy could take.
+READING_SHAPES = {
+    "bare line records in JSONL": '{"n": 1}\n{"id": "l1", "boundary": [], "text": "Ա"}\n',
+    "a top-level list of pages": '[{"page": 1, "lines": [{"bbox": [0, 0, 1, 1], "text": "Ա"}]}]',
+    "pages under another key":
+        '{"book": {"pages": {"1": {"lines": [{"polygon": [], "text": "Ա"}]}}}}',
+    "lines as a dict": '{"lines": {"l1": {"baseline": [], "text": "Ա"}}}',
+    "the key regions": '{"regions": [{"boundary": [], "text": "Ա"}]}',
+    "only a bbox, no baseline": '{"lines": [{"bbox": [0, 0, 1, 1], "text": "Ա"}]}',
+    "text nested in words": '{"lines": [{"bbox": [0, 0, 1, 1], "words": [{"text": "Ա"}]}]}',
+    "an escaped key": '{"lines": [{"boundary": [], "\\u0074ext": "\\u0531"}]}',
+    "the key spelled Text": '{"lines": [{"BBox": [], "Text": "Ա"}]}',
+}
+NOT_READINGS = {
+    "boxes with no text": '{"lines": [{"boundary": [], "baseline": [], "bbox": [0, 0, 1, 1]}]}',
+    "an empty text": '{"lines": [{"bbox": [0, 0, 1, 1], "text": " "}]}',
+    "a text with no box": '{"title": "x", "text": "Ա"}',
+    "a box and a text in two sibling objects": '{"a": {"bbox": []}, "b": {"text": "Ա"}}',
+}
+
+
+@pytest.mark.parametrize("shape", sorted(READING_SHAPES))
+def test_a_reading_beside_a_box_is_a_carrier_in_any_shape(shape):
+    assert READING in pc.carriers(pc.facts(READING_SHAPES[shape].encode()))
+
+
+@pytest.mark.parametrize("shape", sorted(NOT_READINGS))
+def test_no_reading_beside_a_box_is_no_carrier(shape):
+    assert pc.carriers(pc.facts(NOT_READINGS[shape].encode())) == []
+
+
+def test_a_reshaped_reading_is_refused_in_a_book_folder(world, capsys):
+    err = problems(world, capsys, {"books/alpha/data/x.txt": READING_SHAPES["an escaped key"]})
+    assert "rule 8: books/alpha/data/x.txt" in err and "a reading beside a line's box" in err
+
+
+def test_the_tonatsoyts_baseline_in_this_repo_is_untouched():
+    """Rule 8 reads only a grabar-books tree: the Տօնացոյց's own baseline in grabar-ocr
+    carries its readings (a copy into grabar-books would be refused) and keeps the bytes
+    its manifest pins."""
+    import hashlib
+
+    base = REPO / "data" / "lineseg_survey" / "paddle-filled"
+    pinned = json.loads((base / "baseline_sha256.json").read_text())
+    page = base / "pages" / "page_520" / "segmentation.json"
+    data = page.read_bytes()
+    assert pc.facts(data).segment_text
+    assert hashlib.sha256(data).hexdigest() == pinned["520"]
 
 
 def test_rule_8_allows_the_carriers_after_the_final_release(world, capsys):
@@ -600,7 +696,7 @@ def test_publish_refuses_the_destination_as_its_source(world, capsys):
 
 def test_the_constants_match_their_sources():
     from grabar_shared.audit import SEED_FORMAT
-    from labeler import bundle, export, snapshot
+    from labeler import bundle, cli, export, snapshot
 
     from dev.ocr_eval import gemini_engine, outputs
 
@@ -611,6 +707,7 @@ def test_the_constants_match_their_sources():
     assert pc.BUNDLE_FORMAT == bundle.FORMAT
     assert pc.SNAPSHOT_FORMAT == snapshot.FORMAT
     assert pc.OUTPUTS_FORMAT == outputs.PAGE_FORMAT
+    assert pc.PUBLIC_ROOT == cli.PUBLIC_ROOT  # gold reads a published book's folder
 
 
 def test_engine_readings_are_carriers_as_their_writers_write_them():
@@ -636,14 +733,11 @@ def _private_clone() -> Path | None:
 
 @pytest.mark.needs_book("chashots")
 @pytest.mark.skipif(_private_clone() is None, reason="needs grabar-ocr-private")
-def test_the_chashots_tracked_files_pass_once_published(tmp_path, capsys):
-    """D1's done condition: a scratch copy of the Ճաշոց's tracked files, published into a
-    scratch grabar-books with its root moved there (as D3 will), passes the check."""
-    registry = tmp_path / "books.toml"
-    text = books.REGISTRY.read_text(encoding="utf-8")
-    old = 'root = "../grabar-chashots"'
-    assert old in text
-    registry.write_text(text.replace(old, 'root = "../grabar-books/books/chashots"'))
+def test_the_published_chashots_passes_again(tmp_path, capsys):
+    """The Ճաշոց's folder in grabar-books (its root since D3), published again into a
+    scratch grabar-books, passes the check with nothing left out: no line groups, no flag
+    and no engines' line went public before its final release (R1)."""
+    registry = books.REGISTRY
     dest = init(tmp_path / "grabar-books")
     head = commit(dest, {"LICENSE": LICENCE, "README.md": "# grabar-books\n"})
     src = books.registry()["chashots"].root
@@ -651,7 +745,7 @@ def test_the_chashots_tracked_files_pass_once_published(tmp_path, capsys):
             "--write"]
     assert publish.main(argv) == 0, capsys.readouterr().err
     out = capsys.readouterr().out
-    assert "left out (rule 8): data/freezes/" in out
+    assert "left out (rule 8)" not in out and ", 0 left out;" in out, out
     commit(dest, {})
     assert pc.main(["--range", f"{head}..HEAD", "--repo", str(dest), "--registry",
                     str(registry)]) == 0, capsys.readouterr().err

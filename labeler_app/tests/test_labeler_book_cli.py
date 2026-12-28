@@ -361,6 +361,7 @@ def test_load_gold_gives_the_private_ids_the_books_prefix(pool, seeded, tmp_path
     (repo / "docs" / "notes.md").write_text("p101.002 (the Տօնացոյց's) and ch:p101.003")
     (repo / "experiments" / "chashots_pilot").mkdir(parents=True)
     (repo / "experiments" / "chashots_pilot" / "README.md").write_text("p101.004 was typed")
+    (tmp_path / "grabar-books" / "books" / CH).mkdir(parents=True)  # its root, published
     task = tmp_path / "priv" / "transcriptions" / "ceiling"
     task.mkdir(parents=True)
     recs = {
@@ -386,6 +387,76 @@ def test_load_gold_gives_the_private_ids_the_books_prefix(pool, seeded, tmp_path
             (task / "page_101.json").write_text(json.dumps({reg: rec}, ensure_ascii=False))
             with pytest.raises(SeedError, match="carries a prefix|no book has the id prefix"):
                 cli.load_gold(c, task.parent, repo, tasks=("ceiling",), book=CH)
+
+
+def _chashots_typed(tmp_path: Path) -> tuple[Path, Path]:
+    """A checkout with nothing published, and the Ճաշոց's ceiling p.101, lines 1–5 typed."""
+    repo = tmp_path / "repo"
+    (repo / "labeler_app").mkdir(parents=True)
+    task = tmp_path / "priv" / "transcriptions" / "ceiling"
+    task.mkdir(parents=True)
+    recs = {
+        region(101, n): {"text": TEXTS[n - 1], "status": "done", "prefill": None,
+                         "typed_as": f"p101.{n:03d}"}
+        for n in range(1, 6)
+    }
+    (task / "page_101.json").write_text(json.dumps(recs, ensure_ascii=False))
+    return repo, task.parent
+
+
+def test_an_answer_in_the_books_grabar_books_folder_is_published(
+    pool, seeded, tmp_path: Path
+) -> None:
+    """The Ճաշոց's root is its folder in grabar-books (D3): the ids its folder prints
+    beside answers are published (its README, a report, bare or prefixed), but not the
+    layout's, the draft's or what stays local (``cli.NOT_ANSWERS``). A checkout without
+    that folder can't tell what it publishes, so load-gold refuses."""
+    repo, transcriptions = _chashots_typed(tmp_path)
+    folder = tmp_path / "grabar-books" / "books" / CH
+    assert cli.public_folder(CH, repo) == folder.resolve()
+    assert cli.public_folder("tonatsoyts", repo) is None
+    with pool.connection() as c:
+        load_ch(c, 101)
+        with pytest.raises(SeedError, match="isn't here"):
+            cli.load_gold(c, transcriptions, repo, tasks=("ceiling",), book=CH)
+        for rel, text in {
+            "README.md": "`p101.001` was typed as Ա",
+            "reports/scores.md": "ch:p101.002 read Բ",
+            "draft/page_0101.md": "`p101.003` Գ",
+            "data/verified_lines/page_0101.json": '{"p101.004": {}}',
+            "runs/labeler_seed/x.jsonl": '{"line_id": "p101.005"}',
+            "dev/notes.txt": "p101.005",
+        }.items():
+            (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+            (folder / rel).write_text(text, encoding="utf-8")
+        assert cli.published_line_ids(repo, book=CH) == {"ch:p101.001", "ch:p101.002"}
+        counts = cli.load_gold(c, transcriptions, repo, tasks=("ceiling",), book=CH)
+        assert (counts["added"], counts["published"]) == (3, 2)
+
+
+def test_the_private_export_never_goes_into_grabar_books(tmp_path: Path) -> None:
+    """Whatever the book: beside the checkout, and beside the main checkout of a worktree
+    nested in it (``.claude/worktrees/<name>``)."""
+    repo = tmp_path / "repo"
+    books_clone = tmp_path / "grabar-books"
+    public = books_clone / "books" / CH / "data" / "corrections" / "chashots-2026"
+    for book in (CH, "tonatsoyts"):
+        for private in (books_clone / "books" / CH / "labeler" / "x", books_clone / "x"):
+            with pytest.raises(SeedError, match="the private export of .* never goes in it"):
+                cli.check_export_paths(book, private, None, repo)
+        with pytest.raises(SeedError, match="the credits list of .* never goes in it"):
+            cli.check_export_paths(book, tmp_path / "priv", public.parent / "credits.txt", repo)
+        cli.check_export_paths(book, tmp_path / "priv" / "books" / CH / "labeler" / "x",
+                               tmp_path / "credits.txt", repo)
+    # a worktree nested in the main checkout: its sibling grabar-books is the main's
+    (repo / ".git" / "worktrees" / "w").mkdir(parents=True)
+    wt = repo / ".claude" / "worktrees" / "w"
+    wt.mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {repo / '.git' / 'worktrees' / 'w'}\n")
+    assert cli._main_checkout(wt) == repo.resolve()
+    assert books_clone.resolve() in cli.grabar_books_checkouts(wt)
+    with pytest.raises(SeedError, match="inside grabar-books"):
+        cli.check_export_paths("tonatsoyts", None, books_clone / "credits.txt", wt)
 
 
 def _practice_files(root: Path, page: int, regions: list[str]) -> Path:

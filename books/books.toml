@@ -6,6 +6,8 @@
 # - `root`: the book's data root (data/, runs/ and the render folder sit under it as they do
 #   in this repo); a relative root is taken from this checkout. GRABAR_BOOK chooses a book;
 #   GRABAR_BOOK_ROOT points the chosen book somewhere else (another clone, a scratch copy).
+#   Only a root in grabar-books (`../grabar-books/books/<id>`) is public: moving a root
+#   there is the decision to publish the book (docs/backlog/multi_book_repo.md, MR-6).
 # - `layout`: the book's layout (dev/line_review/layout.py), which its outputs, audit plan
 #   and labeler bundle carry.
 # - `prefix`: its ids' prefix where books mix (grabar_shared.ids): lowercase letters, never
@@ -54,7 +56,7 @@ description = """The Scripture readings of the Divine Liturgy through the year, 
 rubrics and headings, printed by order of Patriarch Yeghishe of Jerusalem. In two parts, \
 each numbered from 1."""
 prefix = "ch"
-root = "../grabar-chashots"
+root = "../grabar-books/books/chashots"
 layout = "chashots-2026"
 status = "live"
 language = "Classical Armenian (Grabar)"
