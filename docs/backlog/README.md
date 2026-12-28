@@ -47,16 +47,18 @@ grown checks G1 (#183), the accuracy panels' fix (#186) and the UX redesign, pha
 (#188); since, grown checks G2's serving (#190), the Ճաշոց's step 4 and its live load
 (#192–#199, 2026-12-24), and the labeler built for many books (`book_catalogue.md`,
 #202–#206: the registry as its one source, a `book` table, paused practice, the
-catalogue), with the Ժամագիրք registered as a research book (#207); live as
-`labeler-00048-bcc` (2026-12-25). Four practice pages are live (p497, p610, p517, p616),
+catalogue), with the Ժամագիրք registered as a research book (#207, its licence cleared
+#214), and any line correctable by an admin (#210); live as `labeler-00049-2qq`
+(2026-12-25). Four practice pages are live (p497, p610, p517, p616),
 each set one Volume I page with one Volume II page (maintainer, 2026-12-18). Phase 13, the
 reading edition, is decided (#156, 2026-12-16), with its backbone (#157) and joins (#159)
 built; its reader, step 4, is open (#160). Gemini batch jobs and the line-image resolution
 setting are in the corrector (#161), and a fresh layout review attaches drop capitals to
 their lines (#162). A second book, the Ճաշոց, has steps 1–4 done and is open to contributors
-(`second_book.md`), on a code repo plus one data repo per book (`multi_book_repo.md`,
-option C; maintainer, 2026-12-21; #163; being reconsidered for dozens of books,
-maintainer, 2026-12-25).
+(`second_book.md`). Books live in three repos (`multi_book_repo.md`, option D, #209):
+this code repo, the public `grabar-books` (one folder per book, behind a check on every
+push: #211, #212), and `grabar-ocr-private`. The Ճաշոց is published there since
+2026-12-28 (#213), its line groups and engine readings withheld until its final release.
 Next, in order (`docs/phase_12_hosted_labeler.md`, "Order of work"):
 
 1. R0, step 6: the maintainer labels real pages (Phase 12, "R1 design", R9), with the next

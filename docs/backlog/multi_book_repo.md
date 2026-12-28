@@ -517,7 +517,15 @@ Steps 1–3 are the "data-root refactor" `second_book.md` waits on. Step 1 is th
 but mechanical. Step 2 needs care in `page_number.py`, `sections.py`, `ensemble.py`, the
 drop-cap sweep and the routing rules.
 
-### Three repos (option D): not started
+### Three repos (option D): D1–D3 done
+
+D1 merged 2026-12-26 (#211, 88b6c4b; its follow-up #212, ceec24f). D2 done 2026-12-27:
+`github.com/andylitalo/grabar-books`, public, its first commit 7df19a8, with a ruleset on
+`main` refusing force pushes and deletion. D3 done 2026-12-28: #213 (80d36ca), then
+grabar-books 65b2d6f (the `.gitignore` line) and bd27266 (the Ճաշոց, 3,280 files, 816 left
+out), pushed through the hook, the Action passing; `grabar-chashots` archived. D4's first
+bullet, the `release/` roots in `tests/test_books.py`, came with D1. Next: D4 when a book
+needs it; D5 not now; D6 and D7 later.
 
 Each step is a PR unless it says otherwise. **D1 is the one that matters:** nothing goes to
 grabar-books before its check does.
@@ -537,7 +545,7 @@ grabar-books before its check does.
   Done when a test for each rule refuses a scratch checkout built to break it, the check
   passes on a scratch copy of the Ճաշոց's tracked files, and the suite passes unchanged.
 
-  **Built** (2026-12-25, #211, not merged):
+  **Built** (2026-12-25, #211, merged 2026-12-26 as 88b6c4b):
   - `books/public_check.py` checks a staged directory, `--range` or `--pre-push`;
     `--no-private` is the Action's mode. `books/pre-push` is the hook D2 copies to
     `.githooks/pre-push`.
@@ -597,7 +605,7 @@ grabar-books before its check does.
      this PR, then run `publish.py` and the push straight away, with no `export` in
      between. A deploy carries the registry, as for any change.
 
-     **Built** (2026-12-27, #213, not merged):
+     **Built** (2026-12-27, #213, merged 2026-12-28 as 80d36ca):
      - the Ճաշոց's root is `../grabar-books/books/chashots`, and `../grabar-chashots` is no
        kind of root in `tests/test_books.py`;
      - `published_line_ids` reads a book's folder in grabar-books (`cli.public_folder`), all
@@ -683,6 +691,17 @@ grabar-books before its check does.
   `grabar-chashots` is then archived on GitHub, private, its history untouched. The line
   groups and the flags join the book's folder with its final release, in a commit of
   their own.
+
+  **Done** (2026-12-28). `grabar-chashots` at f0194f0 (the draft without flags and with the
+  47 fallback lines blank, P-2 b; the README rewritten for the public), pushed, then
+  archived on GitHub, private. grabar-books 65b2d6f, the `.gitignore` line; bd27266, the
+  copy commit: of 4,094 tracked files, 816 left out (the 815 baseline pages with
+  readings, `data/freezes/`). The new `.gitignore` line also matched the 3 baseline pages
+  with no lines (pp.426, 620, 662), which the copy publishes, so they were added by name
+  (`git add -f`); tracked, they stay tracked. The 818 pages are copied locally, ignored.
+  The registered root resolves (818 `verified_lines` pages), and the `needs_book` tests
+  pass with `GRABAR_REQUIRE_BOOKS=1`. The local `grabar-chashots` clone stays, as the home
+  of `runs/` and the freezes file (D3-3 b, D3-4).
 - **D4. Preparing a book privately (code PR, and a private-repo PR): what later books use
   while they are prepared.** The Ճաշոց skips it (MR-2); no book needs it today. Nothing in
   the labeler changes: a book can be loaded and labeled from a private root, and its
