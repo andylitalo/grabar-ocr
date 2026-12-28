@@ -239,8 +239,9 @@ stages: PDF 7–106 first, the bill checked, then the rest.
   book's `draft/`: what other agents read while no labeler serves the book. Until D3 it
   was `grabar-chashots/draft/`, the skipped lines plain and the rest flagged ⚑ with the
   engines' readings. Since D3 the book's folder is public, so until its final release the
-  draft shows no groups: no ⚑ and no engines' line (R1; `--groups` writes the grouped
-  one). On the
+  draft shows no groups and no engine's reading: no ⚑, no engines' line, and a line whose
+  answer fell back to an engine's reading prints `_(no machine reading)_` (R1;
+  `--groups` writes the grouped one). On the
   layout as it stands (step 3: 80 running headers no longer read as text; the 38
   decorations below deleted, and since then the 17 sheet signatures, with the groups
   regrouped: `grabar-chashots` 8c091b1): 72,803 lines, 12,365 flagged, 8 not read yet.

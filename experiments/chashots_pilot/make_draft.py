@@ -5,10 +5,12 @@ line no engine read yet says so.
 
 By default the draft shows no line groups, as the book's public folder must before its
 final release (docs/backlog/multi_book_repo.md, R1): no ``⚑`` and no engines' readings,
-from which anyone could recompute the groups. ``--groups`` writes the draft in the
+from which anyone could recompute the groups. So a line whose corrector answer fell back
+to an engine's reading (the run's ``fallback``) prints ``_(no machine reading)_`` in place
+of its text, as a line no engine read yet prints why it has none (maintainer, 2026-12-27). ``--groups`` writes the draft in the
 labeler's groups (``dev.ocr_eval.gemini_engine``), for its final release or for reading
 outside the public folder: a consensus line plain, a flagged one marked ⚑ with the
-engines' readings below it. A line's text is the same in both.
+engines' readings below it. Every other line's text is the same in both.
 
     GRABAR_BOOK=chashots PYTHONPATH=. <main checkout>/.venv/bin/python \
         experiments/chashots_pilot/make_draft.py <the book's root>/draft [--groups]
@@ -28,6 +30,7 @@ from dev.ocr_eval import common
 from dev.ocr_eval.gemini_engine import CORRECTOR, ENGINES, load_inputs, page_groups
 
 INDENT = "&nbsp;" * 4
+NO_READING = "_(no machine reading)_"  # a fallback line, without --groups
 
 
 def heading(page: int) -> str:
@@ -41,7 +44,7 @@ def heading(page: int) -> str:
 def page_text(page: int, preds: dict[str, dict], fallback: set[str],
               counts: dict[str, int], groups: bool = False) -> str:
     """One page's draft; with ``groups``, its flagged lines marked ⚑ with the engines'
-    readings below them."""
+    readings below them, else its fallback lines with no text (``NO_READING``)."""
     lines = sorted(layout.page_record(page)["lines"], key=lambda ln: ln["order"])
     by_group = page_groups(page, preds, fallback)
     flagged, unread = set(by_group["flagged"]), set(by_group["unread"])
@@ -55,6 +58,10 @@ def page_text(page: int, preds: dict[str, dict], fallback: set[str],
         if region in unread:
             counts["unread"] += 1
             body.append(f"`{lid}` {flag}_(not read yet: the line's box changed after the run)_  ")
+            continue
+        if not groups and region in fallback:  # its text is an engine's reading
+            counts["no_reading"] = counts.get("no_reading", 0) + 1
+            body.append(f"`{lid}` {NO_READING}  ")
             continue
         g = preds[CORRECTOR].get(region) or ""
         if not groups or region not in flagged:
@@ -72,12 +79,13 @@ def main(out: Path, groups: bool = False) -> None:
         raise SystemExit(f"no layout under {books.root()}: set GRABAR_BOOK_ROOT to the book's data")
     _, preds, fallback = load_inputs(common.BOOK_PREDICTIONS_DIR)
     out.mkdir(parents=True, exist_ok=True)
-    counts = {"lines": 0, "flagged": 0, "unread": 0}
+    counts = {"lines": 0, "flagged": 0, "unread": 0, "no_reading": 0}
     pages = layout.pages()
     for page in pages:
         text = page_text(page, preds, fallback, counts, groups)
         (out / f"page_{page:04d}.md").write_text(text, encoding="utf-8")
-    flagged = f"{counts['flagged']} flagged ⚑, " if groups else "no groups shown, "
+    flagged = (f"{counts['flagged']} flagged ⚑, " if groups else
+               f"no groups shown, {counts['no_reading']} fallback lines with no machine reading, ")
     print(f"{counts['lines']} lines, {flagged}{counts['unread']} not read, "
           f"{len(pages)} pages -> {out}")
 

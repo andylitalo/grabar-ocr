@@ -609,8 +609,12 @@ grabar-books before its check does.
        and `cli.check_export_paths` refuses any book's private export or credits list
        anywhere in grabar-books (beside the checkout, or beside the main checkout of a
        nested worktree);
-     - `make_draft.py` writes no `⚑` and no engines' line by default, each line's text
-       unchanged; `--groups` writes the grouped draft, for the final release;
+     - `make_draft.py` writes no `⚑` and no engines' line by default, and no engine's
+       reading at all: a line whose corrector answer fell back to an engine's reading
+       prints `_(no machine reading)_` in place of its text (maintainer, 2026-12-27, P-2
+       b), as each of the 8 lines no engine read yet prints `_(not read yet: …)_`; every
+       other line's text is unchanged. `--groups` writes the grouped draft, for the final
+       release, the fallback lines flagged with their text;
      - rule 8 refuses a reading beside a line's box, in any shape (D3-5, below).
 
      **Decided** (maintainer, 2026-12-27, after #213's review; all as recommended):
@@ -644,7 +648,10 @@ grabar-books before its check does.
        draft and the labeler's seed don't read the baseline.
 
      On a scratch clone of `grabar-chashots` 8c091b1, the draft rewritten by `make_draft.py`
-     changes 814 of its 818 pages (12,373 lines lose their flag, 12,365 engines' lines go),
+     changes 814 of its 818 pages (12,373 lines lose their flag, 12,365 engines' lines go;
+     47 fallback lines on 39 pages, all of which printed a text, print
+     `_(no machine reading)_`, and every other line of the 818 pages is byte for byte the
+     flag-free draft's),
      and `books.publish chashots` (a dry run, the branch's registry), of the root's 4,094
      tracked files, leaves out 817: the 815 baseline pages with readings (818 but the 3
      that have none: pp.426, 620 and 662), `data/freezes/` and the README, which D3.2
