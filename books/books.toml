@@ -102,7 +102,8 @@ year = 1915
 pdf = "Ժամագիրք ԱՏԵՆԻ.pdf"
 
 [zhamagirk.licence]
-state = "pending"
-terms = "not decided"
-basis = """Not decided: a research book, read only by the class survey and served to no \
-one (experiments/zhamagirk_class_survey/; docs/backlog/book_catalogue.md, ZH-REG)."""
+state = "cleared"
+terms = "CC BY-NC 4.0"
+basis = """The printed text is in the public domain (the maintainer, 2026-12-27): it is bound \
+in the same 1915 volume and PDF as the Տօնացոյց. A digitization takes the terms of Calfa's \
+hye-calfa-n, CC BY-NC 4.0, as the Տօնացոյց's does (corpus/README.md, "License")."""
