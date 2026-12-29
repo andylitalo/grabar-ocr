@@ -386,6 +386,78 @@ def test_a_reshaped_reading_is_refused_in_a_book_folder(world, capsys):
     assert "rule 8: books/alpha/data/x.txt" in err and "a reading beside a line's box" in err
 
 
+def _nested(depth: int, inner: str = "[]") -> str:
+    """``inner`` (one level itself) inside ``depth - 1`` arrays: ``depth`` levels in all."""
+    return "[" * (depth - 1) + inner + "]" * (depth - 1)
+
+
+TOO_DEEP = f"JSON nested deeper than {pc.MAX_DEPTH} levels, too deep to check"
+# Files the content checks can't read whole: deeper than MAX_DEPTH, past the recursion
+# _segment_text would hit (~1,000), and past what json.loads parses (~100,000 here).
+DEEP_FILES = {
+    "just past the limit": ("x.json", _nested(pc.MAX_DEPTH + 1)),
+    "1,000 levels": ("x.json", _nested(1_000)),
+    "too deep for json.loads": ("x.json", _nested(200_000)),
+    "one deep line in JSONL": ("x.jsonl", '{"n": 1}\n' + _nested(1_000) + "\n{\"n\": 2}\n"),
+    "deep under a key": ("x.txt", '{"lines": [{"w": ' + _nested(500) + "}]}"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(DEEP_FILES))
+def test_a_file_nested_too_deep_is_refused_by_name(world, capsys, case):
+    name, text = DEEP_FILES[case]
+    assert pc.facts(text.encode()).too_deep
+    commit(world["books"], {f"books/alpha/data/{name}": text})
+    capsys.readouterr()
+    assert run(world, str(world["books"])) == 1  # as any other refusal
+    err = capsys.readouterr().err
+    assert f"rule 6: books/alpha/data/{name}: {TOO_DEEP}" in err
+    assert "Traceback" not in err and "RecursionError" not in err
+
+
+def test_a_file_at_a_realistic_depth_is_still_checked(world, capsys):
+    """At MAX_DEPTH itself a file is read whole: a reading beside a box at that depth is a
+    carrier, and the same boxes with no reading pass."""
+    # The line record is a level and its bbox another: MAX_DEPTH levels in all.
+    reading = _nested(pc.MAX_DEPTH - 1, '{"bbox": [0, 0, 1, 1], "text": "Ա"}')
+    plain = _nested(pc.MAX_DEPTH - 1, '{"bbox": [0, 0, 1, 1]}')
+    assert not pc.facts(reading.encode()).too_deep
+    assert pc.facts(("[" + reading + "]").encode()).too_deep  # one level more is refused
+    assert READING in pc.carriers(pc.facts(reading.encode()))
+    err = problems(world, capsys, {"books/alpha/data/r.json": reading,
+                                   "books/alpha/data/p.json": plain})
+    assert "rule 8: books/alpha/data/r.json" in err and READING in err
+    assert "p.json" not in err and TOO_DEEP not in err
+
+
+def test_a_reading_hidden_past_the_limit_is_refused_not_passed(world, capsys):
+    """A reading beside a box nested past MAX_DEPTH, which rule 8's walk never reaches, is
+    refused by rule 6, even after a final release (where rule 8 would allow a carrier)."""
+    hidden = '{"lines": [{"bbox": [0, 0, 1, 1], "w": ' + _nested(
+        pc.MAX_DEPTH + 1, '{"text": "Ա"}') + "}]}"
+    for files in ({}, final_export()):
+        commit(world["books"], {"books/alpha/data/h.json": hidden, **files})
+        capsys.readouterr()
+        assert run(world, str(world["books"])) == 1
+        assert f"rule 6: books/alpha/data/h.json: {TOO_DEEP}" in capsys.readouterr().err
+
+
+def test_a_commit_message_too_deep_is_refused(world, capsys):
+    repo = world["books"]
+    base = git(repo, "rev-parse", "HEAD")
+    commit(repo, {}, _nested(1_000))
+    capsys.readouterr()
+    assert run(world, "--range", f"{base}..HEAD", "--repo", str(repo)) == 1
+    assert f"its message holds {TOO_DEEP}" in capsys.readouterr().err
+
+
+def test_publish_refuses_a_file_too_deep_to_check(world, capsys):
+    src = init(world["tmp"] / "grabar-alpha")
+    commit(src, {"README.md": "# alpha\n", "data/deep.json": _nested(1_000)})
+    assert publish.main(publish_argv(world, src)) == 1
+    assert f"rule 6: books/alpha/data/deep.json: {TOO_DEEP}" in capsys.readouterr().err
+
+
 def test_the_tonatsoyts_baseline_in_this_repo_is_untouched():
     """Rule 8 reads only a grabar-books tree: the Տօնացոյց's own baseline in grabar-ocr
     carries its readings (a copy into grabar-books would be refused) and keeps the bytes

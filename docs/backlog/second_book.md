@@ -405,7 +405,7 @@ dev database, nothing live:
 
 | | Տօնացոյց | Ճաշոց |
 |---|---|---|
-| printed page number | the layout's page-number op | the same op; two paginations (part 2 restarts at 1 on PDF p.428; PDF p.824 is printed 398), shown as "Part 2, p.398" |
+| printed page number | the layout's page-number op | the same op; two paginations (part 2 restarts at 1 on PDF p.427, an engraved opening with no number printed; PDF p.824 is printed 398), shown as "Part 2, p.398" |
 | group | trio consensus (Phase 11) | Gemini equals an engine |
 | capitals | the capital check (E1) | no check yet: drop capitals are in the line crop, so the reading includes them |
 | text rules | `grabar_shared.text` fold, `՚ի` rule | the same: the pilot scored with them |
