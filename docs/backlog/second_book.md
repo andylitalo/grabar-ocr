@@ -194,9 +194,10 @@ bundle writer, plan, gold and practice pages, on a dev database ("What step 4 bu
 - **Where the Ճաշոց's data lives.**
   - **Now:** the book-wide run works in a copied root (`setup_root.py`), gitignored, and
     nothing of the Ճաշոց is in a public repo or in the public outputs manifest.
-  - **The lasting home** is the per-book data repo of `multi_book_repo.md`: a private
-    `grabar-chashots`, beside this repo, with the code run against it via `--book
-    chashots`, not copied. Its steps 1–3 come before step 4 of the order of work below.
+  - **The lasting home**, since 2026-12-28, is the book's folder in the public
+    `grabar-books` (`multi_book_repo.md`, option D, D3): `../grabar-books/books/chashots`,
+    the registry's root. `grabar-chashots` is archived on GitHub, private; its local clone
+    keeps `runs/` and the line groups until the book's final release.
 - **Images** go in the same private bucket, under `chashots/`, so object names can't
   collide.
 - **Gold and practice:** the pilot's typed lines (148 on 10 pages, in `grabar-ocr-private`)
