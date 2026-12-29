@@ -33,9 +33,10 @@ A tree fails when:
    its first line that parses) whose ``format`` is the private export's, the audit seed's
    or a labeler snapshot's (``ANSWER_FORMATS``);
 6. a file is an image, a PDF or binary (``BINARY_SUFFIXES``, bytes that aren't UTF-8), a
-   symlink or a submodule, or over ``MAX_BYTES``, or it holds JSON nested deeper than
-   ``MAX_DEPTH`` (a document or a line that parses, or one too deep for ``json`` to parse):
-   the content checks can't read it whole, so it is refused, never passed;
+   symlink or a submodule, or over ``MAX_BYTES``, or it holds JSON the content checks
+   can't read whole (``_parse``): nested deeper than ``MAX_DEPTH`` or too deep for ``json``,
+   an integer over Python's digit limit, or an object with a duplicate key (which would
+   hide one of its values). Such a file is refused, never passed;
 7. a file has the bytes of a non-empty file in the private clone, by sha256 on disk or by
    blob id anywhere in its history (``rev-list --objects --all``, which opens no blob),
    outside its ``audit/`` folders (never opened) and the publishing book's own
@@ -49,7 +50,7 @@ A tree fails when:
    baseline's, ``_segment_text``), the draft's flag ``⚑`` or its engines' line
    (``↳ tess: …``). The content checks read JSON and JSONL, every line that parses: a TSV,
    plain text or JSON that doesn't parse is beyond them (rule 6 refuses what isn't UTF-8,
-   is over ``MAX_BYTES`` or nests deeper than ``MAX_DEPTH``).
+   is over ``MAX_BYTES`` or is JSON they can't read whole).
 
 Stdlib only, like the rest of ``books/``: the constants the labeler, ``grabar_shared`` and
 ``dev/ocr_eval`` define are written out here, and ``tests/test_public_check.py`` pins them
@@ -102,11 +103,12 @@ ANSWER_FORMATS = frozenset({PRIVATE_FORMAT, SEED_FORMAT, SNAPSHOT_FORMAT})
 BINARY_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".pdf", ".gz",
                              ".zip", ".npy", ".pt"})
 MAX_BYTES = 10_000_000
-# The deepest JSON the content checks read: a container is a level, so ``[]`` is 1. The
-# deepest committed file is 5 in grabar-books (the Ճաշոց's reviews) and 7 in grabar-ocr;
-# deeper input could exhaust Python's recursion (``json.loads`` and ``_segment_text``).
+# The deepest JSON the content checks read: a container is a level, so ``[]`` is 1. Well
+# above any real file; deeper input could exhaust Python's recursion (``json.loads`` and
+# ``_segment_text``).
 MAX_DEPTH = 100
 TOO_DEEP = f"JSON nested deeper than {MAX_DEPTH} levels, too deep to check"
+TOO_LONG = "JSON holding an integer over Python's digit limit, too long to read"
 # Rule 7: the private repo's own folders that are never hashed.
 PRIVATE_SKIP = frozenset({".git", AUDIT_DIR})
 # Rule 8 (R1). dev.ocr_eval.gemini_engine.FORMAT; labeler.bundle.FORMAT;
@@ -181,7 +183,7 @@ class Facts:
     flag: bool  # the draft's flag mark
     engines: bool  # the draft's engines' line
     segment_text: bool  # a reading beside a line's box (``_segment_text``)
-    too_deep: bool  # JSON nested deeper than ``MAX_DEPTH``, or too deep for ``json`` to parse
+    unreadable: frozenset[str]  # why some of its JSON can't be read whole (``_parse``)
 
 
 def _head(rec: object) -> list[dict]:
@@ -191,39 +193,72 @@ def _head(rec: object) -> list[dict]:
     return [rec] if isinstance(rec, dict) else []
 
 
-def _headers(text: str) -> tuple[list[object], list[dict], bool]:
+class _Unreadable(Exception):
+    """JSON that parses but can't be read whole; its message is the reason (rule 6)."""
+
+
+def _pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """An object, refused when a key repeats: ``json`` would keep only its last value, so
+    the content checks would never see the others."""
+    out: dict[str, object] = {}
+    for k, v in pairs:
+        if k in out:
+            raise _Unreadable(f"JSON with a duplicate key {k[:40]!r}, one of whose values "
+                              "would go unchecked")
+        out[k] = v
+    return out
+
+
+_NOT_JSON = object()
+
+
+def _parse(text: str) -> tuple[object, str | None]:
+    """One JSON value, and why it can't be read whole (None when it can). Text that isn't
+    JSON is ``_NOT_JSON`` with no reason: it carries nothing the content checks read.
+
+    The reasons: nested deeper than ``MAX_DEPTH``, or too deep for ``json`` itself; an
+    integer over Python's digit limit (``sys.get_int_max_str_digits``), a ``ValueError``
+    that isn't a ``JSONDecodeError``; a duplicate key (``_pairs``). ``json``'s own depth
+    limit varies with the Python version (about 1,000 levels on 3.11, 10,000 on 3.13), so
+    malformed text nested between the two is refused on 3.11 and read as not JSON on 3.13:
+    both are safe."""
+    try:
+        doc = json.loads(text, object_pairs_hook=_pairs)
+    except json.JSONDecodeError:
+        return _NOT_JSON, None
+    except RecursionError:
+        return _NOT_JSON, TOO_DEEP
+    except _Unreadable as e:
+        return _NOT_JSON, str(e)
+    except ValueError as e:  # valid JSON Python can't convert
+        return _NOT_JSON, TOO_LONG if "integer string conversion" in str(e) else (
+            f"JSON that can't be read whole ({str(e)[:80]})")
+    if _depth_over(doc, MAX_DEPTH):
+        return _NOT_JSON, TOO_DEEP
+    return doc, None
+
+
+def _headers(text: str) -> tuple[list[object], list[dict], frozenset[str]]:
     """The parsed records of a JSON or JSONL text (the whole document, else each line that
     parses), its header candidates (the document or its first element, else the first
-    line that parses), and whether any of it is too deep to read: a document or a line
-    ``json`` gave up on as too deep, or a record nested deeper than ``MAX_DEPTH`` (left out
-    of the records, so no check recurses into it)."""
+    line that parses), and why any of it can't be read whole (``_parse``). A value that
+    can't is left out of the records, so no check recurses into it."""
     text = text.lstrip("\ufeff")
-    deep = False
-    try:
-        doc = json.loads(text)
-    except ValueError:
-        pass
-    except RecursionError:
-        deep = True
-    else:
-        if _depth_over(doc, MAX_DEPTH):
-            return [], [], True
-        return [doc], _head(doc), False
+    why: set[str] = set()
+    doc, reason = _parse(text)
+    if doc is not _NOT_JSON:
+        return [doc], _head(doc), frozenset()
+    if reason:
+        why.add(reason)
     records: list[object] = []
     for line in text.splitlines():
         if line.strip():
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            except RecursionError:
-                deep = True
-                continue
-            if _depth_over(rec, MAX_DEPTH):
-                deep = True
-                continue
-            records.append(rec)
-    return records, _head(records[0]) if records else [], deep
+            rec, reason = _parse(line)
+            if reason:
+                why.add(reason)
+            elif rec is not _NOT_JSON:
+                records.append(rec)
+    return records, _head(records[0]) if records else [], frozenset(why)
 
 
 def _depth_over(obj: object, limit: int) -> bool:
@@ -300,11 +335,11 @@ def facts(data: bytes) -> Facts:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return Facts(len(data), sha, blob, False, frozenset(), None, False, False, False, False,
-                     False, False)
+                     False, frozenset())
     formats: set[str] = set()
     kind = None
     # Every text file is parsed, with no substring gate: a key may be escaped (\u0074ext).
-    records, heads, deep = _headers(text)
+    records, heads, unreadable = _headers(text)
     for h in heads:
         if isinstance(h.get("format"), str):
             formats.add(h["format"])
@@ -316,7 +351,7 @@ def facts(data: bytes) -> Facts:
                    and isinstance(r.get("lines"), dict) for r in records)
     segment = any(_segment_text(r) for r in records)
     return Facts(len(data), sha, blob, True, frozenset(formats), kind, group, readings,
-                 FLAG in text, bool(ENGINE_LINE.search(text)), segment, deep)
+                 FLAG in text, bool(ENGINE_LINE.search(text)), segment, unreadable)
 
 
 # --- trees --------------------------------------------------------------------------
@@ -604,8 +639,7 @@ class Checker:
             out.append(f"rule 6: {e.path}: bytes that aren't UTF-8")
         if f.size > MAX_BYTES:
             out.append(f"rule 6: {e.path}: {f.size:,} bytes, over {MAX_BYTES:,}")
-        if f.too_deep:
-            out.append(f"rule 6: {e.path}: {TOO_DEEP}")
+        out += [f"rule 6: {e.path}: {why}" for why in sorted(f.unreadable)]
         # 5: by content
         for fmt in sorted(f.formats & ANSWER_FORMATS):
             out.append(f"rule 5: {e.path}: a {fmt!r} file")
@@ -655,10 +689,10 @@ def range_commits(git: Git, revs: list[str]) -> list[str]:
 
 
 def message_problems(where: str, data: bytes) -> list[str]:
-    """Rule 5's and rule 8's content checks on a commit's or a tag's message (and rule 6's
-    depth: a message too deep to read is refused)."""
+    """Rule 5's and rule 8's content checks on a commit's or a tag's message, and rule 6's
+    refusal of JSON in it that can't be read whole."""
     f = facts(data)
-    out = [f"rule 6: {where}: its message holds {TOO_DEEP}"] if f.too_deep else []
+    out = [f"rule 6: {where}: its message holds {why}" for why in sorted(f.unreadable)]
     out += [f"rule 5: {where}: its message is a {fmt!r} file"
             for fmt in sorted(f.formats & ANSWER_FORMATS)]
     return out + [f"rule 8: {where}: its message holds {why}" for why in carriers(f)]

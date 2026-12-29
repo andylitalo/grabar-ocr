@@ -628,6 +628,8 @@ grabar-books before its check does.
      **Follow-up F9** (2026-12-29, #216): JSON nested past `MAX_DEPTH` (100 levels; the
      deepest committed file is 5 in grabar-books, 7 in grabar-ocr), which stopped the check
      with a `RecursionError`, is refused by name under rule 6, so no reading hides below it.
+     So is JSON Python reads only in part (F10): an integer over its digit limit, or an
+     object with a duplicate key, whose earlier value `json` would drop.
 
      **Decided** (maintainer, 2026-12-27, after #213's review; all as recommended):
      - *D3-1.* Gold reads the book's folder but for `NOT_ANSWERS`, as built.
