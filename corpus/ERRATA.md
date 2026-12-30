@@ -179,8 +179,9 @@ Reviewed in batches by section/page range. For each candidate defect:
 - Evidence: `data/columns/page_0643_human_region_02_header.png`. See
   `docs/backlog/edition_date.md`.
 
-### E7. «քսան» ("twenty") misread at pp.597 and 605, Nativity's interval — [transcription + translation]
-- **Status: PROPOSED**, awaiting the maintainer's decision; applied to both overlays.
+### E7. «քսան» ("twenty") misread in the Nativity's interval — pages 0597, 0605 [transcription + translation]
+- **Status: CONFIRMED** by maintainer (2026-12-29); applied to both overlays, and the two
+  draft lines corrected in the labeler (2026-12-29).
 - Location: the January 6 entry of sections Ճ (p.597) and Շ (p.605), which states the
   interval of non-fasting days after the Nativity.
   - p.597: `pages/page_0597.md:61` (`region_05_left/line_004`) and the `## page_0597_human`
@@ -193,12 +194,14 @@ Reviewed in batches by section/page range. For each candidate defect:
   - `book.grabar.md` p.597: «ասն և չորս օր է։» (the ք dropped), and its English
     "fourteen days".
   - `book.grabar.draft.md`: p597.020 «քասն և չորս օր է։» and p605.063 «ուտիքն քասն և ութ
-    օր է։» (ս and ա swapped, not a Grabar word).
+    օր է։» (ս and ա swapped, not a Grabar word). Of the three correctors, Gemini read
+    «տասն» ("ten") on both lines and GPT and Opus «քասն»; the draft takes the majority's
+    reading (`runs/correct/corr-*/20261204T*/p597-*.json`, `p605-*.json`).
 - Correction: «քսան» in `book.grabar.corrected.md` (p.597) and "twenty-four days" in
   `book.english.corrected.md` (p.597). The draft is generated from the labeler's export,
-  so the maintainer corrects its two lines in the labeler (*Correct a line* on the admin page,
-  `docs/phase_12_hosted_labeler.md`, "The admin's tools") and reach the file with the
-  next release.
+  so its two lines were corrected to «քսան» in the labeler (*Correct a line* on the admin
+  page, `docs/phase_12_hosted_labeler.md`, "The admin's tools"; maintainer, 2026-12-29),
+  and they reach `book.grabar.draft.md` with the next release.
 - Evidence:
   - Image: on the page renders (`data/_labeling_work/page_0597/page_deskew.png` and
     `page_0605/`, the lines' boxes in `data/verified_lines/page_597.json` and
