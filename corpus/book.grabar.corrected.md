@@ -68,3 +68,6 @@ two ornamental dividers dropped as non-character. See ERRATA E4.
 ## page_0459
 - `line_id region_01_left/line_007`: `հհհրեշտակն։` → `հրեշտակն։`  *("the angel"; tripled հ)*
 - **drop** Class-A noise lines: `ՍՉԶՉմՉմշամամ…Ձ2ՁՁ2Ձ2…`, `ՍԶշ6աԶաաաա…---=0ՁՀ`  *(see E2)*
+
+## page_0597
+- `line_id region_05_left/line_004` (draft `p597.020`): `ասն և չորս օր է։` → `քսան և չորս օր է։`  *("twenty and four days"; the ք dropped; see ERRATA E7)*
