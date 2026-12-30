@@ -15,6 +15,7 @@ live here so they survive re-promotion.
 ---
 
 ## page_0597
+- "In January:" entry: `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is fourteen days.` → `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is twenty-four days.`  *(the Grabar is «քսան և չորս», "twenty and four"; see ERRATA E7)*
 - "In July:" entry: `16. Sunday. Tone 3 [Dz]. Transfiguration [Vartavar]. The season of non-fasting days [utik] is fourteen days.` → `16. Sunday. Tone 3 [Dz]. Transfiguration [Vartavar]. The season of non-fasting days [utik] is three weeks.`  *(the sentence ends on p.598, «երեք շաբաթ է», "is three weeks"; see ERRATA E8)*
 
 ## page_0598
