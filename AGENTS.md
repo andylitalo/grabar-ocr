@@ -69,6 +69,13 @@ tests/              pytest suite (`uv run pytest`)
 ```
 
 ## Key Conventions
+- **To read the book's Grabar, start with `corpus/book.grabar.draft.md`** (the book-wide
+  run, one line id per line). `corpus/book.grabar.md` is the older first run: it has far
+  less text on pp.479, 550, 576, 596, 602, 620 and 634 (p.550, January 5, is nearly
+  empty). It stays until `corpus/` is rebuilt from the labeler's release export
+  (`docs/phase_12_hosted_labeler.md`, "Order of work", step 11), because the English
+  (`book.english.md`, `pages/`), the `book.*.corrected.md` overlays and p.641 are still
+  only there
 - Python 3.11+; type-annotate all function signatures; `pathlib.Path` over `os.path`
 - Secrets (API keys) go in a gitignored `.env` — never in code or git. The hosted
   labeler's secrets live in Secret Manager (Phase 12, "Deploy")
