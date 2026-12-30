@@ -625,6 +625,12 @@ grabar-books before its check does.
        release, the fallback lines flagged with their text;
      - rule 8 refuses a reading beside a line's box, in any shape (D3-5, below).
 
+     **Follow-up F9** (2026-12-29, #216): JSON nested past `MAX_DEPTH` (100 levels; the
+     deepest committed file is 5 in grabar-books, 7 in grabar-ocr), which stopped the check
+     with a `RecursionError`, is refused by name under rule 6, so no reading hides below it.
+     So is JSON Python reads only in part (F10): an integer over its digit limit, or an
+     object with a duplicate key, whose earlier value `json` would drop.
+
      **Decided** (maintainer, 2026-12-27, after #213's review; all as recommended):
      - *D3-1.* Gold reads the book's folder but for `NOT_ANSWERS`, as built.
      - *D3-2.* The three fail-safe changes stay: `load-gold` refuses without the folder,

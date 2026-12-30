@@ -3,8 +3,9 @@
 Can the Տօնացոյց pipeline read a second book, the Ճաշոց Գիրք (Jerusalem, St. James press,
 1967), and what would a book-wide run cost? Ten pages, through every step up to the hosted
 labeler. The book has 828 PDF pages, about 810 of them text, in two paginations (part 2
-restarts at printed p.1 on PDF p.428). It is set in two columns in a slanted cursive type,
-not the Տօնացոյց's upright Bolorgir.
+restarts at p.1 on PDF p.427, an engraved opening that prints no number; PDF p.428 prints
+2). It is set in two columns in a slanted cursive type, not the Տօնացոյց's upright
+Bolorgir.
 
 Nothing here touches this repo's data. The Ճաշոց is a book of the registry
 (`books/books.toml`, `chashots`): with `GRABAR_BOOK=chashots` the tools read and write its
@@ -264,10 +265,14 @@ stages: PDF 7–106 first, the bill checked, then the rest.
   typed as a bad crop). A decoration Gemini reads as a longer run of letters passes both
   searches: contributors mark it as no text. A new book runs the same two searches once
   its corrector has read it.
-- **Routing:** Gemini matches an engine on **60,537 lines (83.0%)**, which are skipped. That
-  leaves **12,401 lines for review** (81.1% skipped on PDF 7–427, 85.1% on 428–824; median
-  page 84%, lowest p.19 at 28%). The pilot's typed lines put the skipped lines' letter error
-  at 1/105 (95% upper 4.4%).
+- **Routing:** Gemini matches an engine on **60,430 lines (83.0%)**, which are skipped. That
+  leaves **12,373 lines for review** (81.1% skipped in part 1, PDF 7–424, and 85.1% in
+  part 2, PDF 427–824; median page 85%, lowest p.19 at 28%). These are the groups file's
+  figures, `data/freezes/chashots-2026-cycle1.jsonl` at `grabar-chashots` 9e47d4b: 72,803
+  lines, on the layout with the headers, decorations and signatures deleted. The first
+  count, on the 72,938 lines before those deletions, was slightly higher: 60,537 and
+  12,401. The pilot's typed lines put the skipped lines' letter error at 1/105 (95% upper
+  4.4%).
 - **Two Տօնացոյց settings in the code** tripped the run. Both are listed for the per-book
   hooks (`docs/backlog/multi_book_repo.md`, step 2):
   - `ceiling.EXCLUDED_PAGES = {641}`, the Paschal table, silently left this book's p.641
