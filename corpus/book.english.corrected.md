@@ -14,7 +14,10 @@ live here so they survive re-promotion.
 
 ---
 
-<!-- No English patches yet. Batch 1 (pp.457–459): the English was already correct on all
+## page_0597
+- "In January:" entry: `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is fourteen days.` → `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is twenty-four days.`  *(the Grabar is «քսան և չորս», "twenty and four"; see ERRATA E7)*
+
+<!-- Batch 1 (pp.457–459): the English was already correct on all
 three pages; the only defects were Grabar-side OCR (see book.grabar.corrected.md + ERRATA.md
 E2/E3). Optional glossary normalization (e.g. Metsatsuse → "Magnificat [Metsatsuse]") is
 tracked as a corpus-wide pass, not patched per page here. -->

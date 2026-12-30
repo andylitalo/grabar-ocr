@@ -179,6 +179,39 @@ Reviewed in batches by section/page range. For each candidate defect:
 - Evidence: `data/columns/page_0643_human_region_02_header.png`. See
   `docs/backlog/edition_date.md`.
 
+### E7. «քսան» ("twenty") misread in the Nativity's interval — pages 0597, 0605 [transcription + translation]
+- **Status: CONFIRMED** by maintainer (2026-12-29); applied to both overlays, and the two
+  draft lines corrected in the labeler (2026-12-29).
+- Location: the January 6 entry of sections Ճ (p.597) and Շ (p.605), which states the
+  interval of non-fasting days after the Nativity.
+  - p.597: `pages/page_0597.md:61` (`region_05_left/line_004`) and the `## page_0597_human`
+    English, "In January: 6. FRIDAY…"; draft line `p597.020`.
+  - p.605: draft line `p605.063`. `book.grabar.md` and `book.english.md` have the numeral
+    right here («…քսան և ութ…», "twenty-eight days").
+- Prints (source): p597.020 «քսան և չորս օր է։» ("twenty and four days"); p605.063
+  «ուտիքն քսան և ութ օր է։» ("…twenty and eight days").
+- Corpus has:
+  - `book.grabar.md` p.597: «ասն և չորս օր է։» (the ք dropped), and its English
+    "fourteen days".
+  - `book.grabar.draft.md`: p597.020 «քասն և չորս օր է։» and p605.063 «ուտիքն քասն և ութ
+    օր է։» (ս and ա swapped, not a Grabar word). Of the three correctors, Gemini read
+    «տասն» ("ten") on both lines and GPT and Opus «քասն»; the draft takes the majority's
+    reading (`runs/correct/corr-*/20261204T*/p597-*.json`, `p605-*.json`).
+- Correction: «քսան» in `book.grabar.corrected.md` (p.597) and "twenty-four days" in
+  `book.english.corrected.md` (p.597). The draft is generated from the labeler's export,
+  so its two lines were corrected to «քսան» in the labeler (*Correct a line* on the admin
+  page, `docs/phase_12_hosted_labeler.md`, "The admin's tools"; maintainer, 2026-12-29),
+  and they reach `book.grabar.draft.md` with the next release.
+- Evidence:
+  - Image: on the page renders (`data/_labeling_work/page_0597/page_deskew.png` and
+    `page_0605/`, the lines' boxes in `data/verified_lines/page_597.json` and
+    `page_605.json`), the word has the same letters as on the lines the draft reads
+    «քսան», such as p595.005 «քսան և երեք օր է։» and p603.029 «ուտիքն քսան և եօթն օր է։».
+  - Calendar: the sections' Easter dates (April 9 and April 13) give intervals of 24 and
+    28 days. Read so, each of the book's 127 interval statements but one misprint
+    (p565.030–031) gives the length computed from its section's Easter
+    (`armenian-lectionary`, `docs/sources/reading-cycles.md`, §1.5).
+
 ## Candidate defects (from the QA pass — FROZEN 2026-09-30)
 > **Frozen, out of scope.** Almost every candidate below is an OCR, segmentation or column
 > defect that the planned re-segmentation (Phases 8–9) and re-OCR will change, so it is not
