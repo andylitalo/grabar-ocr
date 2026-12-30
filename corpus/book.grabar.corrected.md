@@ -71,3 +71,11 @@ two ornamental dividers dropped as non-character. See ERRATA E4.
 
 ## page_0597
 - `line_id region_05_left/line_004` (draft `p597.020`): `ասն և չորս օր է։` → `քսան և չորս օր է։`  *("twenty and four days"; the ք dropped; see ERRATA E7)*
+
+## page_0598
+- `line_id region_01_left/line_001` (draft `p598.001`): `երե շաբաթ է։ Տէս զմիջոցդ մինչէ-` → `երեք շաբաթ է։ Տես զմիջոցդ մինչե-`  *("three weeks. See this interval up to…"; the ք dropped, է for ե; see ERRATA E8)*
+- `line_id region_01_left/line_002` (draft `p598.002`): `յյյյԱստուածածնի բարէկենդան՝ յԱռա-` → `յԱստուածածնի բարեկենդան՝ յԱռա-`  *(quadrupled յ, է for ե; see ERRATA E8)*
+- `line_id region_01_left/line_003` (draft `p598.003`): `Չին հատորն։` → `ջին հատորն։`  *(Չ for ջ; see ERRATA E8)*
+
+## page_0604
+- `line_id region_01_left/line_020` (draft `p604.020`): `երե շաբաթ է։ Մինչեւ յԱստուա-` → `երեք շաբաթ է։ Մինչեւ յԱստուա-`  *("three weeks"; the ք dropped; see ERRATA E8)*

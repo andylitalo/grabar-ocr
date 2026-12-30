@@ -16,6 +16,10 @@ live here so they survive re-promotion.
 
 ## page_0597
 - "In January:" entry: `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is fourteen days.` → `6. FRIDAY. Feast of the Nativity and Epiphany of Christ. The season of non-fasting days [utik] is twenty-four days.`  *(the Grabar is «քսան և չորս», "twenty and four"; see ERRATA E7)*
+- "In July:" entry: `16. Sunday. Tone 3 [Dz]. Transfiguration [Vartavar]. The season of non-fasting days [utik] is fourteen days.` → `16. Sunday. Tone 3 [Dz]. Transfiguration [Vartavar]. The season of non-fasting days [utik] is three weeks.`  *(the sentence ends on p.598, «երեք շաբաթ է», "is three weeks"; see ERRATA E8)*
+
+## page_0598
+- opening sentence: `Tuesday. See the interval [the season between feasts] until the fast of the Mother of God in the First Volume.` → `See this interval up to the [Barekendan] of the Fast of the Mother of God in the First Volume.`  *(the end of p.597's Vardavar entry; «երեք շաբաթ», "three weeks", is not "Tuesday"; see ERRATA E8)*
 
 <!-- Batch 1 (pp.457–459): the English was already correct on all
 three pages; the only defects were Grabar-side OCR (see book.grabar.corrected.md + ERRATA.md
