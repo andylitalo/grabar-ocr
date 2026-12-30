@@ -179,6 +179,38 @@ Reviewed in batches by section/page range. For each candidate defect:
 - Evidence: `data/columns/page_0643_human_region_02_header.png`. See
   `docs/backlog/edition_date.md`.
 
+### E8. Vardavar's interval "three weeks" lost across pp.597–598 — pages 0597, 0598 [transcription + translation]
+- **Status: PROPOSED**, awaiting the maintainer's decision; applied to both overlays.
+- Location: the July 16 entry of section Ճ (Vardavar), which runs from the last line of
+  p.597 onto the first of p.598.
+  - p.597: `pages/page_0597.md:57` and the `## page_0597_human` English, "In July: 16.
+    Sunday…"; draft line `p597.068`.
+  - p.598: `pages/page_0598.md:16` (`region_01_left/line_001`) and the first sentence of the
+    `## page_0598_auto` English; draft line `p598.001`.
+- Prints (source): p597.068 «16. Կիր. ԲՁ. Վարդավառ։ Միջոց ուտիքն» / p598.001 «երեք շաբաթ
+  է։ Տես զմիջոցդ մինչե-» ("16. Sunday. Tone 3. Vardavar. The interval of non-fasting days is
+  three weeks. See this interval up to…", continued on p598.002–003 «յԱստուածածնի
+  բարեկենդան՝ յԱռաջին հատորն։», "…the Barekendan of the Mother of God, in the First
+  Volume").
+- Corpus has:
+  - `book.grabar.md` p.598: «երե շաբաթ է։ Տէս զմիջոցդ մինչէ-» (the ք of «երեք» dropped,
+    and է for ե twice). p.597's line is right.
+  - `book.english.md`: p.597 "…The season of non-fasting days [utik] is fourteen days.", and
+    p.598 opens "Tuesday.", probably «երե(ք) շաբաթ» ("three weeks") taken for
+    «երեքշաբթի» ("Tuesday").
+  - `book.grabar.draft.md` has both lines right; nothing to correct in the labeler.
+- Correction: p.598's line in `book.grabar.corrected.md`; p.597's "fourteen days" → "three
+  weeks" and p.598's opening "Tuesday." dropped in `book.english.corrected.md`, its
+  sentence brought in line with the Grabar and `GLOSSARY.md` (Barekendan).
+- Evidence:
+  - Image: the page renders (`data/_labeling_work/page_0597/page_deskew.png` and
+    `page_0598/`, the lines' boxes in `data/verified_lines/page_597.json` and
+    `page_598.json`) read as above; «երեք» ends in the same ք as p595.005 «քսան և երեք օր
+    է։», and its two ե are the ե of «Տես» and «մինչե», not the է of «է։».
+  - Calendar: section Ճ's Easter is April 9, so Vardavar (Easter+98) is July 16 and the
+    Barekendan of the Assumption's fast, the next entry (p598.005, August 6), comes 21
+    days later: three weeks.
+
 ## Candidate defects (from the QA pass — FROZEN 2026-09-30)
 > **Frozen, out of scope.** Almost every candidate below is an OCR, segmentation or column
 > defect that the planned re-segmentation (Phases 8–9) and re-OCR will change, so it is not
